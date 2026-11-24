@@ -1,0 +1,75 @@
+name: pg-probe-chatlist
+
+on:
+  push:
+    branches:
+      - ep/pg-probe-chatlist
+  workflow_dispatch:
+    inputs:
+      scale:
+        description: Share of 1,000,000 chat items
+        default: "1.0"
+      runs:
+        description: Measured runs per statement and database
+        default: "10"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --shm-size=1g
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install driver
+        run: pip install "psycopg[binary]==3.2.3"
+
+      - name: Fetch schemas
+        run: |
+          mkdir -p "$RUNNER_TEMP/schemas"
+          base=https://raw.githubusercontent.com/evgeny-simplex/simplex-chat
+          curl -fsSL -o "$RUNNER_TEMP/schemas/before.sql" "$base/e3457510f20b4ee3494a8c6c1af89d122723a1f7/src/Simplex/Chat/Store/Postgres/Migrations/chat_schema.sql"
+          curl -fsSL -o "$RUNNER_TEMP/schemas/after.sql" "$base/8f64fbc6c6b75e6909de4eb1e720a921eb00d4ce/src/Simplex/Chat/Store/Postgres/Migrations/chat_schema.sql"
+          curl -fsSL -o "$RUNNER_TEMP/schemas/migration.hs" "$base/8f64fbc6c6b75e6909de4eb1e720a921eb00d4ce/src/Simplex/Chat/Store/Postgres/Migrations/M20261124_chat_list_indexes.hs"
+          sha256sum "$RUNNER_TEMP/schemas/"*
+
+      - name: Probe
+        env:
+          SCALE: ${{ inputs.scale || '0.02' }}
+          RUNS: ${{ inputs.runs || '2' }}
+        run: >-
+          python3 scripts/pg-probe-chatlist/probe_chatlist.py
+          --before-schema "$RUNNER_TEMP/schemas/before.sql"
+          --after-schema "$RUNNER_TEMP/schemas/after.sql"
+          --migration "$RUNNER_TEMP/schemas/migration.hs"
+          --catalog scripts/pg-probe-chatlist/catalog.json
+          --setup-sql scripts/pg-probe-chatlist/setup.sql
+          --scale "$SCALE"
+          --runs "$RUNS"
+          --out "$RUNNER_TEMP/results"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pg-probe-chatlist-results
+          path: ${{ runner.temp }}/results
