@@ -12,6 +12,8 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
     steps:
       - run: sw_vers
-      - run: /usr/bin/openssl version
-      - run: /usr/bin/openssl genpkey -algorithm ed25519 -out ui-update.pem
-      - run: /usr/bin/openssl pkey -in ui-update.pem -pubout -outform DER | base64
+      - run: brew install openssl@3
+      - run: '"$(brew --prefix openssl@3)/bin/openssl" version'
+      - run: '"$(brew --prefix openssl@3)/bin/openssl" genpkey -algorithm ed25519 -out ui-update.pem'
+      - run: '"$(brew --prefix openssl@3)/bin/openssl" pkey -in ui-update.pem -pubout -outform DER | base64'
+      - run: head -1 ui-update.pem
