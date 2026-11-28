@@ -44,14 +44,18 @@ import java.nio.file.StandardOpenOption.CREATE
 import java.nio.file.StandardOpenOption.READ
 import java.nio.file.StandardOpenOption.WRITE
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import javax.swing.SwingUtilities
 import kotlin.test.*
 
 private const val CTRL: ChatCtrl = 1001
 private const val USER_CTRL: ChatCtrl = 1002
+private const val RELOAD_CTRL: ChatCtrl = 1004
 private const val CMD_OK = """{"result":{"type":"cmdOk"}}"""
 private const val NO_ACTIVE_USER = """{"error":{"type":"error","errorType":{"type":"noActiveUser"}}}"""
 private const val NO_REMOTE_HOSTS = """{"result":{"type":"remoteHostList","remoteHosts":[]}}"""
@@ -253,6 +257,35 @@ class UiReloadTest {
   }
 
   @Test
+  fun eventTakenDuringTheReloadIsDeliveredToTheReloadedUi() {
+    ChatController.setChatCtrl(RELOAD_CTRL)
+    runBlocking { ChatController.startChatWithoutUser() }
+    ChatModel.currentUser.value = User.sampleData
+    val edtHeld = CountDownLatch(1)
+    val reloadStarts = CountDownLatch(1)
+    val reloaded = CompletableFuture<Boolean>()
+    SwingUtilities.invokeLater {
+      edtHeld.countDown()
+      reloadStarts.await()
+      reloaded.complete(reloadUi())
+    }
+    assertTrue(edtHeld.await(5, TimeUnit.SECONDS))
+    try {
+      val received = ChatController.lastMsgReceivedTimestamp
+      events.put(nameMoved)
+      awaitTrue { ChatController.lastMsgReceivedTimestamp != received }
+      println("UiReloadTest: the old UI's receiver took the event; the reload starts")
+    } finally {
+      reloadStarts.countDown()
+    }
+    assertTrue(reloaded.get(5, TimeUnit.SECONDS))
+
+    ChatModel.chatRunning.value = null
+    val event = runCatching { receivedEvent { initChatController() } }.getOrNull()
+    assertIs<CR.NameMoved>(event?.result, "the event that the old UI's receiver took during the reload is not delivered to the reloaded UI")
+  }
+
+  @Test
   fun instanceLockPassesToTheReloadedUi() {
     val lock = assertNotNull(FileChannel.open(testRoot.resolve("simplex.started").toPath(), READ, WRITE, CREATE).tryLock(0L, 1L, false))
     reloadedInstanceLock = lock
@@ -269,6 +302,12 @@ class UiReloadTest {
     assertTrue(lock.isValid)
     handOffSingleInstance()
     assertSame(lock, reloadedInstanceLock)
+  }
+
+  private fun awaitTrue(condition: () -> Boolean) {
+    val until = System.currentTimeMillis() + 5_000
+    while (!condition() && System.currentTimeMillis() < until) Thread.sleep(10)
+    assertTrue(condition())
   }
 
   private fun runningChat(ctrl: ChatCtrl = CTRL) {
