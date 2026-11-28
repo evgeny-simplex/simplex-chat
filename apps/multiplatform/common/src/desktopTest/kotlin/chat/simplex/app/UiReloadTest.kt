@@ -31,7 +31,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -56,6 +58,7 @@ import kotlin.test.*
 private const val CTRL: ChatCtrl = 1001
 private const val USER_CTRL: ChatCtrl = 1002
 private const val RELOAD_CTRL: ChatCtrl = 1004
+private const val REMOTE_HOST = 7L
 private const val CMD_OK = """{"result":{"type":"cmdOk"}}"""
 private const val NO_ACTIVE_USER = """{"error":{"type":"error","errorType":{"type":"noActiveUser"}}}"""
 private const val NO_REMOTE_HOSTS = """{"result":{"type":"remoteHostList","remoteHosts":[]}}"""
@@ -78,6 +81,7 @@ class UiReloadTest {
   private val readCalls = AtomicInteger()
   private val taken = AtomicInteger()
   private val nameMoved = fixtureText("names/event-name-moved")
+  private val nameMovedOnHost = JsonObject(Json.parseToJsonElement(nameMoved).jsonObject + ("remoteHostId" to JsonPrimitive(REMOTE_HOST))).toString()
   private val user = Json.parseToJsonElement(nameMoved).jsonObject.getValue("result").jsonObject.getValue("user")
   private var respond: (String) -> String = this::response
   private val sendCmd = chatSendCmdRetry
@@ -224,12 +228,14 @@ class UiReloadTest {
     assertFalse(ChatController.hasChatCtrl())
     assertTrue(uiReloadRequested)
     assertTrue(simplexWindowState.reloading.value)
-    events.put(nameMoved)
+    events.put(nameMovedOnHost)
     repeat(3) { assertEquals(CTRL, reads.poll(5, TimeUnit.SECONDS)) }
 
     ChatModel.chatRunning.value = null
     ChatModel.chatDbEncrypted.value = false
-    assertIs<CR.NameMoved>(receivedEvent { initChatController() }.result)
+    val event = receivedEvent { initChatController() }
+    assertIs<CR.NameMoved>(event.result)
+    assertEquals(REMOTE_HOST, event.rhId)
     assertEquals(CTRL, ChatController.getChatCtrl())
     assertNull(reloadedChatCtrl)
     assertEquals(true, ChatModel.chatDbEncrypted.value)
