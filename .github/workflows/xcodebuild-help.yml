@@ -1,0 +1,16 @@
+name: xcodebuild-help
+
+on:
+  push:
+    branches:
+      - ep/xcodebuild-help
+
+jobs:
+  help:
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+    steps:
+      - run: xcodebuild -version
+      - run: xcodebuild -help 2>&1 | grep -n -A4 -E "signingCertificate|testFlightInternalTestingOnly"
+      - run: bash --version | head -1
