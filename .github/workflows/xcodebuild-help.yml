@@ -11,6 +11,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
     steps:
-      - run: xcodebuild -version
-      - run: xcodebuild -help 2>&1 | grep -n -A4 -E "signingCertificate|testFlightInternalTestingOnly"
-      - run: bash --version | head -1
+      - run: sw_vers
+      - run: /usr/bin/openssl version
+      - run: /usr/bin/openssl genpkey -algorithm ed25519 -out ui-update.pem
+      - run: /usr/bin/openssl pkey -in ui-update.pem -pubout -outform DER | base64
