@@ -20,6 +20,11 @@ import chat.simplex.common.reloadUiOrAlert
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.singleInstanceLock
 import chat.simplex.common.uiReloadRefusal
+import chat.simplex.common.views.call.CallCapabilities
+import chat.simplex.common.views.call.CallMediaType
+import chat.simplex.common.views.call.CallType
+import chat.simplex.common.views.call.RcvCallInvitation
+import chat.simplex.common.views.chat.item.previewDate
 import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.DBMigrationResult
 import chat.simplex.common.views.helpers.DatabaseUtils
@@ -150,6 +155,7 @@ class UiReloadTest {
     installedUiJars = uiJars
     AlertManager.shared.hideAllAlerts()
     ChatModel.activeCall.value = null
+    ChatModel.activeCallInvitation.value = null
     ChatModel.chatRunning.value = chatRunning
     ChatModel.chatDbEncrypted.value = chatDbEncrypted
     ChatModel.chatDbStatus.value = chatDbStatus
@@ -184,6 +190,16 @@ class UiReloadTest {
     ChatModel.activeCall.value = call(Contact.sampleData)
     assertEquals("Reload the UI after the call ends.", uiReloadRefusal()?.let(::generalGetString))
     ChatModel.activeCall.value = null
+    ChatModel.activeCallInvitation.value = RcvCallInvitation(
+      remoteHostId = null,
+      user = User.sampleData,
+      contact = Contact.sampleData,
+      callType = CallType(media = CallMediaType.Audio, capabilities = CallCapabilities(encryption = true)),
+      callUUID = "",
+      callTs = previewDate
+    )
+    assertEquals("Reload the UI after the call ends.", uiReloadRefusal()?.let(::generalGetString))
+    ChatModel.activeCallInvitation.value = null
     ChatController.setChatCtrl(null)
     assertEquals("Reload the UI while the chat is running.", uiReloadRefusal()?.let(::generalGetString))
     ChatController.setChatCtrl(CTRL)
