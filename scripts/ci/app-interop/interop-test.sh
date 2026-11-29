@@ -229,6 +229,8 @@ on desktop click 195 $((y + 40))
 on desktop type "$group"
 on desktop click-text "Create group" 10
 check "Desktop offers its contacts for $group" on desktop wait "Select contacts" 30
+read -r x y _ < <(on desktop find "Select contacts")
+on desktop scroll "$x" "$y" down 10
 check "Desktop selects Arm64" click_below desktop "Select contacts" Arm64
 check "Desktop selects Armv7a" click_below desktop "Select contacts" Armv7a
 on desktop shot members
