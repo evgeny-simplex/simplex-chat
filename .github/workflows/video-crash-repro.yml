@@ -1,0 +1,81 @@
+name: video-crash-repro
+
+on:
+  push:
+    paths:
+      - .github/workflows/video-crash-repro.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: video-crash-repro-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repro:
+    name: desktop app receives the video, ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [fixed-preview, real-preview]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool openbox imagemagick tesseract-ocr xclip ffmpeg fonts-dejavu-core
+          dpkg-query -W xvfb xdotool openbox imagemagick tesseract-ocr xclip ffmpeg fonts-dejavu-core
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install websockets==14.1
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Download the v7.1.5 desktop app and CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          base=https://github.com/simplex-chat/simplex-chat/releases/download/v7.1.5
+          curl -fsSLO "$base/simplex-desktop-ubuntu-24_04-x86_64.deb"
+          curl -fsSLO "$base/simplex-chat-ubuntu-24_04-x86_64"
+          printf '%s  %s\n' \
+            403905ba82d092a807e8f8ed87efbb75740d084be2c77ef80116f8cab4ea7a51 simplex-desktop-ubuntu-24_04-x86_64.deb \
+            c390d77490a8233ef7ddd83c755258df5b2f8b91e80da77847f70a74dc39e26d simplex-chat-ubuntu-24_04-x86_64 | sha256sum -c
+          dpkg-deb -x simplex-desktop-ubuntu-24_04-x86_64.deb release
+          chmod +x simplex-chat-ubuntu-24_04-x86_64
+          ./simplex-chat-ubuntu-24_04-x86_64 --help | head -n 2
+          grep -a -o -m 1 'libvlc version 3[.0-9]*\|3\.0\.[0-9][0-9]*' release/opt/simplex/lib/app/resources/vlc/libvlccore.so* | head -n 1 || true
+
+      - name: Download the video
+        uses: actions/download-artifact@v8
+        with:
+          name: app-interop
+          path: ${{ runner.temp }}/interop
+          run-id: 46279789588
+          github-token: ${{ github.token }}
+
+      - name: Check the video
+        run: echo "fa5a61f5f1338dd18e75f60c51b0e4d50a3bfe49216aa0163ed609d7d1997f27  $RUNNER_TEMP/interop/video/interop.mp4" | sha256sum -c
+
+      - name: Run repro
+        run: scripts/ci/video-crash-repro/repro.sh "$RUNNER_TEMP/release/opt/simplex" "$RUNNER_TEMP/simplex-chat-ubuntu-24_04-x86_64" "$RUNNER_TEMP/interop/video/interop.mp4" ${{ matrix.case }} "$RUNNER_TEMP/repro"
+
+      - name: Collect crash reports
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/repro/crash"
+          find "$GITHUB_WORKSPACE" /tmp "$HOME" "$RUNNER_TEMP" -maxdepth 3 -name 'hs_err_pid*.log' -print -exec cp {} "$RUNNER_TEMP/repro/crash/" \;
+          ls -la "$RUNNER_TEMP/repro/crash"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: video-crash-repro-${{ matrix.case }}
+          path: ${{ runner.temp }}/repro
+          retention-days: 14
+          if-no-files-found: warn
