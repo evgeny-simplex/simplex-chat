@@ -1,14 +1,17 @@
 name: i386-914
 
 on:
-  push:
-    paths:
-      - .github/workflows/i386-914.yml
   workflow_dispatch:
     inputs:
       tests:
         description: hspec match patterns of the first test step, one per line
         default: "/SimpleX chat client/direct tests/\n/Mobile API Tests/"
+      repeat:
+        description: Runs of the first test step
+        default: "1"
+      rts-options:
+        description: RTS options of the tests, such as +RTS -N1 -A64m -H64m -xn -RTS of the Android app
+        default: ""
       whole-suite:
         description: Then run the whole suite
         type: boolean
@@ -20,10 +23,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: i386-914-${{ github.ref }}-${{ inputs.ghc-options || '-O0' }}
-  cancel-in-progress: true
-
 env:
   IMAGE: debian@sha256:51999f6fbeb655df97fdd9eb3c7a785a5596dee56790c7975c4aabc036c0d247
   GHC_URL: https://downloads.haskell.org/~ghc/9.14.1/ghc-9.14.1-i386-deb10-linux.tar.xz
@@ -33,7 +32,7 @@ env:
 
 jobs:
   i386:
-    name: core on i386 Linux, GHC 9.14.1, ${{ inputs.ghc-options || '-O0' }}
+    name: core on i386 Linux, GHC 9.14.1, ${{ inputs.ghc-options }} ${{ inputs.rts-options }}
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     steps:
@@ -85,7 +84,7 @@ jobs:
 
       - name: Start i386 container
         run: |
-          mkdir -p ~/.cabal-i386 tests/tmp
+          mkdir -p ~/.cabal-i386 tests/tmp test-logs
           sudo mount -t tmpfs -o size=2G tmpfs tests/tmp
           docker run -d --platform linux/386 --name i386 \
             -e CI=true -e LANG=C.UTF-8 -e CABAL_DIR=/root/.cabal -e PATH=/opt/ghc/bin:/usr/local/bin:/usr/bin:/bin \
@@ -123,7 +122,7 @@ jobs:
       - name: Build core and tests
         id: build
         env:
-          GHC_OPTIONS: ${{ inputs.ghc-options || '-O0' }}
+          GHC_OPTIONS: ${{ inputs.ghc-options }}
         shell: docker exec -e GHC_OPTIONS -t i386 bash -eo pipefail {0}
         run: |
           cabal update
@@ -153,31 +152,54 @@ jobs:
       - name: Run tests
         id: tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 90
+        timeout-minutes: 180
         env:
           TESTS: ${{ inputs.tests }}
-        shell: docker exec -e TESTS -t i386 bash -eo pipefail {0}
+          REPEAT: ${{ inputs.repeat }}
+          RTS_OPTIONS: ${{ inputs.rts-options }}
+        shell: docker exec -e TESTS -e REPEAT -e RTS_OPTIONS i386 bash -eo pipefail {0}
         run: |
-          export TESTS="${TESTS:-$(printf '%s\n' '/SimpleX chat client/direct tests/' '/Mobile API Tests/')}"
-          scripts/ci/run-tests.sh timeout 80m ./simplex-chat-test
+          failed=0
+          for i in $(seq "$REPEAT"); do
+            if ! scripts/ci/run-tests.sh timeout 80m ./simplex-chat-test $RTS_OPTIONS 2>&1 | tee "test-logs/tests-$i.log"; then
+              failed=$((failed + 1))
+            fi
+            echo "Run $i of $REPEAT: $failed failed"
+          done
+          test "$failed" -eq 0
+
+      - name: Upload test logs
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs
+          path: test-logs/tests-*.log
 
       - name: Setup Node.js
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.event_name == 'push' || inputs.whole-suite) }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.whole-suite }}
         uses: actions/setup-node@v6
         with:
           node-version: 22
 
       - name: Build badge web app for tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.event_name == 'push' || inputs.whole-suite) }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.whole-suite }}
         working-directory: apps/simplex-store-service/web
         run: |
           npm ci
           npm run build
 
       - name: Run whole suite
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.event_name == 'push' || inputs.whole-suite) }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.whole-suite }}
         timeout-minutes: 150
         env:
           TESTS: /
-        shell: docker exec -e TESTS -t i386 bash -eo pipefail {0}
-        run: scripts/ci/run-tests.sh timeout 140m ./simplex-chat-test
+          RTS_OPTIONS: ${{ inputs.rts-options }}
+        shell: docker exec -e TESTS -e RTS_OPTIONS i386 bash -eo pipefail {0}
+        run: scripts/ci/run-tests.sh timeout 140m ./simplex-chat-test $RTS_OPTIONS 2>&1 | tee test-logs/whole-suite.log
+
+      - name: Upload whole suite log
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.whole-suite }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: whole-suite-log
+          path: test-logs/whole-suite.log
