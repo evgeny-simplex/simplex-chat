@@ -1,0 +1,60 @@
+name: vlc-video-repro
+
+on:
+  push:
+    branches:
+      - ep/vlc-video-crash
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  repro:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            libs: mac-aarch64
+          - os: macos-15-intel
+            libs: mac-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download the video
+        uses: actions/download-artifact@v5
+        with:
+          name: app-interop
+          run-id: 46279789588
+          github-token: ${{ github.token }}
+          path: media
+
+      - name: Prepare VLC
+        run: |
+          mkdir -p apps/multiplatform/common/src/commonMain/cpp/desktop/libs/${{ matrix.libs }}
+          scripts/desktop/prepare-vlc-mac.sh
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Preview and play the video as the app does
+        run: |
+          lib=apps/multiplatform/common/src/commonMain/cpp/desktop/libs/${{ matrix.libs }}/vlc
+          video=media/video/interop.mp4
+          run() {
+            timeout 90 python scripts/ci/vlc-video-repro.py "$lib" "$video" "$@" 2>&1 | grep -v -E '^\[[0-9a-f]+\] ' | tail -5
+            echo "exit ${PIPESTATUS[0]}"
+          }
+          run preview track --avcodec-hw=none --quiet
+          run preview passed --avcodec-hw=none --quiet
+          run preview track --avcodec-hw=none --demux=mp4,mkv,avi,es,ps --quiet
+          run play track --quiet --no-audio
+          run play passed --quiet --no-audio
+          run play track --demux=mp4,mkv,avi,es,ps --quiet
+          run play track --avcodec-hw=none --quiet --no-audio
