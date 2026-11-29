@@ -47,13 +47,46 @@ jobs:
             i386-ghc9.14.1-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-
             i386-ghc9.14.1-
 
+      - name: Restore GHC and cabal archives
+        id: restore-tools
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/i386-tools
+          key: i386-tools-${{ env.GHC_SHA256 }}-${{ env.CABAL_SHA256 }}
+
+      - name: Download GHC and cabal
+        if: steps.restore-tools.outputs.cache-hit != 'true'
+        timeout-minutes: 60
+        working-directory: /home/runner
+        run: |
+          mkdir -p i386-tools
+          fetch() {
+            local file=i386-tools/$1 url=$2 sha256=$3
+            for attempt in 1 2 3 4 5; do
+              curl -fSL -C - --max-time 600 -o "$file" -w "$1, attempt $attempt: %{size_download} bytes in %{time_total} s\n" "$url" || true
+              if echo "$sha256  $file" | sha256sum -c; then
+                return 0
+              fi
+            done
+            return 1
+          }
+          fetch ghc.tar.xz "${{ env.GHC_URL }}" "${{ env.GHC_SHA256 }}"
+          fetch cabal.tar.xz "${{ env.CABAL_URL }}" "${{ env.CABAL_SHA256 }}"
+
+      - name: Save GHC and cabal archives
+        if: steps.restore-tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/i386-tools
+          key: i386-tools-${{ env.GHC_SHA256 }}-${{ env.CABAL_SHA256 }}
+
       - name: Start i386 container
         run: |
           mkdir -p ~/.cabal-i386 tests/tmp
           sudo mount -t tmpfs -o size=2G tmpfs tests/tmp
           docker run -d --platform linux/386 --name i386 \
             -e CI=true -e LANG=C.UTF-8 -e CABAL_DIR=/root/.cabal -e PATH=/opt/ghc/bin:/usr/local/bin:/usr/bin:/bin \
-            -v ~/.cabal-i386:/root/.cabal -v /home/runner/work/_temp:/home/runner/work/_temp -v "$PWD":/project \
+            -v ~/.cabal-i386:/root/.cabal -v ~/i386-tools:/tools -v /home/runner/work/_temp:/home/runner/work/_temp -v "$PWD":/project \
             -w /project "$IMAGE" sleep infinity
           docker exec i386 sh -c 'dpkg --print-architecture; getconf LONG_BIT; cat /etc/debian_version'
 
@@ -64,23 +97,13 @@ jobs:
           apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils git pkg-config file \
             libgmp-dev libffi-dev libncurses-dev zlib1g-dev libssl-dev libsqlite3-dev sqlite3
 
-      - name: Download GHC and cabal
-        timeout-minutes: 15
-        shell: docker exec -t i386 bash -eo pipefail {0}
-        run: |
-          cd /tmp
-          curl -fSL --max-time 600 -o ghc.tar.xz -w 'ghc: %{size_download} bytes in %{time_total} s\n' "${{ env.GHC_URL }}"
-          echo "${{ env.GHC_SHA256 }}  ghc.tar.xz" | sha256sum -c
-          curl -fSL --max-time 300 -o cabal.tar.xz -w 'cabal: %{size_download} bytes in %{time_total} s\n' "${{ env.CABAL_URL }}"
-          echo "${{ env.CABAL_SHA256 }}  cabal.tar.xz" | sha256sum -c
-
       - name: Unpack GHC and cabal
         timeout-minutes: 15
         shell: docker exec -t i386 bash -eo pipefail {0}
         run: |
           cd /tmp
-          tar -xf ghc.tar.xz
-          tar -xf cabal.tar.xz -C /usr/local/bin cabal
+          tar -xf /tools/ghc.tar.xz
+          tar -xf /tools/cabal.tar.xz -C /usr/local/bin cabal
           du -sh ghc-9.14.1-i386-unknown-linux
 
       - name: Install GHC
