@@ -121,7 +121,11 @@ jobs:
 
       - name: Stop recording
         if: ${{ !cancelled() && steps.record.outcome == 'success' }}
-        run: scripts/ci/app-interop/record.sh stop "$RUNNER_TEMP/recording" "$RUNNER_TEMP/interop/video"
+        run: |
+          scripts/ci/app-interop/record.sh stop "$RUNNER_TEMP/recording" "$RUNNER_TEMP/interop/video" \
+            1:Desktop="$RUNNER_TEMP/interop/desktop/steps.log" \
+            2:Arm64="$RUNNER_TEMP/interop/arm64/steps.log" 2:Armv7a="$RUNNER_TEMP/interop/armv7a/steps.log" \
+            3:Check="$RUNNER_TEMP/interop/checks.txt"
 
       - name: Upload results
         if: ${{ !cancelled() }}

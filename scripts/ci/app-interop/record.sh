@@ -3,10 +3,10 @@
 # Records the desktop app's virtual display with ffmpeg and the emulator's screen with the emulator console's
 # screenrecord, in segments, while the interop test runs; then puts both side by side on one timeline.
 # Usage: scripts/ci/app-interop/record.sh start <recording dir>
-#        scripts/ci/app-interop/record.sh stop <recording dir> <video dir>
+#        scripts/ci/app-interop/record.sh stop <recording dir> <video dir> [<line>:<name>=<log>...]
 # start returns at once; the display is recorded from when UI_DISPLAY (:99) answers, as desktop-linux's ui starts it.
 # stop writes interop.mp4, both recordings side by side, and desktop.mp4, emulator.mp4 and the recorders' logs to
-# <video dir>.
+# <video dir>; interop.mp4 has a bar below with the latest step of each line (captions.py).
 
 set -euo pipefail
 
@@ -55,7 +55,6 @@ record_emulator() {
 start() {
   mkdir -p "$dir"
   rm -f "$dir/stop"
-  adb emu help screenrecord || true
   setsid "$0" desktop "$dir" < /dev/null > "$dir/desktop.log" 2>&1 &
   echo $! > "$dir/desktop.pid"
   setsid "$0" emulator "$dir" < /dev/null > "$dir/emulator.log" 2>&1 &
@@ -68,8 +67,9 @@ crop() {
 }
 
 compose() {
-  local video=$1 end t0 size seg dw=0 h=0 sw=0 sh=0 ew=0 n=0 last=bg filter
+  local video=$1 end t0 size seg dw=0 h=0 sw=0 sh=0 ew=0 n=0 last=bg filter bar
   local -a inputs=() segments=()
+  shift
   end=$(cat "$dir/stop")
   t0=$(cat "$dir"/*.start | sort -g | head -n 1)
   size=$(video_size "$dir/desktop.mkv")
@@ -105,6 +105,12 @@ compose() {
     last=o$n
     n=$((n + 1))
   done
+  if [ $# -gt 0 ]; then
+    bar=$((($(printf '%s\n' "${@%%:*}" | sort -n | tail -n 1) * 28 + 16) / 2 * 2))
+    python3 "$(dirname "$0")/captions.py" "$t0" "$(minus "$end" "$t0")" $((dw + ew)) $((h + bar)) $((h + 8)) "$@" > "$dir/captions.ass"
+    filter+=";[$last]pad=$((dw + ew)):$((h + bar)):0:0:black,subtitles=$dir/captions.ass[captioned]"
+    last=captioned
+  fi
   echo "$filter"
   ffmpeg -nostdin -loglevel warning "${inputs[@]}" -filter_complex "$filter" -map "[$last]" \
     -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p -movflags +faststart "$video/interop.mp4"
@@ -115,6 +121,7 @@ compose() {
 
 stop() {
   local video=$1 recorder pid
+  shift
   now > "$dir/stop"
   kill -TERM "$(cat "$dir/desktop.pid")" 2> /dev/null || true
   for recorder in desktop emulator; do
@@ -127,12 +134,12 @@ stop() {
   mkdir -p "$video"
   cp "$dir"/*.log "$video"/
   ls -la "$dir"
-  compose "$video"
+  compose "$video" "$@"
 }
 
 case "${1:-}" in
   start) start ;;
-  stop) stop "$3" ;;
+  stop) stop "${@:3}" ;;
   desktop) record_desktop ;;
   emulator) record_emulator ;;
   *)

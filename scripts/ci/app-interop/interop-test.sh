@@ -57,9 +57,9 @@ check() {
   local what=$1
   shift
   if "$@"; then
-    echo "PASS $what" | tee -a "$checks"
+    echo "$(date -u +%H:%M:%S) PASS $what" | tee -a "$checks"
   else
-    echo "FAIL $what" | tee -a "$checks"
+    echo "$(date -u +%H:%M:%S) FAIL $what" | tee -a "$checks"
     echo "::error::$what"
     exit 1
   fi
@@ -253,4 +253,4 @@ on arm64 front
 received arm64 "group hi from Armv7a"
 on desktop shot group
 on arm64 shot group
-echo "interop test passed: $(grep -c '^PASS' "$checks") checks"
+echo "interop test passed: $(grep -c ' PASS ' "$checks") checks"
