@@ -34,7 +34,7 @@ jobs:
   interop:
     name: desktop, arm64 and armv7a apps talk to each other
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -113,6 +113,11 @@ jobs:
       - name: Start recording
         id: record
         run: scripts/ci/app-interop/record.sh start "$RUNNER_TEMP/recording"
+
+      - name: Log CPU load
+        run: |
+          mkdir -p "$RUNNER_TEMP/interop"
+          nohup top -b -d 15 -w 200 < /dev/null > "$RUNNER_TEMP/interop/top.log" 2>&1 &
 
       - name: Run interop test
         run: scripts/ci/app-interop/interop-test.sh "$RUNNER_TEMP/desktop/simplex" "$ARM64_APK" "$ARMV7A_APK" "$RUNNER_TEMP/interop"

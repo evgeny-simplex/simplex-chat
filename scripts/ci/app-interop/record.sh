@@ -79,6 +79,7 @@ compose() {
   fi
   while IFS= read -r seg; do
     size=$(video_size "$seg")
+    echo "$(basename "$seg"): ${size:-not a video}"
     if [ -n "$size" ]; then
       segments+=("$seg")
       sw=${size%x*}
