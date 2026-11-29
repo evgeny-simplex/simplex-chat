@@ -1,6 +1,9 @@
 name: app-interop
 
 on:
+  push:
+    paths:
+      - .github/workflows/app-interop.yml
   workflow_dispatch:
     inputs:
       desktop-repository:
