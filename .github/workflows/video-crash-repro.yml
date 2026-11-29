@@ -1,9 +1,6 @@
 name: video-crash-repro
 
 on:
-  push:
-    paths:
-      - .github/workflows/video-crash-repro.yml
   workflow_dispatch:
 
 permissions:
@@ -68,7 +65,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           mkdir -p "$RUNNER_TEMP/repro/crash"
-          find "$GITHUB_WORKSPACE" /tmp "$HOME" "$RUNNER_TEMP" -maxdepth 3 -name 'hs_err_pid*.log' -print -exec cp {} "$RUNNER_TEMP/repro/crash/" \;
+          find "$GITHUB_WORKSPACE" /tmp "$HOME" "$RUNNER_TEMP" -maxdepth 3 -name 'hs_err_pid*.log' -print -exec cp {} "$RUNNER_TEMP/repro/crash/" \; 2> /dev/null || true
           ls -la "$RUNNER_TEMP/repro/crash"
 
       - name: Upload results
