@@ -11,9 +11,23 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
     steps:
-      - run: sw_vers
-      - run: brew install openssl@3
-      - run: '"$(brew --prefix openssl@3)/bin/openssl" version'
-      - run: '"$(brew --prefix openssl@3)/bin/openssl" genpkey -algorithm ed25519 -out ui-update.pem'
-      - run: '"$(brew --prefix openssl@3)/bin/openssl" pkey -in ui-update.pem -pubout -outform DER | base64'
-      - run: head -1 ui-update.pem
+      - run: /usr/bin/openssl version
+      - run: /usr/bin/openssl genrsa -out ios-dist.key 2048
+      - run: /usr/bin/openssl req -new -key ios-dist.key -out ios-dist.certSigningRequest -subj "/emailAddress=ci@example.com/CN=SimpleX CI iOS Distribution/C=GB"
+      - run: /usr/bin/openssl req -in ios-dist.certSigningRequest -noout -verify -subject
+      - run: /usr/bin/openssl x509 -req -in ios-dist.certSigningRequest -signkey ios-dist.key -days 1 -outform DER -out ios_distribution.cer
+      - run: /usr/bin/openssl x509 -inform DER -in ios_distribution.cer -out ios-dist.pem
+      - run: /usr/bin/openssl pkcs12 -export -inkey ios-dist.key -in ios-dist.pem -out libressl.p12 -passout pass:test1234
+      - run: '"$(brew --prefix openssl@3)/bin/openssl" pkcs12 -export -inkey ios-dist.key -in ios-dist.pem -out openssl3.p12 -passout pass:test1234'
+      - run: '"$(brew --prefix openssl@3)/bin/openssl" pkcs12 -export -legacy -inkey ios-dist.key -in ios-dist.pem -out openssl3-legacy.p12 -passout pass:test1234'
+      - run: security create-keychain -p "" t1.keychain-db
+      - run: security import libressl.p12 -k t1.keychain-db -P test1234 -T /usr/bin/codesign
+      - run: security find-identity t1.keychain-db
+      - run: security create-keychain -p "" t2.keychain-db
+      - run: security import openssl3.p12 -k t2.keychain-db -P test1234 -T /usr/bin/codesign
+        continue-on-error: true
+      - run: security find-identity t2.keychain-db
+        continue-on-error: true
+      - run: security create-keychain -p "" t3.keychain-db
+      - run: security import openssl3-legacy.p12 -k t3.keychain-db -P test1234 -T /usr/bin/codesign
+      - run: security find-identity t3.keychain-db
