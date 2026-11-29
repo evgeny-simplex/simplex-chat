@@ -51,7 +51,7 @@ sequenceDiagram
   V->>D: group hi from Armv7a, also to Arm64
 ```
 
-Every check is fatal: the first that fails stops the test, after a screenshot of each screen. The checks are listed in `checks.txt` and the job summary.
+Every check is fatal: the first that fails stops the test, after a screenshot of each screen. The checks are listed in `checks.txt` and the job summary. Before an app sends, the test waits for its compose field to show exactly "Message", the placeholder that a contact not yet ready or a group not yet joined replaces.
 
 ## The emulator
 
@@ -59,12 +59,20 @@ One emulator runs both APKs, with the Google APIs x86_64 system image of API 30 
 
 ## The video
 
-`record.sh start` records in the background, from before onboarding: the virtual display with ffmpeg (`x11grab`, 10 frames per second), once it answers, and the emulator's screen with the emulator console's `screenrecord`, in segments of 175 s. `record.sh stop` places each recording on one timeline by its start time and writes the video of both side by side, and each half alone.
+`record.sh start` records in the background, from before onboarding: the virtual display with ffmpeg (`x11grab`, 10 frames per second), once it answers, and the emulator's screen at 540x1200 with the emulator console's `screenrecord`, in segments of 175 s. `record.sh stop` places each recording on one timeline by its start time and writes the video of both side by side, and each half alone. Below both halves, `captions.py` draws three lines: the desktop app's latest step, the latest step in the emulator with its app's name, Arm64 or Armv7a, which tells the app in front, and the latest check; each from the time in its log.
 
 ## Results
 
 The artifact `app-interop`, kept 14 days:
 
-- `video/interop.mp4`: the desktop app and the emulator side by side; `video/desktop.mp4`, `video/emulator.mp4`: each alone; the recorders' logs;
+- `video/interop.mp4`: the desktop app and the emulator side by side, with the captions; `video/desktop.mp4`, `video/emulator.mp4`: each alone; the recorders' logs;
 - `desktop/`, `arm64/`, `armv7a/`: each app's numbered screenshots with the text read from them (and, on Android, the accessibility tree), `steps.log`, `app.log` (the desktop app's output, or logcat), the smoke test's `checks.txt`;
-- `checks.txt`: the interop checks; `emulator.log`.
+- `checks.txt`: the interop checks with their UTC times; `emulator.log`.
+
+A run takes about 16 minutes: 2 to set up the tools, the builds and the emulator, 12 for the test, 2 for the videos.
+
+## Known limits
+
+- The emulator uses about 1.5 of the runner's 4 CPUs, and OCR slowed 5 to 10 times beside it with tesseract's default OpenMP threads; the job runs tesseract on one thread (`OMP_THREAD_LIMIT=1`), which makes desktop onboarding take 2 minutes instead of 5.
+- OCR reads an icon before a text as one or two short words, such as "9 Message" or "0 g Message", and the right pane's contacts next to their avatars, such as "Cc Arm64": the test compares a text exactly after leading words of at most two letters or digits, and finds a contact below "Select contacts" in that pane's column, as the chat list has the same names.
+- The desktop window, 1366x738 on the 1440x900 display, shows the members to invite only after its right pane is scrolled down.
