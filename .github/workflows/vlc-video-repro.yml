@@ -48,7 +48,7 @@ jobs:
           lib=apps/multiplatform/common/src/commonMain/cpp/desktop/libs/${{ matrix.libs }}/vlc
           video=media/video/interop.mp4
           run() {
-            timeout 90 python scripts/ci/vlc-video-repro.py "$lib" "$video" "$@" 2>&1 | grep -v -E '^\[[0-9a-f]+\] ' | tail -5
+            perl -e 'alarm shift; exec @ARGV' 90 python scripts/ci/vlc-video-repro.py "$lib" "$video" "$@" 2>&1 | grep -v -E '^\[[0-9a-f]+\] ' | tail -5
             echo "exit ${PIPESTATUS[0]}"
           }
           run preview track --avcodec-hw=none --quiet
