@@ -94,6 +94,17 @@ click_exact() {
   on "$1" click "$x" "$y"
 }
 
+click_until_gone() {
+  for _ in 1 2 3; do
+    on "$1" click-text "$2" 30 || return 1
+    for _ in 1 2 3 4 5; do
+      position "$1" "$2" > /dev/null || return 0
+      sleep 2
+    done
+  done
+  return 1
+}
+
 click_below() {
   local x y
   read -r x y < <(position "$1" "$3" "$2") || return 1
@@ -152,7 +163,7 @@ open_link() {
   check "${profile[$app]} offers to open a new chat with the link's profile" on "$app" wait "Open new chat" 60
   on "$app" shot link-opened
   on "$app" click-text "Open new chat"
-  on "$app" click-text Connect 30
+  check "${profile[$app]} requests the connection" click_until_gone "$app" Connect
   on "$app" shot connect
 }
 
@@ -178,15 +189,16 @@ received() {
 }
 
 join_group() {
-  local app=$1 deadline=$((SECONDS + 180))
+  local app=$1 deadline
   on "$app" front
   android_chat_list "$app"
   check "${profile[$app]} is invited to $group" on "$app" wait "$group" 120
-  on "$app" click-text "$group"
-  on "$app" click-text Join 10
+  deadline=$((SECONDS + 180))
   until position "$app" Message > /dev/null; do
     [ "$SECONDS" -lt "$deadline" ] || break
-    if position "$app" OK > /dev/null; then
+    if position "$app" Join > /dev/null; then
+      click_exact "$app" Join 1
+    elif position "$app" OK > /dev/null; then
       click_exact "$app" OK 1
     elif on "$app" find "Start new chat" > /dev/null 2>&1; then
       on "$app" click-text "$group" 10
