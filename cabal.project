@@ -24,9 +24,14 @@ if impl(ghc >= 9.14)
         aeson:witherable,
         android-support:base,
         network-transport:hashable,
+        postgresql-simple:base,
+        postgresql-simple:template-haskell,
         simplex-chat:constraints,
+        simplex-chat:deepseq,
+        simplex-chat:process,
         simplex-chat:template-haskell,
         simplexmq:constraints,
+        simplexmq:hashable,
         simplexmq:scientific,
         simplexmq:template-haskell
 
