@@ -84,9 +84,10 @@ jobs:
 
       - name: Start i386 container
         run: |
-          mkdir -p ~/.cabal-i386 tests/tmp test-logs
+          mkdir -p ~/.cabal-i386 tests/tmp test-logs cores
           sudo mount -t tmpfs -o size=2G tmpfs tests/tmp
-          docker run -d --platform linux/386 --name i386 \
+          sudo sysctl -w kernel.core_pattern=/project/cores/core.%p
+          docker run -d --platform linux/386 --name i386 --ulimit core=-1 \
             -e CI=true -e LANG=C.UTF-8 -e CABAL_DIR=/root/.cabal -e PATH=/opt/ghc/bin:/usr/local/bin:/usr/bin:/bin \
             -v ~/.cabal-i386:/root/.cabal -v ~/i386-tools:/tools -v /home/runner/work/_temp:/home/runner/work/_temp -v "$PWD":/project \
             -w /project "$IMAGE" sleep infinity
@@ -97,7 +98,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils git pkg-config file \
-            libgmp-dev libffi-dev libncurses-dev zlib1g-dev libssl-dev libsqlite3-dev sqlite3
+            libgmp-dev libffi-dev libncurses-dev zlib1g-dev libssl-dev libsqlite3-dev sqlite3 gdb
 
       - name: Unpack GHC and cabal
         timeout-minutes: 15
@@ -161,7 +162,7 @@ jobs:
         run: |
           failed=0
           for i in $(seq "$REPEAT"); do
-            if ! scripts/ci/run-tests.sh timeout 80m ./simplex-chat-test $RTS_OPTIONS 2>&1 | tee "test-logs/tests-$i.log"; then
+            if ! scripts/ci/i386-tests.sh "tests-$i" timeout 80m; then
               failed=$((failed + 1))
             fi
             echo "Run $i of $REPEAT: $failed failed"
@@ -173,7 +174,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: test-logs
-          path: test-logs/tests-*.log
+          path: |
+            test-logs/tests-*.log
+            cores/*.txt
 
       - name: Setup Node.js
         if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.whole-suite }}
@@ -195,11 +198,23 @@ jobs:
           TESTS: /
           RTS_OPTIONS: ${{ inputs.rts-options }}
         shell: docker exec -e TESTS -e RTS_OPTIONS i386 bash -eo pipefail {0}
-        run: scripts/ci/run-tests.sh timeout 140m ./simplex-chat-test $RTS_OPTIONS 2>&1 | tee test-logs/whole-suite.log
+        run: scripts/ci/i386-tests.sh whole-suite timeout 140m
 
       - name: Upload whole suite log
         if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.whole-suite }}
         uses: actions/upload-artifact@v7
         with:
           name: whole-suite-log
-          path: test-logs/whole-suite.log
+          path: |
+            test-logs/whole-suite.log
+            cores/*.txt
+
+      - name: Upload core dumps
+        if: ${{ !cancelled() && hashFiles('cores/core.*') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-dumps
+          path: |
+            cores/
+            simplex-chat-test
+          retention-days: 5
