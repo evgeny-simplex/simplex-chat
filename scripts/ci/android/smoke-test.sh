@@ -135,13 +135,17 @@ first_screen() {
 }
 
 # After Your network Android asks about instant notifications, in front of the conditions: the app's alert, then the
-# system's battery dialog, each with "Allow". The conditions show for a moment between the two.
+# system's battery dialog, each with "Allow". The conditions show for a moment between the two. Where the app may run in
+# the background already, as on API 30, its alert only informs, with "OK".
 allow_notifications_and_accept() {
   local deadline=$((SECONDS + 120))
   until "$ui" find "Talk to someone" > /dev/null 2>&1; do
     if "$ui" find "Allow" > /dev/null 2>&1; then
       "$ui" shot notifications
       "$ui" click-text "Allow"
+    elif "$ui" find "Instant notifications" > /dev/null 2>&1; then
+      "$ui" shot notifications
+      "$ui" click-text "OK"
     elif "$ui" find "Accept" > /dev/null 2>&1; then
       "$ui" shot network-commitments
       "$ui" click-text "Accept"
