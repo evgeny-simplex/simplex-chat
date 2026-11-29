@@ -68,10 +68,16 @@ check() {
 position() {
   on "$1" text | awk -v text="$2" -v above="${3:-}" '
     function key(s) { s = tolower(s); gsub(/[^a-z0-9]/, "", s); gsub(/l/, "i", s); return s }
+    function is(s) { return k == s || r == s }
     BEGIN { t = key(text); a = key(above); found = a == "" }
-    { split($1, p, ","); line = $0; sub(/^[^ ]+ /, "", line); k = key(line) }
-    !found && k == a { found = 1; y = p[2] + 0; next }
-    found && k == t { print p[1], p[2]; printed = 1; exit }
+    {
+      split($1, p, ","); x = p[1] + 0; line = $0; sub(/^[^ ]+ /, "", line); k = key(line)
+      r = line
+      if (sub(/^[^ ][^ ]? /, "", r)) r = key(r)
+      else r = k
+    }
+    !found && is(a) { found = 1; ax = x; y = p[2] + 0; next }
+    found && is(t) && (a == "" || (p[2] + 0 > y && x - ax < 300 && ax - x < 300)) { print p[1], p[2]; printed = 1; exit }
     END { exit !printed }'
 }
 
@@ -152,12 +158,16 @@ open_link() {
 }
 
 send() {
-  local app=$1 text=$2
-  check "${profile[$app]} can send in the chat" click_exact "$app" Message 120
-  on "$app" type "$text"
+  local app=$1 text=$2 x y
+  read -r x y < <(wait_exact "$app" Message 120) || true
+  check "${profile[$app]} can send in the chat" [ -n "$y" ]
   if [ "$app" = desktop ]; then
+    on desktop click $((x + 100)) "$y"
+    on desktop type "$text"
     on desktop key Return
   else
+    on "$app" click "$x" "$y"
+    on "$app" type "$text"
     on "$app" click-text "Send Message" 10
   fi
   check "${profile[$app]} sent \"$text\"" wait_exact "$app" Message 30
