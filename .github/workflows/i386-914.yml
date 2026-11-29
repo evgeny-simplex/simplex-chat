@@ -1,0 +1,132 @@
+name: i386-914
+
+on:
+  push:
+    paths:
+      - .github/workflows/i386-914.yml
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: hspec match patterns of the first test step, one per line
+        default: "/SimpleX chat client/direct tests/\n/Mobile API Tests/"
+      whole-suite:
+        description: Then run the whole suite
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: i386-914-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: debian@sha256:51999f6fbeb655df97fdd9eb3c7a785a5596dee56790c7975c4aabc036c0d247
+  GHC_URL: https://downloads.haskell.org/~ghc/9.14.1/ghc-9.14.1-i386-deb10-linux.tar.xz
+  GHC_SHA256: c656e060c11c1a195fe4c2faf54268ce7dac3cd464aebc0eca8b796772950098
+  CABAL_URL: https://downloads.haskell.org/cabal/cabal-install-3.10.2.0/cabal-install-3.10.2.0-i386-linux-deb9.tar.xz
+  CABAL_SHA256: 2b26d2cb67f1ba3561509fbccc30810ccc1c5032238fca00666e3dcd03e941a8
+
+jobs:
+  i386:
+    name: core on i386 Linux, GHC 9.14.1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Restore cabal store
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cabal-i386
+          key: i386-ghc9.14.1-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-${{ github.sha }}
+          restore-keys: |
+            i386-ghc9.14.1-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-
+            i386-ghc9.14.1-
+
+      - name: Start i386 container
+        run: |
+          mkdir -p ~/.cabal-i386 tests/tmp
+          sudo mount -t tmpfs -o size=2G tmpfs tests/tmp
+          docker run -d --platform linux/386 --name i386 \
+            -e CI=true -e LANG=C.UTF-8 -e CABAL_DIR=/root/.cabal -e PATH=/opt/ghc/bin:/usr/local/bin:/usr/bin:/bin \
+            -v ~/.cabal-i386:/root/.cabal -v /home/runner/work/_temp:/home/runner/work/_temp -v "$PWD":/project \
+            -w /project "$IMAGE" sleep infinity
+          docker exec i386 sh -c 'dpkg --print-architecture; getconf LONG_BIT; cat /etc/debian_version'
+
+      - name: Install toolchain
+        shell: docker exec -t i386 bash -eo pipefail {0}
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils git pkg-config file \
+            libgmp-dev libffi-dev libncurses-dev zlib1g-dev libssl-dev libsqlite3-dev sqlite3
+          cd /tmp
+          curl -fsSL -o ghc.tar.xz "${{ env.GHC_URL }}"
+          echo "${{ env.GHC_SHA256 }}  ghc.tar.xz" | sha256sum -c
+          tar -xf ghc.tar.xz
+          cd ghc-9.14.1-i386-unknown-linux
+          ./configure --prefix=/opt/ghc
+          make install
+          cd /tmp
+          curl -fsSL -o cabal.tar.xz "${{ env.CABAL_URL }}"
+          echo "${{ env.CABAL_SHA256 }}  cabal.tar.xz" | sha256sum -c
+          tar -xf cabal.tar.xz -C /usr/local/bin cabal
+          ghc --info | grep -E '"(Target platform|Word size|LLVM target|Have native code generator|RTS ways)"'
+          cabal --version
+          file "$(command -v cabal)"
+
+      - name: Build core and tests
+        id: build
+        shell: docker exec -t i386 bash -eo pipefail {0}
+        run: |
+          printf 'ignore-project: False\n\npackage direct-sqlcipher\n    flags: +openssl\n' > cabal.project.local
+          cabal update
+          cabal build -j --enable-tests --ghc-options=-O0 simplex-chat-test
+          cp "$(cabal list-bin --enable-tests --ghc-options=-O0 simplex-chat-test)" ./simplex-chat-test
+          file ./simplex-chat-test
+
+      - name: Make cabal store readable
+        if: ${{ !cancelled() && steps.restore.outputs.cache-hit != 'true' }}
+        run: sudo chown -R "$(id -u):$(id -g)" ~/.cabal-i386
+
+      - name: Save cabal store
+        if: ${{ !cancelled() && steps.restore.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cabal-i386
+          key: i386-ghc9.14.1-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-${{ github.sha }}
+
+      - name: Run tests
+        id: tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 90
+        env:
+          TESTS: ${{ inputs.tests }}
+        shell: docker exec -e TESTS -t i386 bash -eo pipefail {0}
+        run: |
+          export TESTS="${TESTS:-$(printf '%s\n' '/SimpleX chat client/direct tests/' '/Mobile API Tests/')}"
+          scripts/ci/run-tests.sh timeout 80m ./simplex-chat-test
+
+      - name: Setup Node.js
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.whole-suite != false }}
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Build badge web app for tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.whole-suite != false }}
+        working-directory: apps/simplex-store-service/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run whole suite
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.whole-suite != false }}
+        timeout-minutes: 150
+        env:
+          TESTS: /
+        shell: docker exec -e TESTS -t i386 bash -eo pipefail {0}
+        run: scripts/ci/run-tests.sh timeout 140m ./simplex-chat-test
