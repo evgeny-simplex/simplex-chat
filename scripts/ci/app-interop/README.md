@@ -69,7 +69,7 @@ The artifact `app-interop`, kept 14 days:
 - `desktop/`, `arm64/`, `armv7a/`: each app's numbered screenshots with the text read from them (and, on Android, the accessibility tree), `steps.log`, `app.log` (the desktop app's output, or logcat), the smoke test's `checks.txt`;
 - `checks.txt`: the interop checks with their UTC times; `emulator.log`.
 
-A run takes about 16 minutes: 2 to set up the tools, the builds and the emulator, 12 for the test, 2 for the videos.
+A run takes 16 to 21 minutes: 2 to set up the tools, the builds and the emulator, 12 to 16 for the test, 2 to 3 for the videos.
 
 ## Known limits
 
