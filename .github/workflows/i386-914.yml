@@ -57,23 +57,39 @@ jobs:
             -w /project "$IMAGE" sleep infinity
           docker exec i386 sh -c 'dpkg --print-architecture; getconf LONG_BIT; cat /etc/debian_version'
 
-      - name: Install toolchain
-        shell: docker exec -t i386 bash -eo pipefail {0}
+      - name: Install packages
+        shell: docker exec -t -e DEBIAN_FRONTEND=noninteractive i386 bash -eo pipefail {0}
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils git pkg-config file \
             libgmp-dev libffi-dev libncurses-dev zlib1g-dev libssl-dev libsqlite3-dev sqlite3
+
+      - name: Download GHC and cabal
+        timeout-minutes: 15
+        shell: docker exec -t i386 bash -eo pipefail {0}
+        run: |
           cd /tmp
-          curl -fsSL -o ghc.tar.xz "${{ env.GHC_URL }}"
+          curl -fSL --max-time 600 -o ghc.tar.xz -w 'ghc: %{size_download} bytes in %{time_total} s\n' "${{ env.GHC_URL }}"
           echo "${{ env.GHC_SHA256 }}  ghc.tar.xz" | sha256sum -c
+          curl -fSL --max-time 300 -o cabal.tar.xz -w 'cabal: %{size_download} bytes in %{time_total} s\n' "${{ env.CABAL_URL }}"
+          echo "${{ env.CABAL_SHA256 }}  cabal.tar.xz" | sha256sum -c
+
+      - name: Unpack GHC and cabal
+        timeout-minutes: 15
+        shell: docker exec -t i386 bash -eo pipefail {0}
+        run: |
+          cd /tmp
           tar -xf ghc.tar.xz
-          cd ghc-9.14.1-i386-unknown-linux
+          tar -xf cabal.tar.xz -C /usr/local/bin cabal
+          du -sh ghc-9.14.1-i386-unknown-linux
+
+      - name: Install GHC
+        timeout-minutes: 30
+        shell: docker exec -t i386 bash -eo pipefail {0}
+        run: |
+          cd /tmp/ghc-9.14.1-i386-unknown-linux
           ./configure --prefix=/opt/ghc
           make install
-          cd /tmp
-          curl -fsSL -o cabal.tar.xz "${{ env.CABAL_URL }}"
-          echo "${{ env.CABAL_SHA256 }}  cabal.tar.xz" | sha256sum -c
-          tar -xf cabal.tar.xz -C /usr/local/bin cabal
           ghc --info | grep -E '"(Target platform|Word size|LLVM target|Have native code generator|RTS ways)"'
           cabal --version
           file "$(command -v cabal)"
