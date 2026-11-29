@@ -3,9 +3,9 @@
 # Makes three apps talk to each other through their UIs, driven by the ui helpers of desktop-linux and android: the
 # desktop app on a virtual display, and the Android apps for arm64-v8a and armeabi-v7a in the booted emulator
 # (emulator.sh). Each app is onboarded with its own profile. The desktop app connects to Arm64 by its own 1-time link
-# and to Armv7a by Armv7a's, and each pair exchanges a message; then the desktop app creates a group with both, where
-# each app sends a message and shows the other two's. A link is read from the desktop app's clipboard or from the
-# Android accessibility tree, and opened with a paste or a VIEW intent.
+# and to Armv7a by Armv7a's, and each pair exchanges a message each way; then the desktop app creates a group with
+# both, where each app sends a message and shows the other two's. A link is read from the desktop app's clipboard or
+# from the Android accessibility tree, and opened with a paste or a VIEW intent.
 # Usage: scripts/ci/app-interop/interop-test.sh <desktop app dir> <arm64 apk> <armv7a apk> <output dir>
 # ARM64_PACKAGE and ARMV7A_PACKAGE are the APKs' packages, chat.simplex.app and chat.simplex.app.debug unless set.
 # Each app's screenshots, steps.log and app.log are in <output dir>/<app>, and the checks in <output dir>/checks.txt.
