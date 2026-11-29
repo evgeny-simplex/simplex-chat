@@ -128,6 +128,7 @@ jobs:
           patch -p1 -d /tmp/vendor/memory-0.18.0 < scripts/nix/memory-pr-99.patch
           printf '%s\n' 'ignore-project: False' 'packages: /tmp/vendor/basement-0.0.16 /tmp/vendor/memory-0.18.0' \
             'package basement' '    tests: False' 'package memory' '    tests: False' \
+            'package JuicyPixels-spng' '    ghc-options: -optc-msse2' \
             'package direct-sqlcipher' '    flags: +openssl' > cabal.project.local
           cabal build -j --enable-tests --ghc-options=-O0 simplex-chat-test
           cp "$(cabal list-bin --enable-tests --ghc-options=-O0 simplex-chat-test)" ./simplex-chat-test
