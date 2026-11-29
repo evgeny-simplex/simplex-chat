@@ -13,12 +13,15 @@ on:
         description: Then run the whole suite
         type: boolean
         default: true
+      ghc-options:
+        description: GHC options of simplex-chat, basement and memory; simplexmq keeps those of its cabal file
+        default: -O0
 
 permissions:
   contents: read
 
 concurrency:
-  group: i386-914-${{ github.ref }}
+  group: i386-914-${{ github.ref }}-${{ inputs.ghc-options || '-O0' }}
   cancel-in-progress: true
 
 env:
@@ -30,7 +33,7 @@ env:
 
 jobs:
   i386:
-    name: core on i386 Linux, GHC 9.14.1
+    name: core on i386 Linux, GHC 9.14.1, ${{ inputs.ghc-options || '-O0' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     steps:
@@ -119,7 +122,9 @@ jobs:
 
       - name: Build core and tests
         id: build
-        shell: docker exec -t i386 bash -eo pipefail {0}
+        env:
+          GHC_OPTIONS: ${{ inputs.ghc-options || '-O0' }}
+        shell: docker exec -e GHC_OPTIONS -t i386 bash -eo pipefail {0}
         run: |
           cabal update
           mkdir -p /tmp/vendor
@@ -130,8 +135,8 @@ jobs:
             'package basement' '    tests: False' 'package memory' '    tests: False' \
             'package JuicyPixels-spng' '    ghc-options: -optc-msse2' \
             'package direct-sqlcipher' '    flags: +openssl' > cabal.project.local
-          cabal build -j --enable-tests --ghc-options=-O0 simplex-chat-test
-          cp "$(cabal list-bin --enable-tests --ghc-options=-O0 simplex-chat-test)" ./simplex-chat-test
+          cabal build -j --enable-tests "--ghc-options=$GHC_OPTIONS" simplex-chat-test
+          cp "$(cabal list-bin --enable-tests "--ghc-options=$GHC_OPTIONS" simplex-chat-test)" ./simplex-chat-test
           file ./simplex-chat-test
 
       - name: Make cabal store readable
@@ -157,20 +162,20 @@ jobs:
           scripts/ci/run-tests.sh timeout 80m ./simplex-chat-test
 
       - name: Setup Node.js
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.whole-suite != false }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.event_name == 'push' || inputs.whole-suite) }}
         uses: actions/setup-node@v6
         with:
           node-version: 22
 
       - name: Build badge web app for tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.whole-suite != false }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.event_name == 'push' || inputs.whole-suite) }}
         working-directory: apps/simplex-store-service/web
         run: |
           npm ci
           npm run build
 
       - name: Run whole suite
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.whole-suite != false }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.event_name == 'push' || inputs.whole-suite) }}
         timeout-minutes: 150
         env:
           TESTS: /
