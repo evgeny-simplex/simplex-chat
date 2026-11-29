@@ -121,8 +121,14 @@ jobs:
         id: build
         shell: docker exec -t i386 bash -eo pipefail {0}
         run: |
-          printf 'ignore-project: False\n\npackage direct-sqlcipher\n    flags: +openssl\n' > cabal.project.local
           cabal update
+          mkdir -p /tmp/vendor
+          cabal get --destdir=/tmp/vendor basement-0.0.16 memory-0.18.0
+          patch -p1 -d /tmp/vendor/basement-0.0.16 < scripts/nix/basement-pr-573.patch
+          patch -p1 -d /tmp/vendor/memory-0.18.0 < scripts/nix/memory-pr-99.patch
+          printf '%s\n' 'ignore-project: False' 'packages: /tmp/vendor/basement-0.0.16 /tmp/vendor/memory-0.18.0' \
+            'package basement' '    tests: False' 'package memory' '    tests: False' \
+            'package direct-sqlcipher' '    flags: +openssl' > cabal.project.local
           cabal build -j --enable-tests --ghc-options=-O0 simplex-chat-test
           cp "$(cabal list-bin --enable-tests --ghc-options=-O0 simplex-chat-test)" ./simplex-chat-test
           file ./simplex-chat-test
