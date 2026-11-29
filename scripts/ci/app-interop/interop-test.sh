@@ -71,8 +71,9 @@ position() {
     function is(s) { return k == s || r == s }
     BEGIN { t = key(text); a = key(above); found = a == "" }
     {
-      split($1, p, ","); x = p[1] + 0; line = $0; sub(/^[^ ]+ /, "", line); k = key(line); r = k
-      if (match(line, /^[^ ]+ /) && length(key(substr(line, 1, RLENGTH))) <= 2) r = key(substr(line, RLENGTH + 1))
+      split($1, p, ","); x = p[1] + 0; line = $0; sub(/^[^ ]+ /, "", line); k = key(line)
+      while (match(line, /^[^ ]+ /) && length(key(substr(line, 1, RLENGTH))) <= 2) line = substr(line, RLENGTH + 1)
+      r = key(line)
     }
     !found && is(a) { found = 1; ax = x; y = p[2] + 0; next }
     found && is(t) && (a == "" || (p[2] + 0 > y && x - ax < 300 && ax - x < 300)) { print p[1], p[2]; printed = 1; exit }
