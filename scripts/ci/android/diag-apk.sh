@@ -2,12 +2,14 @@
 
 set -euo pipefail
 
-if [ $# -ne 2 ]; then
-  echo "usage: $0 <apk> <out apk>"
+if [ $# -lt 3 ] || [ $# -gt 4 ] || { [ $# -eq 4 ] && [ "$4" != diag ]; }; then
+  echo "usage: $0 <apk> <arm64-v8a|armeabi-v7a> <out apk> [diag]"
   exit 1
 fi
 apk=$1
-out_apk=$2
+abi=$2
+out_apk=$3
+diag=${4:-}
 here=$(cd "$(dirname "$0")" && pwd)
 src=$here/../../../apps/multiplatform/common/src/commonMain/cpp/android
 work=$(mktemp -d)
@@ -15,26 +17,41 @@ ndk=${ANDROID_NDK_LATEST_HOME:?}
 clang=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
 echo "ndk $ndk, build tools $tools"
+case "$abi" in
+  arm64-v8a) target=aarch64-linux-android26 ;;
+  armeabi-v7a) target=armv7a-linux-androideabi26 ;;
+  *)
+    echo "error: unknown ABI \"$abi\""
+    exit 1
+    ;;
+esac
 
 mkdir -p "$work/libs"
 for lib in libsimplex.so libsupport.so; do
-  unzip -p "$apk" "lib/arm64-v8a/$lib" > "$work/libs/$lib"
+  unzip -p "$apk" "lib/$abi/$lib" > "$work/libs/$lib"
 done
-flags=(--target=aarch64-linux-android26 -O2 -g0 -fPIC)
-"$clang" "${flags[@]}" -Dhs_init_with_rtsopts=diag_hs_init_with_rtsopts -c -o "$work/simplex-api.o" "$src/simplex-api.c"
-"$clang" "${flags[@]}" -c -o "$work/arm64-diag.o" "$here/arm64-diag.c"
+flags=(--target=$target -O2 -g0 -fPIC)
+objects=("$work/simplex-api.o")
+if [ "$diag" = diag ]; then
+  "$clang" "${flags[@]}" -Dhs_init_with_rtsopts=diag_hs_init_with_rtsopts -c -o "$work/simplex-api.o" "$src/simplex-api.c"
+  "$clang" "${flags[@]}" -c -o "$work/arm64-diag.o" "$here/arm64-diag.c"
+  objects+=("$work/arm64-diag.o")
+else
+  "$clang" "${flags[@]}" -c -o "$work/simplex-api.o" "$src/simplex-api.c"
+fi
 "$clang" "${flags[@]}" -shared -L"$work/libs" -Wl,-soname,libapp-lib.so -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
-  -o "$work/libapp-lib.so" "$work/simplex-api.o" "$work/arm64-diag.o" -lsimplex -lsupport -llog
+  -o "$work/libapp-lib.so" "${objects[@]}" -lsimplex -lsupport -llog
 "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "$work/libapp-lib.so" | grep -E 'NEEDED|SONAME'
+"$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strings" "$work/libapp-lib.so" | grep -E '^-(A|H|x)' || true
 
-python3 -I - "$apk" "$work/libapp-lib.so" "$work/unsigned.apk" << 'EOF'
+python3 -I - "$apk" "$work/libapp-lib.so" "$work/unsigned.apk" "lib/$abi/libapp-lib.so" << 'EOF'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[3], "w") as dst:
     for info in src.infolist():
         if info.filename.startswith("META-INF/"):
             continue
         data = src.read(info.filename)
-        if info.filename == "lib/arm64-v8a/libapp-lib.so":
+        if info.filename == sys.argv[4]:
             data = open(sys.argv[2], "rb").read()
         out = zipfile.ZipInfo(info.filename, info.date_time)
         out.compress_type = info.compress_type

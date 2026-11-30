@@ -12,75 +12,17 @@ permissions:
 
 env:
   APK_RUN: "46324146730"
+  PACKAGE: chat.simplex.app.debug
 
 concurrency:
   group: ndk-alias-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  alias:
-    name: execute permission under NDK translation after PROT_NONE mappings, API ${{ matrix.api }}
+  armv7a:
+    name: the armv7a app with the branch's RTS options, API 30
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        api: [36]
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-
-      - name: Install tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libpulse0 libegl1
-          dpkg-query -W libpulse0 libegl1
-
-      - name: Build the test
-        run: |
-          clang=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang
-          mkdir -p "$RUNNER_TEMP/alias"
-          for arch in aarch64 x86_64; do
-            "$clang" --target=$arch-linux-android26 -O1 -fPIE -pie -o "$RUNNER_TEMP/alias/ndk-alias-$arch" scripts/ci/android/ndk-alias.c
-          done
-          file "$RUNNER_TEMP"/alias/ndk-alias-*
-
-      - name: Install emulator and system image
-        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" ${{ matrix.api }}
-
-      - name: Boot emulator
-        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/alias"
-
-      - name: Run the test
-        run: |
-          adb shell getprop | grep -E 'ro.build.fingerprint|ndk_translation|native.bridge' || true
-          adb shell ls -la /system/lib64/libndk_translation.so || true
-          adb push "$RUNNER_TEMP"/alias/ndk-alias-aarch64 "$RUNNER_TEMP"/alias/ndk-alias-x86_64 /data/local/tmp/
-          adb shell chmod 755 /data/local/tmp/ndk-alias-aarch64 /data/local/tmp/ndk-alias-x86_64
-          for arch in x86_64 aarch64; do
-            adb logcat -c
-            adb shell /data/local/tmp/ndk-alias-$arch 2>&1 | tee "$RUNNER_TEMP/alias/$arch.txt" || true
-            adb logcat -d -v threadtime > "$RUNNER_TEMP/alias/$arch.logcat" 2>&1 || true
-            grep -E 'ndk_translation|Fatal signal|F DEBUG' "$RUNNER_TEMP/alias/$arch.logcat" | head -n 40 || true
-          done
-
-      - name: Upload results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ndk-alias-api-${{ matrix.api }}
-          path: ${{ runner.temp }}/alias
-          retention-days: 7
-          if-no-files-found: warn
-
-  app:
-    name: the app with its heap reservation placed against its code, API ${{ matrix.api }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        api: [36]
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -94,32 +36,44 @@ jobs:
       - name: Download the app
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$APK_RUN" -R "$GITHUB_REPOSITORY" -n android-app -D "$RUNNER_TEMP/apk/$APK_RUN"
+        run: gh run download "$APK_RUN" -R "$GITHUB_REPOSITORY" -n android-app-armeabi-v7a -D "$RUNNER_TEMP/apk"
 
       # with the runner's NDK and build tools, before install-sdk.sh puts its own SDK in ANDROID_HOME
-      - name: Build the diagnostic app
-        run: scripts/ci/android/diag-apk.sh "$RUNNER_TEMP"/apk/"$APK_RUN"/*.apk "$RUNNER_TEMP/apk/$APK_RUN-diag/app.apk"
+      - name: Rebuild libapp-lib.so
+        run: scripts/ci/android/diag-apk.sh "$RUNNER_TEMP"/apk/*.apk armeabi-v7a "$RUNNER_TEMP/armv7a/app.apk"
 
       - name: Install emulator and system image
-        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" ${{ matrix.api }}
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" 30
 
       - name: Boot emulator
-        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/app"
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/armv7a"
 
       - name: Start the app
         run: |
-          diag=$RUNNER_TEMP/apk/$APK_RUN-diag/app.apk
-          scripts/ci/android/startup.sh "$RUNNER_TEMP/app" 3 "$diag@cover,nohandler" "$diag@default"
-          for d in "$RUNNER_TEMP"/app/*/; do
-            echo "== $d"
-            grep -E 'SIMPLEX-DIAG' "$d/app.log" | cut -c 1-260 | head -n 20 || true
+          out=$RUNNER_TEMP/armv7a
+          adb install -r -t -g "$out/app.apk"
+          adb logcat -c
+          setsid adb logcat -v threadtime < /dev/null > "$out/app.log" 2>&1 &
+          activity=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$PACKAGE" | tail -n 1)
+          adb shell am start -W -n "$activity"
+          screen=no
+          for _ in $(seq 60); do
+            sleep 3
+            adb shell rm -f /sdcard/ui.xml
+            if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml | grep -q 'text="Get started"'; then
+              screen=yes
+              break
+            fi
           done
+          sleep 10
+          echo "first screen: $screen, process: $(adb shell pidof "$PACKAGE" || echo none)"
+          grep -E "SIMPLEX *:|RTS option|unknown RTS|outside allowed range|internal error|Fatal signal|$PACKAGE" "$out/app.log" | grep -v -E 'AccessibilityNodeInfoDumper' | cut -c 1-240 | head -n 60
 
       - name: Upload results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: ndk-alias-app-api-${{ matrix.api }}
-          path: ${{ runner.temp }}/app
+          name: ndk-alias-armv7a
+          path: ${{ runner.temp }}/armv7a
           retention-days: 7
           if-no-files-found: warn
