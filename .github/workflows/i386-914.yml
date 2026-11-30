@@ -137,6 +137,15 @@ jobs:
           cabal --version
           file "$(command -v cabal)"
 
+      - name: Probe struct stat of armv7a Android
+        continue-on-error: true
+        run: scripts/ci/i386-stat.sh ndk
+
+      - name: Probe struct stat of GHC headers
+        continue-on-error: true
+        shell: docker exec i386 bash -eo pipefail {0}
+        run: scripts/ci/i386-stat.sh headers
+
       - name: Build core and tests
         id: build
         env:
@@ -163,6 +172,14 @@ jobs:
           cabal build -j --enable-tests "--ghc-options=$GHC_OPTIONS" simplex-chat-test
           cp "$(cabal list-bin --enable-tests "--ghc-options=$GHC_OPTIONS" simplex-chat-test)" ./simplex-chat-test
           file ./simplex-chat-test
+
+      - name: Probe struct stat of the built plan
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GHC_OPTIONS: ${{ inputs.ghc-options }}
+        shell: docker exec -e GHC_OPTIONS -e GHC_VERSION i386 bash -eo pipefail {0}
+        run: scripts/ci/i386-stat.sh plan
 
       - name: Make cabal store readable
         if: ${{ !cancelled() && steps.restore.outputs.cache-hit != 'true' }}
