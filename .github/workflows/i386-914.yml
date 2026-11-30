@@ -22,6 +22,10 @@ on:
       cabal-local:
         description: Lines appended to cabal.project.local
         default: ""
+      package-set-914:
+        description: Use the index-state and allow-newer of GHC 9.14 with any GHC
+        type: boolean
+        default: false
       ghc-version:
         description: GHC version
         type: choice
@@ -138,14 +142,13 @@ jobs:
         env:
           GHC_OPTIONS: ${{ inputs.ghc-options }}
           CABAL_LOCAL: ${{ inputs.cabal-local }}
-        shell: docker exec -e GHC_OPTIONS -e GHC_VERSION -e CABAL_LOCAL -t i386 bash -eo pipefail {0}
+          PACKAGE_SET_914: ${{ inputs.package-set-914 || inputs.ghc-version == '9.10.3' || inputs.ghc-version == '9.12.4' }}
+        shell: docker exec -e GHC_OPTIONS -e GHC_VERSION -e CABAL_LOCAL -e PACKAGE_SET_914 -t i386 bash -eo pipefail {0}
         run: |
-          case "$GHC_VERSION" in
-            9.10.3|9.12.4)
-              sed -i "s/^if impl(ghc >= 9.14)\$/if impl(ghc >= ${GHC_VERSION%.*})/" cabal.project
-              grep -x "if impl(ghc >= ${GHC_VERSION%.*})" cabal.project
-              ;;
-          esac
+          if [ "$PACKAGE_SET_914" = true ]; then
+            sed -i "s/^if impl(ghc >= 9.14)\$/if impl(ghc >= ${GHC_VERSION%.*})/" cabal.project
+            grep -x "if impl(ghc >= ${GHC_VERSION%.*})" cabal.project
+          fi
           cabal update
           mkdir -p /tmp/vendor
           cabal get --destdir=/tmp/vendor basement-0.0.16 memory-0.18.0
