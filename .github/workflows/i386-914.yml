@@ -26,6 +26,14 @@ on:
         description: Use the index-state and allow-newer of GHC 9.14 with any GHC
         type: boolean
         default: false
+      directory:
+        description: "directory package: as the plan resolves it, or haskell/directory master with the test of directory-largefile.patch, or with the whole patch"
+        type: choice
+        options:
+          - hackage
+          - master-test
+          - master-fix
+        default: hackage
       ghc-version:
         description: GHC version
         type: choice
@@ -115,7 +123,8 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils git pkg-config file \
-            libgmp-dev libffi-dev libncurses-dev libtinfo5 libncurses5 zlib1g-dev libssl-dev libsqlite3-dev sqlite3 gdb libc6-dbg
+            libgmp-dev libffi-dev libncurses-dev libtinfo5 libncurses5 zlib1g-dev libssl-dev libsqlite3-dev sqlite3 gdb libc6-dbg \
+            autoconf automake musl-tools
 
       - name: Unpack GHC and cabal
         timeout-minutes: 15
@@ -141,10 +150,46 @@ jobs:
         continue-on-error: true
         run: scripts/ci/i386-stat.sh ndk
 
+      - name: Probe struct stat of x86_64, aarch64 and armhf glibc
+        continue-on-error: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf
+          scripts/ci/i386-stat.sh glibc
+
+      - name: Probe struct stat of i386 musl
+        continue-on-error: true
+        shell: docker exec i386 bash -eo pipefail {0}
+        run: scripts/ci/i386-stat.sh musl
+
       - name: Probe struct stat of GHC headers
         continue-on-error: true
         shell: docker exec i386 bash -eo pipefail {0}
         run: scripts/ci/i386-stat.sh headers
+
+      - name: Probe struct stat of the boot directory package
+        continue-on-error: true
+        shell: docker exec i386 bash -eo pipefail {0}
+        run: scripts/ci/i386-stat.sh boot
+
+      - name: Prepare directory from source
+        if: inputs.directory != 'hackage'
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        shell: docker exec -e DIRECTORY i386 bash -eo pipefail {0}
+        run: |
+          mkdir -p /tmp/vendor
+          git clone https://github.com/haskell/directory.git /tmp/vendor/directory
+          cd /tmp/vendor/directory
+          git checkout 55c235688d24d6f24c88a3ed5e940638dba0c500
+          if [ "$DIRECTORY" = master-test ]; then
+            git apply --exclude=configure.ac /project/scripts/ci/directory-largefile.patch
+          else
+            git apply /project/scripts/ci/directory-largefile.patch
+          fi
+          git diff --stat
+          autoreconf -i
+          grep -nE '_FILE_OFFSET_BITS|_LARGE_FILES' HsDirectoryConfig.h.in || echo "no large file definitions"
 
       - name: Build core and tests
         id: build
@@ -152,7 +197,8 @@ jobs:
           GHC_OPTIONS: ${{ inputs.ghc-options }}
           CABAL_LOCAL: ${{ inputs.cabal-local }}
           PACKAGE_SET_914: ${{ inputs.package-set-914 || inputs.ghc-version == '9.10.3' || inputs.ghc-version == '9.12.4' }}
-        shell: docker exec -e GHC_OPTIONS -e GHC_VERSION -e CABAL_LOCAL -e PACKAGE_SET_914 -t i386 bash -eo pipefail {0}
+          DIRECTORY: ${{ inputs.directory }}
+        shell: docker exec -e GHC_OPTIONS -e GHC_VERSION -e CABAL_LOCAL -e PACKAGE_SET_914 -e DIRECTORY -t i386 bash -eo pipefail {0}
         run: |
           if [ "$PACKAGE_SET_914" = true ]; then
             sed -i "s/^if impl(ghc >= 9.14)\$/if impl(ghc >= ${GHC_VERSION%.*})/" cabal.project
@@ -163,7 +209,11 @@ jobs:
           cabal get --destdir=/tmp/vendor basement-0.0.16 memory-0.18.0
           patch -p1 -d /tmp/vendor/basement-0.0.16 < scripts/nix/basement-pr-573.patch
           patch -p1 -d /tmp/vendor/memory-0.18.0 < scripts/nix/memory-pr-99.patch
-          printf '%s\n' 'ignore-project: False' 'packages: /tmp/vendor/basement-0.0.16 /tmp/vendor/memory-0.18.0' \
+          vendor="/tmp/vendor/basement-0.0.16 /tmp/vendor/memory-0.18.0"
+          if [ "$DIRECTORY" != hackage ]; then
+            vendor="$vendor /tmp/vendor/directory"
+          fi
+          printf '%s\n' 'ignore-project: False' "packages: $vendor" \
             'package basement' '    tests: False' 'package memory' '    tests: False' \
             'package JuicyPixels-spng' '    ghc-options: -optc-msse2' \
             'package direct-sqlcipher' '    flags: +openssl' > cabal.project.local
@@ -180,6 +230,16 @@ jobs:
           GHC_OPTIONS: ${{ inputs.ghc-options }}
         shell: docker exec -e GHC_OPTIONS -e GHC_VERSION i386 bash -eo pipefail {0}
         run: scripts/ci/i386-stat.sh plan
+
+      - name: Run directory tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.directory != 'hackage' }}
+        continue-on-error: true
+        env:
+          GHC_OPTIONS: ${{ inputs.ghc-options }}
+        shell: docker exec -e GHC_OPTIONS i386 bash -eo pipefail {0}
+        run: |
+          grep -nE '_FILE_OFFSET_BITS|_LARGE_FILES' /tmp/vendor/directory/HsDirectoryConfig.h || echo "no large file definitions"
+          cabal test --enable-tests "--ghc-options=$GHC_OPTIONS" --test-show-details=streaming directory:test:test
 
       - name: Make cabal store readable
         if: ${{ !cancelled() && steps.restore.outputs.cache-hit != 'true' }}
