@@ -24,6 +24,7 @@ on:
         type: choice
         options:
           - 9.14.1
+          - 9.12.4
           - 9.6.3
         default: 9.14.1
 
@@ -33,8 +34,8 @@ permissions:
 env:
   IMAGE: debian@sha256:51999f6fbeb655df97fdd9eb3c7a785a5596dee56790c7975c4aabc036c0d247
   GHC_VERSION: ${{ inputs.ghc-version }}
-  GHC_URL: ${{ inputs.ghc-version == '9.6.3' && 'https://downloads.haskell.org/~ghc/9.6.3/ghc-9.6.3-i386-deb9-linux.tar.xz' || 'https://downloads.haskell.org/~ghc/9.14.1/ghc-9.14.1-i386-deb10-linux.tar.xz' }}
-  GHC_SHA256: ${{ inputs.ghc-version == '9.6.3' && '58be26f8b8f6b5bd8baf5c32abb03e2c4621646b2142fab10e5c7de5af5c50f8' || 'c656e060c11c1a195fe4c2faf54268ce7dac3cd464aebc0eca8b796772950098' }}
+  GHC_URL: ${{ inputs.ghc-version == '9.6.3' && 'https://downloads.haskell.org/~ghc/9.6.3/ghc-9.6.3-i386-deb9-linux.tar.xz' || inputs.ghc-version == '9.12.4' && 'https://downloads.haskell.org/~ghc/9.12.4/ghc-9.12.4-i386-deb12-linux.tar.xz' || 'https://downloads.haskell.org/~ghc/9.14.1/ghc-9.14.1-i386-deb10-linux.tar.xz' }}
+  GHC_SHA256: ${{ inputs.ghc-version == '9.6.3' && '58be26f8b8f6b5bd8baf5c32abb03e2c4621646b2142fab10e5c7de5af5c50f8' || inputs.ghc-version == '9.12.4' && '94f2fe8718dc58de1e215041c1a04c655f1e9ff184171dd1066df675bd166bcb' || 'c656e060c11c1a195fe4c2faf54268ce7dac3cd464aebc0eca8b796772950098' }}
   CABAL_URL: https://downloads.haskell.org/cabal/cabal-install-3.10.2.0/cabal-install-3.10.2.0-i386-linux-deb9.tar.xz
   CABAL_SHA256: 2b26d2cb67f1ba3561509fbccc30810ccc1c5032238fca00666e3dcd03e941a8
 
@@ -132,8 +133,12 @@ jobs:
         id: build
         env:
           GHC_OPTIONS: ${{ inputs.ghc-options }}
-        shell: docker exec -e GHC_OPTIONS -t i386 bash -eo pipefail {0}
+        shell: docker exec -e GHC_OPTIONS -e GHC_VERSION -t i386 bash -eo pipefail {0}
         run: |
+          if [ "$GHC_VERSION" = 9.12.4 ]; then
+            sed -i 's/^if impl(ghc >= 9.14)$/if impl(ghc >= 9.12)/' cabal.project
+            grep -x 'if impl(ghc >= 9.12)' cabal.project
+          fi
           cabal update
           mkdir -p /tmp/vendor
           cabal get --destdir=/tmp/vendor basement-0.0.16 memory-0.18.0
