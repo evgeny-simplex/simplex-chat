@@ -8,24 +8,25 @@ on:
 
 permissions:
   contents: read
-  actions: read
-
-env:
-  APK_RUN: "46324146730"
-  PACKAGE: chat.simplex.app.debug
 
 concurrency:
   group: ndk-alias-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  armv7a:
-    name: the armv7a app with the branch's RTS options, API 30
+  alias:
+    name: execute permission under NDK translation after PROT_NONE mappings, API 34, with the host CPU
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+
+      - name: Show the host CPU
+        run: |
+          grep -m 1 'model name' /proc/cpuinfo
+          grep -c '^processor' /proc/cpuinfo
+          lscpu
 
       - name: Install tools
         run: |
@@ -33,47 +34,43 @@ jobs:
           sudo apt-get install -y libpulse0 libegl1
           dpkg-query -W libpulse0 libegl1
 
-      - name: Download the app
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run download "$APK_RUN" -R "$GITHUB_REPOSITORY" -n android-app-armeabi-v7a -D "$RUNNER_TEMP/apk"
-
-      # with the runner's NDK and build tools, before install-sdk.sh puts its own SDK in ANDROID_HOME
-      - name: Rebuild libapp-lib.so
-        run: scripts/ci/android/diag-apk.sh "$RUNNER_TEMP"/apk/*.apk armeabi-v7a "$RUNNER_TEMP/armv7a/app.apk"
+      - name: Build the test
+        run: |
+          echo "ndk $ANDROID_NDK_LATEST_HOME"
+          clang=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang
+          "$clang" --version | head -n 1
+          mkdir -p "$RUNNER_TEMP/alias"
+          for arch in aarch64 x86_64; do
+            "$clang" --target=$arch-linux-android26 -O1 -fPIE -pie -o "$RUNNER_TEMP/alias/ndk-alias-$arch" scripts/ci/android/ndk-alias.c
+          done
 
       - name: Install emulator and system image
-        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" 30
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" 34
+
+      - name: Show the SDK and the AVD
+        run: |
+          ls "$RUNNER_TEMP/android-sdk"
+          cat "$RUNNER_TEMP/android-sdk/emulator/source.properties" "$RUNNER_TEMP/android-sdk/platform-tools/source.properties"
+          cat "$RUNNER_TEMP/android-sdk/avd/ci.avd/config.ini"
 
       - name: Boot emulator
-        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/armv7a"
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/alias"
 
-      - name: Start the app
+      - name: Run the test
         run: |
-          out=$RUNNER_TEMP/armv7a
-          adb install -r -t -g "$out/app.apk"
-          adb logcat -c
-          setsid adb logcat -v threadtime < /dev/null > "$out/app.log" 2>&1 &
-          activity=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$PACKAGE" | tail -n 1)
-          adb shell am start -W -n "$activity"
-          screen=no
-          for _ in $(seq 60); do
-            sleep 3
-            adb shell rm -f /sdcard/ui.xml
-            if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml | grep -q 'text="Get started"'; then
-              screen=yes
-              break
-            fi
+          adb shell grep -m 1 'model name' /proc/cpuinfo || true
+          adb push "$RUNNER_TEMP"/alias/ndk-alias-aarch64 "$RUNNER_TEMP"/alias/ndk-alias-x86_64 /data/local/tmp/
+          adb shell chmod 755 /data/local/tmp/ndk-alias-aarch64 /data/local/tmp/ndk-alias-x86_64
+          for arch in x86_64 aarch64; do
+            adb shell /data/local/tmp/ndk-alias-$arch 2>&1 | tee "$RUNNER_TEMP/alias/$arch.txt" || true
           done
-          sleep 10
-          echo "first screen: $screen, process: $(adb shell pidof "$PACKAGE" || echo none)"
-          grep -E "SIMPLEX *:|RTS option|unknown RTS|outside allowed range|internal error|Fatal signal|$PACKAGE" "$out/app.log" | grep -v -E 'AccessibilityNodeInfoDumper' | cut -c 1-240 | head -n 60
+          echo "aarch64 faults: $(grep -c 'fault code' "$RUNNER_TEMP/alias/aarch64.txt" || true), x86_64 faults: $(grep -c 'fault code' "$RUNNER_TEMP/alias/x86_64.txt" || true)"
 
       - name: Upload results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: ndk-alias-armv7a
-          path: ${{ runner.temp }}/armv7a
+          name: ndk-alias-cpu
+          path: ${{ runner.temp }}/alias
           retention-days: 7
           if-no-files-found: warn
