@@ -14,7 +14,7 @@ scripts/ci/run-tests.sh "$@" ./simplex-chat-test ${RTS_OPTIONS:-} 2>&1 | tee "te
 for core in cores/core.*; do
   if [ -f "$core" ] && [ "${core%.txt}" = "$core" ] && [ ! -f "$core.txt" ]; then
     chmod a+r "$core"
-    gdb -batch -ex 'info registers' -ex 'thread apply all bt 20' -ex 'info symbol $pc' -ex 'x/8i $pc' ./simplex-chat-test "$core" 2>&1 | tee "$core.txt" || true
+    gdb -batch -ex 'info registers' -ex 'bt 30' -ex 'source scripts/ci/i386-core.py' -ex 'info symbol $pc' -ex 'x/8i $pc' -ex 'thread apply all bt 20' -ex 'info proc mappings' ./simplex-chat-test "$core" 2>&1 | tee "$core.txt" || true
   fi
 done
 exit "$status"

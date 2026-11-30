@@ -98,7 +98,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils git pkg-config file \
-            libgmp-dev libffi-dev libncurses-dev zlib1g-dev libssl-dev libsqlite3-dev sqlite3 gdb
+            libgmp-dev libffi-dev libncurses-dev zlib1g-dev libssl-dev libsqlite3-dev sqlite3 gdb libc6-dbg
 
       - name: Unpack GHC and cabal
         timeout-minutes: 15
