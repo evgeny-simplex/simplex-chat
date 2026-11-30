@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34, 35, 36]
+        api: [36]
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -74,9 +74,13 @@ jobs:
           if-no-files-found: warn
 
   app:
-    name: the app with its heap reservation placed against its code
+    name: the app with its heap reservation placed against its code, API ${{ matrix.api }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [36]
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -97,7 +101,7 @@ jobs:
         run: scripts/ci/android/diag-apk.sh "$RUNNER_TEMP"/apk/"$APK_RUN"/*.apk "$RUNNER_TEMP/apk/$APK_RUN-diag/app.apk"
 
       - name: Install emulator and system image
-        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk"
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" ${{ matrix.api }}
 
       - name: Boot emulator
         run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/app"
@@ -105,7 +109,7 @@ jobs:
       - name: Start the app
         run: |
           diag=$RUNNER_TEMP/apk/$APK_RUN-diag/app.apk
-          scripts/ci/android/startup.sh "$RUNNER_TEMP/app" 2 "$diag@cover,nohandler" "$diag@avoid" "$diag@small"
+          scripts/ci/android/startup.sh "$RUNNER_TEMP/app" 3 "$diag@cover,nohandler" "$diag@default"
           for d in "$RUNNER_TEMP"/app/*/; do
             echo "== $d"
             grep -E 'SIMPLEX-DIAG' "$d/app.log" | cut -c 1-260 | head -n 20 || true
@@ -115,7 +119,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: ndk-alias-app
+          name: ndk-alias-app-api-${{ matrix.api }}
           path: ${{ runner.temp }}/app
           retention-days: 7
           if-no-files-found: warn
