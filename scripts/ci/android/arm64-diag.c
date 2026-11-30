@@ -121,6 +121,11 @@ void diag_hs_init_with_rtsopts(int *argc, char **argv[]) {
 }
 
 __attribute__((constructor)) static void diag_install(void) {
+  char value[PROP_VALUE_MAX];
+  if (__system_property_get("debug.simplex.handler", value) > 0 && strcmp(value, "0") == 0) {
+    DIAG("signal handlers left out (pid %d)", getpid());
+    return;
+  }
   struct sigaction sa;
   memset(&sa, 0, sizeof sa);
   sa.sa_sigaction = diag_signal;

@@ -49,8 +49,11 @@ for round in $(seq "$starts"); do
     apk=${item%@*}
     mode=default
     [ "$item" = "$apk" ] || mode=${item#*@}
-    name=$(basename "$(dirname "$apk")")-$mode-$round
-    adb shell setprop debug.simplex.heap "$mode"
+    handler=1
+    [ "${mode#*,}" != nohandler ] || handler=0
+    name=$(basename "$(dirname "$apk")")-${mode/,/-}-$round
+    adb shell setprop debug.simplex.heap "${mode%%,*}"
+    adb shell setprop debug.simplex.handler "$handler"
     start_once "$apk" "$name"
     if [ "$first" = yes ]; then
       become_root

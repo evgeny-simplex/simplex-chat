@@ -19,9 +19,13 @@ concurrency:
 
 jobs:
   alias:
-    name: execute permission under NDK translation after PROT_NONE mappings
+    name: execute permission under NDK translation after PROT_NONE mappings, API ${{ matrix.api }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34, 35, 36]
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -41,6 +45,48 @@ jobs:
           done
           file "$RUNNER_TEMP"/alias/ndk-alias-*
 
+      - name: Install emulator and system image
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" ${{ matrix.api }}
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/alias"
+
+      - name: Run the test
+        run: |
+          adb shell getprop | grep -E 'ro.build.fingerprint|ndk_translation|native.bridge' || true
+          adb shell ls -la /system/lib64/libndk_translation.so || true
+          adb push "$RUNNER_TEMP"/alias/ndk-alias-aarch64 "$RUNNER_TEMP"/alias/ndk-alias-x86_64 /data/local/tmp/
+          adb shell chmod 755 /data/local/tmp/ndk-alias-aarch64 /data/local/tmp/ndk-alias-x86_64
+          for arch in x86_64 aarch64; do
+            adb logcat -c
+            adb shell /data/local/tmp/ndk-alias-$arch 2>&1 | tee "$RUNNER_TEMP/alias/$arch.txt" || true
+            adb logcat -d -v threadtime > "$RUNNER_TEMP/alias/$arch.logcat" 2>&1 || true
+            grep -E 'ndk_translation|Fatal signal|F DEBUG' "$RUNNER_TEMP/alias/$arch.logcat" | head -n 40 || true
+          done
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ndk-alias-api-${{ matrix.api }}
+          path: ${{ runner.temp }}/alias
+          retention-days: 7
+          if-no-files-found: warn
+
+  app:
+    name: the app with its heap reservation placed against its code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
+          dpkg-query -W libpulse0 libegl1
+
       - name: Download the app
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,34 +100,22 @@ jobs:
         run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk"
 
       - name: Boot emulator
-        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/alias"
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/app"
 
-      - name: Run the test
-        run: |
-          adb push "$RUNNER_TEMP"/alias/ndk-alias-aarch64 "$RUNNER_TEMP"/alias/ndk-alias-x86_64 /data/local/tmp/
-          adb shell chmod 755 /data/local/tmp/ndk-alias-aarch64 /data/local/tmp/ndk-alias-x86_64
-          for arch in x86_64 aarch64; do
-            adb logcat -c
-            adb shell /data/local/tmp/ndk-alias-$arch 2>&1 | tee "$RUNNER_TEMP/alias/$arch.txt" || true
-            adb logcat -d -v threadtime > "$RUNNER_TEMP/alias/$arch.logcat" 2>&1 || true
-            grep -E 'ndk_translation|Fatal signal|F DEBUG' "$RUNNER_TEMP/alias/$arch.logcat" | head -n 40 || true
-          done
-
-      - name: Start the app with its heap placed against its code
-        if: ${{ !cancelled() }}
+      - name: Start the app
         run: |
           diag=$RUNNER_TEMP/apk/$APK_RUN-diag/app.apk
-          scripts/ci/android/startup.sh "$RUNNER_TEMP/alias/app" 2 "$diag@cover" "$diag@avoid" "$diag@small" "$diag@default"
-          for d in "$RUNNER_TEMP"/alias/app/*/; do
+          scripts/ci/android/startup.sh "$RUNNER_TEMP/app" 2 "$diag@cover,nohandler" "$diag@avoid" "$diag@small"
+          for d in "$RUNNER_TEMP"/app/*/; do
             echo "== $d"
-            grep -E 'SIMPLEX-DIAG' "$d/app.log" | cut -c 1-260 | head -n 120 || true
+            grep -E 'SIMPLEX-DIAG' "$d/app.log" | cut -c 1-260 | head -n 20 || true
           done
 
       - name: Upload results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: ndk-alias
-          path: ${{ runner.temp }}/alias
+          name: ndk-alias-app
+          path: ${{ runner.temp }}/app
           retention-days: 7
           if-no-files-found: warn
