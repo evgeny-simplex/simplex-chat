@@ -1,0 +1,64 @@
+name: ndk-alias
+
+on:
+  push:
+    branches:
+      - ep/arm64-914-startup
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ndk-alias-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  alias:
+    name: execute permission under NDK translation after PROT_NONE mappings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
+          dpkg-query -W libpulse0 libegl1
+
+      - name: Build the test
+        run: |
+          clang=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang
+          mkdir -p "$RUNNER_TEMP/alias"
+          for arch in aarch64 x86_64; do
+            "$clang" --target=$arch-linux-android26 -O1 -fPIE -pie -o "$RUNNER_TEMP/alias/ndk-alias-$arch" scripts/ci/android/ndk-alias.c
+          done
+          file "$RUNNER_TEMP"/alias/ndk-alias-*
+
+      - name: Install emulator and system image
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk"
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/alias"
+
+      - name: Run the test
+        run: |
+          adb push "$RUNNER_TEMP"/alias/ndk-alias-aarch64 "$RUNNER_TEMP"/alias/ndk-alias-x86_64 /data/local/tmp/
+          adb shell chmod 755 /data/local/tmp/ndk-alias-aarch64 /data/local/tmp/ndk-alias-x86_64
+          for arch in x86_64 aarch64; do
+            adb logcat -c
+            adb shell /data/local/tmp/ndk-alias-$arch 2>&1 | tee "$RUNNER_TEMP/alias/$arch.txt" || true
+            adb logcat -d -v threadtime > "$RUNNER_TEMP/alias/$arch.logcat" 2>&1 || true
+            grep -E 'ndk_translation|Fatal signal|F DEBUG' "$RUNNER_TEMP/alias/$arch.logcat" | head -n 40 || true
+          done
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ndk-alias
+          path: ${{ runner.temp }}/alias
+          retention-days: 7
+          if-no-files-found: warn

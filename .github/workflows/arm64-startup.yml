@@ -1,9 +1,6 @@
 name: arm64-startup
 
 on:
-  push:
-    branches:
-      - ep/arm64-914-startup
   workflow_dispatch:
 
 permissions:
