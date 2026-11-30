@@ -27,12 +27,12 @@ on:
         type: boolean
         default: false
       directory:
-        description: "directory package: as the plan resolves it, or haskell/directory master with the test of directory-largefile.patch, or with the whole patch"
+        description: "directory package: as the plan and cabal.project resolve it, or haskell/directory v1.3.10.1 without the package directory section of cabal.project, with the test of directory-largefile.patch or with its test and fix"
         type: choice
         options:
           - hackage
-          - master-test
-          - master-fix
+          - v1.3.10.1-test
+          - v1.3.10.1-fix
         default: hackage
       ghc-version:
         description: GHC version
@@ -154,7 +154,7 @@ jobs:
         continue-on-error: true
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf libc6-dev-arm64-cross libc6-dev-armhf-cross
           scripts/ci/i386-stat.sh glibc
 
       - name: Probe struct stat of i386 musl
@@ -181,11 +181,11 @@ jobs:
           mkdir -p /tmp/vendor
           git clone https://github.com/haskell/directory.git /tmp/vendor/directory
           cd /tmp/vendor/directory
-          git checkout 55c235688d24d6f24c88a3ed5e940638dba0c500
-          if [ "$DIRECTORY" = master-test ]; then
-            git apply --exclude=configure.ac /project/scripts/ci/directory-largefile.patch
+          git checkout 8c712e834f277544fc03e96dfbbb769126dc0a7c
+          if [ "$DIRECTORY" = v1.3.10.1-test ]; then
+            git apply --exclude=changelog.md --exclude=configure.ac /project/scripts/ci/directory-largefile.patch
           else
-            git apply /project/scripts/ci/directory-largefile.patch
+            git apply --exclude=changelog.md /project/scripts/ci/directory-largefile.patch
           fi
           git diff --stat
           autoreconf -i
@@ -211,8 +211,10 @@ jobs:
           patch -p1 -d /tmp/vendor/memory-0.18.0 < scripts/nix/memory-pr-99.patch
           vendor="/tmp/vendor/basement-0.0.16 /tmp/vendor/memory-0.18.0"
           if [ "$DIRECTORY" != hackage ]; then
+            sed -i '/^package directory$/,/^$/d' cabal.project
             vendor="$vendor /tmp/vendor/directory"
           fi
+          grep -n -A1 '^package directory$' cabal.project || echo "no package directory section"
           printf '%s\n' 'ignore-project: False' "packages: $vendor" \
             'package basement' '    tests: False' 'package memory' '    tests: False' \
             'package JuicyPixels-spng' '    ghc-options: -optc-msse2' \
