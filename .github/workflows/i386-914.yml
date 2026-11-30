@@ -124,7 +124,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils git pkg-config file \
             libgmp-dev libffi-dev libncurses-dev libtinfo5 libncurses5 zlib1g-dev libssl-dev libsqlite3-dev sqlite3 gdb libc6-dbg \
-            autoconf automake musl-tools
+            autoconf automake
 
       - name: Unpack GHC and cabal
         timeout-minutes: 15
@@ -155,12 +155,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf libc6-dev-arm64-cross libc6-dev-armhf-cross
-          scripts/ci/i386-stat.sh glibc
+          scripts/ci/i386-stat.sh glibc aarch64-linux-gnu- arm-linux-gnueabihf-
 
-      - name: Probe struct stat of i386 musl
+      - name: Probe struct stat of Debian 12 armhf glibc and i386 musl
         continue-on-error: true
-        shell: docker exec i386 bash -eo pipefail {0}
-        run: scripts/ci/i386-stat.sh musl
+        shell: docker exec -e DEBIAN_FRONTEND=noninteractive i386 bash -eo pipefail {0}
+        run: |
+          apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf libc6-dev-armhf-cross musl-tools
+          scripts/ci/i386-stat.sh glibc arm-linux-gnueabihf-
+          scripts/ci/i386-stat.sh musl
 
       - name: Probe struct stat of GHC headers
         continue-on-error: true

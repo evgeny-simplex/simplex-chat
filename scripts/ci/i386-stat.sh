@@ -21,7 +21,8 @@ case ${1:-} in
     sizes "$bin/clang" "$bin/llvm-nm" --target=armv7a-linux-androideabi26
     ;;
   glibc)
-    for prefix in "" aarch64-linux-gnu- arm-linux-gnueabihf-; do
+    shift
+    for prefix in "" "$@"; do
       sizes "${prefix}gcc" "${prefix}nm"
     done
     ;;
@@ -60,7 +61,7 @@ case ${1:-} in
     done
     ;;
   *)
-    echo "usage: $0 ndk|glibc|musl|headers|boot|plan" >&2
+    echo "usage: $0 ndk|glibc [cross prefix...]|musl|headers|boot|plan" >&2
     exit 1
     ;;
 esac
