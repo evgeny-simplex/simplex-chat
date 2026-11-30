@@ -43,16 +43,22 @@ static void *map_at(uintptr_t at, size_t len, int prot, int flags) {
   return p;
 }
 
+#define ENTRIES 8
+#define ENTRY_SIZE 0x100
+
 static void *code_at(uintptr_t at) {
-#if defined(__aarch64__)
-  static const uint32_t code[] = {0x52800540, 0xd65f03c0};
-#else
-  static const uint8_t code[] = {0xb8, 0x2a, 0x00, 0x00, 0x00, 0xc3};
-#endif
   void *p = map_at(at, PAGE, PROT_READ | PROT_WRITE, MAP_FIXED_NOREPLACE);
   if (p == NULL) return NULL;
-  memcpy(p, code, sizeof code);
-  __builtin___clear_cache((char *)p, (char *)p + sizeof code);
+  for (int k = 0; k < ENTRIES; k++) {
+    char *e = (char *)p + k * ENTRY_SIZE;
+#if defined(__aarch64__)
+    const uint32_t code[] = {0x52800000 | ((uint32_t)(40 + k) << 5), 0xd65f03c0};
+#else
+    const uint8_t code[] = {0xb8, (uint8_t)(40 + k), 0x00, 0x00, 0x00, 0xc3};
+#endif
+    memcpy(e, code, sizeof code);
+  }
+  __builtin___clear_cache((char *)p, (char *)p + PAGE);
   if (mprotect(p, PAGE, PROT_READ | PROT_EXEC) != 0) {
     printf("  mprotect %p failed: %s\n", p, strerror(errno));
     return NULL;
@@ -60,7 +66,8 @@ static void *code_at(uintptr_t at) {
   return p;
 }
 
-static void call(const char *what, void *p) {
+static void call(const char *what, void *page, int entry) {
+  void *p = (char *)page + entry * ENTRY_SIZE;
   if (sigsetjmp(jump, 1)) {
     printf("  %-44s %p: fault code %d addr %#lx\n", what, p, fault_code, (unsigned long)fault_addr);
     return;
@@ -74,14 +81,15 @@ static void page_alias(const char *name, uintptr_t code, uintptr_t other) {
          (unsigned long)other, (unsigned long)(code & MASK44), (unsigned long)(other & MASK44));
   void *c = code_at(code);
   if (c == NULL) return;
-  call("before the PROT_NONE page", c);
+  call("before the PROT_NONE page", c, 0);
   void *n = map_at(other, PAGE, PROT_NONE, MAP_FIXED_NOREPLACE | MAP_NORESERVE);
   if (n != NULL) {
-    call("after the PROT_NONE page", c);
+    call("after the PROT_NONE page, entry seen before", c, 0);
+    call("after the PROT_NONE page, new entry", c, 1);
     munmap(n, PAGE);
-    call("after its munmap", c);
+    call("after its munmap, new entry", c, 2);
     mprotect(c, PAGE, PROT_READ | PROT_EXEC);
-    call("after mprotect of the code page", c);
+    call("after mprotect of the code page, new entry", c, 3);
   }
   munmap(c, PAGE);
 }
@@ -92,11 +100,13 @@ static void reservation(const char *name, size_t size, uintptr_t code) {
          (code & MASK44) >= RTS_HINT && (code & MASK44) < RTS_HINT + size ? "inside" : "outside");
   void *c = code_at(code);
   if (c == NULL) return;
-  call("before the reservation", c);
+  call("before the reservation", c, 0);
   void *r = map_at(RTS_HINT, size, PROT_NONE, MAP_NORESERVE);
   if (r != NULL) {
-    call("after the reservation", c);
+    call("after the reservation, entry seen before", c, 0);
+    call("after the reservation, new entry", c, 1);
     munmap(r, size);
+    call("after its munmap, new entry", c, 2);
   }
   munmap(c, PAGE);
 }

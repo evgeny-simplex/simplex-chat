@@ -20,9 +20,11 @@ mkdir -p "$work/libs"
 for lib in libsimplex.so libsupport.so; do
   unzip -p "$apk" "lib/arm64-v8a/$lib" > "$work/libs/$lib"
 done
-"$clang" --target=aarch64-linux-android26 -O2 -g0 -fPIC -shared -L"$work/libs" \
-  -Wl,-soname,libapp-lib.so -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
-  -o "$work/libapp-lib.so" "$src/simplex-api.c" "$here/arm64-diag.c" -lsimplex -lsupport -llog
+flags=(--target=aarch64-linux-android26 -O2 -g0 -fPIC)
+"$clang" "${flags[@]}" -Dhs_init_with_rtsopts=diag_hs_init_with_rtsopts -c -o "$work/simplex-api.o" "$src/simplex-api.c"
+"$clang" "${flags[@]}" -c -o "$work/arm64-diag.o" "$here/arm64-diag.c"
+"$clang" "${flags[@]}" -shared -L"$work/libs" -Wl,-soname,libapp-lib.so -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
+  -o "$work/libapp-lib.so" "$work/simplex-api.o" "$work/arm64-diag.o" -lsimplex -lsupport -llog
 "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "$work/libapp-lib.so" | grep -E 'NEEDED|SONAME'
 
 python3 -I - "$apk" "$work/libapp-lib.so" "$work/unsigned.apk" << 'EOF'

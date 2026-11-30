@@ -8,6 +8,10 @@ on:
 
 permissions:
   contents: read
+  actions: read
+
+env:
+  APK_RUN: "46324146730"
 
 concurrency:
   group: ndk-alias-${{ github.ref }}
@@ -37,6 +41,15 @@ jobs:
           done
           file "$RUNNER_TEMP"/alias/ndk-alias-*
 
+      - name: Download the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$APK_RUN" -R "$GITHUB_REPOSITORY" -n android-app -D "$RUNNER_TEMP/apk/$APK_RUN"
+
+      # with the runner's NDK and build tools, before install-sdk.sh puts its own SDK in ANDROID_HOME
+      - name: Build the diagnostic app
+        run: scripts/ci/android/diag-apk.sh "$RUNNER_TEMP"/apk/"$APK_RUN"/*.apk "$RUNNER_TEMP/apk/$APK_RUN-diag/app.apk"
+
       - name: Install emulator and system image
         run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk"
 
@@ -52,6 +65,16 @@ jobs:
             adb shell /data/local/tmp/ndk-alias-$arch 2>&1 | tee "$RUNNER_TEMP/alias/$arch.txt" || true
             adb logcat -d -v threadtime > "$RUNNER_TEMP/alias/$arch.logcat" 2>&1 || true
             grep -E 'ndk_translation|Fatal signal|F DEBUG' "$RUNNER_TEMP/alias/$arch.logcat" | head -n 40 || true
+          done
+
+      - name: Start the app with its heap placed against its code
+        if: ${{ !cancelled() }}
+        run: |
+          diag=$RUNNER_TEMP/apk/$APK_RUN-diag/app.apk
+          scripts/ci/android/startup.sh "$RUNNER_TEMP/alias/app" 2 "$diag@cover" "$diag@avoid" "$diag@small" "$diag@default"
+          for d in "$RUNNER_TEMP"/alias/app/*/; do
+            echo "== $d"
+            grep -E 'SIMPLEX-DIAG' "$d/app.log" | cut -c 1-260 | head -n 120 || true
           done
 
       - name: Upload results

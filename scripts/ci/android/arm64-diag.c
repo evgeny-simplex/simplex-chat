@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/system_properties.h>
 #include <sys/ucontext.h>
 #include <sys/uio.h>
 #include <unistd.h>
@@ -91,6 +92,32 @@ static void diag_signal(int sig, siginfo_t *info, void *context) {
   diag_maps(addrs, n);
   DIAG("end of diagnostics");
   sigaction(sig, sig == SIGSEGV ? &diag_old_segv : &diag_old_bus, NULL);
+}
+
+void hs_init_with_rtsopts(int *argc, char **argv[]);
+
+void diag_hs_init_with_rtsopts(int *argc, char **argv[]) {
+  static char *args[16];
+  static char base_opt[48], value[PROP_VALUE_MAX];
+  unsigned long rts = (unsigned long)&hs_init_with_rtsopts, residue = rts & ((1UL << 44) - 1), base = 0;
+  int n = 0;
+  for (int i = 0; i < *argc && n < 12; i++) args[n++] = (*argv)[i];
+  if (__system_property_get("debug.simplex.heap", value) > 0 && strcmp(value, "default") != 0) {
+    if (strcmp(value, "cover") == 0) base = (residue - (1UL << 30)) & ~((1UL << 20) - 1);
+    if (strcmp(value, "avoid") == 0) base = (residue + (64UL << 30)) & ~((1UL << 20) - 1);
+    if (base != 0) {
+      snprintf(base_opt, sizeof base_opt, "-xb0x%lx", base);
+      args[n++] = base_opt;
+    }
+    args[n++] = "-xr2G";
+  }
+  args[n] = NULL;
+  DIAG("heap %s: hs_init_with_rtsopts %016lx, mod 2^44 %#lx, heap base %#lx", value[0] ? value : "default", rts, residue, base);
+  for (int i = 0; i < n; i++) DIAG("rts argv[%d] = %s", i, args[i]);
+  *argc = n;
+  char **p = args;
+  hs_init_with_rtsopts(argc, &p);
+  *argv = p;
 }
 
 __attribute__((constructor)) static void diag_install(void) {
