@@ -19,6 +19,9 @@ on:
       ghc-options:
         description: GHC options of simplex-chat, basement and memory; simplexmq keeps those of its cabal file
         default: -O0
+      cabal-local:
+        description: Lines appended to cabal.project.local
+        default: ""
       ghc-version:
         description: GHC version
         type: choice
@@ -133,7 +136,8 @@ jobs:
         id: build
         env:
           GHC_OPTIONS: ${{ inputs.ghc-options }}
-        shell: docker exec -e GHC_OPTIONS -e GHC_VERSION -t i386 bash -eo pipefail {0}
+          CABAL_LOCAL: ${{ inputs.cabal-local }}
+        shell: docker exec -e GHC_OPTIONS -e GHC_VERSION -e CABAL_LOCAL -t i386 bash -eo pipefail {0}
         run: |
           if [ "$GHC_VERSION" = 9.12.4 ]; then
             sed -i 's/^if impl(ghc >= 9.14)$/if impl(ghc >= 9.12)/' cabal.project
@@ -148,6 +152,8 @@ jobs:
             'package basement' '    tests: False' 'package memory' '    tests: False' \
             'package JuicyPixels-spng' '    ghc-options: -optc-msse2' \
             'package direct-sqlcipher' '    flags: +openssl' > cabal.project.local
+          printf '%s\n' "$CABAL_LOCAL" >> cabal.project.local
+          cat cabal.project.local
           cabal build -j --enable-tests "--ghc-options=$GHC_OPTIONS" simplex-chat-test
           cp "$(cabal list-bin --enable-tests "--ghc-options=$GHC_OPTIONS" simplex-chat-test)" ./simplex-chat-test
           file ./simplex-chat-test
