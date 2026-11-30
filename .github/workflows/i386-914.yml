@@ -19,20 +19,28 @@ on:
       ghc-options:
         description: GHC options of simplex-chat, basement and memory; simplexmq keeps those of its cabal file
         default: -O0
+      ghc-version:
+        description: GHC version
+        type: choice
+        options:
+          - 9.14.1
+          - 9.6.3
+        default: 9.14.1
 
 permissions:
   contents: read
 
 env:
   IMAGE: debian@sha256:51999f6fbeb655df97fdd9eb3c7a785a5596dee56790c7975c4aabc036c0d247
-  GHC_URL: https://downloads.haskell.org/~ghc/9.14.1/ghc-9.14.1-i386-deb10-linux.tar.xz
-  GHC_SHA256: c656e060c11c1a195fe4c2faf54268ce7dac3cd464aebc0eca8b796772950098
+  GHC_VERSION: ${{ inputs.ghc-version }}
+  GHC_URL: ${{ inputs.ghc-version == '9.6.3' && 'https://downloads.haskell.org/~ghc/9.6.3/ghc-9.6.3-i386-deb9-linux.tar.xz' || 'https://downloads.haskell.org/~ghc/9.14.1/ghc-9.14.1-i386-deb10-linux.tar.xz' }}
+  GHC_SHA256: ${{ inputs.ghc-version == '9.6.3' && '58be26f8b8f6b5bd8baf5c32abb03e2c4621646b2142fab10e5c7de5af5c50f8' || 'c656e060c11c1a195fe4c2faf54268ce7dac3cd464aebc0eca8b796772950098' }}
   CABAL_URL: https://downloads.haskell.org/cabal/cabal-install-3.10.2.0/cabal-install-3.10.2.0-i386-linux-deb9.tar.xz
   CABAL_SHA256: 2b26d2cb67f1ba3561509fbccc30810ccc1c5032238fca00666e3dcd03e941a8
 
 jobs:
   i386:
-    name: core on i386 Linux, GHC 9.14.1, ${{ inputs.ghc-options }} ${{ inputs.rts-options }}
+    name: core on i386 Linux, GHC ${{ inputs.ghc-version }}, ${{ inputs.ghc-options }} ${{ inputs.rts-options }}
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     steps:
@@ -44,10 +52,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cabal-i386
-          key: i386-ghc9.14.1-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-${{ github.sha }}
+          key: i386-ghc${{ env.GHC_VERSION }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-${{ github.sha }}
           restore-keys: |
-            i386-ghc9.14.1-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-
-            i386-ghc9.14.1-
+            i386-ghc${{ env.GHC_VERSION }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-
+            i386-ghc${{ env.GHC_VERSION }}-
 
       - name: Restore GHC and cabal archives
         id: restore-tools
@@ -98,22 +106,22 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils git pkg-config file \
-            libgmp-dev libffi-dev libncurses-dev zlib1g-dev libssl-dev libsqlite3-dev sqlite3 gdb libc6-dbg
+            libgmp-dev libffi-dev libncurses-dev libtinfo5 libncurses5 zlib1g-dev libssl-dev libsqlite3-dev sqlite3 gdb libc6-dbg
 
       - name: Unpack GHC and cabal
         timeout-minutes: 15
-        shell: docker exec -t i386 bash -eo pipefail {0}
+        shell: docker exec -t -e GHC_VERSION i386 bash -eo pipefail {0}
         run: |
           cd /tmp
           tar -xf /tools/ghc.tar.xz
           tar -xf /tools/cabal.tar.xz -C /usr/local/bin cabal
-          du -sh ghc-9.14.1-i386-unknown-linux
+          du -sh ghc-"$GHC_VERSION"-*
 
       - name: Install GHC
         timeout-minutes: 30
-        shell: docker exec -t i386 bash -eo pipefail {0}
+        shell: docker exec -t -e GHC_VERSION i386 bash -eo pipefail {0}
         run: |
-          cd /tmp/ghc-9.14.1-i386-unknown-linux
+          cd /tmp/ghc-"$GHC_VERSION"-*/
           ./configure --prefix=/opt/ghc
           make install
           ghc --info | grep -E '"(Target platform|Word size|LLVM target|Have native code generator|RTS ways)"'
@@ -148,7 +156,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.cabal-i386
-          key: i386-ghc9.14.1-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-${{ github.sha }}
+          key: i386-ghc${{ env.GHC_VERSION }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-${{ github.sha }}
 
       - name: Run tests
         id: tests
