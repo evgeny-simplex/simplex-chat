@@ -15,14 +15,18 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APK_RUNS: "46324146730 46279026887 46317327521 46323277607"
-  STARTS: "6"
+  APK_RUNS: "46324146730 46323277607"
+  STARTS: "3"
 
 jobs:
   startup:
-    name: arm64 app start-ups in the emulator
+    name: arm64 app start-ups in emulator boot ${{ matrix.boot }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        boot: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -58,7 +62,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: arm64-startup
+          name: arm64-startup-${{ matrix.boot }}
           path: ${{ runner.temp }}/startup
           retention-days: 7
           if-no-files-found: warn

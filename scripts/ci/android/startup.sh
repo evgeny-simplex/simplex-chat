@@ -28,25 +28,31 @@ become_root() {
 }
 
 start_once() {
-  local apk=$1 name=$2 dir=$out/$2 status=0 pid fatal
+  local apk=$1 name=$2 dir=$out/$2 status=0 pid uptime
   mkdir -p "$dir"
   adb uninstall "$package" > /dev/null 2>&1 || true
-  adb shell 'rm -f /data/tombstones/*'
+  adb shell 'rm -f /data/tombstones/*' > /dev/null 2>&1 || true
+  uptime=$(adb shell cat /proc/uptime | cut -d ' ' -f 1)
   UI_STATE=$RUNNER_TEMP/ui-state/$name "$here/smoke-test.sh" "$apk" "$dir" start > "$dir/smoke-test.log" 2>&1 || status=$?
   sleep 15
   pid=$(adb shell pidof "$package" 2> /dev/null | tr -d '\r' || true)
   if [ -n "$pid" ]; then
-    adb shell cat "/proc/$pid/maps" > "$dir/maps.txt" 2>&1 || true
+    adb shell run-as "$package" cat "/proc/$pid/maps" > "$dir/maps.txt" 2>&1 || true
   fi
   UI_OUT=$dir UI_STATE=$RUNNER_TEMP/ui-state/$name "$here/ui" stop > /dev/null 2>&1 || true
-  adb pull /data/tombstones "$dir/tombstones" > /dev/null 2>&1 || true
-  fatal=$(grep -c "Fatal signal .*(${package: -15})" "$dir/app.log" 2> /dev/null || true)
-  echo "$name: smoke test exit $status, fatal signals ${fatal:-0}, running 15 s later: ${pid:-no}" | tee -a "$summary"
+  echo "$name: started $uptime s after the boot, smoke test exit $status, running 15 s later: ${pid:-no}" > "$dir/result.txt"
 }
 
-become_root
+first=yes
 for round in $(seq "$starts"); do
   for apk in "$@"; do
-    start_once "$apk" "$(basename "$(dirname "$apk")")-$round"
+    name=$(basename "$(dirname "$apk")")-$round
+    start_once "$apk" "$name"
+    if [ "$first" = yes ]; then
+      become_root
+      first=no
+    fi
+    adb pull /data/tombstones "$out/$name/tombstones" > /dev/null 2>&1 || true
+    echo "$(cat "$out/$name/result.txt"), fatal signals $(grep -c "Fatal signal .*(${package: -15})" "$out/$name/app.log" 2> /dev/null || true), tombstones $(find "$out/$name/tombstones" -name 'tombstone_??' 2> /dev/null | wc -l)" | tee -a "$summary"
   done
 done
