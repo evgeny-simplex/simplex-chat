@@ -1,0 +1,11 @@
+--- a/src/Simplex/Chat/View.hs
++++ b/src/Simplex/Chat/View.hs
+@@ -2832,7 +2832,7 @@
+ viewRemoteCtrlStopped = \case
+   RCSRConnectionFailed (ChatErrorAgent (RCP RCEIdentity) _ _) ->
+     ["remote controller stopped: this link was used with another controller, please create a new link on the host"]
+-  _ -> ["remote controller stopped"]
++  r -> ["remote controller stopped: " <> sShow r]
+ 
+ viewChatError :: Bool -> ChatLogLevel -> Bool -> ChatError -> [StyledString]
+ viewChatError isCmd logLevel testView = \case

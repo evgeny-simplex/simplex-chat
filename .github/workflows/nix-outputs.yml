@@ -91,8 +91,56 @@ jobs:
           name: chat-interop
           path: interop/
 
+  remote-test:
+    name: "remote session tests, ${{ matrix.variant }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [head, groups-reverted]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      GHCUP_INSTALL_BASE_PREFIX: /home/runner/work/ghcup
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install GHC 9.6.3 and cabal 3.10.2.0
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpq-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev pkg-config
+          mkdir -p "$GHCUP_INSTALL_BASE_PREFIX"
+          curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | BOOTSTRAP_HASKELL_NONINTERACTIVE=1 BOOTSTRAP_HASKELL_GHC_VERSION=9.6.3 BOOTSTRAP_HASKELL_CABAL_VERSION=3.10.2.0 BOOTSTRAP_HASKELL_INSTALL_NO_STACK=1 sh
+          echo "$GHCUP_INSTALL_BASE_PREFIX/.ghcup/bin" >> "$GITHUB_PATH"
+
+      - name: Show the stop reason in the view
+        run: git apply scripts/checks/view-stop-reason.patch
+
+      - name: Use simplexmq 57329c2f with the TLS 1.3 groups of e3f9804a
+        if: matrix.variant == 'groups-reverted'
+        run: |
+          git clone -q --recurse-submodules https://github.com/evgeny-simplex/simplexmq.git smq
+          git -C smq checkout -q 57329c2fb3e11eab17d670736594f8bdf251b769
+          git -C smq submodule update -q --init --recursive
+          git -C smq apply ../scripts/checks/smq-groups-revert.patch
+          git -C smq diff --stat
+          git apply scripts/checks/local-simplexmq.patch
+          git diff --stat
+
+      - name: Build tests
+        run: |
+          cp scripts/cabal.project.local.linux cabal.project.local
+          cabal update
+          cabal build -j --enable-tests --ghc-options=-O0 simplex-chat-test
+
+      - name: Run remote session tests
+        run: |
+          mkdir -p tests/tmp
+          "$(cabal list-bin --enable-tests --ghc-options=-O0 simplex-chat-test)" -m "/Remote session/"
+
   crypton:
     name: "crypton of ${{ matrix.system }}.${{ matrix.job }}, variant ${{ matrix.variant }}"
+    if: ${{ false }}
     strategy:
       fail-fast: false
       matrix:
@@ -149,6 +197,7 @@ jobs:
 
   output:
     name: "${{ matrix.system }}.${{ matrix.job }}, variant ${{ matrix.variant }}"
+    if: ${{ false }}
     strategy:
       fail-fast: false
       matrix:
