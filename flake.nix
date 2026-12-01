@@ -75,6 +75,10 @@
             packages.crypton.patches = [ ./scripts/nix/crypton-darwin-availability.patch ];
           })
 
+          ({ pkgs, lib, ... }: lib.mkIf pkgs.stdenv.hostPlatform.isAarch64 {
+            packages.crypton.flags.use_target_attributes = false;
+          })
+
           { cabal.compiler.isMhs = false; }
 
           ({ lib, ... }: {
@@ -411,7 +415,6 @@
                 pkgs' = androidPkgs;
                 extra-modules = [{
                   packages.text.flags.simdutf = false;
-                  packages.crypton.flags.use_target_attributes = false;
                   packages.direct-sqlcipher.flags.openssl = true;
                   packages.direct-sqlcipher.components.library.libs = pkgs.lib.mkForce [
                     (androidPkgs.openssl.override { static = true; })
