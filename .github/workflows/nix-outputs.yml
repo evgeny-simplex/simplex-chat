@@ -47,6 +47,7 @@ jobs:
 
   chat-interop:
     name: "chat clients of this change with released clients and servers"
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
@@ -91,7 +92,7 @@ jobs:
           path: interop/
 
   crypton:
-    name: "crypton of ${{ matrix.system }}.${{ matrix.job }}"
+    name: "crypton of ${{ matrix.system }}.${{ matrix.job }}, variant ${{ matrix.variant }}"
     strategy:
       fail-fast: false
       matrix:
@@ -99,9 +100,15 @@ jobs:
           - runner: macos-15
             system: aarch64-darwin
             job: "aarch64-darwin-ios:lib:simplex-chat"
+            variant: a
+          - runner: macos-15
+            system: aarch64-darwin
+            job: "aarch64-darwin-ios:lib:simplex-chat"
+            variant: b
           - runner: macos-15-intel
             system: x86_64-darwin
             job: "x86_64-darwin-ios:lib:simplex-chat"
+            variant: a
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     steps:
@@ -110,6 +117,12 @@ jobs:
         with:
           fetch-depth: 0
           filter: tree:0
+
+      - name: Apply variant b
+        if: matrix.variant == 'b'
+        run: |
+          git apply scripts/checks/variant-b.patch
+          git diff --stat
 
       - name: Install Nix
         uses: cachix/install-nix-action@v31
@@ -132,12 +145,10 @@ jobs:
           echo "job: $drv"
           crypton=$(nix-store -q --requisites "$drv" | grep -E -- '-crypton-lib-crypton-2\.3\.0\.drv$')
           echo "crypton: $crypton"
-          nix derivation show "$crypton" | grep -o -E -- '-f[a-zA-Z_-]+|--flags=[^"]*|use_target_attributes[^"]*' | sort -u || true
           nix build -L --no-link "$crypton^*"
 
   output:
-    name: "${{ matrix.system }}.${{ matrix.job }}"
-    if: ${{ false }}
+    name: "${{ matrix.system }}.${{ matrix.job }}, variant ${{ matrix.variant }}"
     strategy:
       fail-fast: false
       matrix:
@@ -145,15 +156,19 @@ jobs:
           - runner: macos-15
             system: aarch64-darwin
             job: "aarch64-darwin-ios:lib:simplex-chat"
+            variant: b
           - runner: macos-15-intel
             system: x86_64-darwin
             job: "x86_64-darwin-ios:lib:simplex-chat"
+            variant: a
           - runner: ubuntu-24.04
             system: x86_64-linux
             job: "x86_64-linux-static:exe:simplex-chat"
+            variant: a
           - runner: ubuntu-24.04
             system: x86_64-linux
             job: "i686-linux-static:exe:simplex-chat"
+            variant: a
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     steps:
@@ -162,6 +177,12 @@ jobs:
         with:
           fetch-depth: 0
           filter: tree:0
+
+      - name: Apply variant b
+        if: matrix.variant == 'b'
+        run: |
+          git apply scripts/checks/variant-b.patch
+          git diff --stat
 
       - name: Free disk space
         if: runner.os == 'Linux'

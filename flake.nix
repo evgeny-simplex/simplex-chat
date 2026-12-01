@@ -71,6 +71,12 @@
             packages.splitmix.patches = [ ./scripts/nix/splitmix-android-api.patch ];
           })
 
+          ({ pkgs, lib, ... }: lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+            packages.crypton.patches = [ ./scripts/nix/crypton-darwin-availability.patch ];
+          })
+
+          { cabal.compiler.isMhs = false; }
+
           ({ lib, ... }: {
             packages.JuicyPixels-spng.package.license = lib.mkForce "BSD-3-Clause AND BSD-2-Clause AND MIT";
           })] ++ extra-modules;

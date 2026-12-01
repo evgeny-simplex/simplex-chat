@@ -18,8 +18,8 @@ solve() {
 
 solve ghc963-tests -w ghc-9.6.3 --enable-tests
 solve ghc963-client-library -w ghc-9.6.3 "${lib[@]}"
-solve ghc9141-client-library -w ghc-9.14.1 "${lib[@]}"
-solve ghc9141-standard -w ghc-9.14.1
+solve ghc9141-client-library -w ghc-9.14.1 --allow-newer=android-support:base "${lib[@]}"
+solve ghc9141-standard -w ghc-9.14.1 --allow-newer=android-support:base
 
 python3 scripts/checks/plans.py plans/*/cache/plan.json | tee plans/summary.txt || status=1
 exit $status
