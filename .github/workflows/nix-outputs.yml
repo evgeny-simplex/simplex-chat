@@ -1,0 +1,113 @@
+name: nix-outputs
+
+on:
+  push:
+    branches:
+      - ep/crypton-2-nix
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+
+jobs:
+  crypton:
+    name: "crypton of ${{ matrix.system }}.${{ matrix.job }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            system: aarch64-darwin
+            job: "aarch64-darwin-ios:lib:simplex-chat"
+          - runner: macos-15-intel
+            system: x86_64-darwin
+            job: "x86_64-darwin-ios:lib:simplex-chat"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Show runner
+        run: |
+          uname -a
+          df -h /
+          nix --version
+
+      - name: Build crypton of the job
+        env:
+          SYSTEM: ${{ matrix.system }}
+          JOB: ${{ matrix.job }}
+        run: |
+          drv=$(nix path-info --derivation ".#hydraJobs.$SYSTEM.\"$JOB\"")
+          echo "job: $drv"
+          crypton=$(nix-store -q --requisites "$drv" | grep -E -- '-crypton-lib-crypton-[0-9.]+\.drv$')
+          echo "crypton: $crypton"
+          nix derivation show "$crypton" | grep -o -E -- '-f[a-zA-Z_-]+|--flags=[^"]*|use_target_attributes[^"]*' | sort -u || true
+          nix build -L --no-link "$crypton^*"
+
+  output:
+    name: "${{ matrix.system }}.${{ matrix.job }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            system: aarch64-darwin
+            job: "aarch64-darwin-ios:lib:simplex-chat"
+          - runner: macos-15-intel
+            system: x86_64-darwin
+            job: "x86_64-darwin-ios:lib:simplex-chat"
+          - runner: ubuntu-24.04
+            system: x86_64-linux
+            job: "x86_64-linux-static:exe:simplex-chat"
+          - runner: ubuntu-24.04
+            system: x86_64-linux
+            job: "i686-linux-static:exe:simplex-chat"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Show runner
+        run: |
+          uname -a
+          df -h /
+          nix --version
+
+      - name: Build the job
+        env:
+          SYSTEM: ${{ matrix.system }}
+          JOB: ${{ matrix.job }}
+        run: |
+          started=$SECONDS
+          nix build -L --keep-going --no-link ".#hydraJobs.$SYSTEM.\"$JOB\""
+          echo "built in $(((SECONDS - started) / 60)) min"
+
+      - name: Show disk
+        if: ${{ always() }}
+        run: df -h /
