@@ -1,0 +1,117 @@
+name: checks
+
+on:
+  push:
+    branches:
+      - ep/ghc-914-checks
+  workflow_dispatch:
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+
+jobs:
+  solver:
+    name: "cabal --dry-run, GHC 9.14.1"
+    runs-on: ubuntu-24.04
+    env:
+      GHCUP_INSTALL_BASE_PREFIX: /home/runner/work/ghcup
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install GHC 9.14.1 and cabal 3.10.2.0
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpq-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev pkg-config
+          mkdir -p "$GHCUP_INSTALL_BASE_PREFIX"
+          curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | BOOTSTRAP_HASKELL_NONINTERACTIVE=1 BOOTSTRAP_HASKELL_GHC_VERSION=9.14.1 BOOTSTRAP_HASKELL_CABAL_VERSION=3.10.2.0 BOOTSTRAP_HASKELL_INSTALL_NO_STACK=1 sh
+          echo "$GHCUP_INSTALL_BASE_PREFIX/.ghcup/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare postgresql-simple 20070bac
+        run: bash scripts/checks/postgresql-simple.sh "$GITHUB_WORKSPACE"
+
+      - name: Build plans
+        run: |
+          cabal update
+          bash scripts/checks/solve.sh
+
+      - name: Upload plans
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plans
+          path: |
+            plans/*.log
+            plans/*/cache/plan.json
+            plans/summary.txt
+
+  nix:
+    name: "${{ matrix.system }}: ${{ matrix.jobs }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            system: aarch64-darwin
+            jobs: "aarch64-darwin-ios:lib:simplex-chat aarch64-darwin:lib:simplex-chat"
+          - runner: macos-15-intel
+            system: x86_64-darwin
+            jobs: "x86_64-darwin-ios:lib:simplex-chat x86_64-darwin:lib:simplex-chat"
+          - runner: ubuntu-24.04
+            system: x86_64-linux
+            jobs: "x86_64-linux-static:exe:simplex-chat"
+          - runner: ubuntu-24.04
+            system: x86_64-linux
+            jobs: "aarch64-linux-static:exe:simplex-chat"
+          - runner: ubuntu-24.04
+            system: x86_64-linux
+            jobs: "i686-linux-static:exe:simplex-chat"
+          - runner: ubuntu-24.04
+            system: x86_64-linux
+            jobs: "x86_64-windows:lib:simplex-chat x86_64-windows:exe:simplex-chat"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Show runner and flake outputs
+        run: |
+          uname -a
+          df -h /
+          nix --version
+          nix eval --json ".#hydraJobs.${{ matrix.system }}" --apply builtins.attrNames
+
+      - name: Build the jobs
+        env:
+          SYSTEM: ${{ matrix.system }}
+          JOBS: ${{ matrix.jobs }}
+        run: |
+          for job in $JOBS; do
+            started=$SECONDS
+            nix build -L --keep-going --no-link ".#hydraJobs.$SYSTEM.\"$job\""
+            echo "$job built in $(((SECONDS - started) / 60)) min"
+          done
+
+      - name: Evaluate the aarch64-linux outputs
+        if: matrix.jobs == 'x86_64-linux-static:exe:simplex-chat'
+        run: nix eval --json ".#hydraJobs.aarch64-linux" --apply builtins.attrNames
+
+      - name: Show disk
+        if: ${{ always() }}
+        run: df -h /

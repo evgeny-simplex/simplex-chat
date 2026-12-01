@@ -425,6 +425,11 @@ jobs:
         if: steps.restore-build-lib.outcome == 'success' && steps.restore-build-lib.outputs.cache-matched-key == ''
         run: echo "::warning title=Cache miss::${{ steps.keys.outputs.dist_lib }}-${{ env.branch }}"
 
+      - name: Prepare postgresql-simple 20070bac
+        if: matrix.should_run == true
+        shell: bash
+        run: bash scripts/checks/postgresql-simple.sh /project
+
       - name: Prepare cabal.project.local
         if: matrix.should_run == true
         shell: bash
@@ -1120,6 +1125,11 @@ jobs:
           restore-keys: |
             ${{ steps.keys.outputs.deps }}-${{ env.branch }}-
             ${{ steps.keys.outputs.deps }}-
+
+      - name: Prepare postgresql-simple 20070bac
+        if: steps.store.outputs.changed
+        shell: bash
+        run: bash scripts/checks/postgresql-simple.sh /project
 
       - name: Prepare cabal.project.local
         if: steps.store.outputs.changed
