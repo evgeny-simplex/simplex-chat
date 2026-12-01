@@ -331,6 +331,7 @@
               "armv7a-android:lib:simplex-chat" = (drv' {
                 pkgs' = android32Pkgs;
                 extra-modules = [{
+                  packages.bytestring.patches = [ ./scripts/nix/bytestring-is-valid-utf8-unaligned.patch ];
                   packages.text.flags.simdutf = false;
                   packages.crypton.flags.support_aesni = false;
                   packages.direct-sqlcipher.flags.openssl = true;
