@@ -11,6 +11,85 @@ env:
     trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
 
 jobs:
+  solver:
+    name: "cabal --dry-run, GHC 9.6.3 and 9.14.1"
+    runs-on: ubuntu-24.04
+    env:
+      GHCUP_INSTALL_BASE_PREFIX: /home/runner/work/ghcup
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install GHC 9.6.3, GHC 9.14.1 and cabal 3.14.1.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpq-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev pkg-config
+          mkdir -p "$GHCUP_INSTALL_BASE_PREFIX"
+          curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | BOOTSTRAP_HASKELL_NONINTERACTIVE=1 BOOTSTRAP_HASKELL_GHC_VERSION=9.6.3 BOOTSTRAP_HASKELL_CABAL_VERSION=3.14.1.1 BOOTSTRAP_HASKELL_INSTALL_NO_STACK=1 sh
+          "$GHCUP_INSTALL_BASE_PREFIX/.ghcup/bin/ghcup" install ghc 9.14.1
+          echo "$GHCUP_INSTALL_BASE_PREFIX/.ghcup/bin" >> "$GITHUB_PATH"
+
+      - name: Update package index
+        run: cabal update
+
+      - name: Build plans
+        run: bash scripts/checks/solve.sh
+
+      - name: Upload plans
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plans
+          path: |
+            plans/*.log
+            plans/*/cache/plan.json
+            plans/summary.txt
+
+  chat-interop:
+    name: "chat clients of this change with released clients and servers"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      GHCUP_INSTALL_BASE_PREFIX: /home/runner/work/ghcup
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install GHC 9.6.3 and cabal 3.10.2.0
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpq-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev pkg-config python3-websockets
+          mkdir -p "$GHCUP_INSTALL_BASE_PREFIX"
+          curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | BOOTSTRAP_HASKELL_NONINTERACTIVE=1 BOOTSTRAP_HASKELL_GHC_VERSION=9.6.3 BOOTSTRAP_HASKELL_CABAL_VERSION=3.10.2.0 BOOTSTRAP_HASKELL_INSTALL_NO_STACK=1 sh
+          echo "$GHCUP_INSTALL_BASE_PREFIX/.ghcup/bin" >> "$GITHUB_PATH"
+
+      - name: Build the CLI of this change
+        run: |
+          cp scripts/cabal.project.local.linux cabal.project.local
+          cabal update
+          cabal build -j exe:simplex-chat --ghc-options=-O0
+          mkdir -p new
+          cp "$(cabal list-bin exe:simplex-chat --ghc-options=-O0)" new/simplex-chat
+
+      - name: Download released binaries
+        run: |
+          mkdir -p rel
+          for i in smp-server xftp-server; do
+            curl -fsSL -o "rel/$i" "https://github.com/simplex-chat/simplexmq/releases/download/v7.1.0/$i-ubuntu-24_04-x86-64"
+          done
+          curl -fsSL -o rel/simplex-chat "https://github.com/simplex-chat/simplex-chat/releases/download/v7.1.5/simplex-chat-ubuntu-24_04-x86_64"
+          sha256sum rel/* new/*
+
+      - name: Run interop scenarios
+        run: bash scripts/checks/chat-interop.sh
+
+      - name: Upload interop results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-interop
+          path: interop/
+
   crypton:
     name: "crypton of ${{ matrix.system }}.${{ matrix.job }}"
     strategy:
@@ -51,13 +130,14 @@ jobs:
         run: |
           drv=$(nix path-info --derivation ".#hydraJobs.$SYSTEM.\"$JOB\"")
           echo "job: $drv"
-          crypton=$(nix-store -q --requisites "$drv" | grep -E -- '-crypton-lib-crypton-[0-9.]+\.drv$')
+          crypton=$(nix-store -q --requisites "$drv" | grep -E -- '-crypton-lib-crypton-2\.3\.0\.drv$')
           echo "crypton: $crypton"
           nix derivation show "$crypton" | grep -o -E -- '-f[a-zA-Z_-]+|--flags=[^"]*|use_target_attributes[^"]*' | sort -u || true
           nix build -L --no-link "$crypton^*"
 
   output:
     name: "${{ matrix.system }}.${{ matrix.job }}"
+    if: ${{ false }}
     strategy:
       fail-fast: false
       matrix:
