@@ -1,9 +1,6 @@
 name: app-explore
 
 on:
-  push:
-    paths:
-      - .github/workflows/app-explore.yml
   workflow_dispatch:
     inputs:
       desktop-run:
