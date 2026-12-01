@@ -1,9 +1,6 @@
 name: checks
 
 on:
-  push:
-    branches:
-      - ep/ghc-914-checks
   workflow_dispatch:
 
 env:
