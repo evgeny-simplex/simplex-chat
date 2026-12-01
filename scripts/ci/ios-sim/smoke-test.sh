@@ -15,6 +15,7 @@ set -euo pipefail
 app=$1
 export UI_OUT=$2
 cases=${3:-}
+profile=${PROFILE_NAME:-citester}
 bundle_id=chat.simplex.app
 ui=$(dirname "$0")/ui
 fixtures=$(cd "$(dirname "$0")/../../../tests/fixtures" && pwd)
@@ -184,7 +185,7 @@ xcrun simctl launch "$SIM_UDID" "$bundle_id"
 
 "$ui" wait "Create profile" 30
 "$ui" tap-value "Enter profile name..."
-"$ui" type citester
+"$ui" type "$profile"
 "$ui" shot profile-name
 "$ui" tap "Create profile"
 

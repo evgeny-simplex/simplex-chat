@@ -1,0 +1,292 @@
+name: app-explore
+
+on:
+  push:
+    paths:
+      - .github/workflows/app-explore.yml
+  workflow_dispatch:
+    inputs:
+      desktop-run:
+        description: Id of a run of this repository that uploaded desktop-app (desktop-linux), for the session of the desktop and Android apps
+        default: ''
+      android-run:
+        description: Id of a run of this repository that uploaded android-app (android-emu), for the session of the desktop and Android apps
+        default: ''
+      ios-run:
+        description: Id of a run of this repository that uploaded ios-sim-app (ios-sim), for the session of two iPhones
+        default: ''
+      minutes:
+        description: Minutes of each Claude session, 1 to 90
+        default: '45'
+      focus:
+        description: What the sessions check, in place of their scenarios and exploration
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CLAUDE_CODE_VERSION: 2.1.300
+  CLAUDE_MODEL: claude-haiku-5-5
+
+jobs:
+  android-desktop:
+    name: Claude uses the desktop and Android apps together
+    if: inputs.desktop-run != '' && inputs.android-run != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment:
+      name: app-sim-claude
+      deployment: false
+    env:
+      OMP_THREAD_LIMIT: 1
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1 xvfb xdotool openbox imagemagick tesseract-ocr xclip ffmpeg fonts-dejavu-core
+          dpkg-query -W libpulse0 libegl1 xvfb xdotool openbox imagemagick tesseract-ocr xclip ffmpeg fonts-dejavu-core
+
+      - name: Download desktop app
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-app
+          path: ${{ runner.temp }}/desktop
+          run-id: ${{ inputs.desktop-run }}
+          github-token: ${{ github.token }}
+
+      - name: Download Android app
+        uses: actions/download-artifact@v8
+        with:
+          name: android-app
+          path: ${{ runner.temp }}/android
+          run-id: ${{ inputs.android-run }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack desktop app
+        run: tar -xzf "$RUNNER_TEMP/desktop/desktop-app.tar.gz" -C "$RUNNER_TEMP/desktop"
+
+      - name: Install emulator and system image
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk"
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/emulator"
+
+      - name: Session directories
+        run: |
+          echo "EXPLORE_OUT=$RUNNER_TEMP/explore" >> "$GITHUB_ENV"
+          echo "EXPLORE_STATE=$RUNNER_TEMP/explore-ui" >> "$GITHUB_ENV"
+          echo "EXPLORE_RECORDING=$RUNNER_TEMP/recording" >> "$GITHUB_ENV"
+
+      - name: Onboard the desktop app
+        run: UI_STATE="$EXPLORE_STATE/desktop" PROFILE_NAME=Desktop scripts/ci/desktop-linux/smoke-test.sh "$RUNNER_TEMP/desktop/simplex" "$EXPLORE_OUT/desktop" onboarding
+
+      - name: Onboard the Android app
+        run: UI_STATE="$EXPLORE_STATE/android" PROFILE_NAME=Android scripts/ci/android/smoke-test.sh "$RUNNER_TEMP"/android/*.apk "$EXPLORE_OUT/android" onboarding
+
+      - name: Add files to send
+        run: |
+          mkdir -p "$EXPLORE_OUT/files"
+          cp tests/fixtures/test.jpg "$EXPLORE_OUT/files/test-card.jpg"
+          cp tests/fixtures/logo-large-rgba.png "$EXPLORE_OUT/files/simplex-logo.png"
+          cp tests/fixtures/test.pdf "$EXPLORE_OUT/files/test.pdf"
+          cp tests/fixtures/test_1MB.pdf "$EXPLORE_OUT/files/test-1mb.pdf"
+          adb push tests/fixtures/test.jpg /sdcard/Pictures/test-card/test-card.jpg
+          adb push tests/fixtures/logo-large-rgba.png /sdcard/Pictures/simplex-logo/simplex-logo.png
+          adb push tests/fixtures/test.pdf /sdcard/Download/test.pdf
+          for file in Pictures/test-card/test-card.jpg Pictures/simplex-logo/simplex-logo.png Download/test.pdf; do
+            adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/$file" > /dev/null
+          done
+
+      - name: Install Claude Code and the ui command
+        run: |
+          npm install --prefix "$RUNNER_TEMP/claude-code" "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+          echo "$RUNNER_TEMP/claude-code/node_modules/.bin" >> "$GITHUB_PATH"
+          printf '#!/bin/sh\nexec %s/scripts/ci/app-explore/ui "$@"\n' "$PWD" | sudo tee /usr/local/bin/ui
+          sudo chmod +x /usr/local/bin/ui
+
+      - name: Start recording
+        id: record
+        run: scripts/ci/app-interop/record.sh start "$EXPLORE_RECORDING"
+
+      - name: Run Claude
+        id: claude
+        timeout-minutes: 120
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: 1
+          MINUTES: ${{ inputs.minutes }}
+          FOCUS: ${{ inputs.focus }}
+        run: scripts/ci/app-explore/session.sh android-desktop.md desktop android
+
+      - name: Report Claude usage
+        if: ${{ !cancelled() && steps.claude.outcome != 'skipped' }}
+        run: scripts/ci/desktop-linux/claude-usage.py "$RUNNER_TEMP/claude-transcript.jsonl" "$RUNNER_TEMP/claude-usage.json"
+
+      - name: Make the video
+        id: video
+        if: ${{ !cancelled() && steps.record.outcome == 'success' }}
+        run: |
+          scripts/ci/app-interop/record.sh stop "$EXPLORE_RECORDING" "$EXPLORE_OUT/video" \
+            1:Desktop="$EXPLORE_OUT/desktop/commands.log" 2:Android="$EXPLORE_OUT/android/commands.log" \
+            3:Note="$EXPLORE_OUT/notes.log"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-explore-android-desktop
+          path: |
+            ${{ runner.temp }}/explore
+            ${{ runner.temp }}/emulator
+            ${{ runner.temp }}/claude-transcript.jsonl
+            ${{ runner.temp }}/claude-transcript.jsonl.stderr
+            ${{ runner.temp }}/claude-transcript.jsonl.guard.log
+            ${{ runner.temp }}/claude-usage.json
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload recordings
+        if: ${{ !cancelled() && steps.video.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-explore-android-desktop-recordings
+          path: ${{ runner.temp }}/recording
+          retention-days: 14
+          if-no-files-found: warn
+
+  ios:
+    name: Claude uses two iPhone apps together
+    if: inputs.ios-run != ''
+    runs-on: macos-26
+    timeout-minutes: 200
+    environment:
+      name: app-sim-claude
+      deployment: false
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Download app
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-sim-app
+          path: ${{ runner.temp }}
+          run-id: ${{ inputs.ios-run }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack app
+        run: tar -xzf "$RUNNER_TEMP/SimpleX.app.tar.gz" -C "$RUNNER_TEMP"
+
+      - name: Install AXe
+        run: scripts/ci/ios-sim/install-axe.sh
+
+      - name: Install ffmpeg
+        run: |
+          brew install ffmpeg
+          ffmpeg -hide_banner -filters | grep -w subtitles
+
+      - name: Session directories
+        run: |
+          echo "EXPLORE_OUT=$RUNNER_TEMP/explore" >> "$GITHUB_ENV"
+          echo "EXPLORE_STATE=$RUNNER_TEMP/explore-ui" >> "$GITHUB_ENV"
+          echo "EXPLORE_RECORDING=$RUNNER_TEMP/recording" >> "$GITHUB_ENV"
+
+      - name: Onboard alice
+        run: PROFILE_NAME=Alice scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/SimpleX.app" "$EXPLORE_OUT/alice"
+
+      - name: Onboard bob
+        run: |
+          echo "SIM_ALICE=$SIM_UDID" >> "$GITHUB_ENV"
+          PROFILE_NAME=Bob scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/SimpleX.app" "$EXPLORE_OUT/bob"
+
+      - name: Add media and files
+        run: |
+          echo "SIM_BOB=$SIM_UDID" >> "$GITHUB_ENV"
+          for sim in "$SIM_ALICE" "$SIM_UDID"; do
+            xcrun simctl addmedia "$sim" tests/fixtures/test.jpg tests/fixtures/logo-large-rgba.png
+            xcrun simctl launch "$sim" com.apple.DocumentsApp || true
+            sleep 10
+            storage=$(find "$HOME/Library/Developer/CoreSimulator/Devices/$sim/data/Containers/Shared/AppGroup" -maxdepth 2 -type d -name 'File Provider Storage' 2> /dev/null | head -n 1 || true)
+            if [ -n "$storage" ]; then
+              cp tests/fixtures/test.pdf "$storage/"
+              echo "test.pdf is in $storage"
+            else
+              echo "no File Provider Storage in the simulator $sim: the Files picker has no test.pdf"
+            fi
+            xcrun simctl terminate "$sim" com.apple.DocumentsApp || true
+            xcrun simctl launch "$sim" chat.simplex.app
+          done
+
+      - name: Stream the apps' logs
+        run: |
+          nohup xcrun simctl spawn "$SIM_ALICE" log stream --level debug --style compact --predicate 'process == "SimpleX"' >> "$EXPLORE_OUT/alice/app.log" 2>&1 &
+          nohup xcrun simctl spawn "$SIM_BOB" log stream --level debug --style compact --predicate 'process == "SimpleX"' >> "$EXPLORE_OUT/bob/app.log" 2>&1 &
+
+      - name: Install Claude Code and the ui command
+        run: |
+          npm install --prefix "$RUNNER_TEMP/claude-code" "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+          echo "$RUNNER_TEMP/claude-code/node_modules/.bin" >> "$GITHUB_PATH"
+          printf '#!/bin/sh\nexport PATH=%s:"$PATH"\nexec %s/scripts/ci/app-explore/ui "$@"\n' "$(dirname "$(command -v axe)")" "$PWD" | sudo tee /usr/local/bin/ui
+          sudo chmod +x /usr/local/bin/ui
+
+      - name: Start recording
+        id: record
+        run: scripts/ci/app-explore/record-ios.sh start "$EXPLORE_RECORDING" alice="$SIM_ALICE" bob="$SIM_BOB"
+
+      - name: Run Claude
+        id: claude
+        timeout-minutes: 120
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: 1
+          MINUTES: ${{ inputs.minutes }}
+          FOCUS: ${{ inputs.focus }}
+        run: scripts/ci/app-explore/session.sh ios.md alice bob
+
+      - name: Report Claude usage
+        if: ${{ !cancelled() && steps.claude.outcome != 'skipped' }}
+        run: scripts/ci/desktop-linux/claude-usage.py "$RUNNER_TEMP/claude-transcript.jsonl" "$RUNNER_TEMP/claude-usage.json"
+
+      - name: Make the video
+        id: video
+        if: ${{ !cancelled() && steps.record.outcome == 'success' }}
+        run: |
+          scripts/ci/app-explore/record-ios.sh stop "$EXPLORE_RECORDING" "$EXPLORE_OUT/video" \
+            1:Alice="$EXPLORE_OUT/alice/commands.log" 2:Bob="$EXPLORE_OUT/bob/commands.log" \
+            3:Note="$EXPLORE_OUT/notes.log"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-explore-ios
+          path: |
+            ${{ runner.temp }}/explore
+            ${{ runner.temp }}/claude-transcript.jsonl
+            ${{ runner.temp }}/claude-transcript.jsonl.stderr
+            ${{ runner.temp }}/claude-transcript.jsonl.guard.log
+            ${{ runner.temp }}/claude-usage.json
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload recordings
+        if: ${{ !cancelled() && steps.video.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-explore-ios-recordings
+          path: ${{ runner.temp }}/recording
+          retention-days: 14
+          if-no-files-found: warn
