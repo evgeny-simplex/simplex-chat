@@ -22,7 +22,7 @@ gh workflow run app-explore.yml --repo <owner>/simplex-chat --ref <branch> -f de
 | `minutes` | 45 | the length of each session, 1 to 90 |
 | `focus` | empty | the checks of each session in place of its scenarios, such as an issue found in an earlier session |
 
-The jobs use the environment `app-sim-claude`, as the Claude jobs of the app workflows do.
+The jobs use the environment `app-sim-claude`, as the Claude jobs of the app workflows do. The apps are onboarded with the private routing of their defaults, always (`SMP_PROXY_MODE`), as the sessions use the preset servers only.
 
 ## A session
 
