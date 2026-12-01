@@ -219,14 +219,7 @@ jobs:
           df -h /
 
       - name: Build core library
-        run: |
-          (
-            while sleep 600; do
-              echo "== $(date -u +%H:%M:%S) processes"
-              ps -eo pid,ppid,etimes,time,pcpu,rss,stat,wchan:24,args --sort=-pcpu | grep -E "ghc|iserv|qemu|llc|opt |clang|ld\.|lld" | grep -v grep | cut -c1-400 | head -25
-            done
-          ) &
-          scripts/ci/android/build-core.sh ~/core/${{ env.CORE32_PKG }} armv7a
+        run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE32_PKG }} armv7a
 
       - name: Upload core library
         uses: actions/upload-artifact@v7
