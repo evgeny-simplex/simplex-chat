@@ -194,8 +194,10 @@ jobs:
 
       - name: Install ffmpeg
         run: |
-          brew install ffmpeg
-          ffmpeg -hide_banner -filters | grep -w subtitles
+          brew install ffmpeg-full
+          bin=$(brew --prefix ffmpeg-full)/bin
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/ffmpeg" -hide_banner -filters | grep -w subtitles
 
       - name: Session directories
         run: |
