@@ -22,6 +22,8 @@
 #                                 from the background, and their mean colour, saving the area as UI_OUT/NN-avatar-<text>.png;
 #                                 with red, green or blue, fail unless that colour dominates
 #   ui type <text>                type into the focused field
+#   ui paste <text>               paste the text into the focused field, through the clipboard (xclip)
+#   ui clipboard                  print the text on the clipboard, such as a link that the app copied
 #   ui key <key>...               press keys named as in xdotool (Return, Escape, ctrl+a)
 #   ui do <command> [args] -- <command> [args] ...
 #                                 run the commands in order, stopping at the first that fails
@@ -271,6 +273,16 @@ case "${1:-}" in
   type)
     xdotool type --delay 50 -- "$2"
     log "type \"$2\""
+    ;;
+  paste)
+    printf '%s' "$2" | xclip -selection clipboard -i > /dev/null 2>> "$UI_OUT/xclip.log"
+    xdotool key --delay 100 -- ctrl+v
+    sleep 1
+    log "paste \"$2\""
+    ;;
+  clipboard)
+    xclip -selection clipboard -o
+    log "clipboard" > /dev/null
     ;;
   key)
     shift

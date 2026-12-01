@@ -5,6 +5,7 @@
 # tests/fixtures/test.jpg and logo-large-rgba.png picked in the file dialog and sent in the group.
 # Usage: scripts/ci/desktop-linux/smoke-test.sh <app dir> <output dir> [start|onboarding|layouts|setup|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list.
+# Onboarding creates the profile PROFILE_NAME, citester unless set.
 # "setup" creates the group, makes the test SMP server (backend.sh) the one that resolves SimpleX names, and stops;
 # "backend" does the same, connects to the name that backend.sh registered, and goes on to both layouts.
 # Both need NAMES_SERVER, the test SMP server's address.
@@ -25,6 +26,7 @@ case "$cases" in
     exit 1
     ;;
 esac
+profile=${PROFILE_NAME:-citester}
 # backend.sh registered seeded.testing for ci_contact
 name_label=seeded
 local_chat="seeded notes"
@@ -414,7 +416,7 @@ fi
 
 "$ui" wait "Create profile" 30
 "$ui" click-text "Enter profile name"
-"$ui" type citester
+"$ui" type "$profile"
 "$ui" shot profile-name
 "$ui" click-text "Create profile"
 

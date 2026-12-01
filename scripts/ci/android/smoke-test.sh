@@ -6,7 +6,8 @@
 # Usage: scripts/ci/android/smoke-test.sh <apk> <output dir> [start|onboarding|layouts|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list. "backend"
 # also adds the test SMP server (NAMES_SERVER, from backend.sh, reached through emulator.sh reverse) under Your servers
-# and tests it, before both layouts.
+# and tests it, before both layouts. Onboarding creates the profile PROFILE_NAME, citester unless set, in the app of
+# UI_PACKAGE (ui).
 # Each step saves a numbered screenshot, the accessibility tree and the text on screen to the output dir, prints the
 # text to the log, and adds a line to steps.log there; logcat is in app.log. What the screens show is checked without
 # stopping: every check is listed in checks.txt and the job summary, and the test fails at the end if any failed.
@@ -24,7 +25,8 @@ case "$cases" in
     exit 1
     ;;
 esac
-package=chat.simplex.app
+package=${UI_PACKAGE:-chat.simplex.app}
+profile=${PROFILE_NAME:-citester}
 local_chat="seeded notes"
 search_field="Search or paste SimpleX link"
 ui=$(dirname "$0")/ui
@@ -133,13 +135,17 @@ first_screen() {
 }
 
 # After Your network Android asks about instant notifications, in front of the conditions: the app's alert, then the
-# system's battery dialog, each with "Allow". The conditions show for a moment between the two.
+# system's battery dialog, each with "Allow". The conditions show for a moment between the two. Where the app may run in
+# the background already, as on API 30, its alert only informs, with "OK".
 allow_notifications_and_accept() {
   local deadline=$((SECONDS + 120))
   until "$ui" find "Talk to someone" > /dev/null 2>&1; do
     if "$ui" find "Allow" > /dev/null 2>&1; then
       "$ui" shot notifications
       "$ui" click-text "Allow"
+    elif "$ui" find "Instant notifications" > /dev/null 2>&1; then
+      "$ui" shot notifications
+      "$ui" click-text "OK"
     elif "$ui" find "Accept" > /dev/null 2>&1; then
       "$ui" shot network-commitments
       "$ui" click-text "Accept"
@@ -330,8 +336,8 @@ fi
 
 "$ui" click-text "Get started"
 "$ui" click-text "Enter profile name" 30
-"$ui" type citester
-"$ui" wait citester 10
+"$ui" type "$profile"
+"$ui" wait "$profile" 10
 "$ui" shot profile-name
 "$ui" click-text "Create profile"
 

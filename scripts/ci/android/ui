@@ -3,10 +3,13 @@
 # Drives the Android app in the emulator with adb, for the scripted cases and for an agent on the runner.
 # Text and positions come from uiautomator's accessibility tree; coordinates are screen pixels, as in the screenshots.
 # Screenshots, trees and a log of every command (steps.log) go to UI_OUT, and logcat to UI_OUT/app.log.
+# The app is chat.simplex.app, or the package in UI_PACKAGE, such as chat.simplex.app.debug.
 #
 #   ui start <apk> [<setting>=<value>...]
 #                                 install the app, give a debug build the settings (OneHandUI, NetworkSMPProxyMode,
 #                                 DeveloperTools, LogLevel), and start it with logcat
+#   ui front                      bring the app to the front, as its launcher icon does
+#   ui open <link>                open the link in the app, as a link tapped in another app opens it
 #   ui shot <name>                save UI_OUT/NN-<name>.png, NN-<name>.xml (the tree) and NN-<name>.txt, and print the text on screen
 #   ui text                       print the text on screen, one element per line after its centre x,y
 #   ui tree                       print the elements that have a text or can be used: class, text, bounds and states
@@ -35,8 +38,8 @@ unset CLAUDE_CODE_OAUTH_TOKEN
 : "${UI_OUT:?UI_OUT must be the output directory}"
 # Claude Code's Bash tool builds its own PATH, without the SDK that install-sdk.sh put on the job's
 PATH=${ANDROID_HOME:?ANDROID_HOME must be the SDK from install-sdk.sh}/platform-tools:$PATH
-package=chat.simplex.app
-prefs_file=$package.SIMPLEX_APP_PREFS.xml
+package=${UI_PACKAGE:-chat.simplex.app}
+prefs_file=chat.simplex.app.SIMPLEX_APP_PREFS.xml
 # the button that opens New chat, in the toolbar or floating, whenever the chat list shows
 chat_list_button="Start new chat"
 state=${UI_STATE:-${RUNNER_TEMP:-/tmp}/ui}
@@ -125,7 +128,15 @@ shot() {
 launch() {
   local activity
   activity=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tail -n 1)
-  adb shell am start -W -n "$activity"
+  adb shell am start -W "$@" -n "$activity"
+}
+
+open_link() {
+  if ! [[ "$1" =~ ^[a-z]+:[^[:space:]\']+$ ]]; then
+    echo "error: \"$1\" is not a link"
+    return 1
+  fi
+  launch -a android.intent.action.VIEW -d "'$1'"
 }
 
 # A debug build lets run-as rewrite its preferences while the app is stopped; the file is read back to check the write.
@@ -253,6 +264,14 @@ case "${1:-}" in
     shift
     log "start $*"
     start "$@"
+    ;;
+  front)
+    launch
+    log "front"
+    ;;
+  open)
+    open_link "$2"
+    log "open $2"
     ;;
   shot) shot "$2" ;;
   text) screen lines ;;
