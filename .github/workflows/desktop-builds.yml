@@ -11,6 +11,7 @@ env:
 jobs:
   linux:
     name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} desktop"
+    if: false
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -224,12 +225,6 @@ jobs:
             cli_asset_name: simplex-chat-macos-aarch64
             desktop_asset_name: simplex-desktop-macos-aarch64.dmg
             openssl_dir: "/opt/homebrew/opt"
-          - os: macos-15-intel
-            arch: x86_64
-            ghc: 9.14.1
-            cli_asset_name: simplex-chat-macos-x86-64
-            desktop_asset_name: simplex-desktop-macos-x86_64.dmg
-            openssl_dir: "/usr/local/opt"
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
