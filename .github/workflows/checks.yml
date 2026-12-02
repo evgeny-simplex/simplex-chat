@@ -1,0 +1,129 @@
+name: checks
+
+on:
+  workflow_dispatch:
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+  DARWIN_IOS: '.#hydraJobs.x86_64-darwin."x86_64-darwin-ios:lib:simplex-chat"'
+
+jobs:
+  nix:
+    name: "${{ matrix.system }}: ${{ matrix.job }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            system: aarch64-darwin
+            job: aarch64-darwin-ios:lib:simplex-chat
+          - runner: ubuntu-24.04
+            system: x86_64-linux
+            job: x86_64-linux-static:exe:simplex-chat
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Build the job
+        env:
+          JOB: .#hydraJobs.${{ matrix.system }}."${{ matrix.job }}"
+        run: |
+          nix --version
+          started=$SECONDS
+          nix build -L --keep-going --no-link "$JOB"
+          echo "$JOB built in $(((SECONDS - started) / 60)) min"
+
+  compilers-x86_64-darwin:
+    name: "x86_64-darwin: the GHC of x86_64-darwin-ios:lib:simplex-chat"
+    runs-on: macos-15-intel
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Build the compilers
+        run: |
+          mkdir -p "$RUNNER_TEMP/cache"
+          : > "$RUNNER_TEMP/cache/paths"
+          nix build --dry-run "$DARWIN_IOS" 2> "$RUNNER_TEMP/plan.txt"
+          grep -oE '/nix/store/[a-z0-9]{32}-ghc-9\.14\.1\.drv' "$RUNNER_TEMP/plan.txt" | sort -u > "$RUNNER_TEMP/compilers"
+          cat "$RUNNER_TEMP/compilers"
+          started=$SECONDS
+          while read -r drv; do
+            nix build -L --no-link --print-out-paths "$drv^*" >> "$RUNNER_TEMP/cache/paths"
+          done < "$RUNNER_TEMP/compilers"
+          echo "compilers built in $(((SECONDS - started) / 60)) min"
+          if [ -s "$RUNNER_TEMP/cache/paths" ]; then
+            xargs nix copy --to "file://$RUNNER_TEMP/cache?compression=zstd" < "$RUNNER_TEMP/cache/paths"
+          fi
+          du -sh "$RUNNER_TEMP/cache"
+
+      - name: Upload the compilers
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghc-x86_64-darwin
+          path: ${{ runner.temp }}/cache
+          retention-days: 3
+          compression-level: 0
+
+  x86_64-darwin:
+    name: "x86_64-darwin: x86_64-darwin-ios:lib:simplex-chat"
+    needs: compilers-x86_64-darwin
+    runs-on: macos-15-intel
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Download the compilers
+        uses: actions/download-artifact@v8
+        with:
+          name: ghc-x86_64-darwin
+          path: ${{ runner.temp }}/cache
+
+      - name: Import the compilers
+        run: |
+          if [ -s "$RUNNER_TEMP/cache/paths" ]; then
+            xargs nix copy --no-check-sigs --from "file://$RUNNER_TEMP/cache" < "$RUNNER_TEMP/cache/paths"
+          fi
+
+      - name: Build the job
+        run: |
+          started=$SECONDS
+          nix build -L --keep-going --no-link "$DARWIN_IOS"
+          echo "$DARWIN_IOS built in $(((SECONDS - started) / 60)) min"
