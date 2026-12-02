@@ -6,8 +6,8 @@ on:
       - ep/windows-*
 
 jobs:
-  full:
-    name: "simplex-chat CLI and library"
+  library:
+    name: "simplex-chat library, verbose configure"
     runs-on: windows-latest
     steps:
       - name: Checkout Code
@@ -44,54 +44,41 @@ jobs:
             toolchain:p
             cmake:p
 
-      - name: Show cabal.project
-        shell: bash
-        run: cat cabal.project
-
-      - name: Build CLI
-        id: windows_cli_build
+      - name: Library dependencies
         shell: msys2 {0}
         run: |
           export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
           scripts/desktop/prepare-openssl-windows.sh
           openssl_windows_style_path=$(echo `pwd`/dist-newstyle/openssl-3.0.15 | sed 's#/\([a-zA-Z]\)#\1:#' | sed 's#/#\\#g')
+          sed -i "s/, unix /--, unix /" simplex-chat.cabal
+          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe* 2>/dev/null || true
           rm cabal.project.local 2>/dev/null || true
           echo "ignore-project: False" >> cabal.project.local
           echo "package direct-sqlcipher" >> cabal.project.local
           echo "    flags: +openssl" >> cabal.project.local
           echo "    extra-include-dirs: $openssl_windows_style_path\include" >> cabal.project.local
           echo "    extra-lib-dirs: $openssl_windows_style_path" >> cabal.project.local
+          echo "package simplex-chat" >> cabal.project.local
+          echo "    ghc-options: -shared -threaded -optl-L$openssl_windows_style_path -optl-lcrypto-3-x64 -o libsimplex.dll libsimplex.dll.def" >> cabal.project.local
+          cat cabal.project.local
+          cabal build -j --only-dependencies lib:simplex-chat --constraint 'simplexmq +client_library' --constraint 'simplex-chat +client_library'
 
-          scripts/ci/prune-old-builds.sh dist-newstyle
-          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
-          sed -i "s/, unix /--, unix /" simplex-chat.cabal
-          cabal build -j --enable-tests --ghc-options=-O0
-          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
-          path=$(cabal list-bin simplex-chat | tail -n 1)
-          echo "bin_path=$path" >> $GITHUB_OUTPUT
-          echo "bin_hash=$(echo SHA2-256\(simplex-chat-windows-x86-64\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
-
-      - name: Plan of the CLI build
-        if: always()
-        shell: msys2 {0}
-        run: |
-          grep -o '"id":"[^"]*"' dist-newstyle/cache/plan.json | sort -u | grep -E 'digest|zip-|zlib' || true
-
-      - name: Run the CLI
-        if: steps.windows_cli_build.outcome == 'success'
-        continue-on-error: true
-        shell: msys2 {0}
-        run: |
-          export PATH=$PATH:$(pwd)/dist-newstyle/openssl-3.0.15
-          bin=$(cygpath -u '${{ steps.windows_cli_build.outputs.bin_path }}')
-          objdump -p "$bin" | grep "DLL Name"
-          "$bin" --version
-
-      - name: Build library
-        if: steps.windows_cli_build.outcome == 'success'
+      - name: Library, verbose
         shell: msys2 {0}
         run: |
           export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
-          SKIP_VLC=1 scripts/desktop/build-lib-windows.sh
-          ls -la libsimplex.dll
-          objdump -p libsimplex.dll | grep "DLL Name"
+          tmp=$(cygpath -u "$RUNNER_TEMP")
+          mkdir -p "$tmp/logs"
+          set +e
+          cabal build -v3 lib:simplex-chat --constraint 'simplexmq +client_library' --constraint 'simplex-chat +client_library' > "$tmp/logs/lib-v3.txt" 2>&1
+          status=$?
+          grep -n -A 80 "Configuring library for simplex-chat" "$tmp/logs/lib-v3.txt" | grep -v -E "^[0-9]+-(Environment|  [A-Z_]+=)" | head -200
+          grep -n -E "ld.lld: error|failed in phase" "$tmp/logs/lib-v3.txt" | head -5
+          exit $status
+
+      - name: Upload verbose log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lib-v3
+          path: ${{ runner.temp }}/logs
