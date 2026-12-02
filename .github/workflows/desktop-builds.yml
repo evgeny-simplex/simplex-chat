@@ -17,8 +17,16 @@ jobs:
       matrix:
         include:
           - os: 22.04
+            arch: x86_64
+            runner: "ubuntu-22.04"
+            run_id: 46950568201
+          - os: 24.04
+            arch: x86_64
+            runner: "ubuntu-24.04"
+            run_id: 46950568201
+          - os: 24.04
             arch: aarch64
-            runner: "ubuntu-22.04-arm"
+            runner: "ubuntu-24.04-arm"
             run_id: 46950568201
     steps:
       - name: Download the packages
