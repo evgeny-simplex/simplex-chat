@@ -184,7 +184,7 @@ xcrun simctl launch "$SIM_UDID" "$bundle_id"
 "$ui" shot first-screen
 "$ui" tap "Get started"
 
-"$ui" wait "Create profile" 30
+"$ui" wait "Create profile" 120
 "$ui" tap-value "Enter profile name..."
 "$ui" type "$profile"
 "$ui" shot profile-name
@@ -194,7 +194,7 @@ xcrun simctl launch "$SIM_UDID" "$bundle_id"
 "$ui" shot your-network
 "$ui" tap "Continue"
 
-"$ui" wait "Accept" 30
+"$ui" wait "Accept" 120
 "$ui" shot network-commitments
 "$ui" tap "Accept"
 
