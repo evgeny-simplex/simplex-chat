@@ -216,9 +216,8 @@ unencrypted_files bob
 
 on alice tap Compose
 on alice tap "Create 1-time link" 30
-check "Alice shows a 1-time link" on alice wait "Share this 1-time invite link" 120
+check "Alice shows a 1-time link" eventually 120 read_link
 on alice shot one-time-link
-check "Alice's 1-time link is in the screen's text" eventually 30 read_link
 echo "1-time link: $link"
 step bob "open the 1-time link of Alice"
 xcrun simctl openurl "$SIM_BOB" "$(app_link "$link")"
