@@ -1,0 +1,319 @@
+name: windows-digest
+
+on:
+  push:
+    branches:
+      - ep/windows-*
+
+env:
+  base_sha: b26e62df343d49dab38177f2ef4a8eb458438e1a
+
+jobs:
+  digest:
+    name: "digest, GHC ${{ matrix.ghc }}"
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ghc: ["9.14.1", "9.6.3"]
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Prepare build
+        uses: ./.github/actions/prepare-build
+        with:
+          java_ver: 17
+          ghc_ver: ${{ matrix.ghc }}
+          github_ref: ${{ github.ref }}
+
+      - name: Setup MSYS2
+        uses: simplex-chat/setup-msys2@v2
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            perl
+            make
+            zip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+
+      - name: Toolchain
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          set -x
+          which -a ghc ghc-pkg cabal gcc g++ clang clang++ || true
+          ghc --version
+          cabal --version
+          ghc --info
+          cat "$(cygpath -u "$(ghc --print-libdir)")/settings"
+          ghc-pkg field rts include-dirs || true
+          env | grep -E '^(CPATH|C_INCLUDE_PATH|CPLUS_INCLUDE_PATH|INCLUDE|MSYSTEM|PATH)=' || true
+
+      - name: clang++ search order and crc32c.cc
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          tmp=$(cygpath -u "$RUNNER_TEMP")
+          info() { ghc --info | sed -n "s/.*(\"$1\",\"\(.*\)\").*/\1/p" | sed 's/\\\\/\\/g'; }
+          cxx=$(cygpath -u "$(info "C++ compiler command")")
+          cxxflags=$(info "C++ compiler flags")
+          libdir_w=$(ghc --print-libdir)
+          cxxflags=${cxxflags//\$topdir/$libdir_w}
+          cxxflags=${cxxflags//\$tooldir/$libdir_w\\..}
+          cxxflags_no_i=$(echo "$cxxflags" | sed 's/-I[^ ]*//g')
+          echo "C++ compiler command: $cxx"
+          echo "C++ compiler flags: $cxxflags"
+          echo "C++ compiler flags without -I: $cxxflags_no_i"
+          echo "=== search order, settings flags"
+          echo | "$cxx" $cxxflags -v -E -x c++ - 2>&1 >/dev/null
+          echo "=== search order, settings flags without -I"
+          echo | "$cxx" $cxxflags_no_i -v -E -x c++ - 2>&1 >/dev/null
+          cabal get digest-0.0.2.1 -d "$tmp/src"
+          cd "$tmp/src/digest-0.0.2.1"
+          try() {
+            label=$1
+            shift
+            if "$@" > "$tmp/out.txt" 2>&1; then echo "=== $label: compiled"; else echo "=== $label: FAILED"; head -40 "$tmp/out.txt"; fi
+          }
+          try "crc32c.cc, settings flags" "$cxx" $cxxflags -std=c++11 -Iinclude -Iexternal/crc32c/include -c external/crc32c/src/crc32c.cc -o "$tmp/a.o"
+          try "crc32c.cc, settings flags without -I" "$cxx" $cxxflags_no_i -std=c++11 -Iinclude -Iexternal/crc32c/include -c external/crc32c/src/crc32c.cc -o "$tmp/b.o"
+
+      - name: digest 0.0.2.1 as a local package, verbose
+        continue-on-error: true
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          tmp=$(cygpath -u "$RUNNER_TEMP")
+          mkdir -p "$tmp/local" "$tmp/logs"
+          cd "$tmp/local"
+          cp -r "$tmp/src/digest-0.0.2.1" .
+          printf 'packages: digest-0.0.2.1\nindex-state: 2026-11-28T00:00:00Z\n' > cabal.project
+          set -o pipefail
+          cabal build -v2 lib:digest --ghc-options="-v3 -optcxx-v" 2>&1 | tee "$tmp/logs/local-${{ matrix.ghc }}.txt"
+
+      - name: "T0: digest 0.0.2.1 as a dependency"
+        if: matrix.ghc == '9.14.1'
+        continue-on-error: true
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          tmp=$(cygpath -u "$RUNNER_TEMP")
+          mkdir -p "$tmp/t0"
+          cd "$tmp/t0"
+          printf 'cabal-version: 2.4\nname: t\nversion: 0\nlibrary\n  exposed-modules: T\n  build-depends: base, digest\n  default-language: Haskell2010\n' > t.cabal
+          printf 'module T (crc) where\nimport Data.Digest.CRC32 (crc32)\nimport Data.Word (Word32, Word8)\ncrc :: [Word8] -> Word32\ncrc = crc32\n' > T.hs
+          printf 'packages: .\nindex-state: 2026-11-28T00:00:00Z\nconstraints: digest ==0.0.2.1\n' > cabal.project
+          cat cabal.project
+          cabal build t
+
+      - name: "TA: digest <0.0.2 on Windows"
+        if: matrix.ghc == '9.14.1'
+        continue-on-error: true
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          tmp=$(cygpath -u "$RUNNER_TEMP")
+          mkdir -p "$tmp/ta"
+          cd "$tmp/ta"
+          cp "$tmp/t0/t.cabal" "$tmp/t0/T.hs" .
+          printf 'packages: .\nindex-state: 2026-11-28T00:00:00Z\n\nif os(windows)\n    constraints: digest <0.0.2\n' > cabal.project
+          cat cabal.project
+          cabal build t
+          grep -o '"digest-[0-9.]*' dist-newstyle/cache/plan.json | sort -u
+
+      - name: "TC: digest 0.0.2.1, mingw include as -idirafter"
+        if: matrix.ghc == '9.14.1'
+        continue-on-error: true
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          tmp=$(cygpath -u "$RUNNER_TEMP")
+          mingw_include=$(cygpath -m "$(cygpath -u "$(ghc --print-libdir)")/../mingw/include")
+          mkdir -p "$tmp/tc"
+          cd "$tmp/tc"
+          cp "$tmp/t0/t.cabal" "$tmp/t0/T.hs" .
+          printf 'packages: .\nindex-state: 2026-11-28T00:00:00Z\nconstraints: digest ==0.0.2.1\n\npackage digest\n    ghc-options: -optcxx-idirafter%s\n' "$mingw_include" > cabal.project
+          cat cabal.project
+          cabal build t
+
+      - name: "TB: digest 0.0.2.1, -I removed from the C++ compiler flags of GHC's settings"
+        if: matrix.ghc == '9.14.1'
+        continue-on-error: true
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          tmp=$(cygpath -u "$RUNNER_TEMP")
+          settings="$(cygpath -u "$(ghc --print-libdir)")/settings"
+          sed -i '/"C++ compiler flags"/s# -I\$topdir/\.\./mingw//include##' "$settings"
+          grep -n '"C++ compiler flags"' "$settings"
+          mkdir -p "$tmp/tb"
+          cd "$tmp/tb"
+          cp "$tmp/t0/t.cabal" "$tmp/t0/T.hs" "$tmp/t0/cabal.project" .
+          cat cabal.project
+          cabal build t
+
+      - name: Cabal logs of digest
+        if: always()
+        shell: msys2 {0}
+        run: |
+          tmp=$(cygpath -u "$RUNNER_TEMP")
+          mkdir -p "$tmp/logs"
+          for f in /c/cabal/logs/ghc-*/digest-*.log; do
+            [ -e "$f" ] || continue
+            echo "=== $f"
+            cat "$f"
+            cp "$f" "$tmp/logs/" || true
+          done
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: digest-logs-${{ matrix.ghc }}
+          path: ${{ runner.temp }}/logs
+
+  full:
+    name: "simplex-chat, fix: ${{ matrix.fix }}"
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fix: [constraint, settings]
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+        with:
+          submodules: recursive
+
+      - name: Prepare build
+        id: prepare
+        uses: ./.github/actions/prepare-build
+        with:
+          java_ver: 17
+          ghc_ver: 9.14.1
+          github_ref: ${{ github.ref }}
+
+      - name: Configure pagefile (Windows)
+        uses: simplex-chat/configure-pagefile-action@v1.4
+        with:
+          minimum-size: 16GB
+          maximum-size: 16GB
+          disk-root: "C:"
+
+      - name: Setup MSYS2
+        uses: simplex-chat/setup-msys2@v2
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            perl
+            make
+            zip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+
+      - name: Apply the settings fix
+        if: matrix.fix == 'settings'
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          git fetch --depth=1 origin "$base_sha"
+          git checkout FETCH_HEAD -- cabal.project
+          git diff --stat HEAD -- cabal.project
+          settings="$(cygpath -u "$(ghc --print-libdir)")/settings"
+          sed -i '/"C++ compiler flags"/s# -I\$topdir/\.\./mingw//include##' "$settings"
+          grep -n '"C++ compiler flags"' "$settings"
+
+      - name: Show cabal.project
+        shell: bash
+        run: cat cabal.project
+
+      - name: Build CLI
+        id: windows_cli_build
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          scripts/desktop/prepare-openssl-windows.sh
+          openssl_windows_style_path=$(echo `pwd`/dist-newstyle/openssl-3.0.15 | sed 's#/\([a-zA-Z]\)#\1:#' | sed 's#/#\\#g')
+          rm cabal.project.local 2>/dev/null || true
+          echo "ignore-project: False" >> cabal.project.local
+          echo "package direct-sqlcipher" >> cabal.project.local
+          echo "    flags: +openssl" >> cabal.project.local
+          echo "    extra-include-dirs: $openssl_windows_style_path\include" >> cabal.project.local
+          echo "    extra-lib-dirs: $openssl_windows_style_path" >> cabal.project.local
+
+          scripts/ci/prune-old-builds.sh dist-newstyle
+          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
+          sed -i "s/, unix /--, unix /" simplex-chat.cabal
+          cabal build -j --enable-tests --ghc-options=-O0
+          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
+          path=$(cabal list-bin simplex-chat | tail -n 1)
+          echo "bin_path=$path" >> $GITHUB_OUTPUT
+          echo "bin_hash=$(echo SHA2-256\(simplex-chat-windows-x86-64\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
+
+      - name: Plan of the CLI build
+        if: always()
+        shell: msys2 {0}
+        run: |
+          mkdir -p plan
+          cp dist-newstyle/cache/plan.json plan/plan-cli.json || true
+          grep -o '"id":"[^"]*"' plan/plan-cli.json | sort -u | grep -E 'digest|zip-|zlib' || true
+
+      - name: Run the CLI
+        if: steps.windows_cli_build.outcome == 'success'
+        shell: msys2 {0}
+        run: |
+          "${{ steps.windows_cli_build.outputs.bin_path }}" --version || "$(cygpath -u '${{ steps.windows_cli_build.outputs.bin_path }}')" --version
+
+      - name: Build library
+        if: steps.windows_cli_build.outcome == 'success'
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          SKIP_VLC=1 scripts/desktop/build-lib-windows.sh
+          ls -la libsimplex.dll
+
+      - name: Upload plan
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: plan-${{ matrix.fix }}
+          path: plan
+
+  plan-linux:
+    name: "plan on Linux, with and without the constraint"
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Prepare build
+        uses: ./.github/actions/prepare-build
+        with:
+          java_ver: 17
+          ghc_ver: 9.14.1
+          github_ref: ${{ github.ref }}
+
+      - name: Plans
+        shell: bash
+        run: |
+          cabal build --dry-run --enable-tests all > /dev/null
+          cp dist-newstyle/cache/plan.json "$RUNNER_TEMP/with.json"
+          git fetch --depth=1 origin "$base_sha"
+          git checkout FETCH_HEAD -- cabal.project
+          git diff HEAD -- cabal.project
+          cabal build --dry-run --enable-tests all > /dev/null
+          cp dist-newstyle/cache/plan.json "$RUNNER_TEMP/without.json"
+          ids() { grep -o '"id":"[^"]*"' "$1" | sort -u; }
+          ids "$RUNNER_TEMP/with.json" > "$RUNNER_TEMP/with.txt"
+          ids "$RUNNER_TEMP/without.json" > "$RUNNER_TEMP/without.txt"
+          wc -l "$RUNNER_TEMP/with.txt" "$RUNNER_TEMP/without.txt"
+          grep -E 'digest' "$RUNNER_TEMP/with.txt"
+          diff "$RUNNER_TEMP/without.txt" "$RUNNER_TEMP/with.txt" && echo "identical unit ids"
