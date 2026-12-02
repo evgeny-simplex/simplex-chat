@@ -1,0 +1,148 @@
+name: windows-lib
+
+on:
+  push:
+    branches:
+      - ep/windows-*
+
+jobs:
+  library:
+    name: "simplex-chat CLI and library, GHC 9.14.1"
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+        with:
+          submodules: recursive
+
+      - name: Prepare build
+        id: prepare
+        uses: ./.github/actions/prepare-build
+        with:
+          java_ver: 17
+          ghc_ver: 9.14.1
+          github_ref: ${{ github.ref }}
+
+      - name: Configure pagefile (Windows)
+        uses: simplex-chat/configure-pagefile-action@v1.4
+        with:
+          minimum-size: 16GB
+          maximum-size: 16GB
+          disk-root: "C:"
+
+      - name: Setup MSYS2
+        uses: simplex-chat/setup-msys2@v2
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            perl
+            make
+            zip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+
+      - name: Build CLI
+        id: windows_cli_build
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          scripts/desktop/prepare-openssl-windows.sh
+          openssl_windows_style_path=$(echo `pwd`/dist-newstyle/openssl-3.0.15 | sed 's#/\([a-zA-Z]\)#\1:#' | sed 's#/#\\#g')
+          rm cabal.project.local 2>/dev/null || true
+          echo "ignore-project: False" >> cabal.project.local
+          echo "package direct-sqlcipher" >> cabal.project.local
+          echo "    flags: +openssl" >> cabal.project.local
+          echo "    extra-include-dirs: $openssl_windows_style_path\include" >> cabal.project.local
+          echo "    extra-lib-dirs: $openssl_windows_style_path" >> cabal.project.local
+
+          scripts/ci/prune-old-builds.sh dist-newstyle
+          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
+          sed -i "s/, unix /--, unix /" simplex-chat.cabal
+          cabal build -j --enable-tests --ghc-options=-O0
+          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
+          path=$(cabal list-bin simplex-chat | tail -n 1)
+          echo "bin_path=$path" >> $GITHUB_OUTPUT
+          echo "bin_hash=$(echo SHA2-256\(simplex-chat-windows-x86-64\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
+
+      - name: Build library
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          SKIP_VLC=1 scripts/desktop/build-lib-windows.sh
+          dlltool -d libsimplex.dll.def -l libsimplex.lib -D libsimplex.dll
+          name=simplex-chat-libs-windows-x86_64
+          mkdir -p release-libs/$name/libs
+          find apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64 -maxdepth 1 -type f -exec cp {} release-libs/$name/libs/ \;
+          cp libsimplex.lib release-libs/$name/libs/
+          (cd release-libs/$name && zip -r ../$name.zip libs)
+
+      - name: Settings and packaged files
+        if: always()
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          grep -n '"ld command"' "$(cygpath -u "$(ghc --print-libdir)")/settings" || true
+          ls -la release-libs/simplex-chat-libs-windows-x86_64/libs || true
+
+      - name: Exports and imports of the library
+        shell: msys2 {0}
+        run: |
+          objdump -p apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64/libsimplex.dll > exports.txt
+          grep "DLL Name" exports.txt
+          sed -n '/Ordinal\/Name Pointer/,/^$/p' exports.txt > names.txt
+          cat names.txt
+          missing=0
+          for name in $(sed -n '/^EXPORTS/,$p' libsimplex.dll.def | tail -n +2 | tr -d '\r'); do
+            if grep -q -E "[[:space:]]$name\$" names.txt; then echo "exported $name"; else echo "MISSING $name"; missing=$((missing + 1)); fi
+          done
+          echo "missing: $missing"
+          [ "$missing" = 0 ]
+
+      - name: Load the library and call it
+        shell: bash
+        run: |
+          cat > load.py <<'EOF'
+          import ctypes, os, sys, tempfile
+
+          d = os.path.abspath(sys.argv[1])
+          os.add_dll_directory(d)
+          lib = ctypes.CDLL(os.path.join(d, "libsimplex.dll"))
+
+          args = [b"simplex", b"+RTS", b"-A64m", b"-H64m"]
+          argv = (ctypes.c_char_p * (len(args) + 1))(*args, None)
+          argc = ctypes.c_int(len(args))
+          pargv = ctypes.cast(argv, ctypes.POINTER(ctypes.c_char_p))
+          lib.hs_init_with_rtsopts(ctypes.byref(argc), ctypes.byref(pargv))
+
+          def fn(name, argtypes):
+              f = getattr(lib, name)
+              f.argtypes = argtypes
+              f.restype = ctypes.c_char_p
+              return f
+
+          print("chat_valid_name:", fn("chat_valid_name", [ctypes.c_char_p])(b"alice"))
+          print("chat_parse_markdown:", fn("chat_parse_markdown", [ctypes.c_char_p])(b"*bold* https://simplex.chat"))
+          prefix = os.path.join(tempfile.mkdtemp(), "simplex_v1")
+          ctrl = ctypes.c_void_p()
+          migrate = fn("chat_migrate_init", [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)])
+          r1 = migrate(prefix.encode(), b"", b"yesUp", ctypes.byref(ctrl))
+          print("chat_migrate_init:", r1)
+          r2 = fn("chat_send_cmd", [ctypes.c_void_p, ctypes.c_char_p])(ctrl, b"/v")
+          print("chat_send_cmd /v:", r2[:600])
+          print("database files:", sorted(os.listdir(os.path.dirname(prefix))))
+          sys.stdout.flush()
+          os._exit(0 if b'"ok"' in r1 and b"versionInfo" in r2 else 1)
+          EOF
+          python --version
+          python -I load.py apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64
+
+      - name: Upload library
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: simplex-chat-libs-windows-x86_64
+          path: release-libs/simplex-chat-libs-windows-x86_64.zip
+          retention-days: 7
