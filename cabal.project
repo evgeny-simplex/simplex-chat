@@ -22,7 +22,7 @@ if (arch(i386) || arch(arm)) && os(linux)
     constraints: directory source
 
 if os(windows)
-    constraints: digest <0.0.2
+    constraints: zlib -pkg-config
 
 source-repository-package
     type: git
