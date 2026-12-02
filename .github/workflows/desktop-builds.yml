@@ -219,12 +219,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15-intel
-            arch: x86_64
+          - os: macos-latest
+            arch: aarch64
             ghc: 9.14.1
-            cli_asset_name: simplex-chat-macos-x86-64
-            desktop_asset_name: simplex-desktop-macos-x86_64.dmg
-            openssl_dir: "/usr/local/opt"
+            cli_asset_name: simplex-chat-macos-aarch64
+            desktop_asset_name: simplex-desktop-macos-aarch64.dmg
+            openssl_dir: "/opt/homebrew/opt"
           - os: macos-26
             arch: aarch64
             ghc: 9.14.1
