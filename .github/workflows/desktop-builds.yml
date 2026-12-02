@@ -219,12 +219,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            arch: aarch64
+          - os: macos-15-intel
+            arch: x86_64
             ghc: 9.14.1
-            cli_asset_name: simplex-chat-macos-aarch64
-            desktop_asset_name: simplex-desktop-macos-aarch64.dmg
-            openssl_dir: "/opt/homebrew/opt"
+            cli_asset_name: simplex-chat-macos-x86-64
+            desktop_asset_name: simplex-desktop-macos-x86_64.dmg
+            openssl_dir: "/usr/local/opt"
           - os: macos-26
             arch: aarch64
             ghc: 9.14.1
@@ -282,6 +282,12 @@ jobs:
           echo "bin_path=$path" >> $GITHUB_OUTPUT
           echo "bin_hash=$(echo SHA2-256\(${{ matrix.cli_asset_name }}\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
 
+      - name: GHC library directory
+        shell: bash
+        run: |
+          ls "$(ghc --print-libdir)"
+          ghc-pkg field ghc-boot-th hs-libraries,dynamic-library-dirs || true
+
       - name: Build Desktop
         id: mac_desktop_build
         shell: bash
@@ -312,6 +318,24 @@ jobs:
           hdiutil detach "$RUNNER_TEMP/dmg"
           codesign -dv --verbose=2 "$RUNNER_TEMP/SimpleX.app" > "$out/codesign.txt" 2>&1 || true
           cat "$out/codesign.txt"
+          libs=$(dirname "$(find "$RUNNER_TEMP/SimpleX.app" -name libsimplex.dylib | head -n 1)")
+          ls -la "$libs" > "$out/libs.txt"
+          for lib in "$libs"/*.dylib; do
+            echo "== $(basename "$lib")"
+            otool -L "$lib" | tail -n +2 | awk '{print "load " $1}'
+            otool -l "$lib" | grep -A 2 LC_RPATH | awk '$1 == "path" {print "rpath " $2}'
+          done > "$out/libs-load-commands.txt"
+          for lib in "$libs"/*.dylib; do
+            id=$(otool -D "$lib" | tail -n +2)
+            for ref in $(otool -L "$lib" | tail -n +2 | awk '{print $1}' | grep -v -x -F "$id"); do
+              case "$ref" in
+                @rpath/*) [ -e "$libs/${ref#@rpath/}" ] || echo "missing: $(basename "$lib") loads $ref" ;;
+                /usr/lib/*|/System/*) ;;
+                *) echo "outside the bundle: $(basename "$lib") loads $ref" ;;
+              esac
+            done
+          done | tee "$out/libs-check.txt"
+          cat "$out/libs.txt"
           export XDG_DATA_HOME="$RUNNER_TEMP/xdg-data" XDG_CONFIG_HOME="$RUNNER_TEMP/xdg-config"
           mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
           "$RUNNER_TEMP/SimpleX.app/Contents/MacOS/SimpleX" > "$out/app-stdout.txt" 2> "$out/app-stderr.txt" &
