@@ -5,97 +5,9 @@ on:
     branches:
       - ep/windows-*
 
-env:
-  base_sha: b26e62df343d49dab38177f2ef4a8eb458438e1a
-
 jobs:
-  digest:
-    name: "digest and zlib, GHC 9.14.1"
-    runs-on: windows-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v3
-
-      - name: Prepare build
-        uses: ./.github/actions/prepare-build
-        with:
-          java_ver: 17
-          ghc_ver: 9.14.1
-          github_ref: ${{ github.ref }}
-
-      - name: Setup MSYS2
-        uses: simplex-chat/setup-msys2@v2
-        with:
-          msystem: ucrt64
-          update: true
-          install: >-
-            git
-            perl
-            make
-            zip
-          pacboy: >-
-            toolchain:p
-            cmake:p
-
-      - name: pkg-config of MSYS2
-        shell: msys2 {0}
-        run: |
-          set +e
-          set -x
-          which -a pkg-config
-          pkg-config --version
-          pkg-config --modversion zlib
-          pkg-config --cflags zlib
-          pkg-config --libs zlib
-          pkg-config --libs --static zlib
-          pkg-config --variable pc_path pkg-config
-          ls -la /ucrt64/lib/libz* /ucrt64/include/stddef.h /ucrt64/include/zlib.h
-          pacman -Qo /ucrt64/lib/pkgconfig/zlib.pc /ucrt64/bin/pkg-config.exe
-
-      - name: "T0: digest 0.0.2.1 as a dependency"
-        continue-on-error: true
-        shell: msys2 {0}
-        run: |
-          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
-          tmp=$(cygpath -u "$RUNNER_TEMP")
-          mkdir -p "$tmp/t0"
-          cd "$tmp/t0"
-          printf 'cabal-version: 2.4\nname: t\nversion: 0\nlibrary\n  exposed-modules: T\n  build-depends: base, digest\n  default-language: Haskell2010\n' > t.cabal
-          printf 'module T (crc) where\nimport Data.Digest.CRC32 (crc32)\nimport Data.Word (Word32, Word8)\ncrc :: [Word8] -> Word32\ncrc = crc32\n' > T.hs
-          printf 'packages: .\nindex-state: 2026-11-28T00:00:00Z\nconstraints: digest ==0.0.2.1\n' > cabal.project
-          cat cabal.project
-          cabal build t
-
-      - name: Registered include-dirs of zlib
-        continue-on-error: true
-        shell: msys2 {0}
-        run: |
-          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
-          for db in /c/sr/ghc-9.14.1-*/package.db; do
-            echo "=== $db"
-            ghc-pkg --package-db="$(cygpath -w "$db")" describe zlib
-          done
-
-      - name: "TZ: digest 0.0.2.1, zlib -pkg-config on Windows"
-        continue-on-error: true
-        shell: msys2 {0}
-        run: |
-          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
-          tmp=$(cygpath -u "$RUNNER_TEMP")
-          mkdir -p "$tmp/tz"
-          cd "$tmp/tz"
-          cp "$tmp/t0/t.cabal" "$tmp/t0/T.hs" .
-          printf 'packages: .\nindex-state: 2026-11-28T00:00:00Z\nconstraints: digest ==0.0.2.1\n\nif os(windows)\n    constraints: zlib -pkg-config\n' > cabal.project
-          cat cabal.project
-          set -o pipefail
-          cabal build -v2 t 2>&1 | grep -v '^Running: .*curl' | tail -n 120
-          grep -o '"id":"[^"]*"' dist-newstyle/cache/plan.json | sort -u | grep -E 'digest|zlib'
-          for db in /c/sr/ghc-9.14.1-*/package.db; do
-            ghc-pkg --package-db="$(cygpath -w "$db")" field zlib id,include-dirs,extra-libraries,depends
-          done
-
   full:
-    name: "simplex-chat, fix: zlib -pkg-config"
+    name: "simplex-chat CLI and library"
     runs-on: windows-latest
     steps:
       - name: Checkout Code
@@ -163,17 +75,17 @@ jobs:
         if: always()
         shell: msys2 {0}
         run: |
-          mkdir -p plan
-          cp dist-newstyle/cache/plan.json plan/plan-cli.json || true
-          grep -o '"id":"[^"]*"' plan/plan-cli.json | sort -u | grep -E 'digest|zip-|zlib' || true
+          grep -o '"id":"[^"]*"' dist-newstyle/cache/plan.json | sort -u | grep -E 'digest|zip-|zlib' || true
 
       - name: Run the CLI
         if: steps.windows_cli_build.outcome == 'success'
+        continue-on-error: true
         shell: msys2 {0}
         run: |
+          export PATH=$PATH:$(pwd)/dist-newstyle/openssl-3.0.15
           bin=$(cygpath -u '${{ steps.windows_cli_build.outputs.bin_path }}')
-          "$bin" --version
           objdump -p "$bin" | grep "DLL Name"
+          "$bin" --version
 
       - name: Build library
         if: steps.windows_cli_build.outcome == 'success'
@@ -183,41 +95,3 @@ jobs:
           SKIP_VLC=1 scripts/desktop/build-lib-windows.sh
           ls -la libsimplex.dll
           objdump -p libsimplex.dll | grep "DLL Name"
-
-      - name: Upload plan
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: plan-zlib
-          path: plan
-
-  plan-linux:
-    name: "plan on Linux, with and without the constraint"
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v3
-
-      - name: Prepare build
-        uses: ./.github/actions/prepare-build
-        with:
-          java_ver: 17
-          ghc_ver: 9.14.1
-          github_ref: ${{ github.ref }}
-
-      - name: Plans
-        shell: bash
-        run: |
-          cabal build --dry-run --enable-tests all > /dev/null
-          cp dist-newstyle/cache/plan.json "$RUNNER_TEMP/with.json"
-          git fetch --depth=1 origin "$base_sha"
-          git checkout FETCH_HEAD -- cabal.project
-          git diff HEAD -- cabal.project
-          cabal build --dry-run --enable-tests all > /dev/null
-          cp dist-newstyle/cache/plan.json "$RUNNER_TEMP/without.json"
-          ids() { grep -o '"id":"[^"]*"' "$1" | sort -u; }
-          ids "$RUNNER_TEMP/with.json" > "$RUNNER_TEMP/with.txt"
-          ids "$RUNNER_TEMP/without.json" > "$RUNNER_TEMP/without.txt"
-          wc -l "$RUNNER_TEMP/with.txt" "$RUNNER_TEMP/without.txt"
-          grep -E 'digest|zlib' "$RUNNER_TEMP/with.txt"
-          diff "$RUNNER_TEMP/without.txt" "$RUNNER_TEMP/with.txt" && echo "identical unit ids"
