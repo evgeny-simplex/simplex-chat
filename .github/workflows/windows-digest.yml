@@ -93,6 +93,8 @@ jobs:
         run: |
           export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
           SKIP_VLC=1 scripts/desktop/build-lib-windows.sh
+          grep -n '"ld command"' "$(cygpath -u "$(ghc --print-libdir)")/settings"
+          ghc --info | grep '"ld command"'
           ls -la libsimplex.dll
           objdump -p libsimplex.dll | grep "DLL Name"
           objdump -p libsimplex.dll | grep -c -E "^\s+\[ *[0-9]+\] chat_"
