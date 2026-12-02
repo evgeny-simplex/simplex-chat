@@ -8,33 +8,39 @@ on:
         default: simplex-chat/simplex-chat
       desktop-run:
         description: Id of that run
-        required: true
+        default: ''
       arm64-repository:
         description: Repository of the run that uploaded android-app, the debug APK for arm64-v8a
         default: simplex-chat/simplex-chat
       arm64-run:
         description: Id of that run
-        required: true
+        default: ''
       armv7a-repository:
         description: Repository of the run that uploaded android-app-armeabi-v7a, the debug APK for armeabi-v7a
         default: simplex-chat/simplex-chat
       armv7a-run:
         description: Id of that run
-        required: true
+        default: ''
+      ios-repository:
+        description: Repository of the run that uploaded ios-sim-app, the iOS app for the simulator
+        default: simplex-chat/simplex-chat
+      ios-run:
+        description: Id of that run
+        default: ''
 
 permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: app-interop-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   interop:
     name: desktop, arm64 and armv7a apps talk to each other
+    if: inputs.desktop-run != '' && inputs.arm64-run != '' && inputs.armv7a-run != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    concurrency:
+      group: app-interop-${{ github.ref }}
+      cancel-in-progress: true
     env:
       OMP_THREAD_LIMIT: 1
     steps:
@@ -133,5 +139,100 @@ jobs:
         with:
           name: app-interop
           path: ${{ runner.temp }}/interop
+          retention-days: 14
+          if-no-files-found: warn
+
+  ios:
+    name: two iOS apps talk to each other
+    if: inputs.ios-run != ''
+    runs-on: macos-26
+    timeout-minutes: 90
+    concurrency:
+      group: app-interop-ios-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      SMP_PROXY_MODE: always
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download app
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-sim-app
+          path: ${{ runner.temp }}
+          repository: ${{ inputs.ios-repository }}
+          run-id: ${{ inputs.ios-run }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack app
+        run: tar -xzf "$RUNNER_TEMP/SimpleX.app.tar.gz" -C "$RUNNER_TEMP"
+
+      - name: Install AXe
+        run: scripts/ci/ios-sim/install-axe.sh
+
+      - name: Install ffmpeg
+        run: |
+          brew install ffmpeg-full
+          bin=$(brew --prefix ffmpeg-full)/bin
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/ffmpeg" -hide_banner -filters | grep -w subtitles
+
+      - name: Onboard alice
+        run: PROFILE_NAME=Alice scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/SimpleX.app" "$RUNNER_TEMP/interop/alice"
+
+      - name: Onboard bob
+        run: |
+          echo "SIM_ALICE=$SIM_UDID" >> "$GITHUB_ENV"
+          PROFILE_NAME=Bob scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/SimpleX.app" "$RUNNER_TEMP/interop/bob"
+
+      - name: Add photos
+        run: |
+          echo "SIM_BOB=$SIM_UDID" >> "$GITHUB_ENV"
+          for sim in "$SIM_ALICE" "$SIM_UDID"; do
+            xcrun simctl addmedia "$sim" tests/fixtures/test.jpg tests/fixtures/logo-large-rgba.png
+          done
+
+      - name: Stream the apps' logs
+        run: |
+          nohup xcrun simctl spawn "$SIM_ALICE" log stream --level debug --style compact --predicate 'process == "SimpleX"' >> "$RUNNER_TEMP/interop/alice/app.log" 2>&1 &
+          nohup xcrun simctl spawn "$SIM_BOB" log stream --level debug --style compact --predicate 'process == "SimpleX"' >> "$RUNNER_TEMP/interop/bob/app.log" 2>&1 &
+
+      - name: Start recording
+        id: record
+        run: scripts/ci/app-explore/record-ios.sh start "$RUNNER_TEMP/recording" alice="$SIM_ALICE" bob="$SIM_BOB"
+
+      - name: Run interop test
+        run: scripts/ci/app-interop/ios-test.sh "$RUNNER_TEMP/interop"
+
+      - name: Make the video
+        id: video
+        if: ${{ !cancelled() && steps.record.outcome == 'success' }}
+        run: |
+          scripts/ci/app-explore/record-ios.sh stop "$RUNNER_TEMP/recording" "$RUNNER_TEMP/interop/video" \
+            1:Alice="$RUNNER_TEMP/interop/alice/steps.log" 2:Bob="$RUNNER_TEMP/interop/bob/steps.log" \
+            3:Check="$RUNNER_TEMP/interop/checks.txt"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-interop-ios
+          path: ${{ runner.temp }}/interop
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload recordings
+        if: ${{ !cancelled() && steps.video.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-interop-ios-recordings
+          path: ${{ runner.temp }}/recording
           retention-days: 14
           if-no-files-found: warn

@@ -300,10 +300,10 @@ A newer run of a workflow on the same branch cancels the older one.
 
 Each run uploads the app it built, for manual tests, as an artifact kept 14 days: `ios-sim-app` (SimpleX.app.tar.gz, for the iOS simulator on an Apple-silicon Mac), `desktop-app` (desktop-app.tar.gz, for Linux x86-64) and `android-app` (the debug APK, arm64-v8a only), with `armv7a` also `android-app-armeabi-v7a` (the debug APK, armeabi-v7a only, installed beside the released app as SimpleX Debug). The run's page lists it under Artifacts; `gh run download <run id> -n <artifact>` downloads it.
 
-`app-interop` tests such builds together: the desktop app and both Android APKs of the runs given, on one Linux runner, connect and exchange messages through their UIs, and the run uploads a video of it ([app-interop](app-interop/README.md)). It is started by hand only, with the repository and run id of each build:
+`app-interop` tests such builds together: the desktop app and both Android APKs of the runs given, on one Linux runner, and the iOS app in two simulators, on a macOS runner, connect and exchange messages through their UIs, and the run uploads a video of each ([app-interop](app-interop/README.md)). It is started by hand only, with the repository and run id of each build:
 
 ```sh
-gh workflow run app-interop.yml --ref <branch> -f desktop-run=<run id> -f arm64-run=<run id> -f armv7a-run=<run id>
+gh workflow run app-interop.yml --ref <branch> -f desktop-run=<run id> -f arm64-run=<run id> -f armv7a-run=<run id> -f ios-run=<run id>
 ```
 
 In `app-explore`, Claude uses such builds together for a set number of minutes, the desktop and Android apps on a Linux runner and two iOS apps on a macOS runner, and the run uploads its report and a video of both screens ([app-explore](app-explore/README.md)). It is started by hand only, with the run id of each build:
