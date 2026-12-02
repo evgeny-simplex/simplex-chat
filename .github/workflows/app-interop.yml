@@ -1,0 +1,137 @@
+name: app-interop
+
+on:
+  workflow_dispatch:
+    inputs:
+      desktop-repository:
+        description: Repository of the run that uploaded desktop-app, the desktop app for Linux x86-64
+        default: simplex-chat/simplex-chat
+      desktop-run:
+        description: Id of that run
+        required: true
+      arm64-repository:
+        description: Repository of the run that uploaded android-app, the debug APK for arm64-v8a
+        default: simplex-chat/simplex-chat
+      arm64-run:
+        description: Id of that run
+        required: true
+      armv7a-repository:
+        description: Repository of the run that uploaded android-app-armeabi-v7a, the debug APK for armeabi-v7a
+        default: simplex-chat/simplex-chat
+      armv7a-run:
+        description: Id of that run
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: app-interop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interop:
+    name: desktop, arm64 and armv7a apps talk to each other
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OMP_THREAD_LIMIT: 1
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      # the emulator's qemu needs libpulse0 and libegl1
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1 xvfb xdotool openbox imagemagick tesseract-ocr xclip ffmpeg fonts-dejavu-core
+          dpkg-query -W libpulse0 libegl1 xvfb xdotool openbox imagemagick tesseract-ocr xclip ffmpeg fonts-dejavu-core
+
+      - name: Download desktop app
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-app
+          path: ${{ runner.temp }}/desktop
+          repository: ${{ inputs.desktop-repository }}
+          run-id: ${{ inputs.desktop-run }}
+          github-token: ${{ github.token }}
+
+      - name: Download arm64 app
+        uses: actions/download-artifact@v8
+        with:
+          name: android-app
+          path: ${{ runner.temp }}/arm64
+          repository: ${{ inputs.arm64-repository }}
+          run-id: ${{ inputs.arm64-run }}
+          github-token: ${{ github.token }}
+
+      - name: Download armv7a app
+        uses: actions/download-artifact@v8
+        with:
+          name: android-app-armeabi-v7a
+          path: ${{ runner.temp }}/armv7a
+          repository: ${{ inputs.armv7a-repository }}
+          run-id: ${{ inputs.armv7a-run }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack desktop app
+        run: tar -xzf "$RUNNER_TEMP/desktop/desktop-app.tar.gz" -C "$RUNNER_TEMP/desktop"
+
+      # with the runner's build tools, before install-sdk.sh puts its own SDK in ANDROID_HOME
+      - name: Read the APKs
+        run: |
+          aapt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/aapt
+          packages=()
+          for app in arm64:arm64-v8a armv7a:armeabi-v7a; do
+            name=${app%:*}
+            abi=${app#*:}
+            apks=("$RUNNER_TEMP/$name"/*.apk)
+            if [ ${#apks[@]} -ne 1 ]; then
+              echo "::error::the $name artifact has ${#apks[@]} APKs, not one"
+              exit 1
+            fi
+            badging=$("$aapt" dump badging "${apks[0]}")
+            grep -E '^(package|application-label|native-code):' <<< "$badging"
+            if ! grep -qx "native-code: '$abi'" <<< "$badging"; then
+              echo "::error::the $name APK has native code for other ABIs than $abi"
+              exit 1
+            fi
+            packages+=("$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging")")
+            echo "${name^^}_APK=${apks[0]}" >> "$GITHUB_ENV"
+            echo "${name^^}_PACKAGE=${packages[-1]}" >> "$GITHUB_ENV"
+          done
+          if [ "${packages[0]}" = "${packages[1]}" ]; then
+            echo "::error::both APKs are ${packages[0]}, so one would replace the other in the emulator: android-emu builds the armeabi-v7a APK as ${packages[0]}.debug"
+            exit 1
+          fi
+
+      - name: Install emulator and system image
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" 30
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/interop"
+
+      - name: Start recording
+        id: record
+        run: scripts/ci/app-interop/record.sh start "$RUNNER_TEMP/recording"
+
+      - name: Run interop test
+        run: scripts/ci/app-interop/interop-test.sh "$RUNNER_TEMP/desktop/simplex" "$ARM64_APK" "$ARMV7A_APK" "$RUNNER_TEMP/interop"
+
+      - name: Stop recording
+        if: ${{ !cancelled() && steps.record.outcome == 'success' }}
+        run: |
+          scripts/ci/app-interop/record.sh stop "$RUNNER_TEMP/recording" "$RUNNER_TEMP/interop/video" \
+            1:Desktop="$RUNNER_TEMP/interop/desktop/steps.log" \
+            2:Arm64="$RUNNER_TEMP/interop/arm64/steps.log" 2:Armv7a="$RUNNER_TEMP/interop/armv7a/steps.log" \
+            3:Check="$RUNNER_TEMP/interop/checks.txt"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-interop
+          path: ${{ runner.temp }}/interop
+          retention-days: 14
+          if-no-files-found: warn
