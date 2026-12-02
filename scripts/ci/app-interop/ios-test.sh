@@ -221,6 +221,8 @@ on alice shot one-time-link
 echo "1-time link: $link"
 step bob "open the 1-time link of Alice"
 xcrun simctl openurl "$SIM_BOB" "$(app_link "$link")"
+check "Bob is asked to open the link in SimpleX" on bob wait 'Button "Open" ' 60
+on bob tap Open
 check "Bob offers to open a new chat with Alice" on bob wait "Open new chat" 120
 on bob shot link-opened
 on bob tap "Open new chat"

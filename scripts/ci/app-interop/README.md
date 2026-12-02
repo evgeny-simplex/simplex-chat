@@ -107,7 +107,7 @@ sequenceDiagram
   B->>A: profile name Bob changed to Robert
 ```
 
-- A short link `https://<host>/i#...` is opened as `simplex:/i#...?h=<host>`, the form that the app's URL scheme receives.
+- A short link `https://<host>/i#...` is opened as `simplex:/i#...?h=<host>`, the form that the app's URL scheme receives; iOS asks "Open in “SimpleX”?", and the test taps Open.
 - Message texts are read from screenshots by `ocr.swift` (Vision text recognition), as the chat items have empty labels in the accessibility tree.
 - A received image is checked by its file in the receiver's app containers: the test card as a 1280x720 JPEG, the logo as a 1630x466 PNG, the sizes that the smoke test of ios-sim checks for the sent files.
 - Every check is fatal: the first that fails stops the test, after a screenshot of each screen.
