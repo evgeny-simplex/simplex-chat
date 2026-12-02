@@ -225,6 +225,12 @@ jobs:
             cli_asset_name: simplex-chat-macos-aarch64
             desktop_asset_name: simplex-desktop-macos-aarch64.dmg
             openssl_dir: "/opt/homebrew/opt"
+          - os: macos-26
+            arch: aarch64
+            ghc: 9.14.1
+            cli_asset_name: simplex-chat-macos-aarch64
+            desktop_asset_name: simplex-desktop-macos-aarch64.dmg
+            openssl_dir: "/opt/homebrew/opt"
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
