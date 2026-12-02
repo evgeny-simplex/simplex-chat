@@ -27,6 +27,7 @@ case "$cases" in
 esac
 package=${UI_PACKAGE:-chat.simplex.app}
 profile=${PROFILE_NAME:-citester}
+proxy_mode=${SMP_PROXY_MODE:-Unknown}
 local_chat="seeded notes"
 search_field="Search or paste SimpleX link"
 ui=$(dirname "$0")/ui
@@ -325,7 +326,7 @@ send_images() {
 # private routing to unknown servers only: the preset servers that would proxy to the test SMP server can't reach the
 # runner's 127.0.0.1; developer tools at the debug level put the app's debug log in logcat
 started=$SECONDS
-"$ui" start "$apk" NetworkSMPProxyMode=Unknown DeveloperTools=true LogLevel=DEBUG
+"$ui" start "$apk" NetworkSMPProxyMode="$proxy_mode" DeveloperTools=true LogLevel=DEBUG
 first_screen || fail "no first onboarding screen 180 s after the start, or the app stopped: its crashes in logcat are below"
 echo "first screen after $((SECONDS - started)) s"
 "$ui" shot first-screen

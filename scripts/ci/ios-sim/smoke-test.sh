@@ -15,6 +15,8 @@ set -euo pipefail
 app=$1
 export UI_OUT=$2
 cases=${3:-}
+profile=${PROFILE_NAME:-citester}
+proxy_mode=${SMP_PROXY_MODE:-unknown}
 bundle_id=chat.simplex.app
 ui=$(dirname "$0")/ui
 fixtures=$(cd "$(dirname "$0")/../../../tests/fixtures" && pwd)
@@ -174,7 +176,7 @@ xcrun simctl install "$SIM_UDID" "$app"
 # private routing to unknown servers only: the preset servers that would proxy name lookups can't reach the test SMP
 # server on localhost
 prefs=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" group.chat.simplex.app)/Library/Preferences/group.chat.simplex.app
-xcrun simctl spawn "$SIM_UDID" defaults write "$prefs" networkSMPProxyMode -string unknown
+xcrun simctl spawn "$SIM_UDID" defaults write "$prefs" networkSMPProxyMode -string "$proxy_mode"
 xcrun simctl launch "$SIM_UDID" "$bundle_id"
 
 # onboarding to the chat list
@@ -184,7 +186,7 @@ xcrun simctl launch "$SIM_UDID" "$bundle_id"
 
 "$ui" wait "Create profile" 30
 "$ui" tap-value "Enter profile name..."
-"$ui" type citester
+"$ui" type "$profile"
 "$ui" shot profile-name
 "$ui" tap "Create profile"
 
@@ -217,7 +219,7 @@ if [[ "$products" == */Build/Products/Debug-iphonesimulator ]]; then
   # the previews read the app's settings, and their references have the default private routing
   xcrun simctl spawn "$SIM_UDID" defaults delete "$prefs" networkSMPProxyMode
   "$(dirname "$0")/snapshots.sh" "${products%/Build/Products/Debug-iphonesimulator}" "$UI_OUT/snapshots"
-  xcrun simctl spawn "$SIM_UDID" defaults write "$prefs" networkSMPProxyMode -string unknown
+  xcrun simctl spawn "$SIM_UDID" defaults write "$prefs" networkSMPProxyMode -string "$proxy_mode"
 fi
 
 if [ "$cases" = images ]; then

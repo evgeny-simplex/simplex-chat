@@ -1,0 +1,78 @@
+#!/bin/bash
+
+set -euo pipefail
+unset CLAUDE_CODE_OAUTH_TOKEN
+
+ci=$(cd "$(dirname "$0")/.." && pwd)
+out=${EXPLORE_OUT:?EXPLORE_OUT must be the session directory}
+state=${EXPLORE_STATE:?EXPLORE_STATE must be the directory of the ui helpers state}
+recording=${EXPLORE_RECORDING:?EXPLORE_RECORDING must be the recording directory}
+deadline=${EXPLORE_DEADLINE:?EXPLORE_DEADLINE must be the end of the session, in seconds since the epoch}
+apps=${EXPLORE_APPS:?EXPLORE_APPS must list the apps of the session}
+
+usage() {
+  cat << EOF
+ui <app> <command> [args]   run the command of the app's ui helper; the apps are: $apps
+ui <app>                    print the commands of the app's ui helper
+ui time                     print the time on the session's video and the minutes of the session left
+ui note <text>              show the text in the captions of the video, and print the time on the video
+EOF
+}
+
+video_time() {
+  local started
+  started=$(cat "$recording"/*.start 2> /dev/null | sort -g | head -n 1)
+  if [ -z "$started" ]; then
+    echo "not recorded yet"
+    return
+  fi
+  awk -v now="$(date +%s)" -v started="$started" 'BEGIN { s = int(now - started); printf "%d:%02d\n", s / 60, s % 60 }'
+}
+
+run() {
+  local app=$1
+  shift
+  case "$app" in
+    desktop) UI_OUT=$out/desktop UI_STATE=$state/desktop "$ci/desktop-linux/ui" "$@" ;;
+    android) UI_OUT=$out/android UI_STATE=$state/android "$ci/android/ui" "$@" ;;
+    alice) SIM_UDID=${SIM_ALICE:?SIM_ALICE must be the simulator of alice} UI_OUT=$out/alice "$ci/ios-sim/ui" "$@" ;;
+    bob) SIM_UDID=${SIM_BOB:?SIM_BOB must be the simulator of bob} UI_OUT=$out/bob "$ci/ios-sim/ui" "$@" ;;
+  esac
+}
+
+case "${1:-}" in
+  time)
+    echo "video $(video_time), $(((deadline - $(date +%s)) / 60)) minutes of the session left"
+    ;;
+  note)
+    if [ -z "${2:-}" ]; then
+      usage
+      exit 1
+    fi
+    echo "$(date -u +%H:%M:%S) $2" >> "$out/notes.log"
+    echo "noted at video $(video_time)"
+    ;;
+  *)
+    app=${1:-}
+    if [ -z "$app" ] || [[ " $apps " != *" $app "* ]]; then
+      usage
+      exit 1
+    fi
+    shift
+    case "${1:-}" in
+      start | stop)
+        echo "error: the app runs for the whole session, so \"ui $app $1\" is not available"
+        exit 1
+        ;;
+    esac
+    if [ $# -gt 0 ]; then
+      if [ "$(date +%s)" -ge "$deadline" ]; then
+        echo "The session's time is up: complete report.md and end the session."
+        exit 1
+      fi
+      mkdir -p "$out/$app"
+      echo "$(date -u +%H:%M:%S) $*" >> "$out/$app/commands.log"
+    fi
+    run "$app" "$@"
+    ;;
+esac

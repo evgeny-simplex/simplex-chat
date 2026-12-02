@@ -41,7 +41,7 @@ def main():
         line, _, rest = spec.partition(":")
         name, _, path = rest.partition("=")
         events.setdefault(int(line), []).extend((at, f"{name}  {text}") for at, text in steps(path, start))
-    print("[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\n" % (width, height))
+    print("[Script Info]\nScriptType: v4.00+\nWrapStyle: 2\nPlayResX: %d\nPlayResY: %d\n" % (width, height))
     print("[V4+ Styles]")
     print("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding")
     print(f"Style: Step,DejaVu Sans,{FONT_SIZE},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n")

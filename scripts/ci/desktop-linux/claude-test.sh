@@ -24,7 +24,7 @@ export CLAUDE_GUARD_LOG=$transcript.guard.log
 : > "$CLAUDE_GUARD_LOG"
 
 scope() {
-  sed -n "s/^$1: *//p" "$here/claude-scope"
+  sed -n "s/^$1: *//p" "${CLAUDE_SCOPE:-$here/claude-scope}"
 }
 
 max_turns=$(scope max-turns)
@@ -66,7 +66,7 @@ CLAUDE_CODE_OAUTH_TOKEN=$token claude -p \
 # A second safeguard to the file tools' limits: what the session wrote is printed and uploaded only when it is known
 # not to hold the token. grep reads the token from a pipe, so it is in no process's arguments.
 leak=0
-printf '%s\n' "$token" | grep -rqF -f - -- "$out" "$transcript" "$stderr" "$CLAUDE_GUARD_LOG" || leak=$?
+grep -rqF -f <(printf '%s\n' "$token") -- "$out" "$transcript" "$stderr" "$CLAUDE_GUARD_LOG" || leak=$?
 if [ "$leak" -ne 1 ]; then
   rm -rf -- "$out" "$transcript" "$stderr" "$CLAUDE_GUARD_LOG"
   echo "error: the token is in the Claude session's output, or checking for it failed (grep exited $leak); the output, transcript, stderr and guard log are deleted"

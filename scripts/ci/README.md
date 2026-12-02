@@ -306,6 +306,12 @@ Each run uploads the app it built, for manual tests, as an artifact kept 14 days
 gh workflow run app-interop.yml --ref <branch> -f desktop-run=<run id> -f arm64-run=<run id> -f armv7a-run=<run id>
 ```
 
+In `app-explore`, Claude uses such builds together for a set number of minutes, the desktop and Android apps on a Linux runner and two iOS apps on a macOS runner, and the run uploads its report and a video of both screens ([app-explore](app-explore/README.md)). It is started by hand only, with the run id of each build:
+
+```sh
+gh workflow run app-explore.yml --ref <branch> -f desktop-run=<run id> -f android-run=<run id> -f ios-run=<run id>
+```
+
 `scripts/ci/wait-runs.py [<commit>]` waits until every run for a commit, HEAD by default, has completed, then prints each run and the jobs that did not succeed. If the commit has no runs, it waits for the first one, without a time limit.
 
 An agent that runs these workflows in a fork follows [app-tests-agent.md](app-tests-agent.md).
