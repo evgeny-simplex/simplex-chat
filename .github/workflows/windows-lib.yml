@@ -6,166 +6,78 @@ on:
       - ep/windows-*
 
 jobs:
-  desktop:
-    name: "simplex-chat CLI and desktop MSI, GHC 9.14.1"
+  app:
+    name: "start the desktop app of run 46933469847"
     runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: read
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v3
+      - name: Download the MSI
+        uses: actions/download-artifact@v4
         with:
-          submodules: recursive
+          name: simplex-desktop-windows-x86_64
+          run-id: 46933469847
+          github-token: ${{ github.token }}
+          path: msi
 
-      - name: Prepare build
-        id: prepare
-        uses: ./.github/actions/prepare-build
-        with:
-          java_ver: 17
-          ghc_ver: 9.14.1
-          github_ref: ${{ github.ref }}
-
-      - name: Setup Java
-        uses: actions/setup-java@v3
-        with:
-          distribution: 'corretto'
-          java-version: 17
-          cache: 'gradle'
-
-      - name: Configure pagefile (Windows)
-        uses: simplex-chat/configure-pagefile-action@v1.4
-        with:
-          minimum-size: 16GB
-          maximum-size: 16GB
-          disk-root: "C:"
-
-      - name: Setup MSYS2
-        uses: simplex-chat/setup-msys2@v2
-        with:
-          msystem: ucrt64
-          update: true
-          install: >-
-            git
-            perl
-            make
-            zip
-          pacboy: >-
-            toolchain:p
-            cmake:p
-
-      - name: Build CLI
-        id: windows_cli_build
-        shell: msys2 {0}
-        run: |
-          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
-          scripts/desktop/prepare-openssl-windows.sh
-          openssl_windows_style_path=$(echo `pwd`/dist-newstyle/openssl-3.0.15 | sed 's#/\([a-zA-Z]\)#\1:#' | sed 's#/#\\#g')
-          rm cabal.project.local 2>/dev/null || true
-          echo "ignore-project: False" >> cabal.project.local
-          echo "package direct-sqlcipher" >> cabal.project.local
-          echo "    flags: +openssl" >> cabal.project.local
-          echo "    extra-include-dirs: $openssl_windows_style_path\include" >> cabal.project.local
-          echo "    extra-lib-dirs: $openssl_windows_style_path" >> cabal.project.local
-
-          scripts/ci/prune-old-builds.sh dist-newstyle
-          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
-          sed -i "s/, unix /--, unix /" simplex-chat.cabal
-          cabal build -j --enable-tests --ghc-options=-O0
-          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
-          path=$(cabal list-bin simplex-chat | tail -n 1)
-          echo "bin_path=$path" >> $GITHUB_OUTPUT
-          echo "bin_hash=$(echo SHA2-256\(simplex-chat-windows-x86-64\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
-
-      - name: Build Desktop
-        id: windows_desktop_build
-        shell: msys2 {0}
-        run: |
-          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
-          scripts/desktop/build-lib-windows.sh
-          cd apps/multiplatform
-          ./gradlew -Psimplex.assets.dir=../../assets packageMsi
-          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
-          path=$(echo $PWD/release/main/msi/*imple*.msi | sed 's#/\([a-z]\)#\1:#' | sed 's#/#\\#g')
-          echo "package_path=$path" >> $GITHUB_OUTPUT
-          echo "package_hash=$(echo SHA2-256\(simplex-desktop-windows-x86_64.msi\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
-
-      - name: MSI
-        if: always()
-        shell: bash
-        run: |
-          ls -la apps/multiplatform/release/main/msi/ || true
-          echo '${{ steps.windows_desktop_build.outputs.package_hash }}'
-
-      - name: Exports and imports of the library
-        if: always()
-        shell: msys2 {0}
-        run: |
-          objdump -p apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64/libsimplex.dll > exports.txt
-          grep "DLL Name" exports.txt
-          sed -n '/Ordinal\/Name Pointer/,/^$/p' exports.txt > names.txt
-          missing=0
-          for name in $(sed -n '/^EXPORTS/,$p' libsimplex.dll.def | tail -n +2 | tr -d '\r'); do
-            if grep -q -E "[[:space:]]$name\$" names.txt; then echo "exported $name"; else echo "MISSING $name"; missing=$((missing + 1)); fi
-          done
-          echo "missing: $missing"
-          [ "$missing" = 0 ]
-
-      - name: Install the MSI and start the app
-        if: always() && steps.windows_desktop_build.outcome == 'success'
-        timeout-minutes: 20
-        shell: pwsh
+      - name: Install the MSI, start the app, take screenshots
+        timeout-minutes: 15
+        shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
-          $msi = Get-ChildItem apps/multiplatform/release/main/msi/*.msi | Select-Object -First 1
+          New-Item -ItemType Directory -Force out | Out-Null
+          $msi = Get-ChildItem msi -Recurse -Filter *.msi | Select-Object -First 1
           "MSI: $($msi.FullName), $($msi.Length) bytes"
-          $inst = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /l*v `"$PWD\msi-install.log`"" -Wait -PassThru
+          $inst = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /l*v `"$PWD\out\msi-install.log`"" -Wait -PassThru
           "msiexec exit code: $($inst.ExitCode)"
-          $exe = Get-ChildItem 'C:\Program Files\SimpleX', 'C:\Program Files (x86)\SimpleX' -Recurse -Filter SimpleX.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-          "installed launcher: $($exe.FullName)"
-          $root = $exe.DirectoryName
-          Get-ChildItem "$root\app\resources" | Select-Object Name, Length | Format-Table -AutoSize | Out-String -Width 200
-          $cfg = Get-Content "$root\app\SimpleX.cfg"
-          $cfg
-          $appdir = "$root\app"
-          function Expand-CfgValue($s) { $s.Replace('$APPDIR', $appdir).Replace('$ROOTDIR', $root).Replace('$BINDIR', $root) }
-          $cp = ($cfg | Where-Object { $_ -like 'app.classpath=*' } | ForEach-Object { Expand-CfgValue $_.Substring(14) }) -join ';'
-          $main = ($cfg | Where-Object { $_ -like 'app.mainclass=*' } | ForEach-Object { $_.Substring(14) }) | Select-Object -First 1
-          $opts = @($cfg | Where-Object { $_ -like 'java-options=*' } | ForEach-Object { Expand-CfgValue $_.Substring(13) })
-          $javaArgs = (@($opts) + @('-cp', $cp, $main) | ForEach-Object { '"' + $_ + '"' }) -join ' '
-          "java arguments: $javaArgs"
+          $root = 'C:\Program Files\SimpleX'
+          $exe = Join-Path $root 'SimpleX.exe'
+          "launcher exists: $(Test-Path $exe)"
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          function Save-Screen($path) {
+            try {
+              $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+              $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+              $g = [System.Drawing.Graphics]::FromImage($bmp)
+              $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
+              $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+              $g.Dispose()
+              $bmp.Dispose()
+              "screenshot ${path}: $($b.Width)x$($b.Height)"
+            } catch {
+              "screenshot ${path} failed: $($_.Exception.Message)"
+            }
+          }
+          function Show-Windows() {
+            Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Id, ProcessName, MainWindowTitle | Format-Table -AutoSize | Out-String -Width 200
+          }
           $data = Join-Path $env:APPDATA 'SimpleX'
-
-          "=== start 1: the app's Java runtime with the launcher's options, output captured"
           Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
-          $java = Start-Process "$root\runtime\bin\java.exe" -ArgumentList $javaArgs -WorkingDirectory $root -RedirectStandardOutput "$PWD\app-stdout.txt" -RedirectStandardError "$PWD\app-stderr.txt" -PassThru
-          Start-Sleep -Seconds 120
-          "exited after 120 s: $($java.HasExited)"
-          if ($java.HasExited) { "exit code: $($java.ExitCode)" }
-          "data directory:"
-          Get-ChildItem $data -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table -AutoSize | Out-String -Width 200
-          "stdout:"
-          Get-Content "$PWD\app-stdout.txt" -ErrorAction SilentlyContinue | Select-Object -First 200
-          "stderr:"
-          Get-Content "$PWD\app-stderr.txt" -ErrorAction SilentlyContinue | Select-Object -First 200
-          if (-not $java.HasExited) { Stop-Process -Id $java.Id -Force }
-          Start-Sleep -Seconds 5
-
-          "=== start 2: the installed SimpleX.exe launcher"
-          Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
-          $app = Start-Process $exe.FullName -WorkingDirectory $root -PassThru
-          Start-Sleep -Seconds 120
-          "exited after 120 s: $($app.HasExited)"
+          $app = Start-Process $exe -WorkingDirectory $root -RedirectStandardOutput "$PWD\out\app-stdout.txt" -RedirectStandardError "$PWD\out\app-stderr.txt" -PassThru
+          Start-Sleep -Seconds 60
+          Save-Screen "$PWD\out\screen-60s.png"
+          "alive at 60 s: $(-not $app.HasExited)"
+          Show-Windows
+          Start-Sleep -Seconds 60
+          Save-Screen "$PWD\out\screen-120s.png"
+          "alive at 120 s: $(-not $app.HasExited)"
           if ($app.HasExited) { "exit code: $($app.ExitCode)" }
+          Show-Windows
           "data directory:"
           Get-ChildItem $data -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table -AutoSize | Out-String -Width 200
           if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+          Start-Sleep -Seconds 3
+          "stdout:"
+          Get-Content "$PWD\out\app-stdout.txt" -ErrorAction SilentlyContinue
+          "stderr:"
+          Get-Content "$PWD\out\app-stderr.txt" -ErrorAction SilentlyContinue
 
-      - name: Upload MSI and logs
+      - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: simplex-desktop-windows-x86_64
-          path: |
-            apps/multiplatform/release/main/msi/*.msi
-            msi-install.log
-            app-stdout.txt
-            app-stderr.txt
+          name: windows-app
+          path: out
           retention-days: 7
