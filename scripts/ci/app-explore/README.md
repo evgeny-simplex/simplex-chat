@@ -17,8 +17,9 @@ gh workflow run app-explore.yml --repo <owner>/simplex-chat --ref <branch> -f de
 
 | Input | Default | Value |
 |---|---|---|
-| `desktop-run`, `android-run` | empty | the runs of this repository with the apps of `android-desktop`; the job runs when both are given |
-| `ios-run` | empty | the run of this repository with the app of `ios`; the job runs when it is given |
+| `repository` | empty | the repository of the runs with the apps, such as `simplex-chat/simplex-chat` for the runs of a pull request; this repository when empty |
+| `desktop-run`, `android-run` | empty | the runs with the apps of `android-desktop`; the job runs when both are given |
+| `ios-run` | empty | the run with the app of `ios`; the job runs when it is given |
 | `minutes` | 45 | the length of each session, 1 to 90 |
 | `focus` | empty | the checks of each session in place of its scenarios, such as an issue found in an earlier session |
 

@@ -3,14 +3,17 @@ name: app-explore
 on:
   workflow_dispatch:
     inputs:
+      repository:
+        description: Repository of the runs below, this repository when empty
+        default: ''
       desktop-run:
-        description: Id of a run of this repository that uploaded desktop-app (desktop-linux), for the session of the desktop and Android apps
+        description: Id of a run that uploaded desktop-app (desktop-linux), for the session of the desktop and Android apps
         default: ''
       android-run:
-        description: Id of a run of this repository that uploaded android-app (android-emu), for the session of the desktop and Android apps
+        description: Id of a run that uploaded android-app (android-emu), for the session of the desktop and Android apps
         default: ''
       ios-run:
-        description: Id of a run of this repository that uploaded ios-sim-app (ios-sim), for the session of two iPhones
+        description: Id of a run that uploaded ios-sim-app (ios-sim), for the session of two iPhones
         default: ''
       minutes:
         description: Minutes of each Claude session, 1 to 90
@@ -56,6 +59,7 @@ jobs:
         with:
           name: desktop-app
           path: ${{ runner.temp }}/desktop
+          repository: ${{ inputs.repository || github.repository }}
           run-id: ${{ inputs.desktop-run }}
           github-token: ${{ github.token }}
 
@@ -64,6 +68,7 @@ jobs:
         with:
           name: android-app
           path: ${{ runner.temp }}/android
+          repository: ${{ inputs.repository || github.repository }}
           run-id: ${{ inputs.android-run }}
           github-token: ${{ github.token }}
 
@@ -183,6 +188,7 @@ jobs:
         with:
           name: ios-sim-app
           path: ${{ runner.temp }}
+          repository: ${{ inputs.repository || github.repository }}
           run-id: ${{ inputs.ios-run }}
           github-token: ${{ github.token }}
 
