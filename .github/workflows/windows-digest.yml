@@ -6,9 +6,13 @@ on:
       - ep/windows-*
 
 jobs:
-  full:
-    name: "simplex-chat CLI and library"
+  library:
+    name: "simplex-chat library, def: ${{ matrix.def }}"
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        def: [input, optl]
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
@@ -44,58 +48,34 @@ jobs:
             toolchain:p
             cmake:p
 
-      - name: Show cabal.project
-        shell: bash
-        run: cat cabal.project
+      - name: Pass the def file through -optl
+        if: matrix.def == 'optl'
+        shell: msys2 {0}
+        run: |
+          sed -i 's/-o libsimplex.dll libsimplex.dll.def"/-o libsimplex.dll -optllibsimplex.dll.def"/' scripts/desktop/build-lib-windows.sh
+          grep -n "ghc-options" scripts/desktop/build-lib-windows.sh
 
-      - name: Build CLI
-        id: windows_cli_build
+      - name: Build library
         shell: msys2 {0}
         run: |
           export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
-          scripts/desktop/prepare-openssl-windows.sh
-          openssl_windows_style_path=$(echo `pwd`/dist-newstyle/openssl-3.0.15 | sed 's#/\([a-zA-Z]\)#\1:#' | sed 's#/#\\#g')
-          rm cabal.project.local 2>/dev/null || true
-          echo "ignore-project: False" >> cabal.project.local
-          echo "package direct-sqlcipher" >> cabal.project.local
-          echo "    flags: +openssl" >> cabal.project.local
-          echo "    extra-include-dirs: $openssl_windows_style_path\include" >> cabal.project.local
-          echo "    extra-lib-dirs: $openssl_windows_style_path" >> cabal.project.local
-
-          scripts/ci/prune-old-builds.sh dist-newstyle
-          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
           sed -i "s/, unix /--, unix /" simplex-chat.cabal
-          cabal build -j --enable-tests --ghc-options=-O0
-          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
-          path=$(cabal list-bin simplex-chat | tail -n 1)
-          echo "bin_path=$path" >> $GITHUB_OUTPUT
-          echo "bin_hash=$(echo SHA2-256\(simplex-chat-windows-x86-64\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
+          SKIP_VLC=1 scripts/desktop/build-lib-windows.sh
+          ghc --info | grep '"ld command"'
+          ls -la libsimplex.dll
 
-      - name: Plan of the CLI build
+      - name: Exports and imports of the library
         if: always()
         shell: msys2 {0}
         run: |
-          grep -o '"id":"[^"]*"' dist-newstyle/cache/plan.json | sort -u | grep -E 'digest|zip-|zlib' || true
-
-      - name: Run the CLI
-        if: steps.windows_cli_build.outcome == 'success'
-        continue-on-error: true
-        shell: msys2 {0}
-        run: |
-          export PATH=$PATH:$(pwd)/dist-newstyle/openssl-3.0.15
-          bin=$(cygpath -u '${{ steps.windows_cli_build.outputs.bin_path }}')
-          objdump -p "$bin" | grep "DLL Name"
-          "$bin" --version
-
-      - name: Build library
-        if: steps.windows_cli_build.outcome == 'success'
-        shell: msys2 {0}
-        run: |
-          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
-          SKIP_VLC=1 scripts/desktop/build-lib-windows.sh
-          grep -n '"ld command"' "$(cygpath -u "$(ghc --print-libdir)")/settings"
-          ghc --info | grep '"ld command"'
-          ls -la libsimplex.dll
-          objdump -p libsimplex.dll | grep "DLL Name"
-          objdump -p libsimplex.dll | grep -c -E "^\s+\[ *[0-9]+\] chat_"
-          objdump -p libsimplex.dll | grep -E "^\s+\[ *[0-9]+\] chat_" | head -50
+          objdump -p libsimplex.dll > exports.txt
+          grep "DLL Name" exports.txt
+          grep -n -A 6 "Ordinal/Name Pointer" exports.txt
+          echo "name table entries: $(sed -n '/Ordinal\/Name Pointer/,/^$/p' exports.txt | grep -c '\[')"
+          sed -n '/Ordinal\/Name Pointer/,/^$/p' exports.txt > names.txt
+          missing=0
+          for name in $(sed -n '/^EXPORTS/,$p' libsimplex.dll.def | tail -n +2 | tr -d '\r'); do
+            if grep -q -E "[[:space:]]$name\$" names.txt; then echo "exported $name"; else echo "MISSING $name"; missing=$((missing + 1)); fi
+          done
+          echo "missing: $missing"
+          [ "$missing" = 0 ]
