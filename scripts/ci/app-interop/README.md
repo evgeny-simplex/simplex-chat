@@ -124,3 +124,5 @@ The artifact `app-interop-ios`, kept 14 days:
 - `checks.txt`: the checks with their UTC times.
 
 When the video is not made, the recordings are uploaded as `app-interop-ios-recordings`.
+
+A run took 47 minutes (run 46807360886): 30 to install the tools, onboard both phones and add their photos (`simctl addmedia` took from half a minute to 10 minutes per phone), 17 for the test and the video.
