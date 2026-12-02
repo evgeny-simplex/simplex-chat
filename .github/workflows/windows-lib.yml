@@ -6,8 +6,8 @@ on:
       - ep/windows-*
 
 jobs:
-  library:
-    name: "simplex-chat CLI and library, GHC 9.14.1"
+  desktop:
+    name: "simplex-chat CLI and desktop MSI, GHC 9.14.1"
     runs-on: windows-latest
     steps:
       - name: Checkout Code
@@ -22,6 +22,13 @@ jobs:
           java_ver: 17
           ghc_ver: 9.14.1
           github_ref: ${{ github.ref }}
+
+      - name: Setup Java
+        uses: actions/setup-java@v3
+        with:
+          distribution: 'corretto'
+          java-version: 17
+          cache: 'gradle'
 
       - name: Configure pagefile (Windows)
         uses: simplex-chat/configure-pagefile-action@v1.4
@@ -67,33 +74,33 @@ jobs:
           echo "bin_path=$path" >> $GITHUB_OUTPUT
           echo "bin_hash=$(echo SHA2-256\(simplex-chat-windows-x86-64\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
 
-      - name: Build library
+      - name: Build Desktop
+        id: windows_desktop_build
         shell: msys2 {0}
         run: |
           export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
-          SKIP_VLC=1 scripts/desktop/build-lib-windows.sh
-          dlltool -d libsimplex.dll.def -l libsimplex.lib -D libsimplex.dll
-          name=simplex-chat-libs-windows-x86_64
-          mkdir -p release-libs/$name/libs
-          find apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64 -maxdepth 1 -type f -exec cp {} release-libs/$name/libs/ \;
-          cp libsimplex.lib release-libs/$name/libs/
-          (cd release-libs/$name && zip -r ../$name.zip libs)
+          scripts/desktop/build-lib-windows.sh
+          cd apps/multiplatform
+          ./gradlew -Psimplex.assets.dir=../../assets packageMsi
+          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
+          path=$(echo $PWD/release/main/msi/*imple*.msi | sed 's#/\([a-z]\)#\1:#' | sed 's#/#\\#g')
+          echo "package_path=$path" >> $GITHUB_OUTPUT
+          echo "package_hash=$(echo SHA2-256\(simplex-desktop-windows-x86_64.msi\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
 
-      - name: Settings and packaged files
+      - name: MSI
         if: always()
-        shell: msys2 {0}
+        shell: bash
         run: |
-          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
-          grep -n '"ld command"' "$(cygpath -u "$(ghc --print-libdir)")/settings" || true
-          ls -la release-libs/simplex-chat-libs-windows-x86_64/libs || true
+          ls -la apps/multiplatform/release/main/msi/ || true
+          echo '${{ steps.windows_desktop_build.outputs.package_hash }}'
 
       - name: Exports and imports of the library
+        if: always()
         shell: msys2 {0}
         run: |
           objdump -p apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64/libsimplex.dll > exports.txt
           grep "DLL Name" exports.txt
           sed -n '/Ordinal\/Name Pointer/,/^$/p' exports.txt > names.txt
-          cat names.txt
           missing=0
           for name in $(sed -n '/^EXPORTS/,$p' libsimplex.dll.def | tail -n +2 | tr -d '\r'); do
             if grep -q -E "[[:space:]]$name\$" names.txt; then echo "exported $name"; else echo "MISSING $name"; missing=$((missing + 1)); fi
@@ -101,48 +108,64 @@ jobs:
           echo "missing: $missing"
           [ "$missing" = 0 ]
 
-      - name: Load the library and call it
-        shell: bash
+      - name: Install the MSI and start the app
+        if: always() && steps.windows_desktop_build.outcome == 'success'
+        timeout-minutes: 20
+        shell: pwsh
         run: |
-          cat > load.py <<'EOF'
-          import ctypes, os, sys, tempfile
+          $ErrorActionPreference = 'Continue'
+          $msi = Get-ChildItem apps/multiplatform/release/main/msi/*.msi | Select-Object -First 1
+          "MSI: $($msi.FullName), $($msi.Length) bytes"
+          $inst = Start-Process msiexec.exe -ArgumentList "/i `"$($msi.FullName)`" /qn /l*v `"$PWD\msi-install.log`"" -Wait -PassThru
+          "msiexec exit code: $($inst.ExitCode)"
+          $exe = Get-ChildItem 'C:\Program Files\SimpleX', 'C:\Program Files (x86)\SimpleX' -Recurse -Filter SimpleX.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          "installed launcher: $($exe.FullName)"
+          $root = $exe.DirectoryName
+          Get-ChildItem "$root\app\resources" | Select-Object Name, Length | Format-Table -AutoSize | Out-String -Width 200
+          $cfg = Get-Content "$root\app\SimpleX.cfg"
+          $cfg
+          $appdir = "$root\app"
+          function Expand-CfgValue($s) { $s.Replace('$APPDIR', $appdir).Replace('$ROOTDIR', $root).Replace('$BINDIR', $root) }
+          $cp = ($cfg | Where-Object { $_ -like 'app.classpath=*' } | ForEach-Object { Expand-CfgValue $_.Substring(14) }) -join ';'
+          $main = ($cfg | Where-Object { $_ -like 'app.mainclass=*' } | ForEach-Object { $_.Substring(14) }) | Select-Object -First 1
+          $opts = @($cfg | Where-Object { $_ -like 'java-options=*' } | ForEach-Object { Expand-CfgValue $_.Substring(13) })
+          $javaArgs = (@($opts) + @('-cp', $cp, $main) | ForEach-Object { '"' + $_ + '"' }) -join ' '
+          "java arguments: $javaArgs"
+          $data = Join-Path $env:APPDATA 'SimpleX'
 
-          d = os.path.abspath(sys.argv[1])
-          os.add_dll_directory(d)
-          lib = ctypes.CDLL(os.path.join(d, "libsimplex.dll"))
+          "=== start 1: the app's Java runtime with the launcher's options, output captured"
+          Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+          $java = Start-Process "$root\runtime\bin\java.exe" -ArgumentList $javaArgs -WorkingDirectory $root -RedirectStandardOutput "$PWD\app-stdout.txt" -RedirectStandardError "$PWD\app-stderr.txt" -PassThru
+          Start-Sleep -Seconds 120
+          "exited after 120 s: $($java.HasExited)"
+          if ($java.HasExited) { "exit code: $($java.ExitCode)" }
+          "data directory:"
+          Get-ChildItem $data -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table -AutoSize | Out-String -Width 200
+          "stdout:"
+          Get-Content "$PWD\app-stdout.txt" -ErrorAction SilentlyContinue | Select-Object -First 200
+          "stderr:"
+          Get-Content "$PWD\app-stderr.txt" -ErrorAction SilentlyContinue | Select-Object -First 200
+          if (-not $java.HasExited) { Stop-Process -Id $java.Id -Force }
+          Start-Sleep -Seconds 5
 
-          args = [b"simplex", b"+RTS", b"-A64m", b"-H64m"]
-          argv = (ctypes.c_char_p * (len(args) + 1))(*args, None)
-          argc = ctypes.c_int(len(args))
-          pargv = ctypes.cast(argv, ctypes.POINTER(ctypes.c_char_p))
-          lib.hs_init_with_rtsopts(ctypes.byref(argc), ctypes.byref(pargv))
+          "=== start 2: the installed SimpleX.exe launcher"
+          Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+          $app = Start-Process $exe.FullName -WorkingDirectory $root -PassThru
+          Start-Sleep -Seconds 120
+          "exited after 120 s: $($app.HasExited)"
+          if ($app.HasExited) { "exit code: $($app.ExitCode)" }
+          "data directory:"
+          Get-ChildItem $data -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table -AutoSize | Out-String -Width 200
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
 
-          def fn(name, argtypes):
-              f = getattr(lib, name)
-              f.argtypes = argtypes
-              f.restype = ctypes.c_char_p
-              return f
-
-          print("chat_valid_name:", fn("chat_valid_name", [ctypes.c_char_p])(b"alice"))
-          print("chat_parse_markdown:", fn("chat_parse_markdown", [ctypes.c_char_p])(b"*bold* https://simplex.chat"))
-          prefix = os.path.join(tempfile.mkdtemp(), "simplex_v1")
-          ctrl = ctypes.c_void_p()
-          migrate = fn("chat_migrate_init", [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)])
-          r1 = migrate(prefix.encode(), b"", b"yesUp", ctypes.byref(ctrl))
-          print("chat_migrate_init:", r1)
-          r2 = fn("chat_send_cmd", [ctypes.c_void_p, ctypes.c_char_p])(ctrl, b"/v")
-          print("chat_send_cmd /v:", r2[:600])
-          print("database files:", sorted(os.listdir(os.path.dirname(prefix))))
-          sys.stdout.flush()
-          os._exit(0 if b'"ok"' in r1 and b"versionInfo" in r2 else 1)
-          EOF
-          python --version
-          python -I load.py apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64
-
-      - name: Upload library
+      - name: Upload MSI and logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: simplex-chat-libs-windows-x86_64
-          path: release-libs/simplex-chat-libs-windows-x86_64.zip
+          name: simplex-desktop-windows-x86_64
+          path: |
+            apps/multiplatform/release/main/msi/*.msi
+            msi-install.log
+            app-stdout.txt
+            app-stderr.txt
           retention-days: 7
