@@ -7,6 +7,8 @@ In `.github/workflows/app-explore.yml`, Claude uses two apps of earlier runs tog
 | `android-desktop` | ubuntu-24.04 | `desktop-app` of desktop-linux on a virtual display<br>`android-app` of android-emu in an emulator of API 34 | Desktop<br>Android |
 | `ios` | macos-26 | `ios-sim-app` of ios-sim in two iPhone 17 simulators | Alice<br>Bob |
 
+In `ios`, the simulators are onboarded one after the other, with alice's shut down while bob's boots, as in the iOS job of [app-interop](../app-interop/README.md#two-ios-apps); `add-files-ios.sh` adds the photos and `test.pdf` to each.
+
 ## Running it
 
 It is started by hand only:

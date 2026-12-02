@@ -214,28 +214,25 @@ jobs:
       - name: Onboard alice
         run: PROFILE_NAME=Alice scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/SimpleX.app" "$EXPLORE_OUT/alice"
 
+      - name: Add media and files to alice
+        run: scripts/ci/app-explore/add-files-ios.sh "$SIM_UDID"
+
       - name: Onboard bob
         run: |
           echo "SIM_ALICE=$SIM_UDID" >> "$GITHUB_ENV"
+          xcrun simctl shutdown "$SIM_UDID"
           PROFILE_NAME=Bob scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/SimpleX.app" "$EXPLORE_OUT/bob"
 
-      - name: Add media and files
+      - name: Add media and files to bob
         run: |
           echo "SIM_BOB=$SIM_UDID" >> "$GITHUB_ENV"
-          for sim in "$SIM_ALICE" "$SIM_UDID"; do
-            xcrun simctl addmedia "$sim" tests/fixtures/test.jpg tests/fixtures/logo-large-rgba.png
-            xcrun simctl launch "$sim" com.apple.DocumentsApp || true
-            sleep 10
-            storage=$(find "$HOME/Library/Developer/CoreSimulator/Devices/$sim/data/Containers/Shared/AppGroup" -maxdepth 2 -type d -name 'File Provider Storage' 2> /dev/null | head -n 1 || true)
-            if [ -n "$storage" ]; then
-              cp tests/fixtures/test.pdf "$storage/"
-              echo "test.pdf is in $storage"
-            else
-              echo "no File Provider Storage in the simulator $sim: the Files picker has no test.pdf"
-            fi
-            xcrun simctl terminate "$sim" com.apple.DocumentsApp || true
-            xcrun simctl launch "$sim" chat.simplex.app
-          done
+          scripts/ci/app-explore/add-files-ios.sh "$SIM_UDID"
+
+      - name: Boot alice again
+        run: |
+          xcrun simctl boot "$SIM_ALICE"
+          xcrun simctl bootstatus "$SIM_ALICE" -b
+          xcrun simctl launch "$SIM_ALICE" chat.simplex.app
 
       - name: Stream the apps' logs
         run: |
