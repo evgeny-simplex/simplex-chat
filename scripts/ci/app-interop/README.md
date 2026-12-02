@@ -60,7 +60,12 @@ sequenceDiagram
   D->>A: group hi from Desktop, also to Armv7a
   A->>V: group hi from Arm64, also to Desktop
   V->>D: group hi from Armv7a, also to Arm64
+  D->>A: the test card in the group, also to Armv7a
+  A->>D: the SimpleX logo in the group
+  A->>D: profile name Arm64 changed to Robot
 ```
+
+A sent image is picked in the desktop app's file dialog or in Android's image picker, and a received one is checked by its `IMG_*` file in the receiving app's files; the logo is copied to the emulator's Pictures before Arm64 picks it.
 
 Every check is fatal: the first that fails stops the test, after a screenshot of each screen. The checks are listed in `checks.txt` and the job summary. Before an app sends, the test waits for its compose field to show exactly "Message", the placeholder that a contact not yet ready or a group not yet joined replaces.
 

@@ -4,7 +4,9 @@
 # desktop app on a virtual display, and the Android apps for arm64-v8a and armeabi-v7a in the booted emulator
 # (emulator.sh). Each app is onboarded with its own profile. The desktop app connects to Arm64 by its own 1-time link
 # and to Armv7a by Armv7a's, and each pair exchanges a message each way; then the desktop app creates a group with
-# both, where each app sends a message and shows the other two's. A link is read from the desktop app's clipboard or
+# both, where each app sends a message and shows the other two's; there the desktop app sends the test card, which both
+# Android apps receive, Arm64 sends the SimpleX logo, which the desktop app receives, and Arm64 changes its name to
+# Robot, which the desktop app shows. A link is read from the desktop app's clipboard or
 # from the Android accessibility tree, and opened with a paste or a VIEW intent.
 # Usage: scripts/ci/app-interop/interop-test.sh <desktop app dir> <arm64 apk> <armv7a apk> <output dir>
 # ARM64_PACKAGE and ARMV7A_PACKAGE are the APKs' packages, chat.simplex.app and chat.simplex.app.debug unless set.
@@ -14,6 +16,7 @@ set -euo pipefail
 
 out=$4
 ci=$(cd "$(dirname "$0")/.." && pwd)
+fixtures=$(cd "$ci/../../tests/fixtures" && pwd)
 state=${RUNNER_TEMP:-/tmp}/interop-ui
 checks=$out/checks.txt
 group=Interop
@@ -209,6 +212,86 @@ join_group() {
   check "${profile[$app]} joined $group" position "$app" Message
 }
 
+has_image() {
+  local files
+  if [ "$1" = desktop ]; then
+    files=$(find "$state/desktop/data" -name "IMG_*.$2")
+  else
+    files=$(adb shell run-as "${package[$1]}" ls files/app_files 2> /dev/null || true)
+  fi
+  grep -q "IMG_.*\.$2\$" <<< "$files"
+}
+
+wait_image() {
+  local deadline=$((SECONDS + 120))
+  until has_image "$1" "$2"; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 3
+  done
+}
+
+received_image() {
+  check "${profile[$1]} received the .$2 image" wait_image "$1" "$2"
+  on "$1" shot "received-$2"
+}
+
+send_desktop_image() {
+  local x y _
+  read -r x y < <(wait_exact desktop Message 60) || true
+  check "Desktop can attach in the chat" [ -n "$y" ]
+  on desktop click 415 "$y"
+  on desktop click-text Image 10
+  check "Desktop shows the file dialog" on desktop wait "File Name" 20
+  read -r x y _ < <(on desktop find "File Name")
+  on desktop click $((x + 250)) "$y"
+  on desktop type "$fixtures/$1"
+  on desktop key Return
+  sleep 3
+  on desktop shot "preview-$2"
+  read -r x y < <(wait_exact desktop Message 30)
+  on desktop click $((x + 100)) "$y"
+  on desktop key Return
+  check "Desktop sent $1 as a .$2 image" wait_image desktop "$2"
+  on desktop shot "sent-$2"
+}
+
+send_android_image() {
+  local app=$1 name=$2 ext=$3
+  on "$app" click-text Attach 10
+  on "$app" click-text Image 10
+  sleep 3
+  on "$app" shot "picker-$ext"
+  if on "$app" click-text "$name" 20; then
+    sleep 2
+    on "$app" click-text Photo 10 || true
+  fi
+  if ! on "$app" wait "Cancel image preview" 10; then
+    on "$app" shot "picker-selected-$ext"
+    on "$app" click-text Done 5 || on "$app" click-text Add 5 || on "$app" click-text Select 5 || true
+  fi
+  check "${profile[$app]} shows the picked image" on "$app" wait "Cancel image preview" 30
+  on "$app" shot "preview-$ext"
+  on "$app" click-text "Send Message" 10
+  check "${profile[$app]} sent $name as a .$ext image" wait_image "$app" "$ext"
+  on "$app" shot "sent-$ext"
+}
+
+change_name() {
+  local app=$1 name=$2 _ y
+  android_chat_list "$app"
+  read -r _ y _ < <(on "$app" find "Start new chat")
+  on "$app" click 68 "$y"
+  on "$app" click-text "${profile[$app]}" 10
+  check "${profile[$app]} opens its profile" on "$app" wait "Save and notify contacts" 30
+  on "$app" click-text "${profile[$app]}" 10
+  on "$app" key MOVE_END DEL DEL DEL DEL DEL DEL DEL DEL
+  on "$app" type "$name"
+  on "$app" shot "new-name"
+  on "$app" click-text "Save and notify contacts" 10
+  check "Desktop shows ${profile[$app]}'s new name $name" on desktop wait "$name" 120
+  on desktop shot "new-name"
+}
+
 adb shell settings put global heads_up_notifications_enabled 0
 for app in desktop arm64 armv7a; do
   onboard "$app"
@@ -265,4 +348,15 @@ on arm64 front
 received arm64 "group hi from Armv7a"
 on desktop shot group
 on arm64 shot group
+
+adb push "$fixtures/logo-large-rgba.png" /sdcard/Pictures/simplex-logo/simplex-logo.png
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/simplex-logo/simplex-logo.png" > /dev/null
+send_desktop_image test.jpg jpg
+received_image arm64 jpg
+on armv7a front
+received_image armv7a jpg
+on arm64 front
+send_android_image arm64 simplex-logo png
+received_image desktop png
+change_name arm64 Robot
 echo "interop test passed: $(grep -c ' PASS ' "$checks") checks"
