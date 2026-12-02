@@ -90,7 +90,7 @@ A run takes 16 to 21 minutes: 2 to set up the tools, the builds and the emulator
 
 ## Two iOS apps
 
-The job `ios` onboards the app in two simulators with the smoke test of [ios-sim](../ios-sim/README.md), with the profiles Alice and Bob and the private routing of the app's default (`SMP_PROXY_MODE=always`), adds the test card and the SimpleX logo to each photo library, and records both screens with `app-explore/record-ios.sh`. `ios-test.sh` then turns off the encryption of local files in both apps, so that a received image is read as a file, and drives them with the `ui` helper of ios-sim:
+The job `ios` onboards the app in two simulators with the smoke test of [ios-sim](../ios-sim/README.md), with the profiles Alice and Bob and the private routing of the app's default (`SMP_PROXY_MODE=always`); alice's simulator is shut down while bob's boots and onboards, as a second simulator booted beside a running one took 9 minutes and AXe then read no accessibility tree from it (run 46785471241). The job records the runner's load every 30 s in `load.log`, adds the test card and the SimpleX logo to each photo library, and records both screens with `app-explore/record-ios.sh`. `ios-test.sh` then turns off the encryption of local files in both apps, so that a received image is read as a file, and drives them with the `ui` helper of ios-sim:
 
 ```mermaid
 sequenceDiagram

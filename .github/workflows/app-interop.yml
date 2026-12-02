@@ -162,6 +162,11 @@ jobs:
       - name: Use the macOS 26 SDK
         run: scripts/ci/ios-sim/use-macos26-sdk.sh
 
+      - name: Record the load
+        run: |
+          mkdir -p "$RUNNER_TEMP/interop"
+          nohup bash -c 'while true; do date -u +%H:%M:%S; sysctl -n vm.swapusage; memory_pressure -Q | tail -n 1; top -l 1 -n 8 -o cpu -stats command,cpu,mem | tail -n 9; sleep 30; done' > "$RUNNER_TEMP/interop/load.log" 2>&1 &
+
       - name: Download app
         uses: actions/download-artifact@v8
         with:
@@ -190,7 +195,13 @@ jobs:
       - name: Onboard bob
         run: |
           echo "SIM_ALICE=$SIM_UDID" >> "$GITHUB_ENV"
+          xcrun simctl shutdown "$SIM_UDID"
           PROFILE_NAME=Bob scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/SimpleX.app" "$RUNNER_TEMP/interop/bob"
+
+      - name: Boot alice again
+        run: |
+          xcrun simctl boot "$SIM_ALICE"
+          xcrun simctl bootstatus "$SIM_ALICE" -b
 
       - name: Add photos
         run: |
