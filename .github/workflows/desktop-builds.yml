@@ -323,7 +323,7 @@ jobs:
           for lib in "$libs"/*.dylib; do
             echo "== $(basename "$lib")"
             otool -L "$lib" | tail -n +2 | awk '{print "load " $1}'
-            otool -l "$lib" | grep -A 2 LC_RPATH | awk '$1 == "path" {print "rpath " $2}'
+            otool -l "$lib" | awk '$1 == "cmd" {cmd = $2} $1 == "path" && cmd == "LC_RPATH" {print "rpath " $2}'
           done > "$out/libs-load-commands.txt"
           for lib in "$libs"/*.dylib; do
             id=$(otool -D "$lib" | tail -n +2)
