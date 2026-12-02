@@ -68,7 +68,7 @@ function copy_deps() {
     PROCESSED_LIBS+=$LIB
 	local DYLIBS=`otool -L $LIB | grep @rpath | tail -n +2 | cut -d' ' -f 1 | cut -d'/' -f2`
 	local NON_FINAL_RPATHS=`otool -l $LIB | grep "path "| cut -d' ' -f11`
-	local RPATHS=`otool -l $LIB | grep "path "| cut -d' ' -f11 | sed "s|@loader_path/..|$GHC_LIBS_DIR|"`
+	local RPATHS=`otool -l $LIB | grep "path "| cut -d' ' -f11 | sed "s|@loader_path|$(dirname $LIB)|"`
 
 	cp $LIB ./deps
     if [[ "$NON_FINAL_RPATHS" == *"@loader_path/.."* ]]; then

@@ -225,12 +225,6 @@ jobs:
             cli_asset_name: simplex-chat-macos-x86-64
             desktop_asset_name: simplex-desktop-macos-x86_64.dmg
             openssl_dir: "/usr/local/opt"
-          - os: macos-26
-            arch: aarch64
-            ghc: 9.14.1
-            cli_asset_name: simplex-chat-macos-aarch64
-            desktop_asset_name: simplex-desktop-macos-aarch64.dmg
-            openssl_dir: "/opt/homebrew/opt"
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
@@ -323,7 +317,7 @@ jobs:
           for lib in "$libs"/*.dylib; do
             echo "== $(basename "$lib")"
             otool -L "$lib" | tail -n +2 | awk '{print "load " $1}'
-            otool -l "$lib" | grep -A 2 LC_RPATH | awk '$1 == "path" {print "rpath " $2}'
+            otool -l "$lib" | awk '$1 == "cmd" {cmd = $2} $1 == "path" && cmd == "LC_RPATH" {print "rpath " $2}'
           done > "$out/libs-load-commands.txt"
           for lib in "$libs"/*.dylib; do
             id=$(otool -D "$lib" | tail -n +2)
