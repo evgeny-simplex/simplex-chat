@@ -5,8 +5,8 @@
 # (emulator.sh). Each app is onboarded with its own profile. The desktop app connects to Arm64 by its own 1-time link
 # and to Armv7a by Armv7a's, and each pair exchanges a message each way; then the desktop app creates a group with
 # both, where each app sends a message and shows the other two's; there the desktop app sends the test card, which both
-# Android apps receive, Arm64 sends the SimpleX logo, which the desktop app receives, and Arm64 changes its name to
-# Robot, which the desktop app shows. A link is read from the desktop app's clipboard or
+# Android apps receive, Arm64 changes its name to Robot, which the desktop app shows, and Arm64 sends the SimpleX logo,
+# which the desktop app receives. A link is read from the desktop app's clipboard or
 # from the Android accessibility tree, and opened with a paste or a VIEW intent.
 # Usage: scripts/ci/app-interop/interop-test.sh <desktop app dir> <arm64 apk> <armv7a apk> <output dir>
 # ARM64_PACKAGE and ARMV7A_PACKAGE are the APKs' packages, chat.simplex.app and chat.simplex.app.debug unless set.
@@ -261,13 +261,12 @@ send_android_image() {
   on "$app" click-text Image 10
   sleep 3
   on "$app" shot "picker-$ext"
-  if on "$app" click-text "$name" 20; then
-    sleep 2
-    on "$app" click-text Photo 10 || true
-  fi
+  on "$app" click-text "$name" 10 || true
+  sleep 2
+  on "$app" click-text Photo 20 || true
   if ! on "$app" wait "Cancel image preview" 10; then
     on "$app" shot "picker-selected-$ext"
-    on "$app" click-text Done 5 || on "$app" click-text Add 5 || on "$app" click-text Select 5 || true
+    on "$app" click-text Done 5 || on "$app" click-text Add 5 || true
   fi
   check "${profile[$app]} shows the picked image" on "$app" wait "Cancel image preview" 30
   on "$app" shot "preview-$ext"
@@ -351,12 +350,15 @@ on arm64 shot group
 
 adb push "$fixtures/logo-large-rgba.png" /sdcard/Pictures/simplex-logo/simplex-logo.png
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/simplex-logo/simplex-logo.png" > /dev/null
+adb shell content call --uri content://media --method scan_volume --arg external_primary || true
 send_desktop_image test.jpg jpg
 received_image arm64 jpg
 on armv7a front
 received_image armv7a jpg
 on arm64 front
+change_name arm64 Robot
+android_chat_list arm64
+on arm64 click-text "$group" 10
 send_android_image arm64 simplex-logo png
 received_image desktop png
-change_name arm64 Robot
 echo "interop test passed: $(grep -c ' PASS ' "$checks") checks"
