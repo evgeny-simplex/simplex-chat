@@ -1,0 +1,342 @@
+name: desktop-builds
+
+on:
+  push:
+    branches:
+      - ep/desktop-*
+
+env:
+  ghc_options: ''
+
+jobs:
+  linux:
+    name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} desktop"
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: 22.04
+            os_underscore: 22_04
+            arch: x86_64
+            runner: "ubuntu-22.04"
+            ghc: 9.14.1
+            hash: 'sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5'
+          - os: 24.04
+            os_underscore: 24_04
+            arch: x86_64
+            runner: "ubuntu-24.04"
+            ghc: 9.14.1
+            hash: 'sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237'
+          - os: 22.04
+            os_underscore: 22_04
+            arch: aarch64
+            runner: "ubuntu-22.04-arm"
+            ghc: 9.14.1
+            hash: 'sha256:6a62a4157b8775eaf4959cb629e757d32d39d1f4c8ac1b0ddc2510b555cf72f3'
+          - os: 24.04
+            os_underscore: 24_04
+            arch: aarch64
+            runner: "ubuntu-24.04-arm"
+            ghc: 9.14.1
+            hash: 'sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab'
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+        with:
+          submodules: recursive
+
+      - name: Get UID and GID
+        id: ids
+        run: |
+          echo "uid=$(id -u)" >> $GITHUB_OUTPUT
+          echo "gid=$(id -g)" >> $GITHUB_OUTPUT
+
+      - name: Free disk space
+        shell: bash
+        run: ./scripts/ci/linux_util_free_space.sh
+
+      - name: Set up Docker Buildx
+        uses: simplex-chat/docker-setup-buildx-action@v3
+
+      - name: Build and cache Docker image
+        uses: simplex-chat/docker-build-push-action@v6
+        with:
+          context: .
+          load: true
+          file: Dockerfile.build
+          tags: build/${{ matrix.os }}:latest
+          build-args: |
+            TAG=${{ matrix.os }}
+            HASH=${{ matrix.hash }}
+            GHC=${{ matrix.ghc }}
+            USER_UID=${{ steps.ids.outputs.uid }}
+            USER_GID=${{ steps.ids.outputs.gid }}
+
+      - name: Start container
+        shell: bash
+        run: |
+          mkdir -p ~/.cabal
+          docker run -t -d \
+            --device /dev/fuse \
+            --cap-add SYS_ADMIN \
+            --security-opt apparmor:unconfined \
+            --name builder \
+            -e CABAL_DIR=/home/builder/.cabal \
+            -v ~/.cabal:/home/builder/.cabal \
+            -v /home/runner/work/_temp:/home/runner/work/_temp \
+            -v ${{ github.workspace }}:/project \
+            build/${{ matrix.os }}:latest
+
+      - name: Prepare cabal.project.local
+        shell: bash
+        run: |
+          echo "ignore-project: False"    >> cabal.project.local
+          echo "package direct-sqlcipher" >> cabal.project.local
+          echo "    flags: +openssl"      >> cabal.project.local
+
+      - name: Build CLI
+        id: build-cli
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          scripts/ci/prune-old-builds.sh dist-newstyle
+          cabal update
+          cabal build -j --enable-tests ${{ env.ghc_options }} ${{ env.cabal_targets }}
+          mkdir -p /out
+          for i in ${{ env.bins || 'simplex-chat simplex-chat-test' }}; do
+            bin=$(find /project/dist-newstyle -name "$i" -type f -executable)
+            chmod +x "$bin"
+            cp "$bin" /out/
+          done
+          [ ! -f /out/simplex-chat ] || strip /out/simplex-chat
+
+      - name: Copy tests from container
+        shell: bash
+        run: |
+          docker cp builder:/out/simplex-chat-test .
+
+      - name: Build Desktop
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          export ASSETS_DIR='../../assets'
+          scripts/desktop/make-deb-linux.sh
+
+      - name: Prepare Desktop
+        id: linux_desktop_build
+        shell: bash
+        run: |
+          path=$(echo ${{ github.workspace }}/apps/multiplatform/release/main/deb/simplex_${{ matrix.arch }}.deb )
+          echo "package_path=$path" >> $GITHUB_OUTPUT
+          echo "package_hash=$(echo SHA2-256\(simplex-desktop-ubuntu-${{ matrix.os_underscore }}-${{ matrix.arch }}.deb\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
+
+      - name: Build AppImage
+        if: matrix.os == '22.04'
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          export ASSETS_DIR='../../assets'
+          scripts/desktop/make-appimage-linux.sh
+
+      - name: Prepare AppImage
+        id: linux_appimage_build
+        if: matrix.os == '22.04'
+        shell: bash
+        run: |
+          path=$(echo ${{ github.workspace }}/apps/multiplatform/release/main/*imple*.AppImage)
+          echo "appimage_path=$path" >> $GITHUB_OUTPUT
+          echo "appimage_hash=$(echo SHA2-256\(simplex-desktop-${{ matrix.arch }}.AppImage\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
+
+      - name: Packages
+        shell: bash
+        run: |
+          ls -la apps/multiplatform/release/main/deb/ apps/multiplatform/release/main/*.AppImage 2>/dev/null || true
+          echo '${{ steps.linux_desktop_build.outputs.package_hash }}'
+          echo '${{ steps.linux_appimage_build.outputs.appimage_hash }}'
+
+      - name: Install the deb and start the apps under Xvfb
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -x
+          out="$GITHUB_WORKSPACE/out"
+          mkdir -p "$out"
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb imagemagick
+          sudo apt-get install -y -q "${{ steps.linux_desktop_build.outputs.package_path }}"
+          dpkg -L simplex | grep -E '/bin/'
+          launcher=$(dpkg -L simplex | grep -E '/bin/[^/]*imple[^/]*$' | head -n 1)
+          Xvfb :99 -screen 0 1280x800x24 > "$out/xvfb.log" 2>&1 &
+          sleep 3
+          export DISPLAY=:99
+          run_app() {
+            name=$1
+            shift
+            export XDG_DATA_HOME="$RUNNER_TEMP/$name-data" XDG_CONFIG_HOME="$RUNNER_TEMP/$name-config"
+            mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
+            "$@" > "$out/$name-stdout.txt" 2> "$out/$name-stderr.txt" &
+            pid=$!
+            sleep 60
+            import -window root "$out/$name-60s.png"
+            if kill -0 "$pid" 2>/dev/null; then echo "$name: alive at 60 s"; else echo "$name: exited before 60 s"; fi
+            ls -la "$XDG_DATA_HOME/simplex" || true
+            sleep 60
+            import -window root "$out/$name-120s.png"
+            if kill -0 "$pid" 2>/dev/null; then echo "$name: alive at 120 s"; else echo "$name: exited before 120 s"; fi
+            ls -la "$XDG_DATA_HOME/simplex" || true
+            kill "$pid" 2>/dev/null || true
+            sleep 5
+            kill -9 "$pid" 2>/dev/null || true
+            echo "=== $name stdout"
+            head -c 20000 "$out/$name-stdout.txt"
+            echo "=== $name stderr"
+            head -c 20000 "$out/$name-stderr.txt"
+          }
+          run_app deb "$launcher"
+          if [ -n "${{ steps.linux_appimage_build.outputs.appimage_path }}" ]; then
+            ls -la /dev/fuse || true
+            which fusermount fusermount3 || true
+            run_app appimage "${{ steps.linux_appimage_build.outputs.appimage_path }}"
+            if ! ls "$RUNNER_TEMP/appimage-data/simplex/simplex_v1_chat.db" 2>/dev/null; then
+              run_app appimage-extracted "${{ steps.linux_appimage_build.outputs.appimage_path }}" --appimage-extract-and-run
+            fi
+          fi
+
+      - name: Upload packages, screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-ubuntu-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            out
+            apps/multiplatform/release/main/deb/simplex_${{ matrix.arch }}.deb
+            apps/multiplatform/release/main/*imple*.AppImage
+          retention-days: 7
+
+  macos:
+    name: "${{ matrix.os }} desktop"
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: aarch64
+            ghc: 9.14.1
+            cli_asset_name: simplex-chat-macos-aarch64
+            desktop_asset_name: simplex-desktop-macos-aarch64.dmg
+            openssl_dir: "/opt/homebrew/opt"
+          - os: macos-15-intel
+            arch: x86_64
+            ghc: 9.14.1
+            cli_asset_name: simplex-chat-macos-x86-64
+            desktop_asset_name: simplex-desktop-macos-x86_64.dmg
+            openssl_dir: "/usr/local/opt"
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+        with:
+          submodules: recursive
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        shell: bash
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Prepare build
+        id: prepare
+        uses: ./.github/actions/prepare-build
+        with:
+          java_ver: 17
+          ghc_ver: ${{ matrix.ghc }}
+          github_ref: ${{ github.ref }}
+
+      - name: Setup Java
+        uses: actions/setup-java@v3
+        with:
+          distribution: 'corretto'
+          java-version: 17
+          cache: 'gradle'
+
+      - name: Install OpenSSL
+        run: brew install openssl@3.0
+
+      - name: Prepare cabal.project.local
+        shell: bash
+        run: |
+          echo "ignore-project: False"                                                    >> cabal.project.local
+          echo "package simplexmq"                                                        >> cabal.project.local
+          echo "    extra-include-dirs: ${{ matrix.openssl_dir }}/openssl@3.0/include"    >> cabal.project.local
+          echo "    extra-lib-dirs: ${{ matrix.openssl_dir}}/openssl@3.0/lib"             >> cabal.project.local
+          echo ""                                                                         >> cabal.project.local
+          echo "package direct-sqlcipher"                                                 >> cabal.project.local
+          echo "    extra-include-dirs: ${{ matrix.openssl_dir }}/openssl@3.0/include"    >> cabal.project.local
+          echo "    extra-lib-dirs: ${{ matrix.openssl_dir }}/openssl@3.0/lib"            >> cabal.project.local
+          echo "    flags: +openssl"                                                      >> cabal.project.local
+
+      - name: Build CLI
+        id: mac_cli_build
+        shell: bash
+        run: |
+          scripts/ci/prune-old-builds.sh dist-newstyle
+          cabal build -j --enable-tests ${{ env.ghc_options }}
+          path=$(cabal list-bin simplex-chat | tail -n 1)
+          echo "bin_path=$path" >> $GITHUB_OUTPUT
+          echo "bin_hash=$(echo SHA2-256\(${{ matrix.cli_asset_name }}\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
+
+      - name: Build Desktop
+        id: mac_desktop_build
+        shell: bash
+        run: |
+          export ASSETS_DIR='../../assets'
+          scripts/desktop/build-lib-mac.sh
+          (cd apps/multiplatform && ./gradlew -Psimplex.assets.dir="$ASSETS_DIR" packageDmg)
+          path=$(echo $PWD/apps/multiplatform/release/main/dmg/SimpleX-*.dmg)
+          echo "package_path=$path" >> $GITHUB_OUTPUT
+          echo "package_hash=$(echo SHA2-256\(${{ matrix.desktop_asset_name }}\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
+
+      - name: Package
+        shell: bash
+        run: |
+          ls -la apps/multiplatform/release/main/dmg/
+          echo '${{ steps.mac_desktop_build.outputs.package_hash }}'
+
+      - name: Install the app and start it
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -x
+          out="$GITHUB_WORKSPACE/out"
+          mkdir -p "$out"
+          hdiutil attach "${{ steps.mac_desktop_build.outputs.package_path }}" -nobrowse -mountpoint "$RUNNER_TEMP/dmg"
+          ls -la "$RUNNER_TEMP/dmg"
+          cp -R "$RUNNER_TEMP/dmg/SimpleX.app" "$RUNNER_TEMP/SimpleX.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          codesign -dv --verbose=2 "$RUNNER_TEMP/SimpleX.app" > "$out/codesign.txt" 2>&1 || true
+          cat "$out/codesign.txt"
+          export XDG_DATA_HOME="$RUNNER_TEMP/xdg-data" XDG_CONFIG_HOME="$RUNNER_TEMP/xdg-config"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
+          "$RUNNER_TEMP/SimpleX.app/Contents/MacOS/SimpleX" > "$out/app-stdout.txt" 2> "$out/app-stderr.txt" &
+          pid=$!
+          sleep 60
+          screencapture -x "$out/screen-60s.png" || echo "screencapture failed"
+          if kill -0 "$pid" 2>/dev/null; then echo "alive at 60 s"; else echo "exited before 60 s"; fi
+          ls -la "$XDG_DATA_HOME/simplex" || true
+          sleep 60
+          screencapture -x "$out/screen-120s.png" || echo "screencapture failed"
+          if kill -0 "$pid" 2>/dev/null; then echo "alive at 120 s"; else echo "exited before 120 s"; fi
+          ls -la "$XDG_DATA_HOME/simplex" || true
+          kill "$pid" 2>/dev/null || true
+          sleep 5
+          kill -9 "$pid" 2>/dev/null || true
+          echo "=== stdout"
+          head -c 20000 "$out/app-stdout.txt"
+          echo "=== stderr"
+          head -c 20000 "$out/app-stderr.txt"
+
+      - name: Upload package, screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            out
+            apps/multiplatform/release/main/dmg/SimpleX-*.dmg
+          retention-days: 7
