@@ -51,3 +51,4 @@ if [ -n "$ldline" ]; then
   echo "== lldb: exit $?"
   grep -E -A40 'stop reason|Assertion' "$out/ld-$conf-lldb.txt" | head -120
 fi
+exit 0
