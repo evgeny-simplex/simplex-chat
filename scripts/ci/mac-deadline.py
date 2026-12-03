@@ -24,7 +24,7 @@ def run(binary, args, out, trace=None, rts=None, timeout=4800):
     if trace:
         env["DEADLINE_TRACE"] = trace
     cmd = [binary] + args + (["+RTS"] + rts + ["-RTS"] if rts else [])
-    subprocess.run(["git", "checkout", "--", "."], check=False)
+    subprocess.run(["git", "checkout", "--", "."], check=False, stderr=subprocess.DEVNULL)
     start = time.monotonic()
     try:
         with open(out, "w") as f:
@@ -175,8 +175,16 @@ def main():
         grouped("names", ["-m", "StoreService names"], 3, ["-T"])
     if "names-j16" in exps:
         grouped("names-j16", ["-m", "StoreService names", "-j", "16"], 3, ["-T", "-N16"])
+    if "names-j16x10" in exps:
+        grouped("names-j16x10", ["-m", "StoreService names", "-j", "16"], 10, ["-T", "-N16"])
+    if "names-j16-A64m" in exps:
+        grouped("names-j16-A64m", ["-m", "StoreService names", "-j", "16"], 10, ["-T", "-N16", "-A64m"])
+    if "names-j16-qg" in exps:
+        grouped("names-j16-qg", ["-m", "StoreService names", "-j", "16"], 10, ["-T", "-N16", "-qg"])
     if "full" in exps:
         grouped("full", [], 1, ["-T"])
+    if "full-j16" in exps:
+        grouped("full-j16", ["-j", "16"], 1, ["-T", "-N16"])
     save()
     report(results, os.path.join(a.out, "summary.md"))
 
