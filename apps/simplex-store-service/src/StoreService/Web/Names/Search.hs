@@ -36,7 +36,7 @@ import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.SystemTime (SystemSeconds)
 import Simplex.Messaging.Util (eitherToMaybe, tshow)
 import StoreService.Config (NamesConfig (..), boundedDecimal)
-import StoreService.Names.Chain (Hex32 (..))
+import StoreService.Names.Chain (ChainClient (..), ChainConfig (..), Hex32 (..), traceDeadline)
 import StoreService.Names.Community (Community, TermsLink, communityOf, readableTerms, termsLink, yearsFor)
 import StoreService.Names.Contracts
 import StoreService.Names.Profiles (Entity, Profiles, linkEntity, linkPreview)
@@ -80,12 +80,14 @@ searchHandler cfg@NamesConfig {nYears} http st ct ps clock hashText req respond 
     Nothing -> respond $ refusalResponse NRInvalidName
     Just len -> do
       held <- isJust <$> withTransaction st (`labelHolder` lh)
-      searchSlot http (timeout (ctDeadline ct) (runExceptT $ found lh len held)) >>= \case
-        Nothing -> respond $ refusalResponse $ NRRateLimited 1
-        Just (Just (Right (f, community))) -> respond =<< searchAnswer cfg st ps clock lh community f
-        Just (Just (Left e)) -> unavailable $ tshow e
-        Just Nothing -> unavailable "timed out"
+      traceDeadline $ "search-start " <> url <> " deadlineUs=" <> show (ctDeadline ct)
+      searchSlot http (traceDeadline ("search-slot " <> url) >> timeout (ctDeadline ct) (runExceptT $ found lh len held)) >>= \case
+        Nothing -> traceDeadline ("search-end " <> url <> " rate-limited") >> respond (refusalResponse $ NRRateLimited 1)
+        Just (Just (Right (f, community))) -> traceDeadline ("search-end " <> url <> " found") >> (respond =<< searchAnswer cfg st ps clock lh community f)
+        Just (Just (Left e)) -> traceDeadline ("search-end " <> url <> " failed " <> show e) >> unavailable (tshow e)
+        Just Nothing -> traceDeadline ("search-end " <> url <> " timed-out") >> unavailable "timed out"
   where
+    url = cRpcUrl $ ccConfig $ ctChain ct
     found lh len held = do
       (status, community) <- ExceptT $ together $ (,) <$> concurrent (nameStatus ct lh) <*> concurrent (communityName ct lh)
       let years = yearsFor community nYears

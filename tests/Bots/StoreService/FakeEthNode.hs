@@ -89,7 +89,7 @@ import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Word (Word64)
 import qualified Network.HTTP.Client as HTTP
 import Network.HTTP.Types (ResponseHeaders, Status, badGateway502, badRequest400, hContentType, methodGet, notFound404, ok200)
-import Network.Wai (Application, rawPathInfo, requestMethod, responseLBS, strictRequestBody)
+import Network.Wai (Application, rawPathInfo, requestHeaderHost, requestMethod, responseLBS, strictRequestBody)
 import qualified Network.Wai.Handler.Warp as Warp
 import Numeric (readHex, showHex)
 import Simplex.Messaging.Crypto (keccak256, sha256Hash)
@@ -101,7 +101,7 @@ import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.Util (eitherToMaybe)
 import StoreService.Config (ChainConfig (..))
 import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, addressWord, hex, selector, uint256)
-import StoreService.Names.Chain (ChainClient (..), decodeSignedTx, newChainClient)
+import StoreService.Names.Chain (ChainClient (..), decodeSignedTx, newChainClient, traceDeadline)
 import System.Timeout (timeout)
 
 data FakeEthNode = FakeEthNode
@@ -407,10 +407,11 @@ awaitSent FakeEthNode {fnState} n = atomically $ do
   pure $ reverse sent
 
 fakeApp :: TVar FakeState -> Application
-fakeApp st req respond = do
+fakeApp st req respond' = do
   body <- strictRequestBody req
   case JT.parseMaybe request =<< J.decode body of
-    Just (method, params) ->
+    Just (method, params) -> do
+      traceDeadline $ "node-recv " <> show (requestHeaderHost req) <> " " <> T.unpack method
       fault method >>= \case
         Just HttpFailure -> respond $ responseLBS badGateway502 [] "bad gateway"
         Just Hang -> do
@@ -432,6 +433,7 @@ fakeApp st req respond = do
             _ -> text
       | otherwise -> respond $ responseLBS badRequest400 [] "not a JSON-RPC request"
   where
+    respond r = traceDeadline ("node-resp " <> show (requestHeaderHost req)) >> respond' r
     text = do
       let path = decodeUtf8 $ rawPathInfo req
       answer_ <- atomically $ do

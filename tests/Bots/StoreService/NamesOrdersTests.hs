@@ -117,7 +117,7 @@ import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roun
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
 import StoreService.Config (ChainConfig (..), NamesConfig (..), ServiceConfig (..))
 import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, hex, selector, uint256)
-import StoreService.Names.Chain (Hex32 (..), TxHash (..))
+import StoreService.Names.Chain (Hex32 (..), TxHash (..), traceDeadline)
 import StoreService.Names.Contracts (Contracts (ctDeadline, ctViewSlots), newContracts)
 import StoreService.Names.Codes (CodeRefusal (..), prepaidCodeHash)
 import StoreService.Names.Community (AcceptanceAsked (..))
@@ -2007,9 +2007,12 @@ testViewReadsBounded = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   Written _ <- withTransaction st $ \db -> updateRegistration db paid {nrPhase = OCommitted commitFixture} t0
   committed <- withTransaction st $ \db -> fromJust <$> getRegistration db (RegistrationId "paid")
   atomically $ writeTVar (ctViewSlots ct) 0
+  traceDeadline $ "test-view-bounded no-slot port=" <> show (fnPort node)
   readToSignOf ct committed `shouldReturn` TSUnread
   atomically $ writeTVar (ctViewSlots ct) 1
+  traceDeadline $ "test-view-bounded one-slot port=" <> show (fnPort node)
   (\case TSRead n _ -> Just n; TSUnread -> Nothing) <$> readToSignOf ct committed `shouldReturn` Just 4
+  traceDeadline $ "test-view-bounded hang port=" <> show (fnPort node)
   setFault node "eth_call" Hang
   started <- getCurrentTime
   readToSignOf ct committed `shouldReturn` TSUnread

@@ -36,11 +36,20 @@ module StoreService.Names.Chain
     sendRawTransaction,
     httpFailure,
     httpFailureDetail,
+    traceDeadline,
   )
 where
 
+import Control.Concurrent (myThreadId, threadCapability)
+import Control.Concurrent.MVar (MVar, newMVar, withMVar)
 import Control.Concurrent.STM (TVar)
-import Control.Exception (evaluate, try)
+import Control.Exception (evaluate, onException, try)
+import Data.Foldable (forM_)
+import GHC.Clock (getMonotonicTimeNSec)
+import GHC.Stats (GCDetails (..), RTSStats (..), getRTSStats, getRTSStatsEnabled)
+import System.Environment (lookupEnv)
+import System.IO (BufferMode (..), Handle, IOMode (..), hPutStrLn, hSetBuffering, openFile)
+import System.IO.Unsafe (unsafePerformIO)
 import Control.Logger.Simple (logWarn)
 import Control.Monad ((>=>))
 import Control.Monad.Except (ExceptT (..))
@@ -269,13 +278,40 @@ sendRawTransaction :: ChainClient -> ByteString -> IO (Either ChainError TxHash)
 sendRawTransaction c raw = rpc c "eth_sendRawTransaction" [J.String $ hex raw] J.parseJSON
 {-# INLINE sendRawTransaction #-}
 
+traceSink :: Maybe (MVar Handle)
+traceSink = unsafePerformIO $ lookupEnv "DEADLINE_TRACE" >>= traverse (\path -> openFile path AppendMode >>= \h -> hSetBuffering h LineBuffering >> newMVar h)
+{-# NOINLINE traceSink #-}
+
+traceDeadline :: String -> IO ()
+traceDeadline msg = forM_ traceSink $ \sink -> do
+  t <- getMonotonicTimeNSec
+  enabled <- getRTSStatsEnabled
+  gcInfo <-
+    if enabled
+      then (\RTSStats {gcs, gc_elapsed_ns, gc = GCDetails {gcdetails_sync_elapsed_ns, gcdetails_elapsed_ns, gcdetails_gen}} -> " gcs=" <> show gcs <> " gcElapsedUs=" <> show (gc_elapsed_ns `div` 1000) <> " lastGen=" <> show gcdetails_gen <> " lastSyncUs=" <> show (gcdetails_sync_elapsed_ns `div` 1000) <> " lastElapsedUs=" <> show (gcdetails_elapsed_ns `div` 1000)) <$> getRTSStats
+      else pure ""
+  cap <- fst <$> (threadCapability =<< myThreadId)
+  withMVar sink $ \h -> hPutStrLn h $ show (t `div` 1000) <> " cap=" <> show cap <> " " <> msg <> gcInfo
+
 -- | The answer is parsed within the timeout, so a slow parse is bounded too.
 rpc :: ChainClient -> Text -> [J.Value] -> (J.Value -> JT.Parser a) -> IO (Either ChainError a)
-rpc ChainClient {ccManager, ccConfig = ChainConfig {cRpcUrl}, ccTimeout} method params parseResult =
-  timeout ccTimeout (tryAllOwnErrors' $ ExceptT $ try post >>= either failed (evaluate . answer)) >>= \case
-    Nothing -> pure $ Left $ unavailable "timed out"
-    Just r -> pure r
+rpc ChainClient {ccManager, ccConfig = ChainConfig {cRpcUrl}, ccTimeout} method params parseResult = do
+  started <- getMonotonicTimeNSec
+  traceDeadline $ "rpc-start " <> what
+  r <-
+    ( timeout ccTimeout (tryAllOwnErrors' $ ExceptT $ try post >>= either failed (evaluate . answer)) >>= \case
+        Nothing -> pure $ Left $ unavailable "timed out"
+        Just r' -> pure r'
+    )
+      `onException` (getMonotonicTimeNSec >>= \ended -> traceDeadline ("rpc-killed " <> what <> " durUs=" <> show ((ended - started) `div` 1000)))
+  ended <- getMonotonicTimeNSec
+  traceDeadline $ "rpc-end " <> what <> " durUs=" <> show ((ended - started) `div` 1000) <> " ok=" <> show (either (const False) (const True) r)
+  pure r
   where
+    what = cRpcUrl <> " " <> T.unpack method <> " " <> T.unpack (T.take 10 $ callSelector params)
+    callSelector = \case
+      J.Object o : _ | Just (J.String d) <- JT.parseMaybe (.: "data") o -> d
+      _ -> ""
     failed (e :: HTTP.HttpException) = do
       logWarn $ "chain RPC " <> method <> " failed: " <> httpFailureDetail cRpcUrl e
       pure $ Left $ unavailable $ httpFailure e
