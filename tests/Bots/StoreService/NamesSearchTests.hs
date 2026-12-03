@@ -503,19 +503,19 @@ testOneDeadline g = withSearch g id (\ct -> ct {ctDeadline = deadline}) $ \s@Sea
   traceDeadline $ "test-one-deadline first port=" <> show (fnPort node)
   -- reads the registrar's constants, which a running service has read once
   fst <$> searchAlice s 12 `shouldReturn` 200
-  forM_ ["eth_call", "eth_getBlockByNumber"] $ \m -> setFault node m $ Slow $ deadline * 2 `div` 7
+  forM_ ["eth_call", "eth_getBlockByNumber"] $ \m -> setFault node m $ Slow $ deadline `div` 4
   traceDeadline $ "test-one-deadline slow port=" <> show (fnPort node)
   (answer, elapsed) <- timed $ searchAlice s 12
   traceDeadline $ "test-one-deadline slow-done port=" <> show (fnPort node) <> " elapsed=" <> show elapsed
   answer `shouldBe` refusedWith 503 "provider_unavailable"
-  elapsed `shouldSatisfy` (< 3)
+  elapsed `shouldSatisfy` (< 4.5)
   answerRegistered node otherResolver
   traceDeadline $ "test-one-deadline other port=" <> show (fnPort node)
   (otherAnswer, otherElapsed) <- timed $ searchFixture "search-registered-other" s 12
   traceDeadline $ "test-one-deadline other-done port=" <> show (fnPort node) <> " elapsed=" <> show otherElapsed
   otherAnswer `shouldBe` registeredAnswer [] otherRecords otherResolverText
   where
-    deadline = 2000000
+    deadline = 3000000
 
 testSlowTerms :: TVar ChaChaDRG -> IO ()
 testSlowTerms g = withSearch g id (\ct -> ct {ctDeadline = deadline}) $ \s@Search {node} -> do

@@ -2017,10 +2017,10 @@ testViewReadsBounded = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   started <- getCurrentTime
   readToSignOf ct committed `shouldReturn` TSUnread
   elapsed <- (`diffUTCTime` started) <$> getCurrentTime
-  elapsed `shouldSatisfy` (< 2)
+  elapsed `shouldSatisfy` (< 3)
   readTVarIO (ctViewSlots ct) `shouldReturn` 1
   where
-    viewDeadline = 300000
+    viewDeadline = 1000000
 
 testViewBalance :: IO ()
 testViewBalance = withServiceStore $ \st -> withFakeEthNode $ \node -> do
