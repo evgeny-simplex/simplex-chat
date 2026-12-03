@@ -22,6 +22,7 @@ xcodebuild build \
   CODE_SIGNING_ALLOWED=NO > "$log" 2>&1
 echo "xcodebuild $conf: exit $?"
 grep -n -E 'Assertion failed|error:|Linker command failed|\*\* BUILD' "$log" | head -40
+ls -la "$dd"/Build/Products/*-iphoneos/SimpleXChat.framework/SimpleXChat "$dd"/Build/Products/*-iphoneos/SimpleX.app/SimpleX
 
 if ! python3 "$here/ld-command.py" "$log" SimpleXChat > "$out/ld-$conf.sh"; then
   exit 0

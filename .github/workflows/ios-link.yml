@@ -1,11 +1,6 @@
 name: ios-link
 
 on:
-  push:
-    branches:
-      - ep/ios-link-*
-    paths:
-      - .github/workflows/ios-link.yml
   workflow_dispatch:
     inputs:
       runner:
@@ -13,9 +8,25 @@ on:
         type: string
         default: macos-26
       core-run:
-        description: run whose ios-link-core artifact is reused
+        description: run whose core artifact is reused
         type: string
         default: ''
+      core-artifact:
+        description: name of the reused core artifact
+        type: string
+        default: ios-link-core
+      apple-strip:
+        description: strip the reused simplex-chat archives with Xcode's strip -x
+        type: boolean
+        default: false
+      configuration:
+        description: Xcode configuration of the link
+        type: string
+        default: Debug
+      objects:
+        description: link each object of the archives alone
+        type: boolean
+        default: true
       stable:
         description: also build and link the library of stable
         type: boolean
@@ -94,10 +105,23 @@ jobs:
         if: inputs.core-run != ''
         uses: actions/download-artifact@v8
         with:
-          name: ios-link-core
+          name: ${{ inputs.core-artifact }}
           path: ~/Downloads
           run-id: ${{ inputs.core-run }}
           github-token: ${{ github.token }}
+
+      - name: Strip with Xcode
+        if: inputs.apple-strip
+        run: |
+          pkg=$(mktemp -d)
+          unzip -o ~/Downloads/$CORE_PKG -d "$pkg"
+          chmod u+w "$pkg"/*.a
+          for f in "$pkg"/libHSsimplex-chat-*.a; do
+            xcrun strip -x "$f"
+          done
+          ls -la "$pkg"
+          rm ~/Downloads/$CORE_PKG
+          (cd "$pkg" && zip -9 ~/Downloads/$CORE_PKG *.a)
 
       - name: Prepare libraries
         run: |
@@ -108,10 +132,11 @@ jobs:
           shasum -a 256 apps/ios/Libraries/ios/*.a
 
       - name: Link the app
-        timeout-minutes: 60
-        run: scripts/ci/ios-link/link.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/out/link" Debug
+        timeout-minutes: 90
+        run: scripts/ci/ios-link/link.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/out/link" "${{ inputs.configuration }}"
 
       - name: Check each object
+        if: inputs.objects
         timeout-minutes: 60
         run: python3 scripts/ci/ios-link/objects.py "$RUNNER_TEMP/out/objects" apps/ios/Libraries/ios/*.a
 
