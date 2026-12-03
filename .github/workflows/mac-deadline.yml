@@ -17,8 +17,8 @@ on:
         default: O0,O2
 
 env:
-  GHC_VER: "9.14.1"
-  CABAL_VER: "3.16.1.0"
+  GHC_VER: "9.6.3"
+  CABAL_VER: "3.10.2.0"
   EXPERIMENTS: ${{ inputs.experiments || 'alone,alone-traced,load,names,names-j16,full' }}
   OPTS: ${{ inputs.opts || 'O0,O2' }}
 
