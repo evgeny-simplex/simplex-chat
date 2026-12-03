@@ -27,6 +27,10 @@ on:
         description: link each object of the archives alone
         type: boolean
         default: true
+      nostrip:
+        description: also build and check the core library without strip
+        type: boolean
+        default: true
       stable:
         description: also build and link the library of stable
         type: boolean
@@ -86,10 +90,13 @@ jobs:
           ls -la "$out"
           mkdir -p ~/Downloads
           cp "$out/$CORE_PKG" ~/Downloads/
-          for strip in $(nix derivation show "$JOB" | grep -oE '/nix/store/[a-z0-9]{32}-[^ /"]+/bin/strip' | sort -u); do
-            echo "strip: $strip"
-            ls -la "$strip"
-          done
+          {
+            nix derivation show "$JOB" | grep -oE '[^ ;&|"]*strip -x[^;"]*' | sort -u
+            bintools=$(nix eval --raw --impure --expr "(builtins.getFlake \"git+file://$PWD\").inputs.haskellNix.legacyPackages.aarch64-darwin.stdenv.cc.bintools.outPath")
+            ls -la "$bintools/bin/strip"
+            readlink -f "$bintools/bin/strip"
+            "$bintools/bin/strip" --version
+          } || true
 
       - name: Upload core library
         if: inputs.core-run == ''
@@ -138,10 +145,10 @@ jobs:
       - name: Check each object
         if: inputs.objects
         timeout-minutes: 60
-        run: python3 scripts/ci/ios-link/objects.py "$RUNNER_TEMP/out/objects" apps/ios/Libraries/ios/*.a
+        run: python3 scripts/ci/ios-link/objects.py "$RUNNER_TEMP/out/objects-release" apps/ios/Libraries/ios/*.a
 
       - name: Build core library without strip
-        if: inputs.core-run == ''
+        if: inputs.core-run == '' && inputs.nostrip
         run: |
           started=$SECONDS
           out=$(nix build --impure -L --no-link --print-out-paths --expr "import ./scripts/ci/ios-link/nostrip.nix { flake = \"git+file://$PWD\"; }")
@@ -152,7 +159,7 @@ jobs:
           ls -la "$RUNNER_TEMP/nostrip"
 
       - name: Upload core library without strip
-        if: inputs.core-run == ''
+        if: inputs.core-run == '' && inputs.nostrip
         uses: actions/upload-artifact@v7
         with:
           name: ios-link-core-nostrip
@@ -162,12 +169,12 @@ jobs:
           if-no-files-found: error
 
       - name: Check each object without strip
-        if: inputs.core-run == ''
+        if: inputs.core-run == '' && inputs.nostrip
         timeout-minutes: 60
         run: python3 scripts/ci/ios-link/objects.py "$RUNNER_TEMP/out/objects-nostrip" "$RUNNER_TEMP"/nostrip/libHSsimplex-chat-*.a
 
       - name: Check each object with Apple strip
-        if: inputs.core-run == ''
+        if: inputs.core-run == '' && inputs.nostrip
         timeout-minutes: 60
         run: |
           mkdir -p "$RUNNER_TEMP/applestrip"
