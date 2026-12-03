@@ -23,6 +23,10 @@ on:
         description: Xcode configuration of the link
         type: string
         default: Debug
+      xcode:
+        description: Xcode application of the link
+        type: string
+        default: /Applications/Xcode.app
       objects:
         description: link each object of the archives alone
         type: boolean
@@ -47,7 +51,7 @@ env:
   JOB: .#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"
   CORE_PKG: pkg-ios-aarch64-swift-json.zip
   HOMEBREW_NO_AUTO_UPDATE: 1
-  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+  DEVELOPER_DIR: ${{ inputs.xcode || '/Applications/Xcode.app' }}/Contents/Developer
 
 jobs:
   master-914:
