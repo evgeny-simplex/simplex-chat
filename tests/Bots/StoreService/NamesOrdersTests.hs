@@ -2011,16 +2011,17 @@ testViewReadsBounded = withServiceStore $ \st -> withFakeEthNode $ \node -> do
   readToSignOf ct committed `shouldReturn` TSUnread
   atomically $ writeTVar (ctViewSlots ct) 1
   traceDeadline $ "test-view-bounded one-slot port=" <> show (fnPort node)
-  (\case TSRead n _ -> Just n; TSUnread -> Nothing) <$> readToSignOf ct committed `shouldReturn` Just 4
+  (\case TSRead n _ -> Just n; TSUnread -> Nothing) <$> readToSignOf ct {ctDeadline = readsDeadline} committed `shouldReturn` Just 4
   traceDeadline $ "test-view-bounded hang port=" <> show (fnPort node)
   setFault node "eth_call" Hang
   started <- getCurrentTime
   readToSignOf ct committed `shouldReturn` TSUnread
   elapsed <- (`diffUTCTime` started) <$> getCurrentTime
-  elapsed `shouldSatisfy` (< 3)
+  elapsed `shouldSatisfy` (< 2)
   readTVarIO (ctViewSlots ct) `shouldReturn` 1
   where
-    viewDeadline = 1000000
+    viewDeadline = 300000
+    readsDeadline = 10000000
 
 testViewBalance :: IO ()
 testViewBalance = withServiceStore $ \st -> withFakeEthNode $ \node -> do
