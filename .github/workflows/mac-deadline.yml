@@ -1,0 +1,169 @@
+name: mac-deadline
+
+on:
+  push:
+    branches:
+      - "ep/mac-deadline-**"
+  workflow_dispatch:
+    inputs:
+      runners:
+        description: runner labels, a JSON list
+        default: '["macos-latest", "macos-26", "macos-15-intel"]'
+      experiments:
+        description: experiments of scripts/ci/mac-deadline.py
+        default: alone,alone-traced,load,names,names-j16,full
+      opts:
+        description: optimisation levels to build and test
+        default: O0,O2
+
+env:
+  GHC_VER: "9.14.1"
+  CABAL_VER: "3.16.1.0"
+  EXPERIMENTS: ${{ inputs.experiments || 'alone,alone-traced,load,names,names-j16,full' }}
+  OPTS: ${{ inputs.opts || 'O0,O2' }}
+
+jobs:
+  repro:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.runners || '["macos-latest", "macos-26", "macos-15-intel"]') }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Host
+        run: |
+          sw_vers
+          uname -a
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.physicalcpu hw.memsize
+          sysctl hw.perflevel0.physicalcpu hw.perflevel1.physicalcpu || true
+
+      - name: Compute cache keys
+        id: keys
+        run: |
+          toolchain=$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)
+          echo "toolchain=macdl-ghcup-${{ matrix.os }}-$(uname -m)-ghc$GHC_VER-cabal$CABAL_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "deps=macdl-deps-${{ matrix.os }}-$(uname -m)-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
+
+      - name: Restore toolchain from cache
+        id: restore-toolchain
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.keys.outputs.toolchain }}
+
+      - name: Setup Haskell
+        id: setup
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Save toolchain to cache
+        if: steps.restore-toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.keys.outputs.toolchain }}
+
+      - name: Install OpenSSL
+        run: brew install openssl@3.0
+
+      - name: Prepare cabal.project.local
+        run: |
+          openssl_dir="$(brew --prefix)/opt"
+          echo "ignore-project: False"                                    >> cabal.project.local
+          echo "package simplexmq"                                        >> cabal.project.local
+          echo "    extra-include-dirs: $openssl_dir/openssl@3.0/include" >> cabal.project.local
+          echo "    extra-lib-dirs: $openssl_dir/openssl@3.0/lib"         >> cabal.project.local
+          echo ""                                                         >> cabal.project.local
+          echo "package direct-sqlcipher"                                 >> cabal.project.local
+          echo "    extra-include-dirs: $openssl_dir/openssl@3.0/include" >> cabal.project.local
+          echo "    extra-lib-dirs: $openssl_dir/openssl@3.0/lib"         >> cabal.project.local
+          echo "    flags: +openssl"                                      >> cabal.project.local
+          cat cabal.project.local
+
+      - name: Restore dependencies from cache
+        id: restore-deps
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.setup.outputs.cabal-store }}
+            dist-newstyle/src
+          key: ${{ steps.keys.outputs.deps }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
+          restore-keys: ${{ steps.keys.outputs.deps }}-
+
+      - name: Build dependencies
+        run: |
+          ghc --version
+          cabal --version
+          cabal update
+          cabal build -j --enable-tests --only-dependencies test:simplex-chat-test
+
+      - name: Save dependencies to cache
+        if: steps.restore-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.setup.outputs.cabal-store }}
+            dist-newstyle/src
+          key: ${{ steps.keys.outputs.deps }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
+
+      - name: Build at -O0
+        if: contains(env.OPTS, 'O0')
+        run: |
+          start=$(date +%s)
+          cabal build -j --enable-tests --ghc-options=-O0 test:simplex-chat-test
+          echo "build seconds: $(( $(date +%s) - start ))"
+          cabal list-bin --enable-tests --ghc-options=-O0 test:simplex-chat-test | tail -n 1 > bin-O0.txt
+          cat bin-O0.txt
+
+      - name: Run experiments at -O0
+        if: contains(env.OPTS, 'O0')
+        timeout-minutes: 150
+        run: |
+          python3 -I scripts/ci/mac-deadline.py --bin "$(cat bin-O0.txt)" --out "$RUNNER_TEMP/results/O0" --experiments "$EXPERIMENTS" --workdir "$GITHUB_WORKSPACE"
+          cat "$RUNNER_TEMP/results/O0/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results at -O0
+        if: ${{ !cancelled() && contains(env.OPTS, 'O0') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.os }}-ghc${{ env.GHC_VER }}-O0
+          path: ${{ runner.temp }}/results/O0
+
+      - name: Build at -O2
+        if: ${{ !cancelled() && contains(env.OPTS, 'O2') }}
+        run: |
+          start=$(date +%s)
+          cabal build -j --enable-tests test:simplex-chat-test
+          echo "build seconds: $(( $(date +%s) - start ))"
+          cabal list-bin --enable-tests test:simplex-chat-test | tail -n 1 > bin-O2.txt
+          cat bin-O2.txt
+
+      - name: Run experiments at -O2
+        if: ${{ !cancelled() && contains(env.OPTS, 'O2') }}
+        timeout-minutes: 150
+        run: |
+          python3 -I scripts/ci/mac-deadline.py --bin "$(cat bin-O2.txt)" --out "$RUNNER_TEMP/results/O2" --experiments "$EXPERIMENTS" --workdir "$GITHUB_WORKSPACE"
+          cat "$RUNNER_TEMP/results/O2/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results at -O2
+        if: ${{ !cancelled() && contains(env.OPTS, 'O2') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.os }}-ghc${{ env.GHC_VER }}-O2
+          path: ${{ runner.temp }}/results/O2

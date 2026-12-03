@@ -44,9 +44,9 @@ import Simplex.Messaging.SimplexName (LabelHash (..))
 import Simplex.Messaging.SystemTime (SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
 import StoreService.Config (NamesConfig (..))
-import StoreService.Names.Chain (Hex32 (..), TxHash (..))
+import StoreService.Names.Chain (ChainClient (..), ChainConfig (..), Hex32 (..), TxHash (..), traceDeadline)
 import StoreService.Names.Community (AcceptanceAsked, Community, TermsLink, communityOf, currentAcceptance)
-import StoreService.Names.Contracts (Contracts (ctDeadline, ctViewSlots), sponsorNonce)
+import StoreService.Names.Contracts (Contracts (ctChain, ctDeadline, ctViewSlots), sponsorNonce)
 import StoreService.Names.Phases (RegistrationId (..))
 import StoreService.Names.Profiles (deadlineIn, withSlot)
 import StoreService.Names.Registration (DisputeDays, LinkKind)
@@ -177,13 +177,15 @@ phaseView ct now r@NameRegistrationOrder {nrPhase, nrReveal} = case nrPhase of
 
 readToSign :: Contracts -> Text -> Address -> LabelHash -> IO ToSign
 readToSign ct what owner lh = do
+  traceDeadline $ "view-start " <> url <> " deadlineUs=" <> show (ctDeadline ct)
   deadline <- deadlineIn $ ctDeadline ct
-  withSlot deadline (ctViewSlots ct) (concurrently (sponsorNonce ct owner) (currentAcceptance ct lh owner)) >>= \case
-    Just (Right nonce, Right asked) -> pure TSRead {intentNonce = nonce, acceptance = asked}
+  withSlot deadline (ctViewSlots ct) (traceDeadline ("view-slot " <> url) >> concurrently (sponsorNonce ct owner) (currentAcceptance ct lh owner)) >>= \case
+    Just (Right nonce, Right asked) -> TSRead {intentNonce = nonce, acceptance = asked} <$ traceDeadline ("view-end " <> url <> " read")
     Just (nonceRead, askedRead) -> TSUnread <$ unread ("could not read what its owner signs: " <> T.intercalate "; " [tshow e | Left e <- [() <$ nonceRead, () <$ askedRead]])
     Nothing -> TSUnread <$ unread "read the chain in no slot within its deadline"
   where
-    unread reason = logWarn $ "names: " <> what <> " " <> reason
+    url = cRpcUrl $ ccConfig $ ctChain ct
+    unread reason = traceDeadline ("view-end " <> url <> " unread " <> T.unpack reason) >> logWarn ("names: " <> what <> " " <> reason)
 
 toRegistrationView :: NamesConfig -> NameRegistrationOrder -> Maybe Balance -> Maybe LateWait -> PhaseView -> RegistrationView
 toRegistrationView cfg r balance late phase =
