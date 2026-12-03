@@ -27,6 +27,10 @@ on:
         description: Xcode application of the link
         type: string
         default: /Applications/Xcode.app
+      download-platform:
+        description: download the iOS platform of the Xcode before the link
+        type: boolean
+        default: false
       objects:
         description: link each object of the archives alone
         type: boolean
@@ -141,6 +145,14 @@ jobs:
           scripts/ios/update-pbxproj.sh
           ls -la apps/ios/Libraries/ios
           shasum -a 256 apps/ios/Libraries/ios/*.a
+
+      - name: Download the iOS platform
+        if: inputs.download-platform
+        timeout-minutes: 60
+        run: |
+          df -h /
+          xcodebuild -downloadPlatform iOS
+          xcrun simctl list runtimes
 
       - name: Link the app
         timeout-minutes: 90
