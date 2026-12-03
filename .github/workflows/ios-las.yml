@@ -1,12 +1,6 @@
 name: ios-las
 
 on:
-  push:
-    branches:
-      - ep/ios-las-check
-    paths:
-      - .github/workflows/ios-las.yml
-      - scripts/ci/ios-las/**
   workflow_dispatch:
     inputs:
       runner:
@@ -14,7 +8,7 @@ on:
         type: string
         default: macos-26
       jobs:
-        description: jobs to run, of cached patched eval
+        description: jobs to run, of cached patched eval mechanism
         type: string
         default: cached patched eval
 
@@ -201,6 +195,41 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ios-las-patched-core
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  mechanism:
+    name: RTS configure of GHC 9.14.1 with the hadrian setting, Linux
+    if: contains(inputs.jobs, 'mechanism')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GHCUP_INSTALL_BASE_PREFIX: /home/runner/work/ghcup
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install the boot compiler, alex and happy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgmp-dev libnuma-dev libncurses-dev
+          mkdir -p "$GHCUP_INSTALL_BASE_PREFIX"
+          curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | BOOTSTRAP_HASKELL_NONINTERACTIVE=1 BOOTSTRAP_HASKELL_GHC_VERSION=9.10.3 BOOTSTRAP_HASKELL_CABAL_VERSION=3.16.1.0 BOOTSTRAP_HASKELL_INSTALL_NO_STACK=1 sh
+          export PATH="$GHCUP_INSTALL_BASE_PREFIX/.ghcup/bin:$PATH"
+          cabal update
+          cabal install --install-method=copy --installdir="$HOME/.local/bin" --constraint 'happy < 2.2' --constraint 'alex < 4' alex happy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$GHCUP_INSTALL_BASE_PREFIX/.ghcup/bin" >> "$GITHUB_PATH"
+
+      - name: RTS configure with and without the setting
+        run: scripts/ci/ios-las/mechanism.sh "$RUNNER_TEMP/out/mechanism"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-las-mechanism
           path: ${{ runner.temp }}/out
           retention-days: 14
           if-no-files-found: warn
