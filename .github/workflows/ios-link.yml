@@ -1,6 +1,11 @@
 name: ios-link
 
 on:
+  push:
+    branches:
+      - ep/ios-link-*
+    paths:
+      - .github/workflows/ios-link.yml
   workflow_dispatch:
     inputs:
       runner:
@@ -31,8 +36,8 @@ env:
 
 jobs:
   master-914:
-    name: GHC 9.14.1 library, ${{ inputs.runner }}
-    runs-on: ${{ inputs.runner }}
+    name: GHC 9.14.1 library, ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 360
     steps:
       - name: Checkout code
@@ -160,9 +165,9 @@ jobs:
           if-no-files-found: warn
 
   stable:
-    name: GHC 9.6.3 library of stable, ${{ inputs.runner }}
-    if: inputs.stable
-    runs-on: ${{ inputs.runner }}
+    name: GHC 9.6.3 library of stable, ${{ inputs.runner || 'macos-26' }}
+    if: github.event_name == 'push' || inputs.stable
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 360
     steps:
       - name: Checkout code
