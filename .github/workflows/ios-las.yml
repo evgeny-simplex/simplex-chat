@@ -218,6 +218,7 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | BOOTSTRAP_HASKELL_NONINTERACTIVE=1 BOOTSTRAP_HASKELL_GHC_VERSION=9.10.3 BOOTSTRAP_HASKELL_CABAL_VERSION=3.16.1.0 BOOTSTRAP_HASKELL_INSTALL_NO_STACK=1 sh
           export PATH="$GHCUP_INSTALL_BASE_PREFIX/.ghcup/bin:$PATH"
           cabal update
+          cd "$RUNNER_TEMP"
           cabal install --install-method=copy --installdir="$HOME/.local/bin" --constraint 'happy < 2.2' --constraint 'alex < 4' alex happy
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$GHCUP_INSTALL_BASE_PREFIX/.ghcup/bin" >> "$GITHUB_PATH"
