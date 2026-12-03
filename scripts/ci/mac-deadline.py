@@ -24,6 +24,7 @@ def run(binary, args, out, trace=None, rts=None, timeout=4800):
     if trace:
         env["DEADLINE_TRACE"] = trace
     cmd = [binary] + args + (["+RTS"] + rts + ["-RTS"] if rts else [])
+    subprocess.run(["git", "checkout", "--", "."], check=False)
     start = time.monotonic()
     try:
         with open(out, "w") as f:
