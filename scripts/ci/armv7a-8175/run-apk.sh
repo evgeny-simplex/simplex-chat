@@ -14,7 +14,7 @@ mkdir -p "$out"
 
 echo "== $package from $apk"
 sha256sum "$apk" | tee "$out/apk.sha256"
-adb install -r "$apk" 2>&1 | tee "$out/install.txt"
+adb install -r -t "$apk" 2>&1 | tee "$out/install.txt"
 adb shell dumpsys package "$package" | grep -E 'versionName|primaryCpuAbi|nativeLibraryRootDir' | tee "$out/package.txt"
 
 adb logcat -c
@@ -34,3 +34,4 @@ echo "== load and crash lines"
 grep -E 'UnsatisfiedLinkError|dlopen|cannot locate symbol|FATAL EXCEPTION|AndroidRuntime|Fatal signal|SIMPLEX|libsimplex|libsupport|libapp-lib' "$out/logcat.txt" | head -n 300 | tee "$out/load-lines.txt"
 
 adb uninstall "$package" 2>&1 | tee "$out/uninstall.txt"
+exit 0

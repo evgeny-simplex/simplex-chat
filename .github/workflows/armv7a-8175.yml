@@ -149,13 +149,17 @@ jobs:
       - name: Boot emulator
         run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/results"
 
+      # debug APKs from build/intermediates are test-only: run-apk.sh installs with -t
       - name: Run the GHC 9.14.1 control
+        if: ${{ !cancelled() }}
         run: scripts/ci/armv7a-8175/run-apk.sh "$APK_914" "$PKG_914" "$RUNNER_TEMP/results/control-914"
 
       - name: Run the app of 8175
+        if: ${{ !cancelled() }}
         run: scripts/ci/armv7a-8175/run-apk.sh "$APK_8175" "$PKG_8175" "$RUNNER_TEMP/results/pr-8175"
 
       - name: Run the released control
+        if: ${{ !cancelled() }}
         run: scripts/ci/armv7a-8175/run-apk.sh "$APK_release" "$PKG_release" "$RUNNER_TEMP/results/control-release"
 
       - name: Upload results
