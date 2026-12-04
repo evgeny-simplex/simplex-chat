@@ -1,0 +1,42 @@
+name: desktop-gl-test
+
+on:
+  push:
+    branches:
+      - ep/desktop-gl-test
+
+jobs:
+  gl-test:
+    name: Debian 13 with Mesa OpenGL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container: debian:trixie
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Download the AppImage of run 46950568201
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-ubuntu-22.04-x86_64
+          run-id: 46950568201
+          github-token: ${{ github.token }}
+          path: pkg-46950568201
+
+      - name: Start the apps
+        shell: bash
+        run: |
+          bash scripts/ci/desktop-gl/gl-test.sh "$GITHUB_WORKSPACE/out" \
+            "m914-46950568201=$(find "$GITHUB_WORKSPACE/pkg-46950568201" -name '*.AppImage' | head -n 1)" \
+            release=https://github.com/simplex-chat/simplex-chat/releases/download/v7.1.6/simplex-desktop-x86_64.AppImage
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-gl-test
+          path: out
+          retention-days: 7
