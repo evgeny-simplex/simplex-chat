@@ -18,28 +18,32 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v6
 
-      - name: Download the desktop-linux app of master-914, run 47307437604
+      - name: Download the AppImage of master-914, run 47296595109
         uses: actions/download-artifact@v8
         with:
-          name: desktop-app
-          run-id: 47307437604
+          name: desktop-gl-appimage
+          run-id: 47296595109
           github-token: ${{ github.token }}
-          path: app-914
+          path: pkg-914
 
-      - name: Download the desktop-linux app of 8443, run 47307443248
+      - name: Download the AppImage of 8443, run 47296599617
         uses: actions/download-artifact@v8
         with:
-          name: desktop-app
-          run-id: 47307443248
+          name: desktop-gl-appimage
+          run-id: 47296599617
           github-token: ${{ github.token }}
-          path: app-8443
+          path: pkg-8443
 
       - name: Start the apps
         shell: bash
         run: |
+          m914=$(find "$GITHUB_WORKSPACE/pkg-914" -name '*.AppImage' | head -n 1)
+          pr8443=$(find "$GITHUB_WORKSPACE/pkg-8443" -name '*.AppImage' | head -n 1)
           bash scripts/ci/desktop-gl/gl-test.sh "$GITHUB_WORKSPACE/out" \
-            "m914-app=$GITHUB_WORKSPACE/app-914/desktop-app.tar.gz" \
-            "pr8443-app=$GITHUB_WORKSPACE/app-8443/desktop-app.tar.gz"
+            "m914-appimage=$m914" \
+            "m914-appimage-system-crypto=$m914,system-crypto" \
+            "pr8443-appimage=$pr8443" \
+            "pr8443-appimage-system-crypto=$pr8443,system-crypto"
 
       - name: Upload results
         if: always()
