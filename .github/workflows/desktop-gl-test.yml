@@ -18,27 +18,28 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v6
 
-      - name: Download the AppImage of run 46950568201
+      - name: Download the desktop-linux app of master-914, run 47307437604
         uses: actions/download-artifact@v8
         with:
-          name: desktop-ubuntu-22.04-x86_64
-          run-id: 46950568201
+          name: desktop-app
+          run-id: 47307437604
           github-token: ${{ github.token }}
-          path: pkg-46950568201
+          path: app-914
+
+      - name: Download the desktop-linux app of 8443, run 47307443248
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-app
+          run-id: 47307443248
+          github-token: ${{ github.token }}
+          path: app-8443
 
       - name: Start the apps
         shell: bash
         run: |
-          appimage=$(find "$GITHUB_WORKSPACE/pkg-46950568201" -name '*.AppImage' | head -n 1)
-          deb=$(find "$GITHUB_WORKSPACE/pkg-46950568201" -name '*.deb' | head -n 1)
-          release=https://github.com/simplex-chat/simplex-chat/releases/download/v7.1.6
           bash scripts/ci/desktop-gl/gl-test.sh "$GITHUB_WORKSPACE/out" \
-            "m914-appimage=$appimage" \
-            "m914-appimage-system-crypto=$appimage,system-crypto" \
-            "m914-deb=$deb" \
-            "v716-appimage=$release/simplex-desktop-x86_64.AppImage" \
-            "v716-appimage-system-crypto=$release/simplex-desktop-x86_64.AppImage,system-crypto" \
-            "v716-deb=$release/simplex-desktop-ubuntu-22_04-x86_64.deb"
+            "m914-app=$GITHUB_WORKSPACE/app-914/desktop-app.tar.gz" \
+            "pr8443-app=$GITHUB_WORKSPACE/app-8443/desktop-app.tar.gz"
 
       - name: Upload results
         if: always()

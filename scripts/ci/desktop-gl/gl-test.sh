@@ -2,7 +2,7 @@
 
 # Starts desktop apps on a virtual display with Mesa's OpenGL (llvmpipe), in a Debian container, and records
 # what the dynamic linker loads and binds for the zstd symbols.
-# Usage: scripts/ci/desktop-gl/gl-test.sh <out dir> <name>=<AppImage or deb, path or https URL>[,system-crypto] ...
+# Usage: scripts/ci/desktop-gl/gl-test.sh <out dir> <name>=<AppImage, deb or desktop-app.tar.gz, path or https URL>[,system-crypto] ...
 # system-crypto removes the bundled libcrypto.so.3, so that the app loads the system's.
 # Each app starts three times with one home directory: twice as a user starts it, then with LD_DEBUG.
 # skiko rejects renderers named llvmpipe; Mesa's force_gl_renderer renames it, so that skiko renders with OpenGL.
@@ -159,6 +159,10 @@ for arg in "$@"; do
     *.deb)
       dpkg-deb -x "$src" "$work/$name" || { note "$name: extraction failed"; continue; }
       root=$work/$name/opt/simplex
+      ;;
+    *.tar.gz)
+      tar -xzf "$src" -C "$work/$name" || { note "$name: extraction failed"; continue; }
+      root=$work/$name/simplex
       ;;
     *)
       chmod +x "$src"
