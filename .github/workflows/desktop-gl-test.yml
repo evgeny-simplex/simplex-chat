@@ -9,7 +9,7 @@ jobs:
   gl-test:
     name: Debian 13 with Mesa OpenGL
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     container: debian:trixie
     permissions:
       actions: read
@@ -29,9 +29,16 @@ jobs:
       - name: Start the apps
         shell: bash
         run: |
+          appimage=$(find "$GITHUB_WORKSPACE/pkg-46950568201" -name '*.AppImage' | head -n 1)
+          deb=$(find "$GITHUB_WORKSPACE/pkg-46950568201" -name '*.deb' | head -n 1)
+          release=https://github.com/simplex-chat/simplex-chat/releases/download/v7.1.6
           bash scripts/ci/desktop-gl/gl-test.sh "$GITHUB_WORKSPACE/out" \
-            "m914-46950568201=$(find "$GITHUB_WORKSPACE/pkg-46950568201" -name '*.AppImage' | head -n 1)" \
-            release=https://github.com/simplex-chat/simplex-chat/releases/download/v7.1.6/simplex-desktop-x86_64.AppImage
+            "m914-appimage=$appimage" \
+            "m914-appimage-system-crypto=$appimage,system-crypto" \
+            "m914-deb=$deb" \
+            "v716-appimage=$release/simplex-desktop-x86_64.AppImage" \
+            "v716-appimage-system-crypto=$release/simplex-desktop-x86_64.AppImage,system-crypto" \
+            "v716-deb=$release/simplex-desktop-ubuntu-22_04-x86_64.deb"
 
       - name: Upload results
         if: always()

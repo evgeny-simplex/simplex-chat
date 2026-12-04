@@ -1,9 +1,11 @@
 #!/bin/bash
 
-# Starts desktop AppImages on a virtual display with Mesa's OpenGL (llvmpipe), in a Debian container, and records
+# Starts desktop apps on a virtual display with Mesa's OpenGL (llvmpipe), in a Debian container, and records
 # what the dynamic linker loads and binds for the zstd symbols.
-# Usage: scripts/ci/desktop-gl/gl-test.sh <out dir> <name>=<AppImage path or https URL> ...
+# Usage: scripts/ci/desktop-gl/gl-test.sh <out dir> <name>=<AppImage or deb, path or https URL>[,system-crypto] ...
+# system-crypto removes the bundled libcrypto.so.3, so that the app loads the system's.
 # Each app starts three times with one home directory: twice as a user starts it, then with LD_DEBUG.
+# skiko rejects renderers named llvmpipe; Mesa's force_gl_renderer renames it, so that skiko renders with OpenGL.
 
 set -uo pipefail
 
@@ -15,6 +17,7 @@ mkdir -p "$out" "$work"
 summary=$out/summary.txt
 : > "$summary"
 zstd_names='ZSTD_|ZDICT_|XXH|FSE_|HUF_|HIST_|POOL_|COVER_|ERR_'
+export force_gl_renderer="CI llvmpipe"
 
 note() {
   echo "$*" | tee -a "$summary"
@@ -23,16 +26,16 @@ note() {
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get install -y -q --no-install-recommends \
-  ca-certificates curl xz-utils procps binutils file python3 imagemagick \
+  ca-certificates curl xz-utils procps binutils file python3 imagemagick libssl3t64 \
   xvfb xauth mesa-utils libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 libzstd1 \
   libx11-6 libxext6 libxrender1 libxtst6 libxi6 libxrandr2 libxcursor1 libxinerama1 libxkbcommon0 \
   libfreetype6 fontconfig fonts-dejavu-core libasound2t64 libpulse0 libdbus-1-3 libglib2.0-0t64 libgtk-3-0t64 \
   > "$out/apt.log" 2>&1 || { tail -n 50 "$out/apt.log"; exit 1; }
-dpkg-query -W libc6 libzstd1 libgl1 libglx-mesa0 libgl1-mesa-dri xvfb 'libllvm*' | tee "$out/versions.txt"
+dpkg-query -W libc6 libzstd1 libssl3t64 libgl1 libglx-mesa0 libgl1-mesa-dri xvfb 'libllvm*' | tee "$out/versions.txt"
 
 lib=/usr/lib/x86_64-linux-gnu
 {
-  for f in "$lib"/libzstd.so.1 "$lib"/libGLX_mesa.so.0 "$lib"/libgallium-*.so "$lib"/libLLVM*.so* "$lib"/dri/swrast_dri.so; do
+  for f in "$lib"/libzstd.so.1 "$lib"/libcrypto.so.3 "$lib"/libGLX_mesa.so.0 "$lib"/libgallium-*.so "$lib"/libLLVM*.so*; do
     [ -e "$f" ] || continue
     echo "== $f -> $(readlink -f "$f")"
     readelf -d "$f" | grep -E 'NEEDED|SONAME|FLAGS|SYMBOLIC'
@@ -40,7 +43,7 @@ lib=/usr/lib/x86_64-linux-gnu
     readelf -rW "$f" | grep -E " ($zstd_names)" || true
   done
 } > "$out/system-libs.txt" 2>&1
-cat "$out/system-libs.txt"
+grep -E '^==|NEEDED|FLAGS' "$out/system-libs.txt"
 
 Xvfb :99 -screen 0 1280x800x24 -nolisten tcp > "$out/xvfb.log" 2>&1 &
 for _ in $(seq 30); do
@@ -64,7 +67,7 @@ descendants() {
 jvm_pid() {
   local p
   for p in "$2" $(descendants "$2"); do
-    if grep -qs "$1/usr/lib/runtime/lib/server/libjvm.so" "/proc/$p/maps"; then
+    if grep -qs "$1/lib/runtime/lib/server/libjvm.so" "/proc/$p/maps"; then
       echo "$p"
       return 0
     fi
@@ -73,26 +76,27 @@ jvm_pid() {
 }
 
 start_app() {
-  local name=$1 app=$2 label=$3 secs=$4
+  local name=$1 root=$2 label=$3 secs=$4
   shift 4
-  local rd="$out/$name/$label" pid jpid status i alive=no rest
+  local rd="$out/$name/$label" pid jpid status i alive=no rest launcher
+  launcher=$(ls "$root"/bin/*imple* | head -n 1)
   mkdir -p "$rd"
   (
     cd "$rd" || exit 1
-    exec env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_CACHE_HOME HOME="$work/$name-home" "$@" "$app/AppRun"
+    exec env -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u XDG_CACHE_HOME HOME="$work/$name-home" "$@" "$launcher"
   ) > "$rd/stdout.txt" 2> "$rd/stderr.txt" &
   pid=$!
   for i in $(seq "$secs"); do
     sleep 1
     kill -0 "$pid" 2> /dev/null || break
-    if [ "$i" = 20 ] && jpid=$(jvm_pid "$app" "$pid"); then
+    if [ "$i" = 20 ] && jpid=$(jvm_pid "$root" "$pid"); then
       cp "/proc/$jpid/maps" "$rd/maps.txt"
     fi
   done
   if kill -0 "$pid" 2> /dev/null; then
     alive=yes
     import -window root "$rd/screen.png" 2> /dev/null || true
-    if jpid=$(jvm_pid "$app" "$pid"); then
+    if jpid=$(jvm_pid "$root" "$pid"); then
       cp "/proc/$jpid/maps" "$rd/maps.txt"
     fi
     rest=$(descendants "$pid")
@@ -110,12 +114,12 @@ start_app() {
   if grep -qE 'Cannot create Linux GL context|Fallback to next API|RenderException' "$rd/stdout.txt" "$rd/stderr.txt"; then
     note "$name $label: skiko did not render with OpenGL: $(grep -hE 'Cannot create Linux GL context|Fallback to next API|RenderException' "$rd/stdout.txt" "$rd/stderr.txt" | head -n 3 | tr '\n' ' ')"
   fi
-  if grep -qiE 'skiko|opengl|graphicsapi' "$rd/stdout.txt" "$rd/stderr.txt"; then
-    note "$name $label: skiko lines: $(grep -hiE 'skiko|opengl|graphicsapi' "$rd/stdout.txt" "$rd/stderr.txt" | head -n 8 | tr '\n' ' ')"
+  if grep -qiE 'GraphicsApi|Renderer info' "$rd/stdout.txt" "$rd/stderr.txt"; then
+    note "$name $label: skiko: $(grep -hiE -A1 'Renderer info|GraphicsApi' "$rd/stdout.txt" "$rd/stderr.txt" | head -n 6 | tr '\n' ' ')"
   fi
   for f in "$rd/maps.txt" "$rd"/hs_err_pid*.log; do
     [ -e "$f" ] || continue
-    note "$name $label: GL and zstd libraries mapped ($(basename "$f")): $(grep -oE '/[^ ]*(libGLX_mesa|libgallium|swrast_dri|libLLVM|libzstd|libHSzstd)[^ ]*' "$f" | sort -u | tr '\n' ' ')"
+    note "$name $label: libraries mapped ($(basename "$f")): $(grep -oE '/[^ ]*(libGLX_mesa|libgallium|libzstd|libHSzstd|libcrypto)[^ ]*' "$f" | sort -u | tr '\n' ' ')"
   done
   for f in "$rd"/hs_err_pid*.log; do
     [ -e "$f" ] || continue
@@ -131,51 +135,75 @@ start_app() {
 for arg in "$@"; do
   name=${arg%%=*}
   src=${arg#*=}
+  option=
+  case "$src" in
+    *,system-crypto)
+      option=system-crypto
+      src=${src%,system-crypto}
+      ;;
+  esac
   dir=$out/$name
   mkdir -p "$dir"
   case "$src" in
     https://*)
-      curl -fsSL --retry 5 -o "$work/$name.AppImage" "$src" || { note "$name: download failed"; continue; }
-      src=$work/$name.AppImage
+      file=$work/downloads/$(basename "$src")
+      mkdir -p "$work/downloads"
+      [ -e "$file" ] || curl -fsSL --retry 5 -o "$file" "$src" || { note "$name: download failed"; continue; }
+      src=$file
       ;;
   esac
-  chmod +x "$src"
   sha256sum "$src" | tee -a "$summary"
   rm -rf "$work/$name"
   mkdir -p "$work/$name"
-  (cd "$work/$name" && "$src" --appimage-extract > /dev/null) || { note "$name: extraction failed"; continue; }
-  app=$work/$name/squashfs-root
-  res=$app/usr/lib/app/resources
+  case "$src" in
+    *.deb)
+      dpkg-deb -x "$src" "$work/$name" || { note "$name: extraction failed"; continue; }
+      root=$work/$name/opt/simplex
+      ;;
+    *)
+      chmod +x "$src"
+      (cd "$work/$name" && "$src" --appimage-extract > /dev/null) || { note "$name: extraction failed"; continue; }
+      root=$work/$name/squashfs-root/usr
+      ;;
+  esac
+  res=$root/lib/app/resources
+  if [ "$option" = system-crypto ]; then
+    rm -v "$res/libcrypto.so.3"
+  fi
   ls -la "$res" > "$dir/resources.txt"
+  note "$name: bundled non-Haskell libraries: $(ls "$res" | grep -v '^libHS' | tr '\n' ' ')"
   {
     for f in "$res"/*.so*; do
       echo "== $(basename "$f")"
       readelf -d "$f" | grep -E 'NEEDED|SONAME|RUNPATH|RPATH|FLAGS|SYMBOLIC'
     done
   } > "$dir/dynamic.txt" 2>&1
-  grep -E 'JAVA_VERSION|IMPLEMENTOR' "$app/usr/lib/runtime/release" | tee -a "$summary"
+  note "$name: runtime $(tr '\n' ' ' < "$root/lib/runtime/release")"
+  note "$name: libjvm $(strings "$root/lib/runtime/lib/server/libjvm.so" | grep -m 3 -E '^17\.0\.[0-9]+\+' | tr '\n' ' ')"
   for f in "$res"/libHSzstd-*.so; do
     note "$name: $(basename "$f"): $(nm -D --defined-only "$f" | grep -cE " [A-Za-z] ($zstd_names)") exported zstd C names"
-    readelf --dyn-syms -W "$f" | grep -E ' (ZSTD_freeDCtx|ZSTD_freeDDict|ZSTD_customFree|ZSTD_decompress|ZSTD_compress)$' | tee -a "$summary"
+    readelf --dyn-syms -W "$f" | grep -E ' (ZSTD_freeDCtx|ZSTD_freeDDict|ZSTD_customFree|ZSTD_decompress)$' | tee -a "$summary"
   done
 
-  start_app "$name" "$app" first 45
-  start_app "$name" "$app" second 45
-  start_app "$name" "$app" lddebug 90 LD_DEBUG=files,scopes,bindings LD_DEBUG_OUTPUT="$dir/lddebug/ld" \
+  start_app "$name" "$root" first 45
+  start_app "$name" "$root" second 45
+  start_app "$name" "$root" lddebug 90 LD_DEBUG=libs,files,scopes,bindings LD_DEBUG_OUTPUT="$dir/lddebug/ld" \
     JAVA_TOOL_OPTIONS=-Dskiko.hardwareInfo.enabled=true
   rd=$dir/lddebug
   if ls "$rd"/ld.* > /dev/null 2>&1; then
     grep -hE "symbol \`($zstd_names)" "$rd"/ld.* | sed -E 's/^ *[0-9]+:\s*//' | sort | uniq -c | sort -rn > "$rd/zstd-bindings.txt"
-    grep -hE 'add .* to global scope|dynamically loaded by|file=.*(zstd|GLX|gallium|LLVM|libGL\.so|skiko|app-lib|simplex|HSrts|jvm|vlc)' "$rd"/ld.* > "$rd/load-order.txt"
-    grep -h -A4 -E 'object=.*(libzstd|libHSzstd|gallium|GLX_mesa|libGL\.so|swrast)' "$rd"/ld.* > "$rd/scopes.txt"
+    grep -hE 'add .* to global scope|dynamically loaded by|needed by|trying file=.*(libzstd|libcrypto)' "$rd"/ld.* > "$rd/load-order.txt"
+    grep -h -A4 -E 'object=.*(libzstd|libHSzstd|libcrypto|gallium|GLX_mesa|libapp-lib)' "$rd"/ld.* > "$rd/scopes.txt"
     note "$name lddebug: zstd bindings, from and to:"
     sed -E 's/.*binding file ([^ ]*) \[[0-9]+\] to ([^ ]*) .*/\1 -> \2/' "$rd/zstd-bindings.txt" | sort | uniq -c | tee -a "$summary"
-    head -n 40 "$rd/zstd-bindings.txt"
-    grep -E 'to global scope' "$rd/load-order.txt" | tee -a "$summary"
+    note "$name lddebug: zstd bindings to libHSzstd: $(grep -c 'to [^ ]*libHSzstd' "$rd/zstd-bindings.txt")"
+    grep 'to [^ ]*libHSzstd' "$rd/zstd-bindings.txt" | head -n 20
+    note "$name lddebug: loads: $(grep -E 'file=(libzstd\.so\.1|libcrypto\.so\.3|libHSzstd[^ ]*|libapp-lib\.so|libGLX_mesa\.so\.0) .*(needed|loaded) by|trying file=.*(libzstd|libcrypto)' "$rd/load-order.txt" | sed -E 's/^ *[0-9]+:\s*//' | tr '\n' ';')"
+    note "$name lddebug: global scope: $(grep -E 'add .*(libzstd|libHS|libapp-lib|libsimplex|libcrypto).* to global scope' "$rd/load-order.txt" | sed -E 's/^ *[0-9]+:\s*//' | tr '\n' ';')"
     xz -T0 -1 "$rd"/ld.*
   fi
   python3 "$here/collide.py" "$res" "$dir"/*/maps.txt > "$dir/collisions.txt" 2>&1
-  head -n 80 "$dir/collisions.txt"
+  grep -vE '^(SONAME|SYMBOLS) vlc/' "$dir/collisions.txt" | cut -c1-300
   ls -laR "$work/$name-home/.cache" > "$dir/cache.txt" 2>&1
 done
 
