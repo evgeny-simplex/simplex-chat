@@ -1,0 +1,238 @@
+name: i386-914
+
+on:
+  workflow_dispatch:
+    inputs:
+      directory:
+        description: "directory: workaround (cabal.project as on master-914), no-flag (its package directory section removed), master (haskell/directory 6b1fa5bb as a local package, both parts of the workaround removed)"
+        type: choice
+        options:
+          - workaround
+          - no-flag
+          - master
+        default: workaround
+      tests:
+        description: hspec match patterns, one per line
+        default: /
+      repeat:
+        description: Runs of the selected tests
+        default: "3"
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: debian@sha256:51999f6fbeb655df97fdd9eb3c7a785a5596dee56790c7975c4aabc036c0d247
+  GHC_VERSION: 9.14.1
+  GHC_URL: https://downloads.haskell.org/~ghc/9.14.1/ghc-9.14.1-i386-deb10-linux.tar.xz
+  GHC_SHA256: c656e060c11c1a195fe4c2faf54268ce7dac3cd464aebc0eca8b796772950098
+  CABAL_URL: https://downloads.haskell.org/cabal/cabal-install-3.16.1.0/cabal-install-3.16.1.0-i386-linux-deb10.tar.xz
+  CABAL_SHA256: 140e99587dece19595cee66417368d6f10cc76e97c4372cf8b6f174b2b387a75
+  DIRECTORY_COMMIT: 6b1fa5bba8965402c45dcaa05c34f56c2ac6fb4c
+
+jobs:
+  i386:
+    name: core on i386 Linux, GHC 9.14.1, directory ${{ inputs.directory }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Restore cabal store
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cabal-i386
+          key: i386-ghc${{ env.GHC_VERSION }}-${{ inputs.directory }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-${{ github.sha }}
+          restore-keys: |
+            i386-ghc${{ env.GHC_VERSION }}-${{ inputs.directory }}-
+            i386-ghc${{ env.GHC_VERSION }}-
+
+      - name: Restore GHC and cabal archives
+        id: restore-tools
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/i386-tools
+          key: i386-tools-${{ env.GHC_SHA256 }}-${{ env.CABAL_SHA256 }}
+
+      - name: Download GHC and cabal
+        if: steps.restore-tools.outputs.cache-hit != 'true'
+        timeout-minutes: 60
+        working-directory: /home/runner
+        run: |
+          mkdir -p i386-tools
+          fetch() {
+            local file=i386-tools/$1 url=$2 sha256=$3
+            for attempt in 1 2 3 4 5; do
+              curl -fSL -C - --max-time 600 -o "$file" -w "$1, attempt $attempt: %{size_download} bytes in %{time_total} s\n" "$url" || true
+              if echo "$sha256  $file" | sha256sum -c; then
+                return 0
+              fi
+            done
+            return 1
+          }
+          fetch ghc.tar.xz "${{ env.GHC_URL }}" "${{ env.GHC_SHA256 }}"
+          fetch cabal.tar.xz "${{ env.CABAL_URL }}" "${{ env.CABAL_SHA256 }}"
+
+      - name: Save GHC and cabal archives
+        if: steps.restore-tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/i386-tools
+          key: i386-tools-${{ env.GHC_SHA256 }}-${{ env.CABAL_SHA256 }}
+
+      - name: Start i386 container
+        run: |
+          mkdir -p ~/.cabal-i386 tests/tmp test-logs cores
+          sudo mount -t tmpfs -o size=2G tmpfs tests/tmp
+          sudo sysctl -w kernel.core_pattern=/project/cores/core.%p
+          docker run -d --platform linux/386 --name i386 --ulimit core=-1 \
+            -e CI=true -e LANG=C.UTF-8 -e CABAL_DIR=/root/.cabal -e PATH=/opt/ghc/bin:/usr/local/bin:/usr/bin:/bin \
+            -v ~/.cabal-i386:/root/.cabal -v ~/i386-tools:/tools -v /home/runner/work/_temp:/home/runner/work/_temp -v "$PWD":/project \
+            -w /project "$IMAGE" sleep infinity
+          docker exec i386 sh -c 'dpkg --print-architecture; getconf LONG_BIT; cat /etc/debian_version'
+
+      - name: Install packages
+        shell: docker exec -t -e DEBIAN_FRONTEND=noninteractive i386 bash -eo pipefail {0}
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils git pkg-config file \
+            libgmp-dev libffi-dev libncurses-dev libtinfo5 libncurses5 zlib1g-dev libssl-dev libsqlite3-dev sqlite3 gdb libc6-dbg \
+            autoconf automake
+
+      - name: Unpack GHC and cabal
+        timeout-minutes: 15
+        shell: docker exec -t -e GHC_VERSION i386 bash -eo pipefail {0}
+        run: |
+          cd /tmp
+          tar -xf /tools/ghc.tar.xz
+          mkdir -p /tmp/cabal-bin
+          tar -xf /tools/cabal.tar.xz -C /tmp/cabal-bin
+          install "$(find /tmp/cabal-bin -name cabal -type f)" /usr/local/bin/cabal
+          du -sh ghc-"$GHC_VERSION"-*
+
+      - name: Install GHC
+        timeout-minutes: 30
+        shell: docker exec -t -e GHC_VERSION i386 bash -eo pipefail {0}
+        run: |
+          cd /tmp/ghc-"$GHC_VERSION"-*/
+          ./configure --prefix=/opt/ghc
+          make install
+          ghc --info | grep -E '"(Target platform|Word size)"'
+          cabal --version
+          file "$(command -v cabal)"
+
+      - name: Probe struct stat of GHC headers
+        continue-on-error: true
+        shell: docker exec i386 bash -eo pipefail {0}
+        run: scripts/ci/i386-stat.sh headers
+
+      - name: Probe struct stat of the boot directory package
+        continue-on-error: true
+        shell: docker exec i386 bash -eo pipefail {0}
+        run: scripts/ci/i386-stat.sh boot
+
+      - name: Prepare directory from haskell/directory
+        if: inputs.directory == 'master'
+        shell: docker exec -e DIRECTORY_COMMIT i386 bash -eo pipefail {0}
+        run: |
+          git clone https://github.com/haskell/directory.git /tmp/vendor/directory
+          cd /tmp/vendor/directory
+          git checkout "$DIRECTORY_COMMIT"
+          git log -1 --format='%H %s'
+          grep -n AC_SYS_LARGEFILE configure.ac
+          autoreconf -i
+          grep -nE '_FILE_OFFSET_BITS|_LARGE_FILES|_TIME_BITS' HsDirectoryConfig.h.in
+
+      - name: Build core and tests
+        id: build
+        env:
+          DIRECTORY: ${{ inputs.directory }}
+        shell: docker exec -e DIRECTORY -t i386 bash -eo pipefail {0}
+        run: |
+          vendor=
+          case "$DIRECTORY" in
+            no-flag)
+              sed -i '/^package directory$/,/^$/d' cabal.project
+              ;;
+            master)
+              sed -i '/^package directory$/,/^$/d' cabal.project
+              sed -i '/^if (arch(i386)/,/^$/d' cabal.project
+              vendor=/tmp/vendor/directory
+              ;;
+          esac
+          grep -n -A1 -E '^package directory$|^if \(arch\(i386\)' cabal.project || echo "no directory workaround in cabal.project"
+          cabal update
+          {
+            echo 'ignore-project: False'
+            if [ -n "$vendor" ]; then
+              echo "packages: $vendor"
+            fi
+            printf '%s\n' 'package JuicyPixels-spng' '    ghc-options: -optc-msse2' 'package direct-sqlcipher' '    flags: +openssl'
+          } > cabal.project.local
+          cat cabal.project.local
+          cabal build -j --enable-tests --ghc-options=-O0 simplex-chat-test
+          cp "$(cabal list-bin --enable-tests --ghc-options=-O0 simplex-chat-test)" ./simplex-chat-test
+          file ./simplex-chat-test
+
+      - name: Probe struct stat of the built plan
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          GHC_OPTIONS: -O0
+        shell: docker exec -e GHC_OPTIONS -e GHC_VERSION i386 bash -eo pipefail {0}
+        run: scripts/ci/i386-stat.sh plan
+
+      - name: Make cabal store readable
+        if: ${{ !cancelled() && steps.restore.outputs.cache-hit != 'true' }}
+        run: sudo chown -R "$(id -u):$(id -g)" ~/.cabal-i386
+
+      - name: Save cabal store
+        if: ${{ !cancelled() && steps.restore.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cabal-i386
+          key: i386-ghc${{ env.GHC_VERSION }}-${{ inputs.directory }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-${{ github.sha }}
+
+      - name: Setup Node.js
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Build badge web app for tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: apps/simplex-store-service/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run tests
+        id: tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 240
+        env:
+          TESTS: ${{ inputs.tests }}
+          REPEAT: ${{ inputs.repeat }}
+        shell: docker exec -e TESTS -e REPEAT i386 bash -eo pipefail {0}
+        run: |
+          failed=0
+          for i in $(seq "$REPEAT"); do
+            if ! scripts/ci/i386-tests.sh "tests-$i" timeout 80m; then
+              failed=$((failed + 1))
+            fi
+            echo "Run $i of $REPEAT: $failed failed"
+            grep -E '^[0-9]+ examples, ' "test-logs/tests-$i.log" || echo "Run $i: no summary line"
+          done
+          ls cores
+          test "$failed" -eq 0
+
+      - name: Upload test logs
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs-${{ inputs.directory }}
+          path: |
+            test-logs/tests-*.log
+            cores/*.txt
