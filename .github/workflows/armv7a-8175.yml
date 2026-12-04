@@ -1,0 +1,168 @@
+name: armv7a-8175
+
+# The armeabi-v7a debug APK of simplex-chat#8175's head, with the core that Hydra built for it, started in the
+# emulator of app-interop (API 30, which translates armeabi-v7a), between two armeabi-v7a controls:
+# the GHC 9.14.1 debug APK that passed app-interop (simplex-chat run 46777430125) and the released v7.1.5 APK.
+
+on:
+  push:
+    branches:
+      - ep/8175-armv7a-emu
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: armv7a-8175-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VER: 17
+  CORE_BUILD: 3713019
+  CORE_ZIP: pkg-armv7a-android-libsimplex.zip
+  CORE_SHA256: 78d7cc2b28fcae7155da2d318bdab0c6bc3738b07e928f6177d8c0f47f233fa1
+  SUPPORT_BUILD: 3501511
+  SUPPORT_ZIP: pkg-armv7a-android-libsupport.zip
+  SUPPORT_SHA256: e87c7d9721a60dcf6511811031d2c0bacd2f10545d50621b0ee529aec7c6685b
+
+jobs:
+  apk:
+    name: armeabi-v7a APK of 8175 with its Hydra core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install the Hydra core
+        run: |
+          libs=apps/multiplatform/common/src/commonMain/cpp/android/libs/armeabi-v7a
+          mkdir -p "$libs" "$RUNNER_TEMP/hydra"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/hydra/$CORE_ZIP" "https://ci.zw3rk.com/build/$CORE_BUILD/download/1/$CORE_ZIP"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/hydra/$SUPPORT_ZIP" "https://ci.zw3rk.com/build/$SUPPORT_BUILD/download/1/$SUPPORT_ZIP"
+          echo "$CORE_SHA256  $RUNNER_TEMP/hydra/$CORE_ZIP" | sha256sum -c
+          echo "$SUPPORT_SHA256  $RUNNER_TEMP/hydra/$SUPPORT_ZIP" | sha256sum -c
+          unzip -o "$RUNNER_TEMP/hydra/$CORE_ZIP" -d "$libs"
+          unzip -o "$RUNNER_TEMP/hydra/$SUPPORT_ZIP" -d "$libs"
+          ls -la "$libs"
+          sha256sum "$libs"/*.so
+          readelf -d "$libs/libsimplex.so" | grep -E 'NEEDED|SONAME'
+          echo "undefined jsimd_ in libsimplex.so: $(readelf --dyn-syms -W "$libs/libsimplex.so" | grep -c ' UND jsimd_' || true)"
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Build app
+        working-directory: apps/multiplatform
+        run: |
+          printf 'application_id.suffix=.debug\napp.name=SimpleX Debug\n' > local.properties
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=armeabi-v7a :android:assembleFossDebug
+          ls -la android/build/intermediates/apk/foss/debug
+          apks=(android/build/intermediates/apk/foss/debug/*.apk)
+          if [ ${#apks[@]} -ne 1 ]; then
+            echo "::error::${#apks[@]} APKs, not one"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp "${apks[0]}" "$RUNNER_TEMP/apk"
+          unzip -l "${apks[0]}" | grep -E ' lib/'
+          sha256sum "$RUNNER_TEMP"/apk/*.apk
+
+      - name: Upload app
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk-8175-armeabi-v7a
+          path: ${{ runner.temp }}/apk
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  emulator:
+    name: three armeabi-v7a apps in the emulator
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      # the emulator's qemu needs libpulse0 and libegl1
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
+          dpkg-query -W libpulse0 libegl1
+
+      - name: Download the APK of 8175
+        uses: actions/download-artifact@v8
+        with:
+          name: apk-8175-armeabi-v7a
+          path: ${{ runner.temp }}/apk-8175
+
+      - name: Download the GHC 9.14.1 control APK
+        uses: actions/download-artifact@v8
+        with:
+          name: android-app-armeabi-v7a
+          path: ${{ runner.temp }}/apk-914
+          repository: simplex-chat/simplex-chat
+          run-id: 46777430125
+          github-token: ${{ github.token }}
+
+      - name: Download the released control APK
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk-release"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/apk-release/simplex-armv7a.apk" https://github.com/simplex-chat/simplex-chat/releases/download/v7.1.5/simplex-armv7a.apk
+
+      # with the runner's build tools, before install-sdk.sh puts its own SDK in ANDROID_HOME
+      - name: Read the APKs
+        run: |
+          aapt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/aapt
+          for name in 8175 914 release; do
+            apks=("$RUNNER_TEMP/apk-$name"/*.apk)
+            if [ ${#apks[@]} -ne 1 ]; then
+              echo "::error::apk-$name has ${#apks[@]} APKs, not one"
+              exit 1
+            fi
+            echo "== $name: ${apks[0]}"
+            sha256sum "${apks[0]}"
+            badging=$("$aapt" dump badging "${apks[0]}")
+            grep -E '^(package|native-code):' <<< "$badging"
+            unzip -l "${apks[0]}" | grep -E ' lib/'
+            mkdir -p "$RUNNER_TEMP/libs/$name"
+            unzip -o -j "${apks[0]}" 'lib/armeabi-v7a/*.so' -d "$RUNNER_TEMP/libs/$name" > /dev/null
+            sha256sum "$RUNNER_TEMP/libs/$name"/*.so
+            echo "undefined jsimd_ in libsimplex.so: $(readelf --dyn-syms -W "$RUNNER_TEMP/libs/$name/libsimplex.so" | grep -c ' UND jsimd_' || true)"
+            echo "APK_$name=${apks[0]}" >> "$GITHUB_ENV"
+            echo "PKG_$name=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging")" >> "$GITHUB_ENV"
+          done
+
+      - name: Install emulator and system image
+        run: scripts/ci/armv7a-8175/install-sdk.sh "$RUNNER_TEMP/android-sdk" 30
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/results"
+
+      - name: Run the GHC 9.14.1 control
+        run: scripts/ci/armv7a-8175/run-apk.sh "$APK_914" "$PKG_914" "$RUNNER_TEMP/results/control-914"
+
+      - name: Run the app of 8175
+        run: scripts/ci/armv7a-8175/run-apk.sh "$APK_8175" "$PKG_8175" "$RUNNER_TEMP/results/pr-8175"
+
+      - name: Run the released control
+        run: scripts/ci/armv7a-8175/run-apk.sh "$APK_release" "$PKG_release" "$RUNNER_TEMP/results/control-release"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: armv7a-8175-results
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+          if-no-files-found: warn
