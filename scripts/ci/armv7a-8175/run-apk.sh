@@ -25,10 +25,13 @@ sleep 60
 echo "== after 60 s"
 adb shell pidof "$package" 2>&1 | tee "$out/pid.txt"
 adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | tee "$out/window.txt"
-adb exec-out screencap -p > "$out/screen-60s.png"
-ls -la "$out/screen-60s.png"
+# without a window the emulator composes the screen on the host, where the guest's screencap can't read it
+mkdir -p "$out/screenshot"
+adb emu screenrecord screenshot "$out/screenshot" > /dev/null
+sleep 5
+ls -la "$out/screenshot"
 adb logcat -d -v threadtime > "$out/logcat.txt"
-adb shell run-as "$package" find . -maxdepth 3 -name 'simplex_v1*' 2>&1 | tee "$out/database-files.txt"
+adb shell run-as "$package" find . -maxdepth 2 -name '*.db' 2>&1 | tee "$out/database-files.txt"
 
 echo "== load and crash lines"
 grep -E 'UnsatisfiedLinkError|dlopen|cannot locate symbol|FATAL EXCEPTION|AndroidRuntime|Fatal signal|SIMPLEX|libsimplex|libsupport|libapp-lib' "$out/logcat.txt" | head -n 300 | tee "$out/load-lines.txt"
