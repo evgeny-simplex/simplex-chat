@@ -17,7 +17,7 @@ jobs:
         run: |
           set -euo pipefail
           apt-get update -q
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openjdk-17-jdk libssl3 > apt.log
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openjdk-17-jdk libssl3 binutils > apt.log
           dpkg-query -W openjdk-17-jdk openjdk-17-jdk-headless libssl3
           java -version
           ls /usr/lib/jvm/java-17-openjdk-amd64/jmods | wc -l
