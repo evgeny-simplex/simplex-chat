@@ -6,8 +6,38 @@ on:
       - ep/desktop-gl-test
 
 jobs:
+  debian12:
+    name: Debian 12 Java runtime and libcrypto
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: debian:bookworm
+    steps:
+      - name: Make the runtime as jpackage does
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openjdk-17-jdk libssl3 > apt.log
+          dpkg-query -W openjdk-17-jdk openjdk-17-jdk-headless libssl3
+          java -version
+          ls /usr/lib/jvm/java-17-openjdk-amd64/jmods | wc -l
+          mkdir -p out
+          jlink --add-modules java.base,java.datatransfer,java.xml,java.prefs,java.desktop,java.logging,jdk.crypto.ec,jdk.unsupported,jdk.zipfs \
+            --strip-debug --no-header-files --no-man-pages --output out/runtime
+          cat out/runtime/release
+          cp -L /usr/lib/x86_64-linux-gnu/libcrypto.so.3 out/
+          tar -czf debian12.tar.gz -C out .
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: debian12
+          path: debian12.tar.gz
+          retention-days: 7
+
   gl-test:
     name: Debian 13 with Mesa OpenGL
+    needs: debian12
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container: debian:trixie
@@ -26,24 +56,31 @@ jobs:
           github-token: ${{ github.token }}
           path: pkg-914
 
-      - name: Download the AppImage of 8443, run 47296599617
+      - name: Download the Debian 12 runtime and libcrypto
         uses: actions/download-artifact@v8
         with:
-          name: desktop-gl-appimage
-          run-id: 47296599617
-          github-token: ${{ github.token }}
-          path: pkg-8443
+          name: debian12
+          path: debian12
 
       - name: Start the apps
         shell: bash
         run: |
+          set -euo pipefail
           m914=$(find "$GITHUB_WORKSPACE/pkg-914" -name '*.AppImage' | head -n 1)
-          pr8443=$(find "$GITHUB_WORKSPACE/pkg-8443" -name '*.AppImage' | head -n 1)
+          chmod +x "$m914"
+          mkdir -p "$RUNNER_TEMP/debian12"
+          tar -xzf debian12/debian12.tar.gz -C "$RUNNER_TEMP/debian12"
+          for v in d12-jre-d12-crypto d12-jre-bundled-crypto d12-jre-system-crypto; do
+            mkdir -p "$RUNNER_TEMP/$v"
+            (cd "$RUNNER_TEMP/$v" && "$m914" --appimage-extract > /dev/null)
+            rm -rf "$RUNNER_TEMP/$v/squashfs-root/usr/lib/runtime"
+            cp -a "$RUNNER_TEMP/debian12/runtime" "$RUNNER_TEMP/$v/squashfs-root/usr/lib/runtime"
+          done
+          cp "$RUNNER_TEMP/debian12/libcrypto.so.3" "$RUNNER_TEMP/d12-jre-d12-crypto/squashfs-root/usr/lib/app/resources/libcrypto.so.3"
           bash scripts/ci/desktop-gl/gl-test.sh "$GITHUB_WORKSPACE/out" \
-            "m914-appimage=$m914" \
-            "m914-appimage-system-crypto=$m914,system-crypto" \
-            "pr8443-appimage=$pr8443" \
-            "pr8443-appimage-system-crypto=$pr8443,system-crypto"
+            "d12-jre-d12-crypto=$RUNNER_TEMP/d12-jre-d12-crypto/squashfs-root/usr" \
+            "d12-jre-bundled-crypto=$RUNNER_TEMP/d12-jre-bundled-crypto/squashfs-root/usr" \
+            "d12-jre-system-crypto=$RUNNER_TEMP/d12-jre-system-crypto/squashfs-root/usr,system-crypto"
 
       - name: Upload results
         if: always()

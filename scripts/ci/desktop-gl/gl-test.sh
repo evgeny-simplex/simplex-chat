@@ -30,6 +30,7 @@ apt-get install -y -q --no-install-recommends \
   xvfb xauth mesa-utils libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 libzstd1 \
   libx11-6 libxext6 libxrender1 libxtst6 libxi6 libxrandr2 libxcursor1 libxinerama1 libxkbcommon0 \
   libfreetype6 fontconfig fonts-dejavu-core libasound2t64 libpulse0 libdbus-1-3 libglib2.0-0t64 libgtk-3-0t64 \
+  libjpeg62-turbo liblcms2-2 libpng16-16t64 libgif7 libharfbuzz0b \
   > "$out/apt.log" 2>&1 || { tail -n 50 "$out/apt.log"; exit 1; }
 dpkg-query -W libc6 libzstd1 libssl3t64 libgl1 libglx-mesa0 libgl1-mesa-dri xvfb 'libllvm*' | tee "$out/versions.txt"
 
@@ -152,30 +153,37 @@ for arg in "$@"; do
       src=$file
       ;;
   esac
-  sha256sum "$src" | tee -a "$summary"
-  rm -rf "$work/$name"
-  mkdir -p "$work/$name"
-  case "$src" in
-    *.deb)
-      dpkg-deb -x "$src" "$work/$name" || { note "$name: extraction failed"; continue; }
-      root=$work/$name/opt/simplex
-      ;;
-    *.tar.gz)
-      tar -xzf "$src" -C "$work/$name" || { note "$name: extraction failed"; continue; }
-      root=$work/$name/simplex
-      ;;
-    *)
-      chmod +x "$src"
-      (cd "$work/$name" && "$src" --appimage-extract > /dev/null) || { note "$name: extraction failed"; continue; }
-      root=$work/$name/squashfs-root/usr
-      ;;
-  esac
+  if [ -d "$src" ]; then
+    root=$src
+  else
+    sha256sum "$src" | tee -a "$summary"
+    rm -rf "$work/$name"
+    mkdir -p "$work/$name"
+    case "$src" in
+      *.deb)
+        dpkg-deb -x "$src" "$work/$name" || { note "$name: extraction failed"; continue; }
+        root=$work/$name/opt/simplex
+        ;;
+      *.tar.gz)
+        tar -xzf "$src" -C "$work/$name" || { note "$name: extraction failed"; continue; }
+        root=$work/$name/simplex
+        ;;
+      *)
+        chmod +x "$src"
+        (cd "$work/$name" && "$src" --appimage-extract > /dev/null) || { note "$name: extraction failed"; continue; }
+        root=$work/$name/squashfs-root/usr
+        ;;
+    esac
+  fi
   res=$root/lib/app/resources
   if [ "$option" = system-crypto ]; then
     rm -v "$res/libcrypto.so.3"
   fi
   ls -la "$res" > "$dir/resources.txt"
   note "$name: bundled non-Haskell libraries: $(ls "$res" | grep -v '^libHS' | tr '\n' ' ')"
+  if [ -e "$res/libcrypto.so.3" ]; then
+    note "$name: bundled libcrypto.so.3 $(strings "$res/libcrypto.so.3" | grep -m 1 -E '^OpenSSL [0-9]'), needs $(readelf -d "$res/libcrypto.so.3" | grep -oE 'NEEDED.*\[[^]]*\]' | grep -oE '\[[^]]*\]' | tr '\n' ' ')"
+  fi
   {
     for f in "$res"/*.so*; do
       echo "== $(basename "$f")"
