@@ -1,0 +1,119 @@
+name: desktop-gl-build
+
+on:
+  push:
+    branches:
+      - ep/desktop-gl-build-*
+
+jobs:
+  build:
+    name: ubuntu-22.04-x86_64 AppImage
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+        with:
+          submodules: recursive
+
+      - name: Get UID and GID
+        id: ids
+        run: |
+          echo "uid=$(id -u)" >> $GITHUB_OUTPUT
+          echo "gid=$(id -g)" >> $GITHUB_OUTPUT
+
+      - name: Free disk space
+        shell: bash
+        run: ./scripts/ci/linux_util_free_space.sh
+
+      - name: Set up Docker Buildx
+        uses: simplex-chat/docker-setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: simplex-chat/docker-build-push-action@v6
+        with:
+          context: .
+          load: true
+          file: Dockerfile.build
+          tags: build/22.04:latest
+          build-args: |
+            TAG=22.04
+            HASH=sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5
+            GHC=9.14.1
+            USER_UID=${{ steps.ids.outputs.uid }}
+            USER_GID=${{ steps.ids.outputs.gid }}
+
+      - name: Start container
+        shell: bash
+        run: |
+          mkdir -p ~/.cabal
+          docker run -t -d \
+            --device /dev/fuse \
+            --cap-add SYS_ADMIN \
+            --security-opt apparmor:unconfined \
+            --name builder \
+            -e CABAL_DIR=/home/builder/.cabal \
+            -v ~/.cabal:/home/builder/.cabal \
+            -v /home/runner/work/_temp:/home/runner/work/_temp \
+            -v ${{ github.workspace }}:/project \
+            build/22.04:latest
+
+      - name: Prepare cabal.project.local
+        shell: bash
+        run: |
+          echo "ignore-project: False"    >> cabal.project.local
+          echo "package direct-sqlcipher" >> cabal.project.local
+          echo "    flags: +openssl"      >> cabal.project.local
+
+      - name: Build Desktop
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          cabal update
+          export ASSETS_DIR='../../assets'
+          scripts/desktop/make-deb-linux.sh
+
+      - name: Build AppImage
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          export ASSETS_DIR='../../assets'
+          scripts/desktop/make-appimage-linux.sh
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-gl-appimage
+          path: apps/multiplatform/release/main/*imple*.AppImage
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  gl-test:
+    name: Debian 13 with Mesa OpenGL
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container: debian:trixie
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Download AppImage
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-gl-appimage
+          path: pkg
+
+      - name: Start the apps
+        shell: bash
+        run: |
+          bash scripts/ci/desktop-gl/gl-test.sh "$GITHUB_WORKSPACE/out" \
+            "branch=$(ls "$GITHUB_WORKSPACE"/pkg/*.AppImage)" \
+            release=https://github.com/simplex-chat/simplex-chat/releases/download/v7.1.6/simplex-desktop-x86_64.AppImage
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-gl-test
+          path: out
+          retention-days: 7
