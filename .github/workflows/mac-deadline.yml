@@ -1,4 +1,5 @@
 name: mac-deadline
+run-name: mac-deadline ${{ inputs.runner }} ${{ inputs.plan }} full=${{ inputs.full }}
 
 on:
   workflow_dispatch:
