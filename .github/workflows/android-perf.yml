@@ -1,0 +1,264 @@
+name: android-perf
+
+# Measures where the Android app spends its time in an emulator configured as a low-end phone, for the release builds
+# listed in scripts/ci/android/perf/config.json: scripts/ci/android/perf/README.md.
+
+on:
+  push:
+    branches:
+      - ep/perf-*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GHC_VER: 9.6.3
+  CABAL_VER: 3.10.2.0
+  JAVA_VER: 17
+  BACKEND_PKG: perf-backend.tar.gz
+  CORE_PKG: android-core-arm64-v8a.tar.gz
+  CORE32_PKG: android-core-armeabi-v7a.tar.gz
+
+jobs:
+  plan:
+    name: read the configuration, find earlier builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      builds: ${{ steps.config.outputs.builds }}
+      devices: ${{ steps.config.outputs.devices }}
+      apks: ${{ steps.config.outputs.apks }}
+      analyze-run: ${{ steps.config.outputs.analyze-run }}
+      backend: ${{ steps.names.outputs.backend }}
+      backend-run: ${{ steps.backend.outputs.run-id }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Read the configuration
+        id: config
+        run: |
+          config=scripts/ci/android/perf/config.json
+          jq . "$config"
+          echo "builds=$(jq -c .builds "$config")" >> "$GITHUB_OUTPUT"
+          echo "devices=$(jq -c .devices "$config")" >> "$GITHUB_OUTPUT"
+          echo "apks=$(jq -c '[.builds[] as $b | .abis[] as $a | $b + {abi: $a}]' "$config")" >> "$GITHUB_OUTPUT"
+          echo "analyze-run=$(jq -r .analyze_run "$config")" >> "$GITHUB_OUTPUT"
+
+      - name: Artifact names
+        id: names
+        run: echo "backend=perf-backend-${{ hashFiles('src/**', 'apps/simplex-chat/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/android/perf/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find backend
+        id: backend
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/android/perf/find-artifact.sh "${{ steps.names.outputs.backend }}"
+
+  backend:
+    name: CLI and servers
+    needs: plan
+    if: needs.plan.outputs.analyze-run == '' && needs.plan.outputs.backend-run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev
+
+      - name: Build backend
+        run: scripts/ci/android/perf/build-backend.sh ~/backend/${{ env.BACKEND_PKG }}
+
+      - name: Upload backend
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.plan.outputs.backend }}
+          path: ~/backend/${{ env.BACKEND_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  apk:
+    name: release APK ${{ matrix.name }} ${{ matrix.abi }}
+    needs: plan
+    if: needs.plan.outputs.analyze-run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.apks) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout the measured commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.ref }}
+          path: app
+          submodules: recursive
+
+      - name: Artifact names
+        id: names
+        run: |
+          script=$(sha256sum scripts/ci/android/perf/build-apk.sh | cut -c 1-12)
+          echo "apk=perf-apk-${{ matrix.name }}-${{ matrix.abi }}-${{ matrix.ref }}-${{ matrix.minify }}-$script" >> "$GITHUB_OUTPUT"
+          core_hash=${{ hashFiles('app/src/**', 'app/cabal.project', 'app/simplex-chat.cabal', 'app/PRIVACY.md', 'app/flake.nix', 'app/flake.lock', 'app/scripts/nix/**', 'app/scripts/ci/android/build-core.sh') }}
+          if [ "${{ matrix.abi }}" = armeabi-v7a ]; then
+            echo "core=android-core-armeabi-v7a-$core_hash" >> "$GITHUB_OUTPUT"
+          else
+            echo "core=android-core-$core_hash" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Find APK
+        id: apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/android/perf/find-artifact.sh "${{ steps.names.outputs.apk }}"
+
+      - name: Find core library
+        id: core
+        if: steps.apk.outputs.run-id == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/ci/android/perf/find-artifact.sh "${{ steps.names.outputs.core }}"
+          if ! grep -q '^run-id=' "$GITHUB_OUTPUT"; then
+            echo "::error::no ${{ steps.names.outputs.core }}: android-emu builds it, with armv7a for armeabi-v7a, on a branch with this commit's core"
+            exit 1
+          fi
+
+      - name: Download core library
+        if: steps.apk.outputs.run-id == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ steps.core.outputs.run-id }}" -R "$GITHUB_REPOSITORY" -n "${{ steps.names.outputs.core }}" -D ~/core
+
+      - name: Setup Java
+        if: steps.apk.outputs.run-id == ''
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Build APK
+        if: steps.apk.outputs.run-id == ''
+        run: scripts/ci/android/perf/build-apk.sh app ~/core/*.tar.gz "${{ matrix.abi }}" "${{ matrix.minify }}" "$RUNNER_TEMP/apk/${{ matrix.name }}.apk"
+
+      - name: Upload APK
+        if: steps.apk.outputs.run-id == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.names.outputs.apk }}
+          path: ${{ runner.temp }}/apk/${{ matrix.name }}.apk
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  measure:
+    name: measure on ${{ matrix.name }}
+    needs: [plan, backend, apk]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.analyze-run == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    # a newer run cancels only the measurement; the builds of either run are reused by name
+    concurrency:
+      group: android-perf-measure-${{ github.ref }}-${{ matrix.name }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.devices) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1 imagemagick ffmpeg sqlite3 fonts-dejavu-core
+          grep -m 1 'model name' /proc/cpuinfo
+          nproc
+          free -h
+          df -h /
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download backend
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=${{ needs.plan.outputs.backend-run || github.run_id }}
+          gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n "${{ needs.plan.outputs.backend }}" -D ~/backend
+
+      - name: Download and sign APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILDS: ${{ needs.plan.outputs.builds }}
+        run: |
+          script=$(sha256sum scripts/ci/android/perf/build-apk.sh | cut -c 1-12)
+          mkdir -p "$RUNNER_TEMP/apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/perf.jks" -storepass perfperf -keypass perfperf -alias perf \
+            -keyalg RSA -keysize 2048 -validity 30 -dname CN=perf > /dev/null
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner
+          for b in $(jq -r '.[] | "\(.name),\(.ref),\(.minify)"' <<< "$BUILDS"); do
+            IFS=, read -r name ref minify <<< "$b"
+            artifact="perf-apk-$name-${{ matrix.abi }}-$ref-$minify-$script"
+            echo "run-id=" > "$RUNNER_TEMP/found"
+            GITHUB_OUTPUT=$RUNNER_TEMP/found scripts/ci/android/perf/find-artifact.sh "$artifact"
+            run_id=$(sed -n 's/^run-id=//p' "$RUNNER_TEMP/found" | tail -n 1)
+            gh run download "${run_id:-$GITHUB_RUN_ID}" -R "$GITHUB_REPOSITORY" -n "$artifact" -D "$RUNNER_TEMP/unsigned"
+            "$apksigner" sign --ks "$RUNNER_TEMP/perf.jks" --ks-pass pass:perfperf --out "$RUNNER_TEMP/apk/$name.apk" "$RUNNER_TEMP/unsigned/$name.apk"
+          done
+          ls -la "$RUNNER_TEMP/apk"
+
+      - name: Seed chats
+        run: scripts/ci/android/perf/seed.sh ~/backend/${{ env.BACKEND_PKG }} "$RUNNER_TEMP/work"
+
+      - name: Install emulator and system image
+        run: scripts/ci/android/perf/install-sdk.sh "$RUNNER_TEMP/android-sdk" ${{ matrix.api }} ${{ matrix.ram }} ${{ matrix.cores }} ${{ matrix.screen }} ${{ matrix.density }}
+
+      - name: Boot emulator
+        run: |
+          scripts/ci/android/perf/emulator.sh start "$RUNNER_TEMP/out" ${{ matrix.ram }} ${{ matrix.cores }}
+          if [ "${{ matrix.throttle }}" != 0 ]; then
+            scripts/ci/android/perf/emulator.sh throttle ${{ matrix.throttle }}
+          fi
+          adb shell setprop persist.traced.enable 1
+          adb shell pidof traced traced_probes || true
+
+      - name: Measure
+        env:
+          BUILDS: ${{ needs.plan.outputs.builds }}
+          WAIT_SCALE: ${{ matrix.wait_scale }}
+        run: |
+          REPEAT=$(jq -r .repeat scripts/ci/android/perf/config.json) \
+            scripts/ci/android/perf/run.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/apk" "$RUNNER_TEMP/out" $(jq -r '.[].name' <<< "$BUILDS")
+
+      - name: Upload measurements
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-raw-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/out
+            ${{ runner.temp }}/work/state/state.json
+            ${{ runner.temp }}/work/state/*.log
+          retention-days: 14
+          if-no-files-found: warn

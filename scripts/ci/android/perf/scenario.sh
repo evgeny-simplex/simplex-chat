@@ -1,0 +1,211 @@
+#!/bin/bash
+
+# The measured sequence, from a stopped app with restored data (device.sh restore) while the servers and the peers run:
+#   cold_start   the app started from the launcher, with the page cache dropped, until the chat list settles
+#   list_scroll  8 flings of the chat list, down then up
+#   open_chat    a tap on the group with 1,200 messages
+#   chat_scroll  12 flings to older messages, then 12 back
+#   menu         a long press on a message, until its menu shows
+#   send         a tap on Send, with a typed message
+#   burst        100 messages from three members, 5 of them photos, received with the chat open
+# Each step is captured on its own: with "timing", a Perfetto trace (perfetto.pbtxt) and the frame statistics of
+# dumpsys gfxinfo; with "profile", an ART method trace sampled every 1 ms. Positions are found with uiautomator
+# before a capture starts and checked after it ends, as accessibility queries make the app do more work.
+# Usage: scripts/ci/android/perf/scenario.sh <timing|profile> <out dir> <state .json> <peers port>
+# WAIT_SCALE multiplies the waits, for a slowed emulator.
+
+set -euo pipefail
+
+mode=$1
+out=$2
+state=$3
+peers_port=$4
+here=$(cd "$(dirname "$0")" && pwd)
+ui=$here/../ui
+package=chat.simplex.app
+scale=${WAIT_SCALE:-1}
+big=$(jq -r .big "$state")
+export UI_OUT=$out/ui
+mkdir -p "$out" "$UI_OUT"
+steps=$out/steps.txt
+: > "$steps"
+
+wait_s() {
+  sleep "$(awk -v s="$1" -v k="$scale" 'BEGIN { print s * k }')"
+}
+
+log() {
+  echo "$(date -u +%H:%M:%S) $*" | tee -a "$out/steps.log"
+}
+
+begin() {
+  local step=$1
+  case "$mode" in
+    timing)
+      adb shell "perfetto --txt -c - -o /data/misc/perfetto-traces/$step.pftrace --background" < "$here/perfetto.pbtxt" > /dev/null
+      sleep 2
+      ;;
+    profile)
+      if [ "$step" != cold_start ]; then
+        adb shell am profile start --sampling 1000 --streaming "$package" "/data/local/tmp/$step.trace"
+      fi
+      ;;
+  esac
+  adb shell dumpsys gfxinfo "$package" reset > /dev/null 2>&1 || true
+  log "begin $step"
+}
+
+end() {
+  local step=$1 deadline
+  log "end $step"
+  adb shell dumpsys gfxinfo "$package" framestats > "$out/$step.gfxinfo.txt" 2>&1 || true
+  case "$mode" in
+    timing)
+      adb shell "pkill -INT -x perfetto" || true
+      deadline=$((SECONDS + 60))
+      while adb shell pidof perfetto > /dev/null 2>&1; do
+        [ "$SECONDS" -lt "$deadline" ] || break
+        sleep 1
+      done
+      adb pull "/data/misc/perfetto-traces/$step.pftrace" "$out/$step.pftrace" > /dev/null
+      adb shell rm -f "/data/misc/perfetto-traces/$step.pftrace"
+      ;;
+    profile)
+      adb shell am profile stop "$package" || true
+      sleep 3
+      adb pull "/data/local/tmp/$step.trace" "$out/$step.trace" > /dev/null
+      adb shell rm -f "/data/local/tmp/$step.trace"
+      ;;
+  esac
+  echo "$step" >> "$steps"
+}
+
+check() {
+  if "$@" > /dev/null 2>&1; then
+    log "PASS ${*:2}"
+  else
+    log "FAIL ${*:2}"
+  fi
+}
+
+# the centre "x y" of the element with the text
+pos() {
+  local p
+  p=$("$ui" find "$1") || return 1
+  cut -d ' ' -f 1,2 <<< "$p"
+}
+
+screen_size() {
+  adb shell wm size | sed -n 's/^Physical size: //p' | tr 'x' ' '
+}
+
+read -r width height < <(screen_size)
+cx=$((width / 2))
+activity=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tail -n 1 | tr -d '\r')
+
+# cold_start
+adb shell am force-stop "$package"
+adb shell "sync && echo 3 > /proc/sys/vm/drop_caches"
+sleep 2
+begin cold_start
+if [ "$mode" = profile ]; then
+  adb shell am start -W --start-profiler /data/local/tmp/cold_start.trace --sampling 1000 --streaming -n "$activity" | tee "$out/cold_start.am.txt"
+else
+  adb shell am start -W -n "$activity" | tee "$out/cold_start.am.txt"
+fi
+wait_s 25
+end cold_start
+check "$ui" find "$big"
+"$ui" shot "$mode-cold-start" > /dev/null
+
+# list_scroll
+sleep 2
+begin list_scroll
+for _ in 1 2 3 4; do
+  adb shell input swipe "$cx" $((height * 70 / 100)) "$cx" $((height * 25 / 100)) 120
+  wait_s 1.5
+done
+for _ in 1 2 3 4; do
+  adb shell input swipe "$cx" $((height * 25 / 100)) "$cx" $((height * 70 / 100)) 120
+  wait_s 1.5
+done
+wait_s 2
+end list_scroll
+"$ui" shot "$mode-list-scrolled" > /dev/null
+
+# open_chat
+read -r x y < <(pos "$big")
+sleep 2
+begin open_chat
+adb shell input tap "$x" "$y"
+wait_s 8
+end open_chat
+check "$ui" find "Message"
+"$ui" shot "$mode-chat" > /dev/null
+
+# chat_scroll
+sleep 2
+begin chat_scroll
+for _ in $(seq 12); do
+  adb shell input swipe "$cx" $((height * 30 / 100)) "$cx" $((height * 75 / 100)) 120
+  wait_s 1.5
+done
+for _ in $(seq 12); do
+  adb shell input swipe "$cx" $((height * 75 / 100)) "$cx" $((height * 30 / 100)) 120
+  wait_s 1.5
+done
+wait_s 3
+end chat_scroll
+"$ui" shot "$mode-chat-scrolled" > /dev/null
+
+# menu: a message text in the middle of the screen
+target=$("$ui" text | awk -v lo=$((height * 35 / 100)) -v hi=$((height * 75 / 100)) '{
+  split($1, p, ","); t = substr($0, length($1) + 2)
+  if (p[2] > lo && p[2] < hi && length(t) >= 15 && t !~ /^(Message|Send)/) { print p[1], p[2]; exit }
+}')
+if [ -n "$target" ]; then
+  read -r x y <<< "$target"
+  sleep 2
+  begin menu
+  adb shell input swipe "$x" "$y" "$x" "$y" 1000
+  wait_s 4
+  end menu
+  check "$ui" find "Reply"
+  "$ui" shot "$mode-menu" > /dev/null
+  adb shell input keyevent KEYCODE_BACK
+  sleep 2
+else
+  log "FAIL no message text to press in the middle of the screen"
+fi
+
+# send
+read -r x y < <(pos "Message")
+adb shell input tap "$x" "$y"
+sleep 2
+adb shell input text "perf%stest%smessage%s$mode"
+sleep 3
+if send_pos=$(pos "Send Message"); then
+  read -r x y <<< "$send_pos"
+  sleep 2
+  begin send
+  adb shell input tap "$x" "$y"
+  wait_s 6
+  end send
+  check "$ui" find "perf test message $mode"
+  "$ui" shot "$mode-sent" > /dev/null
+else
+  log "FAIL no Send Message button"
+fi
+
+# burst
+sleep 2
+begin burst
+node "$here/burst.mjs" "$peers_port" "$state" 100 5 | tee "$out/burst.log"
+wait_s 20
+end burst
+check "$ui" find "burst 100"
+"$ui" shot "$mode-burst" > /dev/null
+
+adb shell dumpsys meminfo "$package" > "$out/meminfo.txt" 2>&1 || true
+adb shell am force-stop "$package"
+log "done: $(paste -sd ' ' "$steps")"
