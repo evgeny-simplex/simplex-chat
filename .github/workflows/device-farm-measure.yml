@@ -135,6 +135,7 @@ jobs:
         run: scripts/ci/device-farm/android-emulator.sh "$RUNNER_TEMP/android-sdk" "$RUNNER_TEMP/emulator"
 
       - name: Measure the memory of open animations
+        shell: bash
         run: |
           bash "$RUNNER_TEMP/out/package/animation-memory-run.sh" "$RUNNER_TEMP/out/package" 2>&1 | tee "$RUNNER_TEMP/emulator/animation-memory.txt"
           python3 -I scripts/ci/device-farm/parse-animations.py "$RUNNER_TEMP/emulator/animation-memory.txt" | tee "$RUNNER_TEMP/emulator/animation-memory.md"

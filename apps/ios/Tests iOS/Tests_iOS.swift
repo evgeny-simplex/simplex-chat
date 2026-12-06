@@ -55,25 +55,25 @@ final class ShareMemoryTests: XCTestCase {
         var sendTapped = false
         var result = ""
         while Date().timeIntervalSince(start) < shareSeconds {
-            result = text("measure-result")
+            let shown = screen()
+            result = shown.texts["measure-result"] ?? result
             if result.hasPrefix("completed") { break }
-            let latest = text("sx-measure")
+            let latest = shown.texts["sx-measure"] ?? ""
             if !latest.isEmpty && latest != measured {
                 measured = latest
                 report(name, String(format: "%.1f s: ", Date().timeIntervalSince(start)) + (latest.split(separator: "\n").last.map(String.init) ?? ""))
             }
-            if let alert = app.alerts.allElementsBoundByIndex.first {
-                let texts = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " / ")
-                alerts.append(texts)
-                report(name, "alert: \(texts)")
-                alert.buttons.allElementsBoundByIndex.first?.tap()
+            if let alert = shown.alert {
+                alerts.append(alert)
+                report(name, "alert: \(alert)")
+                app.alerts.firstMatch.buttons.firstMatch.tap()
             }
             if !sendTapped && measured.contains("content ready") {
                 sendTapped = sendToPrivateNotes(name)
             }
         }
         let seconds = String(format: "%.1f", Date().timeIntervalSince(start))
-        report(name, "outcome after \(seconds) s: \(outcome(result, measured, alerts))")
+        report(name, "outcome after \(seconds) s: \(outcome(result, measured, alerts, sendTapped))")
         measured.split(separator: "\n").forEach { report(name, "extension: \($0)") }
         result.split(separator: "\n").forEach { report(name, "host: \($0)") }
         let attachment = XCTAttachment(string: "\(name)\n\(measured)\n\n\(result)")
@@ -83,12 +83,12 @@ final class ShareMemoryTests: XCTestCase {
         return measured
     }
 
-    private func outcome(_ result: String, _ measured: String, _ alerts: [String]) -> String {
+    private func outcome(_ result: String, _ measured: String, _ alerts: [String], _ sendTapped: Bool) -> String {
         if !alerts.isEmpty { return "refused with alert \(alerts.joined(separator: "; "))" }
         if !result.hasPrefix("completed") { return "no completion within \(Int(shareSeconds)) s" }
         if !result.hasPrefix("completed true") { return "extension ended: \(result)" }
-        if measured.contains("\nsent to ") { return "sent" }
-        if measured.contains("\nprobe stopped ") { return "probe stopped without termination" }
+        if sendTapped { return "sent" }
+        if measured.contains("\nprobe ") { return "probe stopped without termination" }
         return "completed without a send"
     }
 
@@ -139,8 +139,21 @@ final class ShareMemoryTests: XCTestCase {
         }
     }
 
-    private func text(_ identifier: String) -> String {
-        app.descendants(matching: .any).matching(identifier: identifier).allElementsBoundByIndex.first?.label ?? ""
+    private func screen() -> (texts: [String: String], alert: String?) {
+        guard let root = try? app.snapshot() else { return ([:], nil) }
+        var texts: [String: String] = [:]
+        var alert: String?
+        var pending = [root]
+        while let element = pending.popLast() {
+            if !element.identifier.isEmpty { texts[element.identifier] = element.label }
+            if element.elementType == .alert && alert == nil { alert = staticTexts(element).joined(separator: " / ") }
+            pending += element.children
+        }
+        return (texts, alert)
+    }
+
+    private func staticTexts(_ element: XCUIElementSnapshot) -> [String] {
+        (element.elementType == .staticText ? [element.label] : []) + element.children.flatMap(staticTexts)
     }
 
     private func probeFootprints(_ measured: String) -> [Double] {
