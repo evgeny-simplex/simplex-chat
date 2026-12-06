@@ -37,7 +37,7 @@ answer_until() {
   local text=$1 secs=$2 out=$3 deadline answer pos answered=""
   deadline=$((SECONDS + secs))
   until "$here/../ui" find "$text" > /dev/null 2>&1; do
-    for answer in "Allow" "Accept" "OK" "Not now" "Later" "Close"; do
+    for answer in "Allow" "Accept" "OK" "Not now" "Later" "Close" "Cancel"; do
       if pos=$(exact "$answer"); then
         "$here/../ui" shot "answer-$(tr -cd 'A-Za-z' <<< "$answer")" > /dev/null
         read -r x y <<< "$pos"
@@ -81,7 +81,8 @@ swap() {
   adb push "$phone/app_files" "$data/files/"
   tmp=$(mktemp)
   adb shell cat "$prefs" > "$tmp"
-  python3 "$here/prefs-edit.py" "$tmp" -EncryptedDBPassphrase -InitializationVectorDBPassphrase string:NetworkSMPProxyMode=Never > "$tmp.new"
+  # SimpleX Lock's notice shows once there are chats; a user of the app has answered it
+  python3 "$here/prefs-edit.py" "$tmp" -EncryptedDBPassphrase -InitializationVectorDBPassphrase string:NetworkSMPProxyMode=Never boolean:LANoticeShown=true > "$tmp.new"
   adb shell "cat > $prefs" < "$tmp.new"
   owner
   adb shell ls -la "$data" "$data/files"
