@@ -232,6 +232,7 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
         fclose(f);
     }
     mark("launched", pause_s);
+    mark("starting", 0);
     init_rts(rts_argc, rts_argv);
     chat_ctrl c = open_db(db, 1);
     cmd_(c, "/u");
@@ -241,6 +242,7 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
     receiver r;
     start_receiver(&r, c, "nse");
     mark("started", pause_s);
+    mark("handling", 0);
     cmd_(c, "/u");
     cmd_(c, "/_ntf conns AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
     if (req[0]) {
@@ -251,6 +253,7 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
         printf("RECEIVED items=%d ntfMessage=%d\n", r.new_items, r.ntf_message);
     }
     mark("handled", pause_s);
+    mark("suspending", 0);
     cmd_(c, "/_app suspend 4000000");
     if (!wait_for(&r.suspended, 1, 6)) printf("NOTE no chatSuspended event\n");
     free(chat_close_store(c));

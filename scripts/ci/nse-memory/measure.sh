@@ -6,7 +6,7 @@ out=$1
 rounds=$2
 shift 2
 stats_rounds=${STATS_ROUNDS:-1}
-pause=8
+pause=12
 nse_rts="-A256k -H512k -F0.5 -Fd0.3 -c"
 here=$(cd "$(dirname "$0")" && pwd)
 labels=()
@@ -67,10 +67,10 @@ limited() {
 snapshot() {
   local pid=$1 dir=$2 name=$3 full=$4
   now_ms > "$dir/$name.time"
-  limited 20 sudo footprint "$pid" > "$dir/$name.footprint.txt" 2>&1
-  limited 20 sudo vmmap -summary "$pid" > "$dir/$name.vmmap-summary.txt" 2>&1
+  limited 5 sudo footprint "$pid" > "$dir/$name.footprint.txt" 2>&1
+  limited 5 sudo vmmap -summary "$pid" > "$dir/$name.vmmap-summary.txt" 2>&1
   if [ "$full" = full ]; then
-    limited 30 sudo vmmap -w "$pid" > "$dir/$name.vmmap.txt" 2>&1
+    limited 6 sudo vmmap -w "$pid" > "$dir/$name.vmmap.txt" 2>&1
   fi
 }
 
@@ -105,7 +105,9 @@ measure() {
           *" $name "*) ;;
           *)
             seen="$seen $name"
-            [ "$name" = end ] || snapshot "$pid" "$dir" "$name" "$full"
+            case "$name" in
+              launched | started | handled | suspended) snapshot "$pid" "$dir" "$name" "$full" ;;
+            esac
             ;;
         esac
       done

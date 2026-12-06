@@ -5,18 +5,15 @@ import statistics
 import sys
 from pathlib import Path
 
-UNITS = {"": 1, "B": 1, "K": 1024, "KB": 1024, "M": 1024**2, "MB": 1024**2, "G": 1024**3, "GB": 1024**3}
+UNITS = {"": 1, "B": 1, "K": 1024, "KB": 1024, "M": 1024**2, "MB": 1024**2, "G": 1024**3, "GB": 1024**3, "T": 1024**4, "TB": 1024**4}
 POINTS = ["launched", "started", "handled", "suspended"]
+IDLE = [("launched", "starting"), ("started", "handling"), ("handled", "suspending"), ("suspended", "end")]
+OPS = {"peak_start": ("starting", "handling"), "peak_handle": ("handling", "suspending")}
 
 
 def size(text):
-    m = re.fullmatch(r"([\d.]+)\s*([KMG]?B?)", text.strip())
+    m = re.fullmatch(r"([\d.]+)\s*([KMGT]?B?)", text.strip())
     return round(float(m.group(1)) * UNITS[m.group(2)]) if m else None
-
-
-def read_time(path):
-    text = path.read_text().strip() if path.exists() else ""
-    return int(text) if text else None
 
 
 def samples(run):
@@ -27,21 +24,11 @@ def samples(run):
         return [{k: int(v) for k, v in row.items()} for row in csv.DictReader(f)]
 
 
-def at(rows, t):
-    before = [r for r in rows if r["epoch_ms"] <= t]
-    return before[-1]["phys_footprint"] if before else None
-
-
-def peak(rows, t):
-    values = [r["phys_footprint"] for r in rows if t is None or r["epoch_ms"] <= t]
-    return max(values) if values else None
-
-
 def vmmap_summary(path):
     regions, totals = {}, {}
     if not path.exists():
         return regions, totals
-    num = r"(\d[\d.]*[KMG]?)"
+    num = r"(\d[\d.]*[KMGT]?)"
     for line in path.read_text(errors="replace").splitlines():
         m = re.match(r"Physical footprint( \(peak\))?:\s+(\S+)", line)
         if m:
@@ -79,17 +66,35 @@ def rts_stats(path):
             "last_live": gcs[-1]["live"], "allocated": sum(g["alloc"] for g in gcs)}
 
 
+def marks(run):
+    path = run / "harness.log"
+    found = {}
+    if path.exists():
+        for line in path.read_text(errors="replace").splitlines():
+            m = re.match(r"^MARK (\w+) (\d+)$", line)
+            if m:
+                found[m.group(1)] = int(m.group(2))
+    return found
+
+
+def window(rows, t0, t1):
+    values = [r["phys_footprint"] for r in rows if t0 <= r["epoch_ms"] < t1]
+    return (statistics.median(values), max(values)) if values else (None, None)
+
+
 def run_metrics(run):
     rows = samples(run)
-    times = {p: read_time(run / f"{p}.time") for p in POINTS}
+    times = marks(run)
     m = {"status": (run / "status").read_text().strip() if (run / "status").exists() else "unknown",
          "rts": (run / "rts.txt").read_text().strip() if (run / "rts.txt").exists() else "",
          "samples": len(rows), "rts_stats": rts_stats(run / "rts-stats.txt")}
     if rows:
-        for p in POINTS:
-            m[f"at_{p}"] = at(rows, times[p]) if times[p] else None
-        m["peak_to_started"] = peak(rows, times["started"]) if times["started"] else None
-        m["peak_to_handled"] = peak(rows, times["handled"]) if times["handled"] else None
+        for p, q in IDLE:
+            if p in times and q in times:
+                m[f"at_{p}"] = window(rows, times[p] + 500, times[q])[0]
+        for name, (p, q) in OPS.items():
+            if p in times and q in times:
+                m[name] = window(rows, times[p], times[q])[1]
         m["lifetime_max"] = rows[-1]["lifetime_max_phys_footprint"]
         if m.get("at_started") is not None and m.get("at_launched") is not None:
             m["start_increment"] = m["at_started"] - m["at_launched"]
@@ -141,7 +146,7 @@ def main():
     (out / "summary.json").write_text(json.dumps({"runs": all_runs, "nse_executable": nse_exe}, indent=1))
     labels = list(all_runs)
     runs = {label: {n: r for n, r in rs.items() if r["rts_stats"] is None and r["status"] == "ok"} for label, rs in all_runs.items()}
-    metrics = ["at_launched", "at_started", "at_handled", "at_suspended", "peak_to_started", "peak_to_handled", "lifetime_max", "start_increment", "handle_increment"]
+    metrics = ["at_launched", "peak_start", "at_started", "peak_handle", "at_handled", "at_suspended", "lifetime_max", "start_increment", "handle_increment"]
     print("## Footprint of the notification flow, MiB: median (min-max, sd; n runs with status ok, without -S)\n")
     print("| metric | " + " | ".join(labels) + " |")
     print("|---" * (len(labels) + 1) + "|")
