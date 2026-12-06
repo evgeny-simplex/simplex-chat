@@ -49,7 +49,7 @@ for p, label in [("timing", "compiled as after a night (speed-profile)"), ("firs
         ("main thread running, ms", ("timing", "main_states_ms", "running")),
         ("main thread runnable (waits for a CPU), ms", ("timing", "main_states_ms", "runnable")),
         ("GC collections / ms; main thread waits, ms", None),
-        ("app CPU: main / render / workers / GC / JIT, ms", None),
+        ("app CPU: main / render / coroutine workers / core threads / GC / JIT, ms", None),
     ]
     for step in STEPS:
         for name, path in rows:
@@ -71,7 +71,7 @@ for p, label in [("timing", "compiled as after a night (speed-profile)"), ("firs
                     vals.append(f"{fmt(g.get('count'))} / {fmt(g.get('ms'))}; {fmt(g.get('main_wait_ms'))}")
                 elif name.startswith("app CPU"):
                     c = get(s, "timing", "cpu_ms") or {}
-                    vals.append(" / ".join(fmt(c.get(k)) for k in ("main", "RenderThread", "coroutine workers", "GC daemon", "JIT")))
+                    vals.append(" / ".join(fmt(c.get(k)) for k in ("main", "RenderThread", "coroutine workers", "core threads", "GC daemon", "JIT")))
                 else:
                     vals.append(fmt(get(s, *path)))
             if step != "cold_start" or not name.startswith("first frame"):

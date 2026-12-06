@@ -2,7 +2,7 @@
 
 # The measured sequence, from a stopped app with restored data (device.sh restore) while the servers and the peers run:
 #   cold_start   the app started from the launcher, with the page cache dropped, until the chat list settles
-#   list_scroll  8 flings of the chat list, down then up
+#   list_scroll  8 flings of the chat list, to older chats and back
 #   open_chat    a tap on the group with 1,200 messages
 #   chat_scroll  12 flings to older messages, then 12 back
 #   menu         a long press on a message, until its menu shows
@@ -118,26 +118,30 @@ end cold_start
 check "$ui" find "$big"
 "$ui" shot "$mode-cold-start" > /dev/null
 
-# list_scroll
+# list_scroll: with the reachable toolbar the newest chats are at the bottom, so the first flings go to older chats
 sleep 2
 begin list_scroll
 for _ in 1 2 3 4; do
-  adb shell input swipe "$cx" $((height * 70 / 100)) "$cx" $((height * 25 / 100)) 120
+  adb shell input swipe "$cx" $((height * 25 / 100)) "$cx" $((height * 70 / 100)) 120
   wait_s 1.5
 done
 for _ in 1 2 3 4; do
-  adb shell input swipe "$cx" $((height * 25 / 100)) "$cx" $((height * 70 / 100)) 120
+  adb shell input swipe "$cx" $((height * 70 / 100)) "$cx" $((height * 25 / 100)) 120
   wait_s 1.5
 done
 wait_s 2
 end list_scroll
 "$ui" shot "$mode-list-scrolled" > /dev/null
 
-# open_chat: flings end at different offsets, so the list is brought back to its top first
-for _ in 1 2 3 4 5 6; do
-  "$ui" find "$big" > /dev/null 2>&1 && break
-  adb shell input swipe "$cx" $((height * 25 / 100)) "$cx" $((height * 80 / 100)) 120
-  sleep 1.5
+# open_chat: flings end at different offsets, so the list is brought back to the newest chats first; with the reachable
+# toolbar, the default, the newest are at the bottom, with the top bar at the top
+for from_to in "75 25" "25 75"; do
+  read -r from to <<< "$from_to"
+  for _ in 1 2 3 4 5 6; do
+    "$ui" find "$big" > /dev/null 2>&1 && break 2
+    adb shell input swipe "$cx" $((height * from / 100)) "$cx" $((height * to / 100)) 120
+    sleep 1.5
+  done
 done
 read -r x y < <(pos "$big")
 sleep 2

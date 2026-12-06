@@ -167,7 +167,7 @@ def timing(path, step):
     groups = {}
     for utid, ns in cpu.items():
         tid, name = threads[utid]
-        g = "main" if utid == main else "RenderThread" if utid == render else "coroutine workers" if name.startswith("DefaultDispatch") else "GC daemon" if name == "HeapTaskDaemon" else "JIT" if name.startswith("Jit thread") else "hwui" if name.startswith("hwui") else "binder" if name.startswith("Binder") else "other"
+        g = "main" if utid == main else "RenderThread" if utid == render else "coroutine workers" if name.startswith("DefaultDispatch") else "core threads" if name.startswith("ghc_") else "GC daemon" if name == "HeapTaskDaemon" else "JIT" if name.startswith("Jit thread") else "hwui" if name.startswith("hwui") else "binder" if name.startswith("Binder") else "other"
         groups[g] = groups.get(g, 0) + ns
         names[f"{name} ({tid})"] = ns
     cpu_groups = {k: round(v / 1e6, 1) for k, v in sorted(groups.items(), key=lambda kv: -kv[1])}
