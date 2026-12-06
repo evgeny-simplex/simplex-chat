@@ -46,7 +46,7 @@ function text() {
   if (chance(0.04)) t = t.replace(/ (\w+) /, " _$1_ ");
   if (chance(0.03)) t += " `" + pick(WORDS) + "-" + Math.floor(rnd() * 100) + "`";
   if (chance(0.04)) t += " " + pick(LINKS);
-  // a reply carries the quoted text, and a message with both must stay within the core's encoded size limit
+  // a reply carries the quoted text, and a message with both stays within the core's encoded size limit
   return t.slice(0, 2500);
 }
 
@@ -193,8 +193,9 @@ async function send(sender, chat, msg) {
     expectedItems += 1;
     if (msg.filePath) expectedFiles += 1;
   }
+  // replies quote texts only: a quoted photo carries its preview, which with a long text exceeds the message size limit
   const key = `${sender}/${chat.group || chat.contact}`;
-  (sentIds[key] ||= []).push(resp.chatItems[0].chatItem.meta.itemId);
+  if (msg.msgContent.type === "text") (sentIds[key] ||= []).push(resp.chatItems[0].chatItem.meta.itemId);
 }
 
 function withReply(sender, chat, msg) {
