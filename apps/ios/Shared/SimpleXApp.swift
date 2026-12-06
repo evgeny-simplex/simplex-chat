@@ -15,7 +15,9 @@ let logger = Logger()
 @main
 // Spec: spec/architecture.md#SimpleXApp
 struct SimpleXApp: App {
+    #if !PQ_DEBUG_MEASURE
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    #endif
     @StateObject private var chatModel = ChatModel.shared
     @ObservedObject var alertManager = AlertManager.shared
 
@@ -27,6 +29,9 @@ struct SimpleXApp: App {
             haskell_init()
 //            hs_init(0, nil)
         }
+        #if PQ_DEBUG_MEASURE
+        return
+        #endif
         UserDefaults.standard.register(defaults: appDefaults)
         setGroupDefaults()
         registerGroupDefaults()
@@ -37,6 +42,9 @@ struct SimpleXApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if PQ_DEBUG_MEASURE
+            PQDebugMeasureView()
+            #else
             // contentAccessAuthenticationExtended has to be passed to ContentView on view initialization,
             // so that it's computed by the time view renders, and not on event after rendering
             ContentView(contentAccessAuthenticationExtended: !authenticationExpired())
@@ -120,6 +128,7 @@ struct SimpleXApp: App {
                         break
                     }
                 }
+            #endif
         }
     }
 
@@ -184,3 +193,48 @@ struct SimpleXApp: App {
         }
     }
 }
+
+#if PQ_DEBUG_MEASURE
+struct PQDebugMeasureView: View {
+    @State private var result = "running /debug pq 100"
+    @State private var started = false
+
+    var body: some View {
+        ScrollView {
+            Text(result)
+                .font(.caption2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("pq-result")
+        }
+        .padding()
+        .onAppear {
+            if started { return }
+            started = true
+            DispatchQueue.global(qos: .userInitiated).async {
+                let r = PQDebugMeasureView.measure()
+                DispatchQueue.main.async { result = r }
+            }
+        }
+    }
+
+    private static func measure() -> String {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("pq-measure", isDirectory: false)
+        let (migration, ctrl) = chatInitTemporaryDatabase(url: url, key: "", confirmation: .yesUp)
+        guard let ctrl else { return report("error: database \(migration)") }
+        let start = Date()
+        let response = sendSimpleXCmdStr("/debug pq 100", ctrl, 0).flatMap { String(data: $0, encoding: .utf8) } ?? "no response"
+        return report(String(format: "done in %.1f s: ", Date().timeIntervalSince(start)) + response)
+    }
+
+    private static func report(_ s: String) -> String {
+        var rest = Substring(s)
+        var part = 0
+        while !rest.isEmpty {
+            NSLog("%@", "SXPQ \(part) \(rest.prefix(500))")
+            rest = rest.dropFirst(500)
+            part += 1
+        }
+        return s
+    }
+}
+#endif

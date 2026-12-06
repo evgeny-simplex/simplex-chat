@@ -1,0 +1,67 @@
+name: pq-ios-device
+
+on:
+  push:
+    branches: [ep/pq-ios-device-farm]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
+jobs:
+  ipa:
+    name: iPhone app that sends /debug pq 100 at launch, with the core of the PR build
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: ios-sim-core-16a5f92d4443cf83eed9fc9001325a6f699ea30f33f56388234b1bd6f75081c3
+          path: ~/Downloads
+          repository: simplex-chat/simplex-chat
+          run-id: 47580712722
+          github-token: ${{ github.token }}
+      - name: Prepare libraries
+        run: |
+          ls -la ~/Downloads
+          xcodebuild -version
+          scripts/ci/ios-sim/use-macos26-sdk.sh
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+          for f in apps/ios/Libraries/ios/*.a; do
+            echo "$f: $(lipo -info "$f")"
+            { otool -l "$f" || true; } | awk '$1 == "platform" {print $2}' | sort | uniq -c
+          done
+      - name: Build
+        run: |
+          echo 'SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) PQ_DEBUG_MEASURE' > apps/ios/Local.xcconfig
+          xcodebuild build -quiet \
+            -project apps/ios/SimpleX.xcodeproj \
+            -scheme "SimpleX (iOS)" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO
+          products="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos"
+          ls -la "$products" "$products/SimpleX.app"
+          vtool -show-build "$products/SimpleX.app/SimpleX" | awk '$1 == "minos" || $1 == "sdk"'
+          strings "$products/SimpleX.app/SimpleX" | grep -F '/debug pq 100'
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$products/SimpleX.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$RUNNER_TEMP/SimpleX-pq.ipa" Payload
+          ls -la "$RUNNER_TEMP/SimpleX-pq.ipa"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pq-ios-ipa
+          path: ${{ runner.temp }}/SimpleX-pq.ipa
+          compression-level: 0
+          retention-days: 3
