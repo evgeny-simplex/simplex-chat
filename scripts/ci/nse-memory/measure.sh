@@ -75,7 +75,11 @@ wait_default() {
 
 xcrun simctl spawn "$SIM_UDID" log stream --level debug --style compact --predicate 'process == "SimpleX NSE" OR process == "SimpleX"' > "$out/nse.log" 2>&1 &
 log_pid=$!
-trap 'kill "$log_pid" 2> /dev/null || true' EXIT
+xcrun simctl spawn "$SIM_UDID" log stream --level info --style compact --predicate '(process IN {"usernotificationsd", "SpringBoard", "pkd", "runningboardd", "launchd_sim", "extensionkitservice", "SimulatorBridge"}) AND (eventMessage CONTAINS[c] "simplex" OR eventMessage CONTAINS[c] "service extension" OR eventMessage CONTAINS[c] "push")' > "$out/system.log" 2>&1 &
+system_log_pid=$!
+trap 'kill "$log_pid" "$system_log_pid" 2> /dev/null || true' EXIT
+xcrun simctl spawn "$SIM_UDID" pluginkit -m -v -A -p com.apple.usernotifications.service > "$out/pluginkit.txt" 2>&1 || true
+cat "$out/pluginkit.txt"
 
 xcrun simctl launch "$SIM_UDID" com.apple.Preferences
 wait_default appState suspended 90
@@ -149,6 +153,7 @@ measure() {
   until [ -s "$dir/pid" ]; do
     if [ "$SECONDS" -ge "$deadline" ] || ! kill -0 "$sampler" 2> /dev/null; then
       status="no extension process"
+      xcrun simctl io "$SIM_UDID" screenshot "$dir/no-extension.png" > /dev/null 2>&1 || true
       break
     fi
     sleep 0.05
