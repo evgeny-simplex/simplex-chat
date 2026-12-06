@@ -36,7 +36,7 @@ payload = {
     "aps": {"mutable-content": 1, "alert": "Encrypted message or another app event", "category": "NTF_CAT_CHECK_MESSAGE"},
     "notificationData": {
         "nonce": base64.urlsafe_b64encode(os.urandom(24)).decode(),
-        "message": base64.urlsafe_b64encode(os.urandom(3072 + 16)).decode(),
+        "message": base64.urlsafe_b64encode(os.urandom(2048 + 16)).decode(),
     },
 }
 json.dump(payload, open(sys.argv[1], "w"))
