@@ -1,6 +1,11 @@
 name: nse-memory
 
 on:
+  push:
+    branches:
+      - ep/nse-memory
+    paths:
+      - .github/workflows/nse-memory.yml
   workflow_dispatch:
     inputs:
       rounds:
