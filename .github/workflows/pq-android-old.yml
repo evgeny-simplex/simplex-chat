@@ -74,11 +74,7 @@ jobs:
             $repo/platform-tools_r37.0.3-darwin.zip d48920e2650321710b4d15d3acd9e277d59cd55b \
             $repo/sys-img/google_apis/arm64-v8a-26_r03.zip 7a9764f1856119c4ceb311f6c76ff975a4c1e65d 26 arm64-v8a
       - name: Boot
-        run: |
-          accel=auto
-          "$RUNNER_TEMP/sdk/emulator/emulator" -accel-check || accel=off
-          echo "accel=$accel"
-          scripts/ci/android/old-android.sh boot "$RUNNER_TEMP/sdk" 26 arm64-v8a "$accel" 5400 "$RUNNER_TEMP/logs"
+        run: scripts/ci/android/old-android.sh boot "$RUNNER_TEMP/sdk" 26 arm64-v8a off 5400 "$RUNNER_TEMP/logs"
       - name: arm64-v8a APK
         run: ADB=$RUNNER_TEMP/sdk/platform-tools/adb scripts/ci/android/old-android.sh run "$(ls apk64/*.apk)" android8-arm64 "$RUNNER_TEMP/logs"
       - uses: actions/upload-artifact@v7
