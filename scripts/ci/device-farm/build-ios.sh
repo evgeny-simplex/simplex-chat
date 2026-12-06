@@ -45,9 +45,23 @@ done
 
 case "$sdk" in
   iphoneos)
-    for framework in "$products"/ShareMemoryUITests-Runner.app/Frameworks/*.framework; do
-      echo "$(basename "$framework"): $(vtool -show-build "$framework/$(basename "$framework" .framework)" | awk '$1 == "minos" {print "minos " $2}' | sort -u | tr '\n' ' ')"
+    runner=$products/ShareMemoryUITests-Runner.app
+    ls -la "$runner/Frameworks"
+    missing=0
+    for binary in "$runner/ShareMemoryUITests-Runner" "$runner"/Frameworks/*.dylib "$runner"/Frameworks/*.framework/*; do
+      if [ -f "$binary" ] && file "$binary" | grep -q Mach-O; then
+        echo "$binary: $(vtool -show-build "$binary" | awk '$1 == "minos" {print "minos " $2}' | sort -u | tr '\n' ' ')"
+        for library in $(otool -L "$binary" | awk 'NR > 1 && $1 ~ /^@rpath\// {print substr($1, 8)}'); do
+          if [ ! -e "$runner/Frameworks/$library" ] && [[ "$library" != libswift* ]]; then
+            echo "error: $(basename "$binary") links @rpath/$library, which the runner does not contain"
+            missing=1
+          fi
+        done
+      fi
     done
+    if [ "$missing" -ne 0 ]; then
+      exit 1
+    fi
     vtool -show-build "$products/SimpleX.app/SimpleX" | awk '$1 == "minos" || $1 == "sdk"'
     for app in SimpleX ShareMemoryUITests-Runner; do
       package=$(mktemp -d)

@@ -7,7 +7,7 @@ TEST_LINE = re.compile(r"SXMEASURE \[(?P<name>[^\]]+)\] (?P<text>.*)$")
 SYSLOG_LINE = re.compile(r"SimpleX SE[^\[]*\[(?P<pid>\d+)[\]:].*?SXMEASURE (?P<text>.*)$")
 RECORD = re.compile(r"^(?P<stage>.*) \| footprint (?P<footprint>[\d.]+) MB, peak since last (?P<since>[\d.]+) MB, process peak (?P<peak>[\d.]+) MB, limit remaining (?P<remaining>[\d.]+) MB$")
 PROBE = re.compile(r"^probe (?P<mib>\d+) MiB \| footprint (?P<footprint>[\d.]+) MB, limit remaining (?P<remaining>[\d.]+) MB$")
-JETSAM = re.compile(r"memorystatus|jetsam|per-process-limit|EXC_RESOURCE|highwater", re.IGNORECASE)
+JETSAM = re.compile(r"(SimpleX SE|SimpleX-SE).*(memorystatus|jetsam|limit|EXC_RESOURCE|highwater|terminat|kill)|(memorystatus|jetsam|EXC_RESOURCE).*(SimpleX SE|SimpleX-SE)|per-process-limit", re.IGNORECASE)
 SHARES = ["setup", "baseline-48mp.jpg", "progressive-24mp.jpg", "noise-20mb.png", "uncompressed-24mp.tiff", "probe", "probe slowly"]
 
 
@@ -54,7 +54,7 @@ def session_name(log):
 
 def syslog_sessions(folder):
     sessions, jetsam = [], []
-    for path in sorted(folder.rglob("syslog.txt")):
+    for path in sorted(p for p in folder.rglob("*") if p.is_file() and (p.name == "syslog.txt" or p.suffix == ".syslog")):
         for line in path.read_text(errors="replace").splitlines():
             match = SYSLOG_LINE.search(line)
             if match:

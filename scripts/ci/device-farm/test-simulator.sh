@@ -37,8 +37,9 @@ while read -r runtime device_type <&3; do
   xcrun simctl delete "$udid" || true
 done 3< <(xcrun simctl list runtimes --json | python3 -I -c '
 import json, sys
-runtimes = sorted((r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]), key=lambda r: [int(x) for x in r["version"].split(".")])
+version = lambda v: [int(x) for x in v.split(".")]
+runtimes = sorted((r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"] and version(r["version"])[:2] <= version(sys.argv[1])[:2]), key=lambda r: version(r["version"]))
 for runtime in {r["identifier"]: r for r in (runtimes[0], runtimes[-1])}.values():
-    print(runtime["identifier"], next(t["identifier"] for t in runtime["supportedDeviceTypes"] if t["productFamily"] == "iPhone"))')
+    print(runtime["identifier"], next(t["identifier"] for t in runtime["supportedDeviceTypes"] if t["productFamily"] == "iPhone"))' "$(xcrun --sdk iphonesimulator --show-sdk-version)")
 
 exit "$status"
