@@ -33,11 +33,13 @@ exact() {
 }
 
 # Answers what the app or Android asks, a button at a time, until the text shows; fails after the seconds.
+# Further answers, such as Back for a sheet, follow the seconds.
 answer_until() {
-  local text=$1 secs=$2 out=$3 deadline answer pos answered=""
+  local text=$1 secs=$2 deadline answer pos answered=""
+  shift 2
   deadline=$((SECONDS + secs))
   until "$here/../ui" find "$text" > /dev/null 2>&1; do
-    for answer in "Allow" "Accept" "OK" "Not now" "Later" "Close" "Cancel"; do
+    for answer in "Allow" "Accept" "OK" "Not now" "Later" "Close" "Cancel" "$@"; do
       if pos=$(exact "$answer"); then
         "$here/../ui" shot "answer-$(tr -cd 'A-Za-z' <<< "$answer")" > /dev/null
         read -r x y <<< "$pos"
@@ -68,7 +70,7 @@ onboard() {
   "$ui" click-text "Create profile"
   "$ui" wait "Continue" 60
   "$ui" click-text "Continue"
-  answer_until "Talk to someone" 180 "$2"
+  answer_until "Talk to someone" 180
   "$ui" shot onboarded > /dev/null
   "$ui" stop
 }
@@ -100,7 +102,7 @@ prep() {
   local out=$1 chat=$2
   export UI_OUT=$out
   launch
-  answer_until "$chat" 180 "$out"
+  answer_until "$chat" 180 Back
   "$here/../ui" shot prep-chat-list
   sleep 20
   "$here/../ui" shot prep-after-20s

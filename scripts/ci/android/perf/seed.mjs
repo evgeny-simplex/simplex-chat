@@ -89,6 +89,10 @@ const log = (s) => console.log(`${((Date.now() - started) / 1000).toFixed(1).pad
 const phoneUser = (await phone.cmd("/u")).user;
 await phone.cmd(`/_profile ${phoneUser.userId} ${JSON.stringify({ displayName: PHONE, fullName: "Sam Lee", image: avatars[0] })}`);
 await phone.cmd("/_files_encrypt on");
+// as a user does in onboarding; otherwise the app shows the conditions in What's new at every start
+const operators = (await phone.cmd("/_operators")).conditions;
+const enabledOperators = operators.serverOperators.filter((o) => o.enabled).map((o) => o.operatorId);
+if (enabledOperators.length > 0) await phone.cmd(`/_accept_conditions ${operators.currentConditions.conditionsId} ${enabledOperators.join(",")}`);
 
 // The core runs a command of a user only while that user is active (checkSameUser in Library/Internal.hs), so each
 // command of the peers client is sent as a user, made active first.
