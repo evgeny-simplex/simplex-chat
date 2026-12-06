@@ -6,22 +6,32 @@
 # the first starts a new extension process (cold), the second reaches the same process (warm).
 # The sampler records the process footprint every 10 ms; footprint and vmmap record a breakdown when the
 # extension's chat is active and when it is suspended (nseState in the app group's defaults).
-# Usage: scripts/ci/nse-memory/measure.sh <out dir> <rounds> <label>=<SimpleX.app> [<label>=<SimpleX.app> ...]
+# A label may add RTS options after @, which the extension's RTS reads from GHCRTS (launchctl setenv in the simulator);
+# options that hs_init.c passes in argv take precedence. The last STATS_ROUNDS rounds (default 1) add -S, the RTS
+# statistics of each garbage collection, written to the app group container and copied to the run.
+# An app path that is not a directory is taken relative to APPS_DIR.
+# Usage: scripts/ci/nse-memory/measure.sh <out dir> <rounds> <label>=<SimpleX.app>[@<RTS options>] ...
 
 set -euo pipefail
 
 out=$1
 rounds=$2
 shift 2
+stats_rounds=${STATS_ROUNDS:-1}
 here=$(cd "$(dirname "$0")" && pwd)
 bundle_id=chat.simplex.app
 app_group=group.chat.simplex.app
 nse_exe="SimpleX NSE.appex/SimpleX NSE"
 labels=()
 apps=()
+rts_opts=()
 for arg in "$@"; do
   labels+=("${arg%%=*}")
-  apps+=("$(cd "${arg#*=}" && pwd)")
+  app_rts=${arg#*=}
+  app=${app_rts%%@*}
+  [ -d "$app" ] || app=${APPS_DIR:-.}/$app
+  apps+=("$(cd "$app" && pwd)")
+  if [[ "$app_rts" == *@* ]]; then rts_opts+=("${app_rts#*@}"); else rts_opts+=(""); fi
 done
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
@@ -106,17 +116,29 @@ snapshot() {
   fi
 }
 
+group_dir=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" "$app_group")
 installed=
 measure() {
-  local label=$1 app=$2 round=$3 dir pid sampler status=ok full=summary
+  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler status=ok full=summary stats=
   dir=$out/runs/$label/$round
   mkdir -p "$dir"
   [ "$round" = 1 ] && full=full
-  if [ "$installed" != "$label" ]; then
+  if [ "$installed" != "$app" ]; then
     xcrun simctl install "$SIM_UDID" "$app"
-    installed=$label
+    installed=$app
     sleep 3
   fi
+  if ((round > rounds - stats_rounds)); then
+    stats=$group_dir/rts-stats-$label-$round.txt
+    rm -f "$stats"
+    rts="$rts -S$stats"
+  fi
+  if [ -n "${rts// /}" ]; then
+    xcrun simctl spawn "$SIM_UDID" launchctl setenv GHCRTS "$rts"
+  else
+    xcrun simctl spawn "$SIM_UDID" launchctl unsetenv GHCRTS
+  fi
+  echo "GHCRTS: $(xcrun simctl spawn "$SIM_UDID" launchctl getenv GHCRTS || true)" > "$dir/rts.txt"
   kill_nse
   echo "appState before the push: $(group_default appState), nseState: $(group_default nseState)" > "$dir/state.txt"
   "$sample" "$SIM_UDID" "$nse_exe" 40 300 "$dir/samples.csv" > "$dir/pid" 2> "$dir/sample.err" &
@@ -144,17 +166,21 @@ measure() {
   fi
   kill "$sampler" 2> /dev/null || true
   wait "$sampler" 2> /dev/null || true
+  kill_nse
+  if [ -n "$stats" ]; then
+    cp "$stats" "$dir/rts-stats.txt" 2> /dev/null || echo "no RTS statistics written" > "$dir/rts-stats.txt"
+  fi
   echo "$status" > "$dir/status"
   echo "$label round $round: $status, peak $(tail -n 1 "$dir/samples.csv" 2> /dev/null | cut -d, -f3) bytes"
-  kill_nse
 }
 
 for ((round = 1; round <= rounds; round++)); do
   if ((round % 2)); then order=$(seq 0 $((${#labels[@]} - 1))); else order=$(seq $((${#labels[@]} - 1)) -1 0); fi
   for i in $order; do
-    measure "${labels[$i]}" "${apps[$i]}" "$round"
+    measure "${labels[$i]}" "${apps[$i]}" "${rts_opts[$i]}" "$round"
   done
 done
+xcrun simctl spawn "$SIM_UDID" launchctl unsetenv GHCRTS
 
 python3 "$here/summary.py" "$out" > "$out/summary.md"
 cat "$out/summary.md"

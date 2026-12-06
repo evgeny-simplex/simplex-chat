@@ -16,6 +16,18 @@ on:
         description: Build the apps with both cores and measure them
         type: boolean
         default: true
+      stats_rounds:
+        description: Last rounds with the RTS statistics of each garbage collection (-S)
+        type: string
+        default: "2"
+      extra:
+        description: More measured labels, separated by semicolons, as <label>=<ghc963|ghc914>/SimpleX.app@<GHCRTS options>
+        type: string
+        default: ""
+      apps_run:
+        description: Run whose artifact nse-apps is measured, in place of building the apps
+        type: string
+        default: ""
       feasibility:
         description: Measure the master-914 app of ios-sim run 47425445852
         type: boolean
@@ -181,6 +193,7 @@ jobs:
         run: scripts/ci/ios-sim/use-macos26-sdk.sh
 
       - name: Download GHC 9.6.3 core
+        if: inputs.apps_run == ''
         uses: actions/download-artifact@v8
         with:
           name: nse-core-ghc963-${{ env.CORE_963 }}
@@ -189,6 +202,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Download GHC 9.14.1 core
+        if: inputs.apps_run == ''
         uses: actions/download-artifact@v8
         with:
           name: nse-core-ghc914-${{ env.CORE_914 }}
@@ -197,15 +211,19 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Build app with GHC 9.6.3 core
+        if: inputs.apps_run == ''
         run: scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/ghc963"
 
       - name: Build app with GHC 9.14.1 core
+        if: inputs.apps_run == ''
         run: scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/ghc914"
 
       - name: Pack apps
+        if: inputs.apps_run == ''
         run: tar -czf "$RUNNER_TEMP/nse-apps.tar.gz" -C "$RUNNER_TEMP/apps" .
 
       - name: Upload apps
+        if: inputs.apps_run == ''
         uses: actions/upload-artifact@v7
         with:
           name: nse-apps
@@ -214,11 +232,34 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Download apps
+        if: inputs.apps_run != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-apps
+          path: ${{ runner.temp }}
+          run-id: ${{ inputs.apps_run }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack apps
+        if: inputs.apps_run != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/apps"
+          tar -xzf "$RUNNER_TEMP/nse-apps.tar.gz" -C "$RUNNER_TEMP/apps"
+          ls -la "$RUNNER_TEMP/apps"
+
       - name: Install AXe
         run: scripts/ci/ios-sim/install-axe.sh
 
       - name: Measure
-        run: scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" "${{ inputs.rounds }}" ghc963="$RUNNER_TEMP/apps/ghc963/SimpleX.app" ghc914="$RUNNER_TEMP/apps/ghc914/SimpleX.app"
+        env:
+          APPS_DIR: ${{ runner.temp }}/apps
+          STATS_ROUNDS: ${{ inputs.stats_rounds }}
+          EXTRA: ${{ inputs.extra }}
+        run: |
+          extra=()
+          [ -z "$EXTRA" ] || IFS=';' read -r -a extra <<< "$EXTRA"
+          scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" "${{ inputs.rounds }}" ghc963=ghc963/SimpleX.app ghc914=ghc914/SimpleX.app "${extra[@]}"
 
       - name: Upload results
         if: ${{ !cancelled() }}
