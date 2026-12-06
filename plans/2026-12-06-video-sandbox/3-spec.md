@@ -33,17 +33,17 @@ Core, Messages.hs:
 
 ```haskell
 data FileMedia
-  = FMVideo {width :: Int, height :: Int, duration :: Maybe Int}
+  = FMVideo {videoWidth :: Int, videoHeight :: Int, duration :: Maybe Int}
   | FMUnreadable
 
 data CIFile (d :: MsgDirection) = CIFile {..., fileMedia :: Maybe FileMedia}
 ```
 
-- `FMVideo`: the first video track; `width` and `height` after rotation, so that 90 and 270 swap them; `duration` in whole seconds, the container's duration divided by 1000.
-- `FMUnreadable`: `readMedia` returned an error, the file has no video track, or the file cannot be read.
-- `fileMedia`: `Nothing` until the core read the file; JSON `{"type": "video", "width", "height", "duration"}` and `{"type": "unreadable"}`, omitted when `Nothing`.
+- `FMVideo`: the first video track; `videoWidth` and `videoHeight` after rotation, so that 90 and 270 swap them; `duration` in whole seconds, the container's duration divided by 1000.
+- `FMUnreadable`: `readMedia` returned an error or the file has no video track.
+- `fileMedia`: `Nothing` until the core read the file; JSON `{"type": "video", "videoWidth", "videoHeight", "duration"}` and `{"type": "unreadable"}`, omitted when `Nothing`.
 
-Kotlin, ChatModel.kt: `CIFile.fileMedia: FileMedia?`, `sealed class FileMedia` with `Video(width, height, duration: Int?)` and `Unreadable`. Swift, ChatTypes.swift: `CIFile.fileMedia: FileMedia?`, `enum FileMedia: Decodable, Equatable` with `video(width:height:duration:)` and `unreadable`.
+Kotlin, ChatModel.kt: `CIFile.fileMedia: FileMedia?`, `sealed class FileMedia` with `Video(videoWidth, videoHeight, duration: Int?)` and `Unreadable`. Swift, ChatTypes.swift: `CIFile.fileMedia: FileMedia?`, `enum FileMedia: Decodable, Equatable` with `video(videoWidth:videoHeight:duration:)` and `unreadable`.
 
 ## 2. State machines
 
@@ -142,7 +142,7 @@ int sandbox_media_feed(sandbox *session, const uint8_t *data, uint32_t length, u
 | `/_read media <fileId>` (`APIReadMedia FileTransferId`) | `mediaRead {user, chatItem}` (`CRMediaRead`) | `fileNotReceived` for a file that is not received and complete; `commandError` for an item that is not a video |
 
 - The core reads the file at its path in the files folder, decrypted with its key and nonce when it has them, with the limits of a read: 64 MiB of memory, 10 s for each part.
-- The result is stored in `files.file_media` and returned in the item; each call reads the file again.
+- The result is stored in `files.file_media` and returned in the item; each call reads the file again. An error reading the file from disk is returned as the command's error, and nothing is stored.
 - The terminal view prints `video <width>x<height>, <duration> s`, `video <width>x<height>` without a duration, and `video cannot be read`.
 
 ## 5. Database
@@ -155,7 +155,7 @@ ALTER TABLE files ADD COLUMN file_media TEXT;
 ALTER TABLE files DROP COLUMN file_media;
 ```
 
-The column holds the JSON of `FileMedia`. The queries of chat items in Store/Messages.hs select `f.file_media` after `f.file_badge_status`.
+The column holds the string encoding of `FileMedia`, the same in every build: `video <width> <height>`, followed by ` <seconds>` when the duration is known, or `unreadable`. The queries of chat items in Store/Messages.hs select `f.file_media` after `f.file_badge_status`.
 
 ## 6. Changes by module
 
@@ -174,7 +174,7 @@ Step 2:
 | Store/SQLite/Migrations, Store/Postgres/Migrations, simplex-chat.cabal | the migration |
 | Controller.hs, Library/Commands.hs, View.hs | the command, its response, its view |
 | Library/Internal.hs, Library/Subscriber.hs, Library/Commands.hs | `fileMedia = Nothing` where a file is made |
-| bots/src/API/Docs | the command and response, or their entries in the undocumented lists |
+| bots/src/API/Docs | `FileMedia` among the types of the API; the command and its response in the lists of undocumented ones, as the apps use them |
 | Kotlin: ChatModel.kt, SimpleXAPI.kt, CIVideoView.kt | the type, `apiReadMedia`, the box shape and length from `fileMedia`, the read when a downloaded item without it is shown |
 | iOS: ChatTypes.swift, APITypes.swift, SimpleXAPI.swift, CIVideoView.swift | the same |
 
@@ -191,6 +191,8 @@ Steps 3 to 9, at the level of design:
 | 9 | AWS Device Farm, after approval | 1-minute 1080p and 4K videos, SDR and HDR, on a low-end and a high-end Android phone and iPhone: conversion time and battery |
 
 ## 7. Tests
+
+CI patterns of the core tests: `/SimpleX chat client/file tests/media of received videos/`, `/Schema dump/`, `/Bot API docs/`, `/Save query plans/`; with PostgreSQL also `/Postgres schema dump/`.
 
 | Rule | Test |
 |---|---|
