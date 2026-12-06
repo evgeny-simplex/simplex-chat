@@ -16,6 +16,7 @@ final class ShareMemoryTests: XCTestCase {
         app.launch()
         report("device", device())
         XCTAssertTrue(app.staticTexts["measure-result"].waitForExistence(timeout: 60))
+        share(app.buttons["measure-setup"], "setup")
         for picture in pictures {
             share(app.buttons["measure-\(picture)"], picture)
         }
@@ -35,6 +36,7 @@ final class ShareMemoryTests: XCTestCase {
             return ""
         }
         closeShareSheet()
+        sleep(3)
         guard trigger.waitForExistence(timeout: 30) else {
             report(name, "outcome: no button")
             return ""
@@ -71,7 +73,7 @@ final class ShareMemoryTests: XCTestCase {
             }
         }
         let seconds = String(format: "%.1f", Date().timeIntervalSince(start))
-        report(name, "outcome after \(seconds) s: \(outcome(result, alerts))")
+        report(name, "outcome after \(seconds) s: \(outcome(result, measured, alerts))")
         measured.split(separator: "\n").forEach { report(name, "extension: \($0)") }
         result.split(separator: "\n").forEach { report(name, "host: \($0)") }
         let attachment = XCTAttachment(string: "\(name)\n\(measured)\n\n\(result)")
@@ -81,13 +83,13 @@ final class ShareMemoryTests: XCTestCase {
         return measured
     }
 
-    private func outcome(_ result: String, _ alerts: [String]) -> String {
-        if !result.hasPrefix("completed") { return "no completion within \(Int(shareSeconds)) s" }
-        if result.hasPrefix("completed true") && result.contains("sent to") { return "sent" }
-        if result.hasPrefix("completed true") && result.contains("probe stopped") { return "probe stopped without termination" }
+    private func outcome(_ result: String, _ measured: String, _ alerts: [String]) -> String {
         if !alerts.isEmpty { return "refused with alert \(alerts.joined(separator: "; "))" }
-        if result.contains("error none") { return "closed without completion" }
-        return "extension terminated"
+        if !result.hasPrefix("completed") { return "no completion within \(Int(shareSeconds)) s" }
+        if !result.hasPrefix("completed true") { return "extension ended: \(result)" }
+        if measured.contains("\nsent to ") { return "sent" }
+        if measured.contains("\nprobe stopped ") { return "probe stopped without termination" }
+        return "completed without a send"
     }
 
     private func sendToPrivateNotes(_ name: String) -> Bool {
