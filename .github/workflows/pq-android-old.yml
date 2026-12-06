@@ -1,0 +1,88 @@
+name: pq-android-old
+
+on:
+  push:
+    branches: [ep/pq-android-emulators]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  android11:
+    name: Android 11 x86_64 emulator, armeabi-v7a and arm64-v8a APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-app-armeabi-v7a
+          path: apk32
+          repository: simplex-chat/simplex-chat
+          run-id: 47580712722
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-app-arm64-v8a
+          path: apk64
+          repository: simplex-chat/simplex-chat
+          run-id: 47580712722
+          github-token: ${{ github.token }}
+      - name: SDK, Android 11 image
+        run: |
+          repo=https://dl.google.com/android/repository
+          scripts/ci/android/old-android.sh sdk "$RUNNER_TEMP/sdk" \
+            $repo/emulator-linux_x64-16428233.zip cd7362ea55dfb86a418958138dc396e74165dd01 \
+            $repo/platform-tools_r37.0.1-linux.zip 477254aa5f903c15cf51001717bdf347fb6b53e0 \
+            $repo/sys-img/google_apis/x86_64-30_r16.zip 6ae21030eaadc041078444d3798e4b399f3e787d 30 x86_64
+      - name: Boot
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          scripts/ci/android/old-android.sh boot "$RUNNER_TEMP/sdk" 30 x86_64 auto 900 "$RUNNER_TEMP/logs"
+      - name: armeabi-v7a APK
+        run: ADB=$RUNNER_TEMP/sdk/platform-tools/adb scripts/ci/android/old-android.sh run "$(ls apk32/*.apk)" android11-armv7a "$RUNNER_TEMP/logs" armeabi-v7a
+      - name: arm64-v8a APK
+        if: ${{ !cancelled() }}
+        run: ADB=$RUNNER_TEMP/sdk/platform-tools/adb scripts/ci/android/old-android.sh run "$(ls apk64/*.apk)" android11-arm64 "$RUNNER_TEMP/logs" arm64-v8a
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: android11-logs
+          path: ${{ runner.temp }}/logs
+
+  android8:
+    name: Android 8.0 arm64 emulator on Apple silicon, arm64-v8a APK
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-app-arm64-v8a
+          path: apk64
+          repository: simplex-chat/simplex-chat
+          run-id: 47580712722
+          github-token: ${{ github.token }}
+      - name: SDK, Android 8.0 image
+        run: |
+          repo=https://dl.google.com/android/repository
+          scripts/ci/android/old-android.sh sdk "$RUNNER_TEMP/sdk" \
+            $repo/emulator-darwin_aarch64-16982698.zip c147386c2d621e956ea508a9eb289e06ad7aafc4 \
+            $repo/platform-tools_r37.0.3-darwin.zip d48920e2650321710b4d15d3acd9e277d59cd55b \
+            $repo/sys-img/google_apis/arm64-v8a-26_r03.zip 7a9764f1856119c4ceb311f6c76ff975a4c1e65d 26 arm64-v8a
+      - name: Boot
+        run: |
+          accel=auto
+          "$RUNNER_TEMP/sdk/emulator/emulator" -accel-check || accel=off
+          echo "accel=$accel"
+          scripts/ci/android/old-android.sh boot "$RUNNER_TEMP/sdk" 26 arm64-v8a "$accel" 5400 "$RUNNER_TEMP/logs"
+      - name: arm64-v8a APK
+        run: ADB=$RUNNER_TEMP/sdk/platform-tools/adb scripts/ci/android/old-android.sh run "$(ls apk64/*.apk)" android8-arm64 "$RUNNER_TEMP/logs"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: android8-logs
+          path: ${{ runner.temp }}/logs
