@@ -1,0 +1,43 @@
+name: macos-readdir-probe
+
+on:
+  push:
+    branches:
+      - ep/macos-readdir-probe
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  readdir:
+    name: readdir order, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    steps:
+      - name: Directory order
+        run: |
+          sw_vers
+          diskutil info / | grep -i -E "personality|case"
+          work=/private/tmp/readdir-probe
+          mkdir -p "$work"
+          cd "$work"
+          for i in $(seq 1 300); do
+            printf 'pkg%d-1.%d-%s.conf\n' "$i" "$((i % 7))" "$(printf '%s' "$i" | shasum -a 256 | cut -c1-24)"
+          done > names.txt
+          tail -r names.txt > reversed.txt
+          sort -R names.txt > shuffled.txt
+          for order in names reversed shuffled; do
+            mkdir "$order.d"
+            while read -r n; do : > "$order.d/$n"; done < "$order.txt"
+            ls -f "$order.d" | grep '\.conf$' > "$order.ls"
+          done
+          head -5 names.ls
+          cmp names.ls reversed.ls && echo "listing: equal for creation in name order and reversed"
+          cmp names.ls shuffled.ls && echo "listing: equal for creation in name order and shuffled"
+          LC_ALL=C sort names.txt | cmp -s - names.ls && echo "listing: sorted by name" || echo "listing: not sorted by name"
+          echo "listing sha256: $(shasum -a 256 names.ls | cut -d' ' -f1)"
