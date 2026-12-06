@@ -1,0 +1,24 @@
+version: 0.1
+
+android_test_host: amazon_linux_2023
+
+phases:
+  install:
+    commands:
+      - echo "device $DEVICEFARM_DEVICE_NAME, Android $DEVICEFARM_DEVICE_OS_VERSION, $DEVICEFARM_DEVICE_UDID"
+      - adb devices
+
+  pre_test:
+    commands:
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH
+      - ls -la
+      - tar -xzf "$(find . -maxdepth 2 -name 'animation-memory-*.tgz' | head -n 1)"
+      - ls -la package
+
+  test:
+    commands:
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH
+      - bash package/animation-memory-run.sh package 2>&1 | tee "$DEVICEFARM_LOG_DIR/animation-memory.txt"
+
+artifacts:
+  - $DEVICEFARM_LOG_DIR

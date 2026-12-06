@@ -3,30 +3,42 @@
 set -euo pipefail
 
 derived=$1
-out=$2
-mkdir -p "$out"
+mkdir -p "$2"
+out=$(cd "$2" && pwd)
+xctestrun=$(ls "$derived"/Build/Products/*.xctestrun)
+status=0
 
 xcrun simctl list runtimes
-read -r runtime device_type < <(xcrun simctl list runtimes --json | python3 -c '
+while read -r runtime device_type <&3; do
+  dir=$out/${runtime##*.}
+  mkdir -p "$dir"
+  echo "simulator: $device_type, $runtime"
+  udid=$(xcrun simctl create "share-memory-${runtime##*.}" "$device_type" "$runtime")
+  xcrun simctl boot "$udid"
+  xcrun simctl bootstatus "$udid"
+
+  set +e
+  xcodebuild test-without-building \
+    -xctestrun "$xctestrun" \
+    -destination "id=$udid" \
+    -resultBundlePath "$dir/share-memory.xcresult" 2>&1 | tee "$dir/xcodebuild.log"
+  test_status=${PIPESTATUS[0]}
+  xcrun simctl spawn "$udid" log show --last 30m --style compact --predicate 'eventMessage CONTAINS "SXMEASURE"' > "$dir/syslog.txt"
+  xcrun xcresulttool export attachments --path "$dir/share-memory.xcresult" --output-path "$dir/attachments"
+  python3 -I scripts/ci/device-farm/parse-measure.py "$dir" --simulator | tee "$dir/measure.md"
+  parse_status=${PIPESTATUS[0]}
+  set -e
+
+  echo "xcodebuild exit status $test_status, parse exit status $parse_status"
+  if [ "$test_status" -ne 0 ] || [ "$parse_status" -ne 0 ]; then
+    status=1
+  fi
+  xcrun simctl shutdown "$udid" || true
+  xcrun simctl delete "$udid" || true
+done 3< <(xcrun simctl list runtimes --json | python3 -I -c '
 import json, sys
-runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
-runtime = min(runtimes, key=lambda r: [int(x) for x in r["version"].split(".")])
-print(runtime["identifier"], next(t["identifier"] for t in runtime["supportedDeviceTypes"] if t["productFamily"] == "iPhone"))')
-echo "simulator: $device_type, $runtime"
-udid=$(xcrun simctl create share-memory "$device_type" "$runtime")
-xcrun simctl boot "$udid"
-xcrun simctl bootstatus "$udid"
+runtimes = sorted((r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]), key=lambda r: [int(x) for x in r["version"].split(".")])
+for runtime in {r["identifier"]: r for r in (runtimes[0], runtimes[-1])}.values():
+    print(runtime["identifier"], next(t["identifier"] for t in runtime["supportedDeviceTypes"] if t["productFamily"] == "iPhone"))')
 
-set +e
-xcodebuild test-without-building \
-  -xctestrun "$(ls "$derived"/Build/Products/*.xctestrun)" \
-  -destination "id=$udid" \
-  -resultBundlePath "$out/share-memory.xcresult" 2>&1 | tee "$out/xcodebuild.log"
-status=${PIPESTATUS[0]}
-set -e
-
-xcrun simctl spawn "$udid" log show --last 30m --style compact --predicate 'eventMessage CONTAINS "SXMEASURE"' > "$out/simulator-log.txt" || true
-xcrun xcresulttool export attachments --path "$out/share-memory.xcresult" --output-path "$out/attachments" || true
-grep SXMEASURE "$out/xcodebuild.log" > "$out/measure.txt" || true
-cat "$out/measure.txt"
 exit "$status"

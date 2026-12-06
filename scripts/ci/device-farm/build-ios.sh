@@ -17,7 +17,7 @@ case "$sdk" in
     ;;
   iphonesimulator)
     destination='generic/platform=iOS Simulator'
-    signing=(ARCHS=arm64 CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=)
+    signing=(ARCHS=arm64 CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS="$PWD/scripts/ci/device-farm/resigned.entitlements")
     ;;
 esac
 
@@ -34,9 +34,14 @@ xcodebuild build-for-testing -quiet \
   "${signing[@]}"
 
 products="$derived/Build/Products/Release-$sdk"
-ls -la "$products"
+ls -la "$products" "$products/SimpleX.app/PlugIns"
 mkdir -p "$products/SimpleX.app/MeasurePictures"
 cp "$pictures"/* "$products/SimpleX.app/MeasurePictures/"
+for bundle in SimpleX.app SimpleX.app/PlugIns/SimpleX\ SE.appex ShareMemoryUITests-Runner.app; do
+  echo "$bundle:"
+  plutil -p "$products/$bundle/Info.plist" | grep -E -A3 '"(CFBundleIdentifier|CFBundleDisplayName|CFBundleExecutable|CFBundleSupportedPlatforms|UIDeviceFamily|UIRequiredDeviceCapabilities|MinimumOSVersion|DTXcode)"'
+  codesign -d --entitlements - "$products/$bundle" 2>&1 || true
+done
 
 case "$sdk" in
   iphoneos)

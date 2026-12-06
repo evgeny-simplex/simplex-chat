@@ -2,18 +2,30 @@ import CoreGraphics
 import Foundation
 import ImageIO
 
+func fillNoise(_ bytes: UnsafeMutableRawPointer, _ count: Int) {
+    var state: UInt64 = 0x5349_4D50_4C45_58
+    let words = bytes.bindMemory(to: UInt64.self, capacity: count / 8)
+    for i in 0 ..< count / 8 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        words[i] = z ^ (z >> 31)
+    }
+}
+
 func noiseImage(_ width: Int, _ height: Int, noiseOnly: Bool) -> CGImage {
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
     let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
     if noiseOnly {
-        arc4random_buf(context.data!, width * height * 4)
+        fillNoise(context.data!, width * height * 4)
     } else {
         let teal = CGColor(srgbRed: 48 / 255, green: 176 / 255, blue: 199 / 255, alpha: 1)
         let orange = CGColor(srgbRed: 1, green: 149 / 255, blue: 0, alpha: 1)
         let gradient = CGGradient(colorsSpace: space, colors: [teal, orange] as CFArray, locations: nil)!
         context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: width, y: height), options: [])
         var tile = [UInt8](repeating: 0, count: 256 * 256 * 4)
-        arc4random_buf(&tile, tile.count)
+        tile.withUnsafeMutableBytes { fillNoise($0.baseAddress!, $0.count) }
         let noise = CGImage(width: 256, height: 256, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 1024, space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: CGDataProvider(data: Data(tile) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
         context.setAlpha(0.2)
         context.draw(noise, in: CGRect(x: 0, y: 0, width: 256, height: 256), byTiling: true)
