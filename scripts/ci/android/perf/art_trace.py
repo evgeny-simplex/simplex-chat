@@ -17,12 +17,15 @@ CORE_NATIVE = {
     "chatWriteFile", "chatReadFile", "chatEncryptFile", "chatDecryptFile", "chatResizeImageUri", "chatResizeImage",
     "chatResizeImageFileUri", "chatResizeImageFile", "chatResizeImageFdUri", "chatResizeImageFd", "initHS",
 }
-# innermost methods of a thread that waits: its time is idle, not work
+# innermost methods of a thread that waits: its wall time is idle, not work; the CPU time of every stack is counted
 IDLE = {
     "android.os.MessageQueue.nativePollOnce", "java.lang.Object.wait", "sun.misc.Unsafe.park", "jdk.internal.misc.Unsafe.park",
     "java.lang.Thread.sleep", "chat.simplex.common.platform.CoreKt.chatRecvMsgWait", "libcore.io.Linux.poll",
-    "java.lang.ref.ReferenceQueue.remove",
+    "java.lang.ref.ReferenceQueue.remove", "dalvik.system.VMRuntime.runHeapTasks", "android.net.LocalSocketImpl.readba_native",
+    "libcore.io.Linux.accept",
 }
+# the app's frame that every main thread stack starts from, its own loop around Looper.loop
+WRAPPERS = ("chat.simplex.app.SimplexApp$$ExternalSyntheticLambda", "chat.simplex.app.SimplexApp.$r8$lambda$", "chat.simplex.app.SimplexApp.onCreate$lambda$")
 
 
 def parse(path):
@@ -93,12 +96,13 @@ def parse(path):
             else:
                 records.append(data[pos:pos + rec_size])
                 pos += rec_size
+    # dual clock records carry the thread's CPU time, then the wall time
     dual = rec_size >= 14
     events = []
     for r in records:
         tid, value, t1 = struct.unpack_from("<HII", r, 0)
         wall = struct.unpack_from("<I", r, 10)[0] if dual else t1
-        events.append((tid, value & ~3, value & 3, wall))
+        events.append((tid, value & ~3, value & 3, t1 if dual else None, wall))
     return {"methods": methods, "threads": threads, "summary": summary, "events": events, "streaming": streaming, "version": version}
 
 
@@ -115,6 +119,15 @@ def work_category(stack):
         cls, _, meth = frame.rpartition(".")
         if cls == "chat.simplex.common.platform.CoreKt" and meth in CORE_NATIVE:
             return "core: " + meth
+    top = stack[-1] if stack else ""
+    if top == "android.graphics.HardwareRenderer.nSyncAndDrawFrame":
+        return "sync with RenderThread"
+    if top.startswith(("java.lang.Runtime.nativeLoad", "java.lang.System.loadLibrary")):
+        return "native library load"
+    if top.startswith("dalvik.system.DexFile."):
+        return "dex load"
+    if top == "android.os.BinderProxy.transactNative":
+        return "binder call"
     for frame in reversed(stack):
         if frame.startswith("kotlinx.serialization."):
             return "JSON"
@@ -124,9 +137,6 @@ def work_category(stack):
             return "text"
         if frame.startswith(("android.util.Log.", "chat.simplex.common.platform.Log")):
             return "log"
-        if frame.startswith("dalvik.system.VMRuntime.runHeapTasks") or frame.startswith("java.lang.Daemons$HeapTaskDaemon"):
-            return "GC"
-    top = stack[-1] if stack else ""
     for prefix, cat in [
         ("androidx.compose.runtime.", "compose runtime"),
         ("androidx.compose.ui.", "compose ui"),
@@ -187,12 +197,13 @@ def analyse(path):
     methods, threads, events = t["methods"], t["threads"], t["events"]
     if not events:
         return {"error": "no records", "summary": t["summary"]}
-    t0 = min(e[3] for e in events)
-    t_end = max(e[3] for e in events)
+    t0 = min(e[4] for e in events)
+    t_end = max(e[4] for e in events)
     main_tid = next((tid for tid, n in threads.items() if n == "main"), None)
     stacks = defaultdict(list)
     last = {}
-    by_group = defaultdict(lambda: {"busy_us": 0, "idle_us": 0, "work": Counter(), "phase": Counter(), "self": Counter(), "app": Counter(), "caller": defaultdict(Counter), "core_calls": Counter()})
+    last_cpu = {}
+    by_group = defaultdict(lambda: {"busy_us": 0, "idle_us": 0, "cpu_us": 0, "work": Counter(), "work_cpu": Counter(), "phase": Counter(), "phase_cpu": Counter(), "self": Counter(), "self_cpu": Counter(), "app": Counter(), "app_cpu": Counter(), "caller": defaultdict(Counter), "core_calls": Counter()})
     names_cache = {}
 
     def nm(mid):
@@ -200,34 +211,47 @@ def analyse(path):
             names_cache[mid] = name_of(methods, mid)
         return names_cache[mid]
 
-    def account(tid, until):
+    # the stack held from the thread's previous record to this one: its wall time, and the thread's CPU time in between
+    def account(tid, until, until_cpu):
         if tid not in last:
             return
         dt = until - last[tid]
+        dcpu = max(0, until_cpu - last_cpu[tid]) if until_cpu is not None and last_cpu.get(tid) is not None else 0
         stack = [nm(m) for m in stacks[tid]]
         if dt <= 0 or not stack:
             return
-        g = by_group[group_of(threads.get(tid, ""), tid, main_tid)]
-        if stack[-1] in IDLE:
+        group = group_of(threads.get(tid, ""), tid, main_tid)
+        g = by_group[group]
+        work = work_category(stack)
+        g["cpu_us"] += dcpu
+        g["work_cpu"][work] += dcpu
+        g["self_cpu"][stack[-1]] += dcpu
+        if group == "main":
+            g["phase_cpu"][phase(stack)] += dcpu
+        idle = stack[-1] in IDLE
+        if idle:
             g["idle_us"] += dt
-            return
-        g["busy_us"] += dt
-        g["work"][work_category(stack)] += dt
-        if group_of(threads.get(tid, ""), tid, main_tid) == "main":
-            g["phase"][phase(stack)] += dt
-        g["self"][stack[-1]] += dt
+        else:
+            g["busy_us"] += dt
+            g["work"][work] += dt
+            g["self"][stack[-1]] += dt
+            if group == "main":
+                g["phase"][phase(stack)] += dt
         seen = set()
         for i, f in enumerate(stack):
-            if f.startswith("chat.simplex.") and f not in seen:
+            if f.startswith("chat.simplex.") and not f.startswith(WRAPPERS) and f not in seen:
                 seen.add(f)
-                g["app"][f] += dt
+                g["app_cpu"][f] += dcpu
+                if not idle:
+                    g["app"][f] += dt
                 if i > 0:
                     g["caller"][f][stack[i - 1]] += dt
 
-    for tid, mid, action, wall in events:
+    for tid, mid, action, cpu, wall in events:
         if last.get(tid) != wall:
-            account(tid, wall)
+            account(tid, wall, cpu)
             last[tid] = wall
+            last_cpu[tid] = cpu
         st = stacks[tid]
         if action == 0:
             st.append(mid)
@@ -241,18 +265,25 @@ def analyse(path):
                 popped = st.pop()
                 if popped == mid:
                     break
+    # at the end no new CPU reading exists: the last stack of each thread gets its wall time only
     for tid in list(last):
-        account(tid, t_end)
+        account(tid, t_end, None)
 
+    ms = lambda c: {k: round(v / 1000, 1) for k, v in c.most_common() if v >= 500}
     result = {"trace": {"streaming": t["streaming"], "duration_ms": (t_end - t0) / 1000, "threads": len(threads), "methods": len(methods), "summary": {k: v for k, v in t["summary"].items() if k in ("clock", "data-file-overflow", "elapsed-time-usec")}}, "groups": {}}
     for gname, g in by_group.items():
         result["groups"][gname] = {
             "busy_ms": round(g["busy_us"] / 1000, 1),
             "idle_ms": round(g["idle_us"] / 1000, 1),
-            "work_ms": {k: round(v / 1000, 1) for k, v in g["work"].most_common()},
-            "phase_ms": {k: round(v / 1000, 1) for k, v in g["phase"].most_common()},
+            "cpu_ms": round(g["cpu_us"] / 1000, 1),
+            "work_ms": ms(g["work"]),
+            "work_cpu_ms": ms(g["work_cpu"]),
+            "phase_ms": ms(g["phase"]),
+            "phase_cpu_ms": ms(g["phase_cpu"]),
             "top_self_ms": [[k, round(v / 1000, 1)] for k, v in g["self"].most_common(25)],
+            "top_self_cpu_ms": [[k, round(v / 1000, 1)] for k, v in g["self_cpu"].most_common(25)],
             "top_app_ms": [[k, round(v / 1000, 1), (g["caller"][k].most_common(1) or [["", 0]])[0][0]] for k, v in g["app"].most_common(30)],
+            "top_app_cpu_ms": [[k, round(v / 1000, 1), (g["caller"][k].most_common(1) or [["", 0]])[0][0]] for k, v in g["app_cpu"].most_common(30)],
             "core_calls": dict(g["core_calls"]),
         }
     return result

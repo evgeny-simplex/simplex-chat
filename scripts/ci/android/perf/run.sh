@@ -74,8 +74,10 @@ echo "::endgroup::"
 
 for build in "${builds[@]}"; do
   "$here/device.sh" install "$apks/$build.apk"
+  compiled "$out/$build-dexopt.txt"
   pass "$build" first timing
   adb shell cmd package compile -m speed-profile -f chat.simplex.app
+  compiled "$out/$build-dexopt.txt"
   pass "$build" timing timing
   pass "$build" profile profile
 done

@@ -133,7 +133,12 @@ wait_s 2
 end list_scroll
 "$ui" shot "$mode-list-scrolled" > /dev/null
 
-# open_chat
+# open_chat: flings end at different offsets, so the list is brought back to its top first
+for _ in 1 2 3 4 5 6; do
+  "$ui" find "$big" > /dev/null 2>&1 && break
+  adb shell input swipe "$cx" $((height * 25 / 100)) "$cx" $((height * 80 / 100)) 120
+  sleep 1.5
+done
 read -r x y < <(pos "$big")
 sleep 2
 begin open_chat

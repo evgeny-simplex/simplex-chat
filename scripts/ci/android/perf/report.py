@@ -43,8 +43,9 @@ for p, label in [("timing", "compiled as after a night (speed-profile)"), ("firs
         ("first frame after the touch, ms", ("timing", "first_frame_ms")),
         ("settled, ms", ("timing", "settled_ms")),
         ("frames", ("timing", "frames", "count")),
-        ("frame time p50 / p90 / max, ms", None),
-        ("frames over 16.7 / 100 / 700 ms", None),
+        ("main thread per frame (doFrame) p50 / p90 / max, ms", None),
+        ("doFrames over 16.7 / 100 / 700 ms", None),
+        ("RenderThread per frame (DrawFrame, software GPU) p50 / p90 / max, ms", None),
         ("main thread running, ms", ("timing", "main_states_ms", "running")),
         ("main thread runnable (waits for a CPU), ms", ("timing", "main_states_ms", "runnable")),
         ("GC collections / ms; main thread waits, ms", None),
@@ -59,10 +60,12 @@ for p, label in [("timing", "compiled as after a night (speed-profile)"), ("firs
                     vals.append("–")
                     continue
                 f = get(s, "timing", "frames") or {}
-                if name.startswith("frame time"):
-                    vals.append(" / ".join(fmt(f.get(k)) for k in ("total_p50_ms", "total_p90_ms", "total_max_ms")))
-                elif name.startswith("frames over"):
-                    vals.append(" / ".join(fmt(f.get(k)) for k in ("over_16ms", "over_100ms", "over_700ms")))
+                if name.startswith("main thread per frame"):
+                    vals.append(" / ".join(fmt(f.get(k)) for k in ("doframe_p50_ms", "doframe_p90_ms", "doframe_max_ms")))
+                elif name.startswith("doFrames over"):
+                    vals.append(" / ".join(fmt(f.get(k)) for k in ("doframe_over_16ms", "doframe_over_100ms", "doframe_over_700ms")))
+                elif name.startswith("RenderThread per frame"):
+                    vals.append(" / ".join(fmt(f.get(k)) for k in ("draw_p50_ms", "draw_p90_ms", "draw_max_ms")))
                 elif name.startswith("GC"):
                     g = get(s, "timing", "gc") or {}
                     vals.append(f"{fmt(g.get('count'))} / {fmt(g.get('ms'))}; {fmt(g.get('main_wait_ms'))}")
@@ -82,23 +85,23 @@ for b in builds:
     data = load(b, "profile")
     if not data:
         continue
-    lines += [f"### Sampled time by category: {b}", "", "Main thread phases and work, and the coroutine workers' work, ms of sampled wall time (ART sampling every 1 ms).", ""]
+    lines += [f"### Sampled time by category: {b}", "", "ART sampling every 1 ms. Main thread: wall time by phase, while not waiting for a message; CPU time by work. Coroutine workers: CPU and wall time by work; core calls run under ARM translation.", ""]
+    top = lambda d, n: ", ".join(f"{k} {fmt(v)}" for k, v in list(d.items())[:n])
     for step in STEPS:
         prof = get(data, "steps", step, "profile")
         if not prof or "groups" not in prof:
             continue
         m = prof["groups"].get("main", {})
         w = prof["groups"].get("coroutine workers", {})
-        top = lambda d, n: ", ".join(f"{k} {fmt(v)}" for k, v in list(d.items())[:n])
-        lines.append(f"- **{step}**: main busy {fmt(m.get('busy_ms'))}: phases: {top(m.get('phase_ms', {}), 6)}; work: {top(m.get('work_ms', {}), 8)}. Workers busy {fmt(w.get('busy_ms'))}: {top(w.get('work_ms', {}), 8)}")
+        lines.append(f"- **{step}**: main busy {fmt(m.get('busy_ms'))} wall, {fmt(m.get('cpu_ms'))} CPU; phases (wall): {top(m.get('phase_ms', {}), 6)}; work (CPU): {top(m.get('work_cpu_ms', {}), 8)}. Workers {fmt(w.get('cpu_ms'))} CPU: {top(w.get('work_cpu_ms', {}), 6)}; wall in work: {top(w.get('work_ms', {}), 4)}; core calls: {w.get('core_calls', {})}")
     lines.append("")
-    lines += [f"#### Top app methods on the main thread, inclusive ms, with their callers: {b}", ""]
+    lines += [f"#### Top app methods on the main thread, inclusive CPU ms, with their callers: {b}", ""]
     for step in STEPS:
         prof = get(data, "steps", step, "profile")
         if not prof or "groups" not in prof:
             continue
         m = prof["groups"].get("main", {})
-        items = [f"`{n.replace('chat.simplex.common.', '')}` {fmt(v)} (from `{c.replace('chat.simplex.common.', '').split('(')[0]}`)" for n, v, c in m.get("top_app_ms", [])[:8]]
+        items = [f"`{n.replace('chat.simplex.common.', '')}` {fmt(v)} (from `{c.replace('chat.simplex.common.', '').split('(')[0]}`)" for n, v, c in m.get("top_app_cpu_ms", [])[:8]]
         lines.append(f"- **{step}**: " + "; ".join(items))
     lines.append("")
 

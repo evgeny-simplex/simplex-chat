@@ -123,7 +123,8 @@ case "${1:-}" in
     adb shell "cd $data && find . -mindepth 1 -maxdepth 1 ! -name cache ! -name code_cache -exec rm -rf {} + && tar -xf $snapshot"
     owner
     ;;
-  install) adb install -r -t -g "$2" ;;
+  # whole, as a phone installs an APK file, not incrementally as adb does by default
+  install) adb install -r -t -g --no-incremental "$2" ;;
   launch)
     shift
     launch "$@"
