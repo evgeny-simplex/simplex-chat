@@ -39,9 +39,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/device-farm/core-run.sh "${{ steps.name.outputs.name }}" optional
 
+      - name: Install Nix
+        if: steps.find.outputs.run-id == ''
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: |
+            substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+            trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+
       - name: Build with Nix
         if: steps.find.outputs.run-id == ''
-        run: scripts/ci/device-farm/build-core-nix.sh "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip"
+        run: |
+          scripts/ci/ios-sim/use-macos26-sdk.sh
+          scripts/ci/device-farm/build-core-nix.sh "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip"
 
       - name: Upload core library
         if: steps.find.outputs.run-id == ''
@@ -86,6 +97,7 @@ jobs:
         run: |
           scripts/ci/ios-sim/use-macos26-sdk.sh
           scripts/ci/ios-sim/prepare-libs.sh
+          python3 -I scripts/ci/device-farm/sim-platform.py apps/ios/Libraries/sim/*.a
           scripts/ios/update-pbxproj.sh
 
       - name: Make pictures
