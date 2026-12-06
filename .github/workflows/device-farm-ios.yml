@@ -15,6 +15,11 @@ on:
         description: Xcode build configuration
         type: string
         default: Release
+  push:
+    branches:
+      - ep/device-farm-914
+    paths:
+      - .github/workflows/device-farm-ios.yml
 
 permissions:
   contents: read
@@ -32,6 +37,9 @@ env:
   CORE_PKG: pkg-ios-aarch64-swift-json.zip
   HOMEBREW_NO_AUTO_UPDATE: 1
   DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+  GHC_RUN: ${{ inputs.ghc-run || '47199388245' }}
+  CORE_RUN: ${{ inputs.core-run || '' }}
+  CONF: ${{ inputs.configuration || 'Release' }}
 
 jobs:
   ipa:
@@ -53,14 +61,14 @@ jobs:
         run: scripts/ci/ios-sim/use-macos26-sdk.sh
 
       - name: Install Nix
-        if: inputs.core-run == ''
+        if: env.CORE_RUN == ''
         uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
           extra_nix_config: ${{ env.CACHES }}
 
       - name: Derivations
-        if: inputs.core-run == ''
+        if: env.CORE_RUN == ''
         run: |
           drv=$(nix path-info --derivation "$JOB")
           ghcdrv=$(nix-store -q --references "$drv" | grep -E -- '-ghc-9\.14\.1\.drv$' | head -1)
@@ -70,17 +78,17 @@ jobs:
           echo "GHC_DRV=$ghcdrv" >> "$GITHUB_ENV"
 
       - name: Download the compiler
-        if: inputs.core-run == '' && inputs.ghc-run != ''
+        if: env.CORE_RUN == '' && env.GHC_RUN != ''
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
           name: ios-las-ghc
           path: ${{ runner.temp }}/ghc-export
-          run-id: ${{ inputs.ghc-run }}
+          run-id: ${{ env.GHC_RUN }}
           github-token: ${{ github.token }}
 
       - name: Import the compiler
-        if: inputs.core-run == ''
+        if: env.CORE_RUN == ''
         run: |
           src=$RUNNER_TEMP/ghc-export
           if [ -f "$src/ghc-drv.txt" ] && [ "$(cat "$src/ghc-drv.txt")" = "$GHC_DRV" ]; then
@@ -93,7 +101,7 @@ jobs:
           rm -rf "$src"
 
       - name: Build core library
-        if: inputs.core-run == ''
+        if: env.CORE_RUN == ''
         run: |
           started=$SECONDS
           if ! out=$(nix build --no-link --print-out-paths "$JOB_DRV^out"); then
@@ -107,7 +115,7 @@ jobs:
           shasum -a 256 ~/Downloads/$CORE_PKG
 
       - name: Upload core library
-        if: inputs.core-run == ''
+        if: env.CORE_RUN == ''
         uses: actions/upload-artifact@v7
         with:
           name: device-farm-ios-core
@@ -117,12 +125,12 @@ jobs:
           if-no-files-found: error
 
       - name: Download core library
-        if: inputs.core-run != ''
+        if: env.CORE_RUN != ''
         uses: actions/download-artifact@v8
         with:
           name: device-farm-ios-core
           path: ~/Downloads
-          run-id: ${{ inputs.core-run }}
+          run-id: ${{ env.CORE_RUN }}
           github-token: ${{ github.token }}
 
       - name: Prepare libraries
@@ -133,13 +141,9 @@ jobs:
           ls -la apps/ios/Libraries/ios
 
       - name: Build the app
-        env:
-          CONF: ${{ inputs.configuration }}
         run: scripts/ci/device-farm/build-ipa.sh "$RUNNER_TEMP/DerivedData" "$CONF" "$RUNNER_TEMP/ipa/SimpleX-app-group.ipa"
 
       - name: Build the app with its files in Documents
-        env:
-          CONF: ${{ inputs.configuration }}
         run: |
           git apply scripts/ci/device-farm/documents-container.patch
           git diff --stat
