@@ -23,6 +23,7 @@ final class ShareMemoryTests: XCTestCase {
         let fast = share(app.buttons["measure-probe"], "probe")
         if let reached = probeFootprints(fast).last, reached > 80 {
             let field = app.textFields["measure-probe-from"]
+            closeShareSheet()
             field.tap()
             field.typeText("\(Int(reached) - 40)\n")
             share(app.buttons["measure-probe"], "probe slowly")
