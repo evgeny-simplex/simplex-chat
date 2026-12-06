@@ -62,6 +62,7 @@ case "$sdk" in
     if [ "$missing" -ne 0 ]; then
       exit 1
     fi
+    python3 -I scripts/ci/device-farm/check-arm64.py "$products/SimpleX.app"
     vtool -show-build "$products/SimpleX.app/SimpleX" | awk '$1 == "minos" || $1 == "sdk"'
     for app in SimpleX ShareMemoryUITests-Runner; do
       package=$(mktemp -d)
