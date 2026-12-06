@@ -240,7 +240,11 @@ class ShareModel: ObservableObject {
                 resetChatCtrl() // Clears retained migration result
                 registerGroupDefaults()
                 haskell_init_se()
+                #if MEASURE_SHARE_MEMORY
+                let (_, result) = chatMigrateInit(dbKey ?? "", confirmMigrations: defaultMigrationConfirmation(), backgroundMode: false)
+                #else
                 let (_, result) = chatMigrateInit(dbKey, confirmMigrations: defaultMigrationConfirmation(), backgroundMode: false)
+                #endif
                 if let e = migrationError(result) { return e }
                 try apiSetAppFilePaths(
                     filesFolder: getAppFilesDirectory().path,
