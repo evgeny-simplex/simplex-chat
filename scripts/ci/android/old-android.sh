@@ -53,11 +53,22 @@ boot() {
   nohup "$sdk/emulator/emulator" -avd old -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect \
     -accel "$accel" -memory 4096 -cores 4 < /dev/null > "$log" 2>&1 &
   deadline=$((SECONDS + secs))
+  local next=$((SECONDS + 60))
   until [ "$("$sdk/platform-tools/adb" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; do
+    if ! pgrep -f -- '-avd old' > /dev/null; then
+      echo "error: the emulator exited after $SECONDS s"
+      cat "$log"
+      return 1
+    fi
     if [ "$SECONDS" -ge "$deadline" ]; then
       echo "error: no boot in $secs s"
       tail -n 50 "$log"
       return 1
+    fi
+    if [ "$SECONDS" -ge "$next" ]; then
+      echo "$SECONDS s: $("$sdk/platform-tools/adb" devices | sed -n 2p) boot animation: $("$sdk/platform-tools/adb" shell getprop init.svc.bootanim 2> /dev/null | tr -d '\r')"
+      tail -n 3 "$log"
+      next=$((SECONDS + 60))
     fi
     sleep 5
   done
