@@ -186,6 +186,7 @@ undocumentedResponses =
     "CRGroupProfile",
     "CRGroupUserChanged",
     "CRJoinedGroupMember",
+    "CRMediaRead",
     "CRMemberSupportChatRead",
     "CRMemberSupportChatDeleted",
     "CRMemberSupportChats",

@@ -48,6 +48,7 @@ module Simplex.Chat.Store.Files
     createFileBadgeProof,
     getFileBadgeProofs,
     setFileProhibited,
+    setFileMedia,
     createRosterRcvFile,
     createRcvStandaloneFileTransfer,
     appendRcvFD,
@@ -480,6 +481,14 @@ setFileProhibited db User {userId} fileId FileProhibited {maxSize, badgeStatus} 
     db
     "UPDATE files SET file_max_size = ?, file_badge_status = ?, updated_at = ? WHERE user_id = ? AND file_id = ?"
     (maxSize, badgeStatus, currentTs, userId, fileId)
+
+setFileMedia :: DB.Connection -> User -> Int64 -> FileMedia -> IO ()
+setFileMedia db User {userId} fileId media = do
+  currentTs <- getCurrentTime
+  DB.execute
+    db
+    "UPDATE files SET file_media = ?, updated_at = ? WHERE user_id = ? AND file_id = ?"
+    (media, currentTs, userId, fileId)
 
 prohibitedRow :: Maybe FileProhibited -> (Maybe Integer, Maybe BadgeStatus)
 prohibitedRow = \case
