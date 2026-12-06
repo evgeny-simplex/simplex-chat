@@ -18,8 +18,44 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
 jobs:
+  core:
+    name: iOS core as flake.nix builds it for the app
+    runs-on: macos-26
+    timeout-minutes: 330
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+      run-id: ${{ steps.find.outputs.run-id }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Artifact name
+        id: name
+        run: echo "name=ios-nix-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/device-farm/build-core-nix.sh') }}" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Find an earlier build
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/device-farm/core-run.sh "${{ steps.name.outputs.name }}" optional
+
+      - name: Build with Nix
+        if: steps.find.outputs.run-id == ''
+        run: scripts/ci/device-farm/build-core-nix.sh "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip"
+
+      - name: Upload core library
+        if: steps.find.outputs.run-id == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
   ios:
     name: iOS ${{ matrix.sdk }}
+    needs: core
     strategy:
       fail-fast: false
       matrix:
@@ -38,18 +74,12 @@ jobs:
           ls /Applications | grep -i xcode
           xcrun simctl list runtimes
 
-      - name: Find core library
-        id: core
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci/device-farm/core-run.sh "ios-sim-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}"
-
       - name: Download core library
         uses: actions/download-artifact@v8
         with:
-          name: ios-sim-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}
+          name: ${{ needs.core.outputs.name }}
           path: ~/Downloads
-          run-id: ${{ steps.core.outputs.run-id }}
+          run-id: ${{ needs.core.outputs.run-id || github.run_id }}
           github-token: ${{ github.token }}
 
       - name: Prepare libraries
