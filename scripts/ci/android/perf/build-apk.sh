@@ -27,7 +27,7 @@ case "$minify" in
   # names are kept so that method traces of both builds read alike; R8 still shrinks, inlines and merges
   r8)
     sed -i 's/isMinifyEnabled = false/isMinifyEnabled = true/' "$app/android/build.gradle.kts"
-    echo "-dontobfuscate" >> "$app/android/proguard-rules.pro"
+    printf '\n-dontobfuscate\n' >> "$app/android/proguard-rules.pro"
     ;;
   *)
     echo "error: minify is off or r8, not \"$minify\""

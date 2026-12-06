@@ -5,7 +5,7 @@
 # Usage: scripts/ci/android/perf/emulator.sh start <log dir> <ram MB> <cores>
 #        scripts/ci/android/perf/emulator.sh throttle <percent of one host CPU per emulated core>
 #                                            limits each of the emulator's vCPU threads to that share in a cgroup with a 10 ms
-#                                            period, or the whole emulator when they cannot be told apart by name
+#                                            period, or the whole emulator when they cannot be told apart
 #        scripts/ci/android/perf/emulator.sh reverse <port>...   forwards the emulator's 127.0.0.1:<port> to the runner's
 # The emulator keeps running for later steps of the job.
 
@@ -71,13 +71,16 @@ throttle() {
   pid=$(pgrep -f 'qemu-system-x86_64.*-avd perf' | head -n 1)
   echo "qemu pid $pid, threads by name:"
   ps -L -o comm= -p "$pid" | sort | uniq -c
-  tids=$(ps -L -o tid=,comm= -p "$pid" | awk '$2 ~ /CPU|vcpu|KVM/ { print $1 }')
+  tids=$(for t in $(ls "/proc/$pid/task"); do
+    if sudo cat "/proc/$pid/task/$t/stack" 2> /dev/null | grep -q 'kvm_vcpu\|vcpu_run\|kvm_arch_vcpu'; then echo "$t"; fi
+  done)
+  echo "vCPU threads by kernel stack: $(wc -w <<< "$tids")"
   sudo mkdir -p "$cg"
   echo "+cpu" | sudo tee /sys/fs/cgroup/cgroup.subtree_control > /dev/null
   echo "$pid" | sudo tee "$cg/cgroup.procs" > /dev/null
   if [ -z "$tids" ]; then
     # drawing and device emulation are then limited too
-    echo "::warning::no vCPU threads among qemu's by name: the whole emulator is limited to $percent% of a host core per emulated core"
+    echo "::warning::no vCPU threads among qemu's: the whole emulator is limited to $percent% of a host core per emulated core"
     echo "$((percent * 100 * $(adb shell nproc | tr -d '\r'))) 10000" | sudo tee "$cg/cpu.max"
     return 0
   fi

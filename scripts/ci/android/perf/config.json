@@ -1,7 +1,7 @@
 {
   "builds": [
     { "name": "master", "ref": "67866dc6f258e3ebb74d97c06eadf0bc8bcdce8f", "minify": "off" },
-    { "name": "quick-wins", "ref": "033a76da902d4f43abcdead2875656b21569716e", "minify": "off" },
+    { "name": "quick-wins", "ref": "401e830614848ccabd8df9cb23ccbf2007a26a9b", "minify": "off" },
     { "name": "master-r8", "ref": "67866dc6f258e3ebb74d97c06eadf0bc8bcdce8f", "minify": "r8" }
   ],
   "devices": [
