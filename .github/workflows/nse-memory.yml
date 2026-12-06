@@ -1,0 +1,279 @@
+name: nse-memory
+
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Measurement rounds, each with one cold and one warm push per core
+        type: string
+        default: "10"
+      measure:
+        description: Build the apps with both cores and measure them
+        type: boolean
+        default: true
+      feasibility:
+        description: Measure the master-914 app of ios-sim run 47425445852
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CORE_963: 01a92ed5845169d7eaf354b6b5b19078152b5366
+  CORE_914: e79a4ef37f5d1c0beed94e2966d5c93091baec30
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
+jobs:
+  find:
+    name: Find core libraries
+    runs-on: ubuntu-24.04
+    outputs:
+      run963: ${{ steps.c963.outputs.run-id }}
+      run914: ${{ steps.c914.outputs.run-id }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: GHC 9.6.3 core
+        id: c963
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/ios-sim/earlier-run.sh "nse-core-ghc963-$CORE_963"
+
+      - name: GHC 9.14.1 core
+        id: c914
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/ios-sim/earlier-run.sh "nse-core-ghc914-$CORE_914"
+
+  core-963:
+    name: GHC 9.6.3 iOS core, as released
+    needs: find
+    if: inputs.measure && needs.find.outputs.run963 == ''
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          repository: simplex-chat/simplex-chat
+          ref: ${{ env.CORE_963 }}
+          path: core-src
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Build core library
+        run: scripts/ci/nse-memory/build-core.sh core-src "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip"
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-core-ghc963-${{ env.CORE_963 }}
+          path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  core-914:
+    name: GHC 9.14.1 iOS core, as released
+    needs: find
+    if: inputs.measure && needs.find.outputs.run914 == ''
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          repository: simplex-chat/simplex-chat
+          ref: ${{ env.CORE_914 }}
+          path: core-src
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Download the compiler of ios-las
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-las-ghc
+          path: ${{ runner.temp }}/ghc-export
+          run-id: 47199388245
+          github-token: ${{ github.token }}
+
+      - name: Build core library
+        run: |
+          export_dir=
+          [ -f "$RUNNER_TEMP/ghc-export/ghc-drv.txt" ] && export_dir=$RUNNER_TEMP/ghc-export
+          scripts/ci/nse-memory/build-core.sh core-src "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip" $export_dir
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-core-ghc914-${{ env.CORE_914 }}
+          path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  measure:
+    name: NSE footprint with both cores
+    needs: [find, core-963, core-914]
+    if: ${{ !cancelled() && inputs.measure && needs.core-963.result != 'failure' && needs.core-914.result != 'failure' }}
+    runs-on: macos-26
+    timeout-minutes: 300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize hw.pagesize
+          df -h /
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download GHC 9.6.3 core
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-ghc963-${{ env.CORE_963 }}
+          path: ${{ runner.temp }}/cores/ghc963
+          run-id: ${{ needs.find.outputs.run963 || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download GHC 9.14.1 core
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-ghc914-${{ env.CORE_914 }}
+          path: ${{ runner.temp }}/cores/ghc914
+          run-id: ${{ needs.find.outputs.run914 || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Build app with GHC 9.6.3 core
+        run: scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/ghc963"
+
+      - name: Build app with GHC 9.14.1 core
+        run: scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/ghc914"
+
+      - name: Pack apps
+        run: tar -czf "$RUNNER_TEMP/nse-apps.tar.gz" -C "$RUNNER_TEMP/apps" .
+
+      - name: Upload apps
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-apps
+          path: ${{ runner.temp }}/nse-apps.tar.gz
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Install AXe
+        run: scripts/ci/ios-sim/install-axe.sh
+
+      - name: Measure
+        run: scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" "${{ inputs.rounds }}" ghc963="$RUNNER_TEMP/apps/ghc963/SimpleX.app" ghc914="$RUNNER_TEMP/apps/ghc914/SimpleX.app"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-memory
+          path: |
+            ${{ runner.temp }}/nse-memory
+            ${{ runner.temp }}/apps/*/binary
+          retention-days: 14
+          if-no-files-found: warn
+
+  feasibility:
+    name: NSE footprint of the master-914 ios-sim app
+    if: inputs.feasibility
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize hw.pagesize
+          xcodebuild -version
+          xcrun simctl list runtimes
+          which footprint vmmap heap
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download app
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-sim-app
+          path: ${{ runner.temp }}
+          repository: simplex-chat/simplex-chat
+          run-id: 47425445852
+          github-token: ${{ github.token }}
+
+      - name: Unpack app
+        run: |
+          mkdir -p "$RUNNER_TEMP/apps/debug914"
+          tar -xzf "$RUNNER_TEMP/SimpleX.app.tar.gz" -C "$RUNNER_TEMP/apps/debug914"
+          scripts/ci/nse-memory/binary.sh "$RUNNER_TEMP/apps/debug914/SimpleX.app" "$RUNNER_TEMP/apps/debug914/binary"
+
+      - name: Install AXe
+        run: scripts/ci/ios-sim/install-axe.sh
+
+      - name: Measure
+        run: scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" 2 debug914="$RUNNER_TEMP/apps/debug914/SimpleX.app"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-memory-feasibility
+          path: |
+            ${{ runner.temp }}/nse-memory
+            ${{ runner.temp }}/apps/*/binary
+          retention-days: 14
+          if-no-files-found: warn
