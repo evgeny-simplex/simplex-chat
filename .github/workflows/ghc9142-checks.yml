@@ -1,0 +1,264 @@
+name: ghc9142-checks
+
+on:
+  push:
+    branches:
+      - ep/ghc-9.14.2-checks
+    paths:
+      - .github/workflows/ghc9142-checks.yml
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: jobs to run, of ios plans emulator
+        type: string
+        default: ios plans
+      core-run:
+        description: run whose artifact ghc9142-ios-core holds the iOS core, used in place of a build
+        type: string
+        default: ''
+      apk-run:
+        description: android-emu run of this repository whose APKs the emulator job starts
+        type: string
+        default: ''
+      control-run:
+        description: build run of simplex-chat/simplex-chat on master-914 whose APKs are the controls
+        type: string
+        default: '47425445852'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+  JOB: .#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+  CORE_RUN: ${{ inputs.core-run || '' }}
+
+jobs:
+  ios:
+    name: Nix iOS core and the app for devices
+    if: github.event_name == 'push' || contains(inputs.jobs, 'ios')
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        if: env.CORE_RUN == ''
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Derivations
+        if: env.CORE_RUN == ''
+        run: |
+          nix --version
+          drv=$(nix path-info --derivation "$JOB")
+          echo "job: $drv"
+          nix-store -q --references "$drv" | grep -E -- '-ghc-[0-9.]+\.drv$' | sed 's/^/compiler: /'
+          echo "JOB_DRV=$drv" >> "$GITHUB_ENV"
+
+      - name: Build core library
+        if: env.CORE_RUN == ''
+        run: |
+          started=$SECONDS
+          if ! out=$(nix build --no-link --print-out-paths "$JOB_DRV^out"); then
+            nix log "$JOB_DRV" | tail -300
+            exit 1
+          fi
+          echo "built in $(((SECONDS - started) / 60)) min: $out"
+          ls -la "$out"
+          mkdir -p ~/Downloads
+          cp "$out/$CORE_PKG" ~/Downloads/
+          shasum -a 256 ~/Downloads/$CORE_PKG
+          unzip -l ~/Downloads/$CORE_PKG
+
+      - name: Upload core library
+        if: env.CORE_RUN == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghc9142-ios-core
+          path: ~/Downloads/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Download core library
+        if: env.CORE_RUN != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ghc9142-ios-core
+          path: ~/Downloads
+          run-id: ${{ env.CORE_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Prepare libraries
+        run: |
+          shasum -a 256 ~/Downloads/$CORE_PKG
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+          ls -la apps/ios/Libraries/ios
+          mkdir -p "$RUNNER_TEMP/ipa"
+          git diff apps/ios/SimpleX.xcodeproj/project.pbxproj | tee "$RUNNER_TEMP/ipa/project.pbxproj.diff"
+
+      - name: Build the app
+        run: scripts/ci/device-farm/build-ipa.sh "$RUNNER_TEMP/DerivedData" Release "$RUNNER_TEMP/ipa/SimpleX-app-group.ipa"
+
+      - name: Build the app with its files in Documents
+        run: |
+          git apply scripts/ci/device-farm/documents-container.patch
+          git diff --stat
+          scripts/ci/device-farm/build-ipa.sh "$RUNNER_TEMP/DerivedData" Release "$RUNNER_TEMP/ipa/SimpleX-documents.ipa"
+
+      - name: Upload the apps
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghc9142-ios-ipa
+          path: ${{ runner.temp }}/ipa
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  plans:
+    name: cabal plans and license reports, GHC 9.14.1 and 9.14.2
+    if: github.event_name == 'push' || contains(inputs.jobs, 'plans')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GHCUP_INSTALL_BASE_PREFIX: /home/runner/work/ghcup
+      CABAL_DIR: /home/runner/.cabal
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install the compilers, cabal and cabal-plan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgmp-dev libnuma-dev libpq-dev libssl-dev pkg-config zlib1g-dev
+          mkdir -p "$GHCUP_INSTALL_BASE_PREFIX"
+          curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | BOOTSTRAP_HASKELL_NONINTERACTIVE=1 BOOTSTRAP_HASKELL_GHC_VERSION=9.14.2 BOOTSTRAP_HASKELL_CABAL_VERSION=3.16.1.0 BOOTSTRAP_HASKELL_INSTALL_NO_STACK=1 sh
+          export PATH="$GHCUP_INSTALL_BASE_PREFIX/.ghcup/bin:$HOME/.local/bin:$PATH"
+          ghcup install ghc 9.14.1
+          ghcup install ghc 9.10.3
+          ghc-9.14.1 --numeric-version
+          ghc-9.14.2 --numeric-version
+          cabal --numeric-version
+          cabal update
+          cd "$RUNNER_TEMP"
+          cabal install cabal-plan -w ghc-9.10.3 --constraint 'cabal-plan +exe +license-report' --install-method=copy --installdir="$HOME/.local/bin"
+          echo "$GHCUP_INSTALL_BASE_PREFIX/.ghcup/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Plans and license reports
+        run: scripts/ci/ghc9142-checks/plans.sh "$RUNNER_TEMP/plans"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghc9142-plans
+          path: ${{ runner.temp }}/plans
+          retention-days: 14
+          if-no-files-found: warn
+
+  emulator:
+    name: ${{ matrix.abi }} apps in the API ${{ matrix.api }} emulator
+    if: contains(inputs.jobs, 'emulator') && inputs.apk-run != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            api: 34
+            artifact: android-app
+          - abi: armeabi-v7a
+            api: 30
+            artifact: android-app-armeabi-v7a
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
+          dpkg-query -W libpulse0 libegl1
+
+      - name: Download the app of GHC 9.14.2
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/apk-9142
+          run-id: ${{ inputs.apk-run }}
+          github-token: ${{ github.token }}
+
+      - name: Download the app of master-914
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/apk-9141
+          repository: simplex-chat/simplex-chat
+          run-id: ${{ inputs.control-run }}
+          github-token: ${{ github.token }}
+
+      - name: Read the APKs
+        run: |
+          aapt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/aapt
+          for name in 9142 9141; do
+            apks=("$RUNNER_TEMP/apk-$name"/*.apk)
+            if [ ${#apks[@]} -ne 1 ]; then
+              echo "::error::apk-$name has ${#apks[@]} APKs, not one"
+              exit 1
+            fi
+            echo "== $name: ${apks[0]}"
+            sha256sum "${apks[0]}"
+            badging=$("$aapt" dump badging "${apks[0]}")
+            grep -E '^(package|native-code):' <<< "$badging"
+            mkdir -p "$RUNNER_TEMP/libs/$name"
+            unzip -o -j "${apks[0]}" "lib/${{ matrix.abi }}/libsimplex.so" -d "$RUNNER_TEMP/libs/$name" > /dev/null
+            sha256sum "$RUNNER_TEMP/libs/$name/libsimplex.so"
+            echo "APK_$name=${apks[0]}" >> "$GITHUB_ENV"
+            echo "PKG_$name=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging")" >> "$GITHUB_ENV"
+          done
+
+      - name: Install emulator and system image
+        run: scripts/ci/ghc9142-checks/install-sdk.sh "$RUNNER_TEMP/android-sdk" ${{ matrix.api }}
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/results"
+
+      - name: Run the app of GHC 9.14.2
+        run: scripts/ci/ghc9142-checks/run-apk.sh "$APK_9142" "$PKG_9142" "$RUNNER_TEMP/results/ghc-9.14.2"
+
+      - name: Run the app of master-914
+        if: ${{ !cancelled() }}
+        run: scripts/ci/ghc9142-checks/run-apk.sh "$APK_9141" "$PKG_9141" "$RUNNER_TEMP/results/master-914"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghc9142-emulator-${{ matrix.abi }}
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+          if-no-files-found: warn
