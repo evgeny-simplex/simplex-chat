@@ -118,6 +118,63 @@ chatFileTests = do
     it "file proof is rejected under another binding, size or expired badge" testFileBadgeProofStatus
   describe "file handles" $ do
     it "should stop closing a file at its time limit" testCloseFileTimeLimit
+  describe "media of received videos" $ do
+    it "read the shape and length of received videos" testReadVideoMedia
+
+testReadVideoMedia :: HasCallStack => TestParams -> IO ()
+testReadVideoMedia =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> withXFTPServer alice $ do
+      connectUsers alice bob
+      alice #$> ("/_files_folder ./tests/fixtures/vlc", id, "ok")
+      bob #$> ("/_files_folder " <> tmpFile bob "app_files", id, "ok")
+      let offerFile :: Int -> String -> String -> IO ()
+          offerFile fileId name content = do
+            alice ##> ("/_send @2 json [{\"filePath\": \"" <> name <> "\", \"msgContent\": {\"text\":\"\"," <> content <> "}}]")
+            alice <# ("/f @bob " <> name)
+            alice <## ("use /fc " <> show fileId <> " to cancel sending")
+            bob <#. ("alice> sends file " <> name <> " (")
+            bob <## ("use /fr " <> show fileId <> " [<dir>/ | <path>] to receive it")
+            alice <## ("completed uploading file " <> show fileId <> " (" <> name <> ") for bob")
+          acceptFile :: Int -> String -> String -> Bool -> IO ()
+          acceptFile fileId name content encrypted = do
+            offerFile fileId name content
+            bob ##> ("/fr " <> show fileId <> (if encrypted then " encrypt=on" else ""))
+            bob
+              <### [ ConsoleString $ "saving file " <> show fileId <> " from alice to " <> name,
+                     ConsoleString $ "started receiving file " <> show fileId <> " (" <> name <> ") from alice"
+                   ]
+            bob <## ("completed receiving file " <> show fileId <> " (" <> name <> ") from alice")
+            when encrypted $ void $ getTermLine bob
+          videoContent = "\"type\":\"video\",\"image\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII=\",\"duration\":9"
+          readMediaOf :: Int -> String -> IO ()
+          readMediaOf fileId expected = do
+            bob ##> ("/_read media " <> show fileId)
+            bob <## expected
+      acceptFile 1 "h264.mp4" videoContent False
+      apiFixture "media/received-video" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chat @2 count=1"]}
+      readMediaOf 1 "video 320x240, 2 s"
+      acceptFile 2 "rotated.mp4" videoContent True
+      readMediaOf 2 "video 240x320, 2 s"
+      acceptFile 3 "vp9.webm" videoContent False
+      readMediaOf 3 "video 320x240, 2 s"
+      acceptFile 4 "h264.mov" videoContent True
+      readMediaOf 4 "video 320x240, 2 s"
+      acceptFile 5 "h264.mkv" videoContent False
+      readMediaOf 5 "video 320x240, 2 s"
+      acceptFile 6 "mpeg4.avi" videoContent False
+      readMediaOf 6 "video cannot be read"
+      acceptFile 7 "voice.m4a" videoContent False
+      readMediaOf 7 "video cannot be read"
+      acceptFile 8 "vp8.webm" "\"type\":\"file\"" False
+      readMediaOf 8 "bad chat command: not a video"
+      offerFile 9 "h264.mp4" videoContent
+      readMediaOf 9 "file 9 not received"
+      alice ##> "/_read media 1"
+      alice <## "file 1 not received"
+      withCCTransaction bob (\db -> DB.query_ db "SELECT file_media FROM files WHERE file_media IS NOT NULL ORDER BY file_id")
+        `shouldReturn` [["video 320 240 2" :: String], ["video 240 320 2"], ["video 320 240 2"], ["video 320 240 2"], ["video 320 240 2"], ["unreadable"], ["unreadable"]]
+      apiFixture "media/read-videos" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_read media 1", "/_read media 6"]}
 
 runTestMessageWithFile :: HasCallStack => TestParams -> IO ()
 runTestMessageWithFile = testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do

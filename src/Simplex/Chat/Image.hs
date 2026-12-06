@@ -30,6 +30,7 @@ module Simplex.Chat.Image
     maxDecodeMemoryMB,
     scaleRGB8,
     scaleRGBA8,
+    readVideoFile,
   )
 where
 
@@ -59,6 +60,8 @@ import Foreign.Ptr (Ptr, nullPtr, plusPtr)
 import Foreign.Storable (Storable)
 import GHC.Float (double2Float, float2Double, int2Double, int2Float)
 import GHC.Float.RealFracMethods (floorDoubleInt)
+import Simplex.Chat.Messages (FileMedia (FMUnreadable))
+import Simplex.Messaging.Crypto.File (CryptoFile)
 
 data ImageFormat = IFJpeg | IFPng
 
@@ -224,6 +227,9 @@ closeDisplayImage :: DisplayImage -> IO ()
 closeDisplayImage DisplayImage {displayFrames} = case displayFrames of
   SessionFrames frames -> Sandbox.closeFrames frames
   StillFrame _ -> pure ()
+
+readVideoFile :: CryptoFile -> IO FileMedia
+readVideoFile _ = pure FMUnreadable
 
 displayDecodeSize :: (Int, Int) -> ByteString -> Sandbox.ImageHeader -> (Int, Int)
 displayDecodeSize (bw, bh) s Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} = case format of

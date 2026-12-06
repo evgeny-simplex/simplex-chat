@@ -71,7 +71,7 @@ import Simplex.Chat.Call
 import Simplex.Chat.Controller
 import Simplex.Chat.Delivery (DeliveryJobScope (..), DeliveryJobSpec (..), DeliveryWorkerScope (..))
 import Simplex.Chat.Files
-import Simplex.Chat.Image (ImageLimits, cropToSquare, decodeResizable, pickedImageLimits, receivedImageLimits, resizeImageDataUri)
+import Simplex.Chat.Image (ImageLimits, cropToSquare, decodeResizable, pickedImageLimits, readVideoFile, receivedImageLimits, resizeImageDataUri)
 import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
 import Simplex.Chat.Messages.Batch (BatchMode, encodeBatchElement)
@@ -3711,6 +3711,14 @@ processChatCommand cxt nm = \case
         _ -> do
           fileStatus <- withFastStore $ \db -> getFileTransferProgress db user fileId
           pure $ CRFileTransferStatus user fileStatus
+  APIReadMedia fileId -> withUser $ \user ->
+    withFastStore (\db -> getChatItemByFileId db cxt user fileId) >>= \case
+      AChatItem _ SMDRcv _ ChatItem {content = CIRcvMsgContent MCVideo {}, file = Just CIFile {fileStatus = CIFSRcvComplete, fileSource = Just (CryptoFile filePath cfArgs)}} -> do
+        fsFilePath <- lift $ toFSFilePath filePath
+        media <- liftIO $ readVideoFile $ CryptoFile fsFilePath cfArgs
+        CRMediaRead user <$> withFastStore (\db -> liftIO (setFileMedia db user fileId media) >> getChatItemByFileId db cxt user fileId)
+      AChatItem _ SMDRcv _ ChatItem {file = Just CIFile {fileStatus = CIFSRcvComplete}} -> throwCmdError "not a video"
+      _ -> throwChatError $ CEFileNotReceived fileId
   ShowProfile -> withUser $ \user@User {profile} -> pure $ CRUserProfile user (fromLocalProfile profile)
   AddBadge cred -> withUser $ \user -> addUserBadge user cred >> ok user
   APIRedeemBadgeCode userId codeText -> withUserId userId $ \user -> redeemBadgeCode nm user codeText
@@ -5335,7 +5343,7 @@ processChatCommand cxt nm = \case
               chunkSize <- asks $ fileChunkSize . config
               withFastStore' $ \db -> do
                 fileId <- createLocalFile CIFSSndStored db user nf createdAt cf fileSize chunkSize
-                pure CIFile {fileId, fileName = takeFileName filePath, fileSize, fileSource = Just cf, fileStatus = CIFSSndStored, fileProtocol = FPLocal, fileExpires = Nothing, fileProhibited = Nothing}
+                pure CIFile {fileId, fileName = takeFileName filePath, fileSize, fileSource = Just cf, fileStatus = CIFSSndStored, fileProtocol = FPLocal, fileExpires = Nothing, fileProhibited = Nothing, fileMedia = Nothing}
         prepareLocalItemsData ::
           NonEmpty ComposedMessageReq ->
           NonEmpty (Maybe (CIFile 'MDSnd)) ->
@@ -7207,6 +7215,7 @@ chatCommandP =
       "/_set_file_to_receive " *> (SetFileToReceive <$> A.decimal <*> (" approved_relays=" *> onOffP <|> pure False) <*> optional (" encrypt=" *> onOffP)),
       ("/fcancel " <|> "/fc ") *> (CancelFile <$> A.decimal),
       ("/fstatus " <|> "/fs ") *> (FileStatus <$> A.decimal),
+      "/_read media " *> (APIReadMedia <$> A.decimal),
       "/_connect contact " *> (APIConnectContactViaAddress <$> A.decimal <*> incognitoOnOffP <* A.space <*> A.decimal),
       "/simplex" *> (ConnectSimplex <$> incognitoP),
       "/_address " *> (APICreateMyAddress <$> A.decimal <*> optional (A.space *> strP) <*> optional (" pq_ratchet=" *> onOffP)),
