@@ -1,0 +1,220 @@
+name: hn-ghc9142
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: jobs to run, of eval aarch64-android armv7a-android aarch64-darwin x86_64-darwin
+        type: string
+        default: eval aarch64-android armv7a-android aarch64-darwin x86_64-darwin
+      head:
+        description: haskell.nix flake reference of the change
+        type: string
+        default: github:evgeny-simplex/haskell.nix/546f567bc478b37b01d8c9c8f2a677ae505ffb4d
+      runner:
+        description: macOS arm64 runner label
+        type: string
+        default: macos-latest
+
+permissions:
+  contents: read
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+    max-jobs = auto
+    cores = 0
+  HN_BASE: github:simplex-chat/haskell.nix/59ff2cd7d1bc49671d0f936ff5318c6ec61c9025
+  HN_UPSTREAM: github:ican-group/haskell.nix/a5c60c9be1520c851e97ac12cfed6505cb255dd0
+  HN_MERGE: github:evgeny-simplex/haskell.nix/0c8ec41c9dcb72f539818edc3d2ca6695ff97885
+  HN_HEAD: ${{ inputs.head }}
+
+jobs:
+  eval:
+    name: Derivations, x86_64-linux
+    if: contains(inputs.jobs, 'eval')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Derivations
+        run: scripts/ci/hn-ghc9142/eval.sh x86_64-linux "$RUNNER_TEMP/out/eval"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hn-ghc9142-eval
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  aarch64-android:
+    name: GHC 9.14.2 for aarch64-android
+    if: contains(inputs.jobs, 'aarch64-android')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Install qemu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user
+
+      - name: Compiler
+        run: scripts/ci/hn-ghc9142/compiler.sh x86_64-linux aarch64-android "$RUNNER_TEMP/out/aarch64-android"
+
+      - name: Settings, RTS headers and symbols
+        run: scripts/ci/hn-ghc9142/inspect.sh "$RUNNER_TEMP/out/aarch64-android" aarch64-unknown-linux-android-
+
+      - name: Address space of a program, under qemu
+        run: |
+          out=$RUNNER_TEMP/out/aarch64-android
+          scripts/ci/hn-ghc9142/run.sh "$out" aarch64-android "$(cat "$out/ghc.txt")/bin/aarch64-unknown-linux-android-ghc" qemu-aarch64 -optl-static -optl-ldl
+
+      - name: Address space of a program of the native compiler
+        if: ${{ !cancelled() }}
+        run: |
+          out=$RUNNER_TEMP/out/native
+          scripts/ci/hn-ghc9142/compiler.sh x86_64-linux native "$out"
+          scripts/ci/hn-ghc9142/inspect.sh "$out" ""
+          scripts/ci/hn-ghc9142/run.sh "$out" native "$(cat "$out/ghc.txt")/bin/ghc" -
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hn-ghc9142-aarch64-android
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  armv7a-android:
+    name: GHC 9.14.2 for armv7a-android
+    if: contains(inputs.jobs, 'armv7a-android')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Install qemu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user
+
+      - name: Compiler
+        run: scripts/ci/hn-ghc9142/compiler.sh x86_64-linux armv7a-android "$RUNNER_TEMP/out/armv7a-android"
+
+      - name: Settings, RTS headers and symbols, llc and bytestring
+        run: scripts/ci/hn-ghc9142/inspect.sh "$RUNNER_TEMP/out/armv7a-android" armv7a-unknown-linux-androideabi- utf8
+
+      - name: Address space of a program, under qemu
+        run: |
+          out=$RUNNER_TEMP/out/armv7a-android
+          scripts/ci/hn-ghc9142/run.sh "$out" armv7a-android "$(cat "$out/ghc.txt")/bin/armv7a-unknown-linux-androideabi-ghc" qemu-arm -optl-static -optl-ldl -optl-no-pie
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hn-ghc9142-armv7a-android
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  aarch64-darwin:
+    name: GHC 9.14.2 for aarch64-darwin, ${{ inputs.runner }}
+    if: contains(inputs.jobs, 'aarch64-darwin')
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Compiler
+        run: scripts/ci/hn-ghc9142/compiler.sh aarch64-darwin native-small "$RUNNER_TEMP/out/aarch64-darwin"
+
+      - name: Settings, RTS headers and symbols
+        run: scripts/ci/hn-ghc9142/inspect.sh "$RUNNER_TEMP/out/aarch64-darwin" ""
+
+      - name: Address space of a program
+        run: scripts/ci/hn-ghc9142/darwin-run.sh "$RUNNER_TEMP/out/aarch64-darwin"
+
+      - name: Derivations
+        if: ${{ !cancelled() }}
+        run: scripts/ci/hn-ghc9142/eval.sh aarch64-darwin "$RUNNER_TEMP/out/eval"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hn-ghc9142-aarch64-darwin
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  x86_64-darwin:
+    name: Derivations, x86_64-darwin
+    if: contains(inputs.jobs, 'x86_64-darwin')
+    runs-on: macos-15-intel
+    timeout-minutes: 240
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Derivations
+        run: scripts/ci/hn-ghc9142/eval.sh x86_64-darwin "$RUNNER_TEMP/out/eval"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hn-ghc9142-x86_64-darwin
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
