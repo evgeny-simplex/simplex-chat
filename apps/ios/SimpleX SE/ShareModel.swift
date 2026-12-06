@@ -713,7 +713,7 @@ private func sourceKind(_ source: ImageSource) -> String {
     switch source {
     case .file: "chat file"
     case .linkPreview: "link preview"
-    case .pickedFile: "shared file"
+    case let .pickedFile(url): "shared file \(url.lastPathComponent)"
     case .dataURI: "data URI"
     }
 }

@@ -44,12 +44,12 @@ def session_name(log):
             return "probe slowly"
         if line.startswith("probe started: "):
             return "probe"
-        if line.startswith("content ready: text"):
-            return "setup"
-        if line.startswith("item ") and not line.startswith("item without a name"):
-            stem = line[len("item "):].split(":")[0].rsplit(".", 1)[0]
-            return next((share for share in SHARES if share.rsplit(".", 1)[0] == stem), stem)
-    return None
+        if line.startswith("opening shared file "):
+            return line[len("opening shared file "):].split(" in ")[0]
+    types = next((line.split(": ", 1)[1].split(" | ")[0] for line in log if line.startswith("item ")), "")
+    if types.startswith("public.plain-text"):
+        return "setup"
+    return {"public.png": "noise-20mb.png", "public.tiff": "uncompressed-24mp.tiff"}.get(types.split(",")[0], f"picture of {types}")
 
 
 def syslog_sessions(folder):
