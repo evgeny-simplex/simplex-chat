@@ -333,6 +333,7 @@ private struct TerminalMetaLayout: Layout {
             ? content.height + gap
             : textBaseline.map { $0 - metaBaseline } ?? content.height - gap - meta.height
         )
+        print("DIAG-TML meta \(meta) metaExplicitFirst \(String(describing: subviews[1].dimensions(in: .unspecified)[explicit: .firstTextBaseline])) metaExplicitLast \(String(describing: subviews[1].dimensions(in: .unspecified)[explicit: .lastTextBaseline])) fallback \((meta.height + UIFont.preferredFont(forTextStyle: .caption1).capHeight) / 2) content \(content.width)x\(content.height) textBaseline \(String(describing: textBaseline)) metaBelow \(metaBelow) metaTop \(metaTop)")
         let blockGap = content[explicit: MessageLastBlock.bottom].map { abs($0 - content.height) < 0.5 } == true ? lastBlockGap : 0
         let overlayFrame: CGRect? = if let overlay, content.width + meta.width > rowWidth {
             CGRect(x: content.width - overlay.width, y: max(0, content.height - gap - overlay.height), width: overlay.width, height: overlay.height)
