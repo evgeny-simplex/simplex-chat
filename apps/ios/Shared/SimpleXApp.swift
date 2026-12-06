@@ -202,6 +202,8 @@ struct MeasureShareHostView: View {
                 Button("Picture \(url.lastPathComponent)") { share([url]) }
                     .accessibilityIdentifier("measure-\(url.lastPathComponent)")
             }
+            Button("Set up the extension's chat") { share(["setup"]) }
+                .accessibilityIdentifier("measure-setup")
             TextField("Probe slowly from MB", text: $probeFrom)
                 .accessibilityIdentifier("measure-probe-from")
             Button("Probe the memory limit") { share([probeFrom.isEmpty ? "probe" : "probe from \(probeFrom)"]) }
@@ -219,9 +221,8 @@ struct MeasureShareHostView: View {
     private func share(_ items: [Any]) {
         result = "presented"
         let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        activity.completionWithItemsHandler = { type, completed, returned, error in
-            let log = (returned as? [NSExtensionItem] ?? []).compactMap { $0.attributedContentText?.string }.joined(separator: "\n")
-            result = "completed \(completed), activity \(type?.rawValue ?? "none"), error \(error.map { String(describing: $0) } ?? "none")\n\(log)"
+        activity.completionWithItemsHandler = { type, completed, _, error in
+            result = "completed \(completed), activity \(type?.rawValue ?? "none"), error \(error.map { String(describing: $0) } ?? "none")"
             NSLog("SXMEASURE host %@", result)
         }
         getTopViewController()?.present(activity, animated: true)

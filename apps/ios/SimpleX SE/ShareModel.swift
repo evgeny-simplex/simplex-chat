@@ -84,17 +84,17 @@ class ShareModel: ObservableObject {
            let itemProvider = item.attachments?.first {
             self.itemProvider = itemProvider
             #if MEASURE_SHARE_MEMORY
+            MemoryMeasure.shared.record("item \(itemProvider.suggestedName ?? "without a name"): \(itemProvider.registeredTypeIdentifiers.joined(separator: ", "))")
             self.completion = {
                 ShareModel.CompletionHandler.isEventLoopEnabled = false
-                context.completeRequest(returningItems: [MemoryMeasure.shared.completedItem()]) {
-                    apiSuspendChat(expired: $0)
-                    exit(0)
-                }
+                MemoryMeasure.shared.complete(context)
             }
             if itemProvider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                _ = itemProvider.loadObject(ofClass: NSString.self) { text, _ in
-                    MemoryMeasure.shared.probe((text as? NSString).map { $0 as String } ?? "") {
-                        context.completeRequest(returningItems: [MemoryMeasure.shared.completedItem()]) { _ in exit(0) }
+                _ = itemProvider.loadItem(forTypeIdentifier: UTType.plainText.identifier) { [self] text, _ in
+                    if let text = text as? String, text.hasPrefix("probe") {
+                        MemoryMeasure.shared.probe(text) { MemoryMeasure.shared.complete(context) }
+                    } else {
+                        setup()
                     }
                 }
                 return
@@ -218,6 +218,12 @@ class ShareModel: ObservableObject {
                     tempFolder: getTempFilesDirectory().path,
                     assetsFolder: getWallpaperDirectory().deletingLastPathComponent().path
                 )
+                #if MEASURE_SHARE_MEMORY
+                if try apiGetActiveUser() == nil {
+                    let user = try apiCreateActiveUser(displayName: "measure")
+                    MemoryMeasure.shared.record("user created: \(user.profile.displayName)")
+                }
+                #endif
                 let isRunning = try apiStartChat()
                 logger.log(level: .debug, "chat started, running: \(isRunning)")
             }
@@ -293,9 +299,6 @@ class ShareModel: ObservableObject {
     private func activeUser() -> Result<User, ErrorAlert> {
         do {
             guard let user = try apiGetActiveUser() else {
-                #if MEASURE_SHARE_MEMORY
-                return .success(try apiCreateActiveUser(displayName: "measure"))
-                #endif
                 return .failure(
                     ErrorAlert(
                         title: "No active profile",
@@ -613,14 +616,11 @@ final class MemoryMeasure: @unchecked Sendable {
         }.start()
     }
 
-    func completedItem() -> NSExtensionItem {
+    func complete(_ context: NSExtensionContext) {
         record("completing")
-        lock.lock()
-        let log = lines.joined(separator: "\n")
-        lock.unlock()
-        let item = NSExtensionItem()
-        item.attributedContentText = NSAttributedString(string: log)
-        return item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            context.completeRequest(returningItems: nil) { _ in exit(0) }
+        }
     }
 
     func shown(by show: @escaping (String) -> Void) {
