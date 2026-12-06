@@ -71,7 +71,7 @@ run() {
   local apk=$1 label=$2 dir=$3 abi=${4:-} adb pkg pid
   adb=${ADB:-adb}
   mkdir -p "$dir"
-  if [ -n "$abi" ]; then "$adb" install -r --abi "$abi" "$apk"; else "$adb" install -r "$apk"; fi
+  if [ -n "$abi" ]; then "$adb" install -r -t --abi "$abi" "$apk"; else "$adb" install -r -t "$apk"; fi
   pkg=$("$adb" shell pm list packages | tr -d '\r' | sed -n 's/^package://p' | grep '^chat\.simplex' | head -n 1)
   echo "package $pkg"
   "$adb" shell dumpsys package "$pkg" | grep -E 'primaryCpuAbi|versionName' || true
