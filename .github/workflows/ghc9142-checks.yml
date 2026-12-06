@@ -1,11 +1,6 @@
 name: ghc9142-checks
 
 on:
-  push:
-    branches:
-      - ep/ghc-9.14.2-checks
-    paths:
-      - .github/workflows/ghc9142-checks.yml
   workflow_dispatch:
     inputs:
       jobs:
@@ -17,9 +12,13 @@ on:
         type: string
         default: ''
       apk-run:
-        description: android-emu run of this repository whose APKs the emulator job starts
+        description: run with the artifacts android-app and android-app-armeabi-v7a of GHC 9.14.2
         type: string
         default: ''
+      apk-repository:
+        description: repository of that run
+        type: string
+        default: evgeny-simplex/simplex-chat
       control-run:
         description: build run of simplex-chat/simplex-chat on master-914 whose APKs are the controls
         type: string
@@ -209,6 +208,7 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: ${{ runner.temp }}/apk-9142
+          repository: ${{ inputs.apk-repository }}
           run-id: ${{ inputs.apk-run }}
           github-token: ${{ github.token }}
 
