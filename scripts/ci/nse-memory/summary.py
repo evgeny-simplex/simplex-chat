@@ -7,6 +7,7 @@ from pathlib import Path
 
 UNITS = {"": 1, "B": 1, "K": 1024, "KB": 1024, "M": 1024**2, "MB": 1024**2, "G": 1024**3, "GB": 1024**3, "T": 1024**4, "TB": 1024**4}
 POINTS = ["launched", "started", "handled", "suspended"]
+MINCORE = {"modified": 0x4, "resident": 0x1}
 IDLE = [("launched", "starting"), ("started", "handling"), ("handled", "suspending"), ("suspended", "end")]
 OPS = {"peak_start": ("starting", "handling"), "peak_handle": ("handling", "suspending")}
 
@@ -66,6 +67,21 @@ def rts_stats(path):
             "last_live": gcs[-1]["live"], "allocated": sum(g["alloc"] for g in gcs)}
 
 
+def core_pages(run, point):
+    pages = {}
+    path = run / "segments.txt"
+    if not path.exists():
+        return pages
+    for line in path.read_text().splitlines():
+        segment, _, _, page = line.split()
+        vec = run / f"{point}.{segment}.mincore"
+        if vec.exists():
+            states = vec.read_bytes()
+            for state, bit in MINCORE.items():
+                pages[f"{segment} {state}"] = sum((b & bit) != 0 for b in states) * int(page)
+    return pages
+
+
 def marks(run):
     path = run / "harness.log"
     found = {}
@@ -102,6 +118,7 @@ def run_metrics(run):
             m["handle_increment"] = m["at_handled"] - m["at_started"]
     m["vmmap"] = {p: vmmap_summary(run / f"{p}.vmmap-summary.txt")[0] for p in POINTS}
     m["footprint"] = {p: footprint_categories(run / f"{p}.footprint.txt") for p in POINTS}
+    m["pages"] = {p: core_pages(run, p) for p in POINTS}
     return m
 
 
@@ -164,6 +181,8 @@ def main():
         table(f"vmmap dirty size by region type at {point}, MiB (median)", types, labels, runs, lambda r, k: r["vmmap"][point].get(k, {}).get("dirty"))
         cats = sorted({c for label in labels for r in runs[label].values() for c in r["footprint"][point]})
         table(f"footprint dirty size by category at {point}, MiB (median)", cats, labels, runs, lambda r, k: r["footprint"][point].get(k))
+        kinds = sorted({k for label in labels for r in runs[label].values() for k in r["pages"][point]})
+        table(f"pages of the core image by mincore state at {point}, MiB (median)", kinds, labels, runs, lambda r, k: r["pages"][point].get(k))
 
 
 main()

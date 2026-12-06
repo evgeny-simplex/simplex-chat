@@ -52,7 +52,7 @@ run_harness() {
   if [ -f "$(dirname "$harness")/native" ]; then
     "$harness" "$@"
   else
-    xcrun simctl spawn "$SIM_UDID" "$harness" "$@"
+    SIMCTL_CHILD_NSE_PAGES="${NSE_PAGES:-}" SIMCTL_CHILD_NSE_DUMP="${NSE_DUMP:-}" xcrun simctl spawn "$SIM_UDID" "$harness" "$@"
   fi
 }
 
@@ -90,10 +90,11 @@ snapshot() {
 }
 
 measure() {
-  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler harness status=ok full=summary run seen=
+  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler harness status=ok full=summary run seen= dump=
   dir=$out/runs/$label/$round
   mkdir -p "$dir"
   [ "$round" = 1 ] && full=full
+  [[ " ${DUMP_LABELS:-} " == *" $label "* ]] && dump=1
   harness=$bin/harness-$label/nse-harness
   if ((round > rounds - stats_rounds)); then
     rts="${rts:-$nse_rts} -S$dir/rts-stats.txt"
@@ -102,7 +103,7 @@ measure() {
   run_harness "$harness0" send "$db_b" "round $round $label" > "$dir/send.log" 2>&1 || status="message not sent"
   "$sample" "harness-$label/" "/nse-harness" 40 300 "$dir/samples.csv" > "$dir/pid" 2> "$dir/sample.err" &
   sampler=$!
-  run_harness "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
+  NSE_PAGES=$dir NSE_DUMP=$dump run_harness "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
   run=$!
   local deadline=$((SECONDS + 40))
   until [ -s "$dir/pid" ]; do

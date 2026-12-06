@@ -1,7 +1,11 @@
+#include <dlfcn.h>
+#include <mach-o/loader.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -21,7 +25,57 @@ static long long now_ms(void) {
     return tv.tv_sec * 1000LL + tv.tv_usec / 1000;
 }
 
-static void mark(const char *name, int pause_s) {
+static const char *pages_dir;
+static int dump_data;
+
+static void write_file(const char *path, const void *bytes, size_t n) {
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fwrite(bytes, 1, n, f);
+    fclose(f);
+}
+
+static void record_pages(const char *name, int dump) {
+    Dl_info info;
+    if (!dladdr((void *)chat_migrate_init_key, &info)) return;
+    const struct mach_header_64 *header = info.dli_fbase;
+    const struct load_command *cmd = (const struct load_command *)(header + 1);
+    const struct segment_command_64 *segments[16];
+    int count = 0;
+    intptr_t slide = 0;
+    for (uint32_t i = 0; i < header->ncmds; i++) {
+        if (cmd->cmd == LC_SEGMENT_64) {
+            const struct segment_command_64 *seg = (const struct segment_command_64 *)cmd;
+            if (strcmp(seg->segname, "__TEXT") == 0) slide = (intptr_t)header - (intptr_t)seg->vmaddr;
+            if (strncmp(seg->segname, "__DATA", 6) == 0 && count < 16) segments[count++] = seg;
+        }
+        cmd = (const struct load_command *)((const char *)cmd + cmd->cmdsize);
+    }
+    size_t page = (size_t)getpagesize();
+    char path[1200];
+    snprintf(path, sizeof(path), "%s/segments.txt", pages_dir);
+    FILE *list = fopen(path, "w");
+    for (int i = 0; i < count; i++) {
+        const struct segment_command_64 *seg = segments[i];
+        char *addr = (char *)(uintptr_t)(seg->vmaddr + slide);
+        size_t pages = (seg->vmsize + page - 1) / page;
+        char *vec = calloc(pages, 1);
+        if (mincore(addr, seg->vmsize, vec) == 0) {
+            snprintf(path, sizeof(path), "%s/%s.%.16s.mincore", pages_dir, name, seg->segname);
+            write_file(path, vec, pages);
+        }
+        free(vec);
+        if (list) fprintf(list, "%.16s %llx %llu %zu\n", seg->segname, seg->vmaddr, seg->vmsize, page);
+        if (dump && strcmp(seg->segname, "__DATA") == 0) {
+            snprintf(path, sizeof(path), "%s/%s.%.16s.bin", pages_dir, name, seg->segname);
+            write_file(path, addr, seg->vmsize);
+        }
+    }
+    if (list) fclose(list);
+}
+
+static void mark(const char *name, int pause_s, int dump) {
+    if (pages_dir) record_pages(name, dump);
     printf("MARK %s %lld\n", name, now_ms());
     fflush(stdout);
     if (pause_s > 0) sleep(pause_s);
@@ -231,8 +285,8 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
         if (!fgets(req, sizeof(req), f)) req[0] = 0;
         fclose(f);
     }
-    mark("launched", pause_s);
-    mark("starting", 0);
+    mark("launched", pause_s, dump_data);
+    mark("starting", 0, 0);
     init_rts(rts_argc, rts_argv);
     chat_ctrl c = open_db(db, 1);
     cmd_(c, "/u");
@@ -241,8 +295,8 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
     cmd_(c, "/_start main=off snd_files=off");
     receiver r;
     start_receiver(&r, c, "nse");
-    mark("started", pause_s);
-    mark("handling", 0);
+    mark("started", pause_s, 0);
+    mark("handling", 0, 0);
     cmd_(c, "/u");
     cmd_(c, "/_ntf conns AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
     if (req[0]) {
@@ -252,20 +306,23 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
         if (!wait_for(&r.ntf_message, 1, 30)) printf("NOTE no ntfMessage event\n");
         printf("RECEIVED items=%d ntfMessage=%d\n", r.new_items, r.ntf_message);
     }
-    mark("handled", pause_s);
-    mark("suspending", 0);
+    mark("handled", pause_s, dump_data);
+    mark("suspending", 0, 0);
     cmd_(c, "/_app suspend 4000000");
     if (!wait_for(&r.suspended, 1, 6)) printf("NOTE no chatSuspended event\n");
     free(chat_close_store(c));
-    mark("suspended", pause_s);
+    mark("suspended", pause_s, 0);
     r.stop = 1;
     pthread_join(r.thread, NULL);
-    mark("end", 0);
+    mark("end", 0, 0);
     return 0;
 }
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
+    const char *pages = getenv("NSE_PAGES"), *dump = getenv("NSE_DUMP");
+    pages_dir = pages && *pages ? pages : NULL;
+    dump_data = dump && *dump;
     if (argc >= 4 && strcmp(argv[1], "setup") == 0) return setup(argv[2], argv[3]);
     if (argc >= 4 && strcmp(argv[1], "send") == 0) return send_message(argv[2], argv[3]);
     if (argc >= 4 && strcmp(argv[1], "nse") == 0) return nse(argv[2], atoi(argv[3]), argc - 4, argv + 4);

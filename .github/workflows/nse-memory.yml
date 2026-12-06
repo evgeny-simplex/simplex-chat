@@ -23,7 +23,19 @@ on:
       labels:
         description: Measured labels, separated by semicolons, as <label>=<app or macOS build>[@<RTS options>]
         type: string
-        default: "ghc963=ghc963/SimpleX.app;ghc914=ghc914/SimpleX.app;mac963=mac963;mac914=mac914"
+        default: "ghc963=ghc963/SimpleX.app;ghc914=ghc914/SimpleX.app;ghc9142=ghc9142/SimpleX.app;mac963=mac963;mac914=mac914;mac9142=mac9142"
+      variants:
+        description: Labels of the macOS harnesses with the GHC 9.6.3 and 9.14.1 cores measured in a parallel job, as labels
+        type: string
+        default: "mac963=mac963;mac914=mac914;mac963dump=mac963;mac914dump=mac914;mac963nogc=mac963@-A64m -I0;mac914nogc=mac914@-A64m -I0;mac914i0=mac914@-A256k -H512k -F0.5 -Fd0.3 -c -I0;mac914a128=mac914@-A128k -H256k -F0.5 -Fd0.3 -c;mac914f025=mac914@-A256k -H512k -F0.25 -Fd0.3 -c;mac914copy=mac914@-A256k -H512k -F0.5 -Fd0.3"
+      variant_rounds:
+        description: Measurement rounds of the variants job
+        type: string
+        default: "8"
+      dump_labels:
+        description: Labels whose runs write the __DATA segment of the core image at the launched and handled marks
+        type: string
+        default: "mac963dump mac914dump"
       apps_run:
         description: Run whose artifact nse-apps is measured, in place of building the apps
         type: string
@@ -40,6 +52,7 @@ permissions:
 env:
   CORE_963: 01a92ed5845169d7eaf354b6b5b19078152b5366
   CORE_914: e79a4ef37f5d1c0beed94e2966d5c93091baec30
+  CORE_9142_RUN: "47657098157"
   CACHES: |
     substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
     trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
@@ -210,6 +223,15 @@ jobs:
           run-id: ${{ needs.find.outputs.run914 || github.run_id }}
           github-token: ${{ github.token }}
 
+      - name: Download GHC 9.14.2 core
+        if: inputs.apps_run == ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ghc9142-ios-core
+          path: ${{ runner.temp }}/cores/ghc9142
+          run-id: ${{ env.CORE_9142_RUN }}
+          github-token: ${{ github.token }}
+
       - name: Build app with GHC 9.6.3 core
         if: inputs.apps_run == ''
         run: scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/ghc963"
@@ -218,6 +240,10 @@ jobs:
         if: inputs.apps_run == ''
         run: scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/ghc914"
 
+      - name: Build app with GHC 9.14.2 core
+        if: inputs.apps_run == ''
+        run: scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/ghc9142/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/ghc9142"
+
       - name: Build macOS harness with GHC 9.6.3 core
         if: inputs.apps_run == ''
         run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac963"
@@ -225,6 +251,10 @@ jobs:
       - name: Build macOS harness with GHC 9.14.1 core
         if: inputs.apps_run == ''
         run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914"
+
+      - name: Build macOS harness with GHC 9.14.2 core
+        if: inputs.apps_run == ''
+        run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc9142/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac9142"
 
       - name: Pack apps
         if: inputs.apps_run == ''
@@ -274,6 +304,69 @@ jobs:
           path: |
             ${{ runner.temp }}/nse-memory
             ${{ runner.temp }}/apps/*/binary
+          retention-days: 14
+          if-no-files-found: warn
+
+  variants:
+    name: NSE footprint with RTS option variants
+    needs: [find, core-963, core-914]
+    if: ${{ !cancelled() && inputs.variants != '' && needs.core-963.result != 'failure' && needs.core-914.result != 'failure' }}
+    runs-on: macos-26
+    timeout-minutes: 300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize hw.pagesize
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download GHC 9.6.3 core
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-ghc963-${{ env.CORE_963 }}
+          path: ${{ runner.temp }}/cores/ghc963
+          run-id: ${{ needs.find.outputs.run963 || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download GHC 9.14.1 core
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-ghc914-${{ env.CORE_914 }}
+          path: ${{ runner.temp }}/cores/ghc914
+          run-id: ${{ needs.find.outputs.run914 || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Build macOS harness with GHC 9.6.3 core
+        run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac963"
+
+      - name: Build macOS harness with GHC 9.14.1 core
+        run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914"
+
+      - name: Measure
+        env:
+          APPS_DIR: ${{ runner.temp }}/apps
+          STATS_ROUNDS: ${{ inputs.stats_rounds }}
+          DUMP_LABELS: ${{ inputs.dump_labels }}
+          LABELS: ${{ inputs.variants }}
+          ROUNDS: ${{ inputs.variant_rounds }}
+        run: |
+          IFS=';' read -r -a labels <<< "$LABELS"
+          scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" "$ROUNDS" "${labels[@]}"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-memory-variants
+          path: |
+            ${{ runner.temp }}/nse-memory
+            ${{ runner.temp }}/apps/*/libsimplexcore.dylib
           retention-days: 14
           if-no-files-found: warn
 
