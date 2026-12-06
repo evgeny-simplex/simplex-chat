@@ -6,20 +6,12 @@ phases:
   install:
     commands:
       - devicefarm-cli use xcode 26
-      - devicefarm-cli use python 3.12
       - sw_vers
       - xcodebuild -version
       - echo "device $DEVICEFARM_DEVICE_NAME, iOS $DEVICEFARM_DEVICE_OS_VERSION, $DEVICEFARM_DEVICE_UDID"
-      - python3 -m pip install --quiet pymobiledevice3 > "$DEVICEFARM_LOG_DIR/pip.log" 2>&1 || echo "pymobiledevice3 not installed"
 
   pre_test:
     commands:
-      - |-
-        nohup python3 -m pymobiledevice3 syslog live --udid "$DEVICEFARM_DEVICE_UDID" 2>&1 \
-          | grep --line-buffered -E 'SXMEASURE|jetsam|Jetsam|memorystatus|EXC_RESOURCE|per-process-limit|SimpleX SE' \
-          > "$DEVICEFARM_LOG_DIR/syslog.txt" &
-      - sleep 3
-      - head -c 2000 "$DEVICEFARM_LOG_DIR/syslog.txt" || true
       - (cd $DEVICEFARM_XCTEST_BUILD_DIRECTORY && ls -la && plutil -p "$DEVICEFARM_XCUITESTRUN_FILE" | head -n 80) || true
 
   test:
@@ -33,15 +25,8 @@ phases:
 
   post_test:
     commands:
-      - pkill -f "pymobiledevice3 syslog" || true
       - grep SXMEASURE "$DEVICEFARM_LOG_DIR/xcodebuild.log" > "$DEVICEFARM_LOG_DIR/measure.txt" || true
       - cat "$DEVICEFARM_LOG_DIR/measure.txt"
-      - grep -c . "$DEVICEFARM_LOG_DIR/syslog.txt" || true
-      - mkdir -p "$DEVICEFARM_LOG_DIR/crashes"
-      - python3 -m pymobiledevice3 crash pull --udid "$DEVICEFARM_DEVICE_UDID" "$DEVICEFARM_LOG_DIR/crashes" > "$DEVICEFARM_LOG_DIR/crash-pull.log" 2>&1 || true
-      - find "$DEVICEFARM_LOG_DIR/crashes" -type f ! -name 'JetsamEvent*' ! -name '*SimpleX*' ! -name '*ShareMemory*' -delete || true
-      - find "$DEVICEFARM_LOG_DIR/crashes" -type f ! -newer "$DEVICEFARM_LOG_DIR/pip.log" -delete || true
-      - find "$DEVICEFARM_LOG_DIR/crashes" -type f -print || true
       - XCRESULT_BUNDLE=$(find "$DEVICEFARM_DERIVED_DATA_PATH" -name "*.xcresult" -type d | head -n 1)
       - |-
         if [[ -d "$XCRESULT_BUNDLE" ]]; then
