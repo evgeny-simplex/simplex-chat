@@ -43,6 +43,7 @@ def compare(variant, arch, one, two):
     same_runner = [h["build 1 libsimplex.so"] == h.get("build 2 libsimplex.so") for h in (h1, h2)]
     print(f"build 1 = build 2 on the same runner: {same_runner}")
     print(f"build 1 equal across runners: {h1['build 1 libsimplex.so'] == h2['build 1 libsimplex.so']}")
+    print(f"distinct libsimplex.so in all builds: {sorted(set(h1.values()) | set(h2.values()))}")
     if not (one / "paths.json.gz").exists() or not (two / "paths.json.gz").exists():
         return
     n1 = nar_hashes(one / "paths.json.gz")

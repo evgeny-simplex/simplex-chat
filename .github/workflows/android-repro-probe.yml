@@ -10,9 +10,6 @@ permissions:
   contents: read
 
 env:
-  MASTER_914: e79a4ef37f5d1c0beed94e2966d5c93091baec30
-  MASTER: a2edc93b05ded432fbbedc54158c7849df26f20e
-  SORTED_HASKELL_NIX: github:evgeny-simplex/haskell.nix/64c6011db834fdb757422267a175e21e7833b06b
   SEED_1: 6f1c2e7a-3b44-4c1d-9a55-0e2d7c9b1a01
   SEED_2: b3d9a8f0-52c6-4e7b-8d13-7a4f6e2c9d02
 
@@ -24,9 +21,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [ghc9141, sorted, master]
+        variant: [pr8478, ghc9142]
         arch: [aarch64, armv7a]
         seed: [1, 2]
+        include:
+          - variant: pr8478
+            repository: evgeny-simplex/simplex-chat
+            ref: bd30e1f87d3b980a5408c1b6d5cb7678d7378cb7
+            haskell-nix: ''
+          - variant: ghc9142
+            repository: evgeny-simplex/simplex-chat
+            ref: bea004ae93fb5d59ce32a100315dbb5afb97fa7a
+            haskell-nix: github:evgeny-simplex/haskell.nix/64dfc251493c772e2dee29118f71745bbe57dfed
+          - variant: unpatched
+            arch: aarch64
+            seed: 1
+            repository: simplex-chat/simplex-chat
+            ref: e79a4ef37f5d1c0beed94e2966d5c93091baec30
+            haskell-nix: github:simplex-chat/haskell.nix/b25d99b0f76c9e9608da3a63c7b76e38ec426bfd
+          - variant: unpatched
+            arch: aarch64
+            seed: 2
+            repository: simplex-chat/simplex-chat
+            ref: e79a4ef37f5d1c0beed94e2966d5c93091baec30
+            haskell-nix: github:simplex-chat/haskell.nix/b25d99b0f76c9e9608da3a63c7b76e38ec426bfd
     steps:
       - name: Checkout probe
         uses: actions/checkout@v6
@@ -36,8 +54,8 @@ jobs:
       - name: Checkout sources
         uses: actions/checkout@v6
         with:
-          repository: simplex-chat/simplex-chat
-          ref: ${{ matrix.variant == 'master' && env.MASTER || env.MASTER_914 }}
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
           path: src
           fetch-depth: 0
           filter: tree:0
@@ -58,7 +76,7 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
           SEED: ${{ matrix.seed }}
-          OVERRIDE: ${{ matrix.variant == 'sorted' && env.SORTED_HASKELL_NIX || '' }}
+          OVERRIDE: ${{ matrix.haskell-nix }}
         run: |
           if [ "$SEED" = 1 ]; then
             store_seed=$SEED_1

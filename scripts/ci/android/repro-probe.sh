@@ -77,6 +77,8 @@ cd "$flake"
 git log -1 --format='%H %s'
 if [ -n "$override" ]; then
   nix flake lock "${overrides[@]}" --output-lock-file "$out/flake.lock"
+else
+  cp flake.lock "$out/flake.lock"
 fi
 mkdir -p /nix/build-tmp /repro-tmp/build-tmp
 
