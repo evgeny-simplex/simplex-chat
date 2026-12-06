@@ -719,7 +719,7 @@ final class MemoryMeasure: @unchecked Sendable {
 
     private func collectGarbage() {
         if collectAfterImages {
-            hs_perform_gc()
+            collectCoreGarbage()
             record("garbage collected")
         }
     }

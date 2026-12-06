@@ -455,6 +455,10 @@ public enum SharedImage {
     case file(CryptoFile)
 }
 
+public func collectCoreGarbage() {
+    hs_perform_gc()
+}
+
 public func saveSharedImage(_ url: URL, maxSize: Int64, memoryMB: Int = 0) -> SharedImage? {
     switch decodeImage(ImageRequest(.pickedFile(url), maxWidth: Int(maxSize), maxHeight: Int(maxSize), memoryMB: memoryMB)) {
     case let .still(image): saveImage(image).map { SharedImage.picture(image, $0) }
