@@ -37,6 +37,9 @@ struct SimpleXApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if MEASURE_SHARE_MEMORY
+            MeasureShareHostView()
+            #else
             // contentAccessAuthenticationExtended has to be passed to ContentView on view initialization,
             // so that it's computed by the time view renders, and not on event after rendering
             ContentView(contentAccessAuthenticationExtended: !authenticationExpired())
@@ -120,6 +123,7 @@ struct SimpleXApp: App {
                         break
                     }
                 }
+            #endif
         }
     }
 
@@ -184,3 +188,43 @@ struct SimpleXApp: App {
         }
     }
 }
+
+#if MEASURE_SHARE_MEMORY
+struct MeasureShareHostView: View {
+    @State private var result = "ready"
+    @State private var probeFrom = ""
+    private let pictures = (Bundle.main.urls(forResourcesWithExtension: nil, subdirectory: "MeasurePictures") ?? [])
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(pictures, id: \.self) { url in
+                Button("Picture \(url.lastPathComponent)") { share([url]) }
+                    .accessibilityIdentifier("measure-\(url.lastPathComponent)")
+            }
+            TextField("Probe slowly from MB", text: $probeFrom)
+                .accessibilityIdentifier("measure-probe-from")
+            Button("Probe the memory limit") { share([probeFrom.isEmpty ? "probe" : "probe from \(probeFrom)"]) }
+                .accessibilityIdentifier("measure-probe")
+            ScrollView {
+                Text(result)
+                    .font(.caption2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("measure-result")
+            }
+        }
+        .padding()
+    }
+
+    private func share(_ items: [Any]) {
+        result = "presented"
+        let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        activity.completionWithItemsHandler = { type, completed, returned, error in
+            let log = (returned as? [NSExtensionItem] ?? []).compactMap { $0.attributedContentText?.string }.joined(separator: "\n")
+            result = "completed \(completed), activity \(type?.rawValue ?? "none"), error \(error.map { String(describing: $0) } ?? "none")\n\(log)"
+            NSLog("SXMEASURE host %@", result)
+        }
+        getTopViewController()?.present(activity, animated: true)
+    }
+}
+#endif

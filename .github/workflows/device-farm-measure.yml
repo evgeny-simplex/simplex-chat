@@ -1,0 +1,153 @@
+name: device-farm-measure
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: Build the app and the UI test runner for iPhones
+        type: boolean
+        default: true
+      simulator:
+        description: Run the UI test in an iOS simulator
+        type: boolean
+        default: true
+      android:
+        description: Build the animation memory program for armeabi-v7a
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: device-farm-measure-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  CORE32_PKG: android-core-armeabi-v7a.tar.gz
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
+jobs:
+  ios:
+    name: iOS ${{ matrix.sdk }}
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [iphoneos, iphonesimulator]
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - name: Choose the job
+        id: job
+        env:
+          RUN: ${{ matrix.sdk == 'iphoneos' && inputs.device || matrix.sdk == 'iphonesimulator' && inputs.simulator }}
+        run: echo "run=$RUN" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Checkout code
+        if: steps.job.outputs.run == 'true'
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        if: steps.job.outputs.run == 'true'
+        run: |
+          sw_vers
+          xcodebuild -version
+          ls /Applications | grep -i xcode
+          xcrun simctl list runtimes
+
+      - name: Find core library
+        id: core
+        if: steps.job.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/device-farm/core-run.sh "ios-sim-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}"
+
+      - name: Download core library
+        if: steps.job.outputs.run == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-sim-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}
+          path: ~/Downloads
+          run-id: ${{ steps.core.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Prepare libraries
+        if: steps.job.outputs.run == 'true'
+        run: |
+          scripts/ci/ios-sim/use-macos26-sdk.sh
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+
+      - name: Make pictures
+        if: steps.job.outputs.run == 'true'
+        run: |
+          swift scripts/ci/device-farm/make-pictures.swift "$RUNNER_TEMP/pictures"
+          python3 scripts/ci/device-farm/check-pictures.py "$RUNNER_TEMP/pictures"
+
+      - name: Build
+        if: steps.job.outputs.run == 'true'
+        run: scripts/ci/device-farm/build-ios.sh ${{ matrix.sdk }} "$RUNNER_TEMP/pictures" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/out"
+
+      - name: Upload app and UI test runner
+        if: steps.job.outputs.run == 'true' && matrix.sdk == 'iphoneos'
+        uses: actions/upload-artifact@v7
+        with:
+          name: device-farm-ios
+          path: ${{ runner.temp }}/out/*.ipa
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Run the UI test in a simulator
+        if: steps.job.outputs.run == 'true' && matrix.sdk == 'iphonesimulator'
+        run: scripts/ci/device-farm/test-simulator.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/out/simulator"
+
+      - name: Upload simulator results
+        if: ${{ !cancelled() && steps.job.outputs.run == 'true' && matrix.sdk == 'iphonesimulator' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: device-farm-simulator
+          path: |
+            ${{ runner.temp }}/out/simulator/*.txt
+            ${{ runner.temp }}/out/simulator/*.log
+            ${{ runner.temp }}/out/simulator/attachments
+          retention-days: 3
+          if-no-files-found: warn
+
+  android:
+    name: animation memory program for armeabi-v7a
+    if: inputs.android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Find core library
+        id: core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/device-farm/core-run.sh "android-core-armeabi-v7a-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}"
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: android-core-armeabi-v7a-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}
+          path: ~/core
+          run-id: ${{ steps.core.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Build the test package
+        run: scripts/ci/device-farm/android-package.sh ~/core/${{ env.CORE32_PKG }} "$RUNNER_TEMP/out"
+
+      - name: Upload the test package
+        uses: actions/upload-artifact@v7
+        with:
+          name: device-farm-android
+          path: ${{ runner.temp }}/out/animation-memory.zip
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error

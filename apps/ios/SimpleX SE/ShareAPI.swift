@@ -21,6 +21,14 @@ func apiGetActiveUser() throws -> User? {
     }
 }
 
+#if MEASURE_SHARE_MEMORY
+func apiCreateActiveUser(displayName: String) throws -> User {
+    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.createActiveUser(displayName: displayName))
+    if case let .result(.activeUser(user)) = r { return user }
+    throw r.unexpected
+}
+#endif
+
 func apiStartChat() throws -> Bool {
     let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.startChat(mainApp: false, enableSndFiles: true))
     switch r {
@@ -117,6 +125,9 @@ func apiSuspendChat(expired: Bool) {
 
 enum SEChatCommand: ChatCmdProtocol {
     case showActiveUser
+    #if MEASURE_SHARE_MEMORY
+    case createActiveUser(displayName: String)
+    #endif
     case startChat(mainApp: Bool, enableSndFiles: Bool)
     case apiActivateChat(restoreChat: Bool)
     case apiSuspendChat(timeoutMicroseconds: Int)
@@ -130,6 +141,9 @@ enum SEChatCommand: ChatCmdProtocol {
     var cmdString: String {
         switch self {
         case .showActiveUser: return "/u"
+        #if MEASURE_SHARE_MEMORY
+        case let .createActiveUser(displayName): return "/create user \(displayName)"
+        #endif
         case let .startChat(mainApp, enableSndFiles): return "/_start main=\(onOff(mainApp)) snd_files=\(onOff(enableSndFiles))"
         case let .apiActivateChat(restore): return "/_app activate restore=\(onOff(restore))"
         case let .apiSuspendChat(timeoutMicroseconds): return "/_app suspend \(timeoutMicroseconds)"

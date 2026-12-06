@@ -53,6 +53,17 @@ struct ShareView: View {
                 }
             }
             .navigationTitle("Share")
+            #if MEASURE_SHARE_MEMORY
+            .safeAreaInset(edge: .top) {
+                Text(model.measureLog.split(separator: "\n").last.map(String.init) ?? "")
+                    .font(.caption2)
+                    .lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .accessibilityLabel(model.measureLog)
+                    .accessibilityIdentifier("sx-measure")
+            }
+            #endif
             .safeAreaInset(edge: .bottom) {
                 switch model.bottomBar {
                 case .sendButton:
@@ -112,6 +123,9 @@ struct ShareView: View {
                                 .resizable()
                         }
                         .disabled(model.isSendDisbled)
+                        #if MEASURE_SHARE_MEMORY
+                        .accessibilityIdentifier("sx-send")
+                        #endif
                     }
                 }
                 .frame(width: 28, height: 28)
