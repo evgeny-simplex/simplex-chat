@@ -44,11 +44,17 @@ for i in $(seq -w 1 24); do
   convert -size "$geometry" gradient:"$c-white" -seed "$i" -attenuate 0.6 +noise Gaussian \
     -font "$font" -pointsize 200 -fill black -gravity center -annotate +0+0 "photo $i" "$dir/source.png"
   quality=85
+  scale=100
   while :; do
-    convert "$dir/source.png" -quality "$quality" "$dir/files/image-$i.jpg"
+    convert "$dir/source.png" -resize "$scale%" -quality "$quality" "$dir/files/image-$i.jpg"
     [ "$(stat -c %s "$dir/files/image-$i.jpg")" -gt 261120 ] || break
-    quality=$((quality - 5))
+    if [ "$quality" -gt 60 ]; then
+      quality=$((quality - 5))
+    else
+      scale=$((scale * 85 / 100))
+    fi
   done
+  echo "image-$i.jpg: $(identify -format '%wx%h' "$dir/files/image-$i.jpg"), quality $quality, $(stat -c %s "$dir/files/image-$i.jpg") bytes"
   data_uri "$dir/files/image-$i.jpg" 14000 400 > "$dir/files/image-$i.txt"
 done
 rm "$dir/source.png"

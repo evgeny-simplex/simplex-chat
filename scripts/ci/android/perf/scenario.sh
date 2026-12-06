@@ -61,7 +61,7 @@ end() {
   adb shell dumpsys gfxinfo "$package" framestats > "$out/$step.gfxinfo.txt" 2>&1 || true
   case "$mode" in
     timing)
-      adb shell "pkill -INT -x perfetto" || true
+      adb shell 'kill -INT $(pidof perfetto)' || true
       deadline=$((SECONDS + 60))
       while adb shell pidof perfetto > /dev/null 2>&1; do
         [ "$SECONDS" -lt "$deadline" ] || break
