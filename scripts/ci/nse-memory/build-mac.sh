@@ -4,6 +4,7 @@ set -euo pipefail
 
 core=$1
 out=$2
+variant=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 mkdir -p "$out/lib"
@@ -12,6 +13,11 @@ unzip -o -q "$core" -d "$out/lib"
 chmod u+w "$out"/lib/*.a
 python3 "$here/sim-platform.py" mac "$out"/lib/*.a
 ghc_lib=$(ls "$out"/lib/libHSsimplex-chat-*-ghc*.a)
+sources=("$repo/apps/ios/SimpleXChat/hs_init.c")
+if [ "$variant" = static ]; then
+  python3 "$here/static-evac.py" "$ghc_lib"
+  sources+=("$here/keep-cafs.c")
+fi
 
 exported=(chat_migrate_init_key chat_send_cmd_retry chat_recv_msg_wait chat_close_store chat_reopen_store)
 undefined=()
@@ -19,7 +25,7 @@ for s in "${exported[@]}"; do undefined+=("-Wl,-u,_$s"); done
 
 xcrun clang -dynamiclib -arch arm64 -mmacosx-version-min=13.0 \
   -install_name @rpath/libsimplexcore.dylib \
-  -I "$repo/apps/ios/SimpleXChat" "$repo/apps/ios/SimpleXChat/hs_init.c" \
+  -I "$repo/apps/ios/SimpleXChat" "${sources[@]}" \
   "${undefined[@]}" \
   -Wl,-exported_symbols_list,"$repo/apps/ios/SimpleXChat/exported_symbols.txt" \
   -Wl,-dead_strip \

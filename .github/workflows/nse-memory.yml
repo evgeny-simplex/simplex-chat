@@ -348,6 +348,12 @@ jobs:
       - name: Build macOS harness with GHC 9.14.1 core
         run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914"
 
+      - name: Build macOS harness with GHC 9.6.3 core, static closures unwritten
+        run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac963static" static
+
+      - name: Build macOS harness with GHC 9.14.1 core, static closures unwritten
+        run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914static" static
+
       - name: Measure
         env:
           APPS_DIR: ${{ runner.temp }}/apps
