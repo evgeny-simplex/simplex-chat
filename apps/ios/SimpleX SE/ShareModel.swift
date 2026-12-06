@@ -232,6 +232,7 @@ class ShareModel: ObservableObject {
                 registerGroupDefaults()
                 haskell_init_se()
                 #if MEASURE_SHARE_MEMORY
+                MemoryMeasure.shared.measureCoreStages()
                 let (_, result) = chatMigrateInit(dbKey ?? "", confirmMigrations: defaultMigrationConfirmation(), backgroundMode: false)
                 #else
                 let (_, result) = chatMigrateInit(dbKey, confirmMigrations: defaultMigrationConfirmation(), backgroundMode: false)
@@ -676,10 +677,13 @@ final class MemoryMeasure: @unchecked Sendable {
         DispatchQueue.main.async { show(text) }
     }
 
-    func measureImageFunctions() {
+    func measureCoreStages() {
         chat_image_measure_hook { stage in
             MemoryMeasure.shared.record("core: \(stage.map { String(cString: $0) } ?? "")")
         }
+    }
+
+    func measureImageFunctions() {
         let api = chatImageAPI
         chatImageAPI = ChatImageAPI(
             open: { [self] request, info in
