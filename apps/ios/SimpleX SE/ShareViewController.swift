@@ -9,6 +9,9 @@
 import UIKit
 import SwiftUI
 import SimpleXChat
+#if MEASURE_SHARE_MEMORY
+import Combine
+#endif
 
 /// Extension Entry point
 /// System will create this controller each time share sheet is invoked
@@ -18,6 +21,9 @@ class ShareViewController: UIHostingController<ShareView> {
     private let model = ShareModel()
     // Assuming iOS continues to only allow single share sheet to be presented at once
     static var isVisible: Bool = false
+    #if MEASURE_SHARE_MEMORY
+    private var alertRecord: AnyCancellable?
+    #endif
 
     @objc init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
         super.init(rootView: ShareView(model: model))
@@ -27,6 +33,13 @@ class ShareViewController: UIHostingController<ShareView> {
     required init?(coder aDecoder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
+        #if MEASURE_SHARE_MEMORY
+        let measure = MemoryMeasure.shared
+        measure.record("extension started on \(measure.device())")
+        measure.measureImageFunctions()
+        measure.shown { [model] in model.measureLog = $0 }
+        alertRecord = model.$errorAlert.compactMap { $0 }.sink { measure.record("alert \($0.title)") }
+        #endif
         ShareModel.CompletionHandler.isEventLoopEnabled = false
         model.setup(context: extensionContext!)
     }

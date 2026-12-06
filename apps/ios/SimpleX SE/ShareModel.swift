@@ -35,6 +35,9 @@ class ShareModel: ObservableObject {
     @Published var hasSimplexLink = false
     @Published var alertRequiresPassword = false
     @Published var pictureAsFile: SharedContent?
+    #if MEASURE_SHARE_MEMORY
+    @Published var measureLog = ""
+    #endif
     var networkTimeout = CFAbsoluteTimeGetCurrent()
 
     enum BottomBar {
@@ -87,12 +90,31 @@ class ShareModel: ObservableObject {
         if let item = context.inputItems.first as? NSExtensionItem,
            let itemProvider = item.attachments?.first {
             self.itemProvider = itemProvider
+            #if MEASURE_SHARE_MEMORY
+            self.completion = {
+                ShareModel.CompletionHandler.isEventLoopEnabled = false
+                MemoryMeasure.shared.record("completing")
+                let measured = NSExtensionItem()
+                measured.attributedContentText = NSAttributedString(string: MemoryMeasure.shared.log)
+                context.completeRequest(returningItems: [measured]) {
+                    apiSuspendChat(expired: $0)
+                    exit(0)
+                }
+            }
+            if itemProvider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+                _ = itemProvider.loadObject(ofClass: NSString.self) { text, _ in
+                    MemoryMeasure.shared.probe((text as? NSString).map { $0 as String } ?? "")
+                }
+                return
+            }
+            #else
             self.completion = {
                 ShareModel.CompletionHandler.isEventLoopEnabled = false
                 context.completeRequest(returningItems: [item]) {
                     apiSuspendChat(expired: $0)
                 }
             }
+            #endif
             setup()
         }
     }
@@ -103,16 +125,25 @@ class ShareModel: ObservableObject {
             if let e = initChat(with: dbKey) {
                 await MainActor.run { errorAlert = e }
             } else {
+                #if MEASURE_SHARE_MEMORY
+                MemoryMeasure.shared.record("chat started")
+                #endif
                 switch activeUser() {
                 case let .failure(error):
                     await MainActor.run { errorAlert = error }
                 case let .success(user):
+                    #if MEASURE_SHARE_MEMORY
+                    MemoryMeasure.shared.record("user \(user.profile.displayName)")
+                    #endif
                     // Load Chats
                     Task { await loadChats(user) }
                     // Process Attachment
                     Task {
                         switch await getSharedContent(self.itemProvider!, user.profile) {
                         case let .success(chatItemContent):
+                            #if MEASURE_SHARE_MEMORY
+                            MemoryMeasure.shared.record("content ready: \(chatItemContent.measureDescription)")
+                            #endif
                             await MainActor.run {
                                 self.sharedContent = chatItemContent
                                 self.bottomBar = .sendButton
@@ -150,6 +181,9 @@ class ShareModel: ObservableObject {
     func loadChats(_ user: User) async {
         switch fetchChats(user) {
         case let .success(chats):
+            #if MEASURE_SHARE_MEMORY
+            MemoryMeasure.shared.record("chats loaded: \(chats.map(\.chatInfo.displayName).joined(separator: ", "))")
+            #endif
             await MainActor.run {
                 self.chats = chats
                 withAnimation { isLoaded = true }
@@ -170,6 +204,9 @@ class ShareModel: ObservableObject {
                         chatInfo: selected.chatInfo,
                         composedMessages: [ComposedMessage(fileSource: sharedContent.cryptoFile, msgContent: sharedContent.msgContent(comment: self.comment))]
                     )
+                    #if MEASURE_SHARE_MEMORY
+                    MemoryMeasure.shared.record("sent to \(selected.chatInfo.displayName): \(chatItems.count) item")
+                    #endif
                     if selected.chatInfo.chatType == .local {
                         completion()
                     } else {
@@ -286,6 +323,9 @@ class ShareModel: ObservableObject {
     private func activeUser() -> Result<User, ErrorAlert> {
         do {
             guard let user = try apiGetActiveUser() else {
+                #if MEASURE_SHARE_MEMORY
+                return .success(try apiCreateActiveUser(displayName: "measure"))
+                #endif
                 return .failure(
                     ErrorAlert(
                         title: "No active profile",
@@ -441,6 +481,18 @@ enum SharedContent {
             isVoice: false
         )
     }
+
+    #if MEASURE_SHARE_MEMORY
+    var measureDescription: String {
+        switch self {
+        case let .image(preview, cryptoFile): "picture \(cryptoFile.filePath), preview \(preview.count) characters"
+        case let .movie(_, duration, cryptoFile): "video \(cryptoFile.filePath), \(duration) s"
+        case .url: "link"
+        case .text: "text"
+        case let .data(cryptoFile): "file \(cryptoFile.filePath)"
+        }
+    }
+    #endif
 }
 
 fileprivate enum ShareFailure: Error {
@@ -582,4 +634,138 @@ fileprivate func transcodeVideo(from input: URL) async -> URL? {
         return nil
     }
 }
+
+#if MEASURE_SHARE_MEMORY
+final class MemoryMeasure: @unchecked Sendable {
+    static let shared = MemoryMeasure()
+    private let lock = NSLock()
+    private var peakSinceRecord: UInt64 = 0
+    private var lines: [String] = []
+    private var show: (String) -> Void = { _ in }
+
+    private init() {
+        Thread { [self] in
+            while true {
+                let footprint = vmInfo().phys_footprint
+                lock.lock()
+                peakSinceRecord = max(peakSinceRecord, footprint)
+                lock.unlock()
+                usleep(1000)
+            }
+        }.start()
+    }
+
+    var log: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return lines.joined(separator: "\n")
+    }
+
+    func shown(by show: @escaping (String) -> Void) {
+        lock.lock()
+        self.show = show
+        let text = lines.joined(separator: "\n")
+        lock.unlock()
+        DispatchQueue.main.async { show(text) }
+    }
+
+    func record(_ stage: String) {
+        let info = vmInfo()
+        lock.lock()
+        let peak = max(peakSinceRecord, info.phys_footprint)
+        peakSinceRecord = info.phys_footprint
+        let line = "\(stage) | footprint \(megabytes(info.phys_footprint)) MB, peak since last \(megabytes(peak)) MB, process peak \(megabytes(UInt64(max(0, info.ledger_phys_footprint_peak)))) MB, limit remaining \(megabytes(info.limit_bytes_remaining)) MB"
+        lines.append(line)
+        let text = lines.joined(separator: "\n")
+        let show = self.show
+        lock.unlock()
+        NSLog("SXMEASURE %@", line)
+        DispatchQueue.main.async { show(text) }
+    }
+
+    func measureImageFunctions() {
+        let api = chatImageAPI
+        chatImageAPI = ChatImageAPI(
+            open: { [self] request, info in
+                record("opening \(sourceKind(request.source)) in \(request.maxWidth)x\(request.maxHeight)")
+                let image = api.open(request, info)
+                record("opened: status \(info.pointee.status), \(info.pointee.width)x\(info.pointee.height), \(info.pointee.frame_count) frames")
+                return image
+            },
+            nextFrame: { [self] image, pixels, rowBytes, format in
+                let duration = api.nextFrame(image, pixels, rowBytes, format)
+                record("frame decoded: \(duration)")
+                return duration
+            },
+            close: api.close
+        )
+        let resize = chatResizeImage
+        chatResizeImage = { [self] data, maxSize, png in
+            record("encoded for the file: \(data.count) bytes")
+            let resized = resize(data, maxSize, png)
+            record("resized for the file within \(maxSize) bytes: \(resized.count) characters")
+            return resized
+        }
+        let resizeUri = chatResizeImageUri
+        chatResizeImageUri = { [self] data, maxSize in
+            record("encoded for the preview: \(data.count) bytes")
+            let uri = resizeUri(data, maxSize)
+            record("resized for the preview within \(maxSize) bytes: \(uri.count) characters")
+            return uri
+        }
+    }
+
+    func probe(_ text: String) {
+        let fastUntil = text.split(separator: " ").last.flatMap { UInt64($0) }.map { $0 << 20 } ?? UInt64.max
+        record("probe started: \(text)")
+        Thread { [self] in
+            var blocks: [UnsafeMutableRawPointer] = []
+            while blocks.count < 4096 {
+                let block = UnsafeMutableRawPointer.allocate(byteCount: 1 << 20, alignment: 16)
+                arc4random_buf(block, 1 << 20)
+                blocks.append(block)
+                let footprint = vmInfo().phys_footprint
+                let line = "probe \(blocks.count) MiB | footprint \(megabytes(footprint)) MB"
+                NSLog("SXMEASURE %@", line)
+                lock.lock()
+                let text = (lines + [line]).joined(separator: "\n")
+                let show = self.show
+                lock.unlock()
+                DispatchQueue.main.async { show(text) }
+                usleep(footprint < fastUntil ? 20_000 : 250_000)
+            }
+            record("probe stopped at \(blocks.count) MiB without termination")
+        }.start()
+    }
+
+    func device() -> String {
+        var name = utsname()
+        uname(&name)
+        let machine = withUnsafeBytes(of: &name.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return "\(machine), iOS \(UIDevice.current.systemVersion), physical memory \(megabytes(ProcessInfo.processInfo.physicalMemory)) MB"
+    }
+}
+
+private func sourceKind(_ source: ImageSource) -> String {
+    switch source {
+    case .file: "chat file"
+    case .linkPreview: "link preview"
+    case .pickedFile: "shared file"
+    case .dataURI: "data URI"
+    }
+}
+
+private func vmInfo() -> task_vm_info_data_t {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    _ = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+    }
+    return info
+}
+
+private func megabytes(_ bytes: UInt64) -> String {
+    String(format: "%.1f", Double(bytes) / 1_048_576)
+}
+#endif
 

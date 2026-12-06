@@ -61,7 +61,11 @@ public func getDocumentsDirectory() -> URL {
 
 // Spec: spec/database.md#getGroupContainerDirectory
 public func getGroupContainerDirectory() -> URL {
+    #if MEASURE_SHARE_MEMORY
+    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: APP_GROUP_NAME) ?? getDocumentsDirectory()
+    #else
     FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: APP_GROUP_NAME)!
+    #endif
 }
 
 func getAppDirectory() -> URL {
