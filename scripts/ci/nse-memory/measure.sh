@@ -29,9 +29,14 @@ sample=$bin/sample
 cc -O2 -Wall -o "$sample" "$here/sample.c"
 for i in "${!labels[@]}"; do
   mkdir -p "$bin/harness-${labels[$i]}"
-  xcrun --sdk iphonesimulator clang -O2 -Wall -target arm64-apple-ios15.0-simulator \
-    -F "${apps[$i]}/Frameworks" -framework SimpleXChat -Wl,-rpath,"${apps[$i]}/Frameworks" \
-    -o "$bin/harness-${labels[$i]}/nse-harness" "$here/harness.c"
+  if [ -f "${apps[$i]}/nse-harness" ]; then
+    cp "${apps[$i]}/nse-harness" "$bin/harness-${labels[$i]}/nse-harness"
+    touch "$bin/harness-${labels[$i]}/native"
+  else
+    xcrun --sdk iphonesimulator clang -O2 -Wall -target arm64-apple-ios15.0-simulator \
+      -F "${apps[$i]}/Frameworks" -framework SimpleXChat -Wl,-rpath,"${apps[$i]}/Frameworks" \
+      -o "$bin/harness-${labels[$i]}/nse-harness" "$here/harness.c"
+  fi
 done
 harness0=$bin/harness-${labels[0]}/nse-harness
 
@@ -41,11 +46,21 @@ echo "simulator $SIM_UDID, runtime $runtime"
 xcrun simctl boot "$SIM_UDID"
 xcrun simctl bootstatus "$SIM_UDID" -b
 
+run_harness() {
+  local harness=$1
+  shift
+  if [ -f "$(dirname "$harness")/native" ]; then
+    "$harness" "$@"
+  else
+    xcrun simctl spawn "$SIM_UDID" "$harness" "$@"
+  fi
+}
+
 data=$out/data
 mkdir -p "$data/a" "$data/b"
 db_a=$data/a/simplex_v1
 db_b=$data/b/simplex_v1
-xcrun simctl spawn "$SIM_UDID" "$harness0" setup "$db_a" "$db_b" > "$out/setup.log" 2>&1 || {
+run_harness "$harness0" setup "$db_a" "$db_b" > "$out/setup.log" 2>&1 || {
   cat "$out/setup.log"
   exit 1
 }
@@ -84,10 +99,10 @@ measure() {
     rts="${rts:-$nse_rts} -S$dir/rts-stats.txt"
   fi
   echo "${rts:-haskell_init_nse}" > "$dir/rts.txt"
-  xcrun simctl spawn "$SIM_UDID" "$harness0" send "$db_b" "round $round $label" > "$dir/send.log" 2>&1 || status="message not sent"
+  run_harness "$harness0" send "$db_b" "round $round $label" > "$dir/send.log" 2>&1 || status="message not sent"
   "$sample" "harness-$label/" "/nse-harness" 40 300 "$dir/samples.csv" > "$dir/pid" 2> "$dir/sample.err" &
   sampler=$!
-  xcrun simctl spawn "$SIM_UDID" "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
+  run_harness "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
   run=$!
   local deadline=$((SECONDS + 40))
   until [ -s "$dir/pid" ]; do
@@ -127,22 +142,6 @@ for ((round = 1; round <= rounds; round++)); do
   for i in $order; do
     measure "${labels[$i]}" "${apps[$i]}" "${rts_opts[$i]}" "$round"
   done
-done
-
-for i in "${!labels[@]}"; do
-  dir=$out/nse-executable/${labels[$i]}
-  mkdir -p "$dir"
-  "$sample" "/PlugIns/SimpleX NSE.appex/" "/SimpleX NSE" 20 15 "$dir/samples.csv" > "$dir/pid" 2> "$dir/sample.err" &
-  sampler=$!
-  xcrun simctl spawn "$SIM_UDID" "${apps[$i]}/PlugIns/SimpleX NSE.appex/SimpleX NSE" > "$dir/run.log" 2>&1 &
-  run=$!
-  sleep 8
-  if [ -s "$dir/pid" ] && kill -0 "$(cat "$dir/pid")" 2> /dev/null; then
-    snapshot "$(cat "$dir/pid")" "$dir" launched full
-  fi
-  kill "$run" 2> /dev/null || true
-  [ -s "$dir/pid" ] && kill -9 "$(cat "$dir/pid")" 2> /dev/null || true
-  wait "$sampler" 2> /dev/null || true
 done
 
 xcrun simctl shutdown "$SIM_UDID" || true

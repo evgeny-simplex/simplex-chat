@@ -135,15 +135,7 @@ def main():
     all_runs = {}
     for label_dir in sorted((out / "runs").iterdir()):
         all_runs[label_dir.name] = {r.name: run_metrics(r) for r in sorted(label_dir.iterdir(), key=lambda p: int(p.name))}
-    nse_exe = {}
-    if (out / "nse-executable").exists():
-        for d in sorted((out / "nse-executable").iterdir()):
-            rows = samples(d)
-            nse_exe[d.name] = {"samples": len(rows), "max": max((r["phys_footprint"] for r in rows), default=None),
-                               "last": rows[-1]["phys_footprint"] if rows else None,
-                               "vmmap": vmmap_summary(d / "launched.vmmap-summary.txt")[0],
-                               "footprint": footprint_categories(d / "launched.footprint.txt")}
-    (out / "summary.json").write_text(json.dumps({"runs": all_runs, "nse_executable": nse_exe}, indent=1))
+    (out / "summary.json").write_text(json.dumps(all_runs, indent=1))
     labels = list(all_runs)
     runs = {label: {n: r for n, r in rs.items() if r["rts_stats"] is None and r["status"] == "ok"} for label, rs in all_runs.items()}
     metrics = ["at_launched", "peak_start", "at_started", "peak_handle", "at_handled", "at_suspended", "lifetime_max", "start_increment", "handle_increment"]
@@ -167,9 +159,6 @@ def main():
     print("\n## Run status\n")
     for label in labels:
         print(f"- {label}: " + ", ".join(f"{n}: {r['status']}" for n, r in all_runs[label].items()))
-    print("\n## NSE executable spawned alone (no chat), MiB\n")
-    for label, e in nse_exe.items():
-        print(f"- {label}: samples {e['samples']}, max {mib(e['max'])}, last {mib(e['last'])}")
     for point in POINTS:
         types = sorted({t for label in labels for r in runs[label].values() for t in r["vmmap"][point]})
         table(f"vmmap dirty size by region type at {point}, MiB (median)", types, labels, runs, lambda r, k: r["vmmap"][point].get(k, {}).get("dirty"))

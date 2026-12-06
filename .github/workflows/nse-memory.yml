@@ -20,10 +20,10 @@ on:
         description: Last rounds with the RTS statistics of each garbage collection (-S)
         type: string
         default: "2"
-      extra:
-        description: More measured labels, separated by semicolons, as <label>=<ghc963|ghc914>/SimpleX.app@<GHCRTS options>
+      labels:
+        description: Measured labels, separated by semicolons, as <label>=<app or macOS build>[@<RTS options>]
         type: string
-        default: ""
+        default: "ghc963=ghc963/SimpleX.app;ghc914=ghc914/SimpleX.app;mac963=mac963;mac914=mac914"
       apps_run:
         description: Run whose artifact nse-apps is measured, in place of building the apps
         type: string
@@ -218,6 +218,14 @@ jobs:
         if: inputs.apps_run == ''
         run: scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/ghc914"
 
+      - name: Build macOS harness with GHC 9.6.3 core
+        if: inputs.apps_run == ''
+        run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac963"
+
+      - name: Build macOS harness with GHC 9.14.1 core
+        if: inputs.apps_run == ''
+        run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914"
+
       - name: Pack apps
         if: inputs.apps_run == ''
         run: tar -czf "$RUNNER_TEMP/nse-apps.tar.gz" -C "$RUNNER_TEMP/apps" .
@@ -252,11 +260,11 @@ jobs:
         env:
           APPS_DIR: ${{ runner.temp }}/apps
           STATS_ROUNDS: ${{ inputs.stats_rounds }}
-          EXTRA: ${{ inputs.extra }}
+          LABELS: ${{ inputs.labels }}
+          ROUNDS: ${{ inputs.rounds }}
         run: |
-          extra=()
-          [ -z "$EXTRA" ] || IFS=';' read -r -a extra <<< "$EXTRA"
-          scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" "${{ inputs.rounds }}" ghc963=ghc963/SimpleX.app ghc914=ghc914/SimpleX.app "${extra[@]}"
+          IFS=';' read -r -a labels <<< "$LABELS"
+          scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" "$ROUNDS" "${labels[@]}"
 
       - name: Upload results
         if: ${{ !cancelled() }}

@@ -10,7 +10,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p ~/Downloads "$out"
 cp "$core" ~/Downloads/pkg-ios-aarch64-swift-json.zip
 "$here/../ios-sim/prepare-libs.sh"
-python3 "$here/sim-platform.py" apps/ios/Libraries/sim/*.a
+python3 "$here/sim-platform.py" sim apps/ios/Libraries/sim/*.a
 scripts/ios/update-pbxproj.sh
 ls -la apps/ios/Libraries/sim
 
