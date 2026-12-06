@@ -2,7 +2,8 @@ name: device-farm-measure
 
 on:
   push:
-    branches: [ep/device-farm-measure]
+    branches: [ep/share-memory-fit]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CORE32_PKG: android-core-armeabi-v7a.tar.gz
   HOMEBREW_NO_AUTO_UPDATE: 1
   DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sdk: [iphoneos, iphonesimulator]
+        sdk: [iphonesimulator]
     runs-on: macos-26
     timeout-minutes: 150
     steps:
@@ -130,63 +130,5 @@ jobs:
           path: |
             ${{ runner.temp }}/out/simulator
             !${{ runner.temp }}/out/simulator/**/*.xcresult
-          retention-days: 3
-          if-no-files-found: warn
-
-  android:
-    name: animations on armeabi-v7a in the emulator
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-
-      - name: Install tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libpulse0 libegl1 imagemagick
-          dpkg-query -W libpulse0 libegl1 imagemagick
-
-      - name: Find core library
-        id: core
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci/device-farm/core-run.sh "android-core-armeabi-v7a-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}"
-
-      - name: Download core library
-        uses: actions/download-artifact@v8
-        with:
-          name: android-core-armeabi-v7a-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}
-          path: ~/core
-          run-id: ${{ steps.core.outputs.run-id }}
-          github-token: ${{ github.token }}
-
-      - name: Build the test package
-        run: scripts/ci/device-farm/android-package.sh ~/core/${{ env.CORE32_PKG }} "$RUNNER_TEMP/out"
-
-      - name: Upload the test package
-        uses: actions/upload-artifact@v7
-        with:
-          name: device-farm-android
-          path: ${{ runner.temp }}/out/animation-memory.zip
-          compression-level: 0
-          retention-days: 3
-          if-no-files-found: error
-
-      - name: Boot an emulator that runs armeabi-v7a code
-        run: scripts/ci/device-farm/android-emulator.sh "$RUNNER_TEMP/android-sdk" "$RUNNER_TEMP/emulator"
-
-      - name: Measure the memory of open animations
-        shell: bash
-        run: |
-          bash "$RUNNER_TEMP/out/package/animation-memory-run.sh" "$RUNNER_TEMP/out/package" 2>&1 | tee "$RUNNER_TEMP/emulator/animation-memory.txt"
-          python3 -I scripts/ci/device-farm/parse-animations.py "$RUNNER_TEMP/emulator/animation-memory.txt" | tee "$RUNNER_TEMP/emulator/animation-memory.md"
-
-      - name: Upload emulator results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: device-farm-android-emulator
-          path: ${{ runner.temp }}/emulator
           retention-days: 3
           if-no-files-found: warn

@@ -9,6 +9,7 @@
 import UniformTypeIdentifiers
 import AVFoundation
 import SwiftUI
+import os
 import SimpleXChat
 
 /// Maximum size of hex encoded media previews
@@ -16,6 +17,25 @@ private let MAX_DATA_SIZE: Int64 = 14000
 
 /// Maximum dimension (width or height) of an image, before passed for processing
 private let MAX_DOWNSAMPLE_SIZE: Int64 = 2000
+
+private let DECODE_MARGIN = 16 << 20
+
+private func decodeBudgetMB(_ url: URL) -> Int {
+    let available = availableMemory(url)
+    let frame = Int(MAX_DOWNSAMPLE_SIZE * MAX_DOWNSAMPLE_SIZE * 4)
+    return available > 0 ? max(1, (available - frame - DECODE_MARGIN) >> 20) : 0
+}
+
+private func availableMemory(_ url: URL) -> Int {
+    #if MEASURE_SHARE_MEMORY
+    MemoryMeasure.shared.collectAfterImages = url.lastPathComponent.hasPrefix("fit-")
+    guard MemoryMeasure.shared.collectAfterImages else { return 0 }
+    let available = os_proc_available_memory()
+    return available > 0 ? available : MemoryMeasure.deviceRoom
+    #else
+    return os_proc_available_memory()
+    #endif
+}
 
 class ShareModel: ObservableObject {
     @Published var sharedContent: SharedContent?
@@ -565,14 +585,14 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
 
     func sharedImage() async -> SharedImage? {
         if let url = try? await inPlaceUrl(type: .image) {
-            return saveSharedImage(url, maxSize: MAX_DOWNSAMPLE_SIZE)
+            return saveSharedImage(url, maxSize: MAX_DOWNSAMPLE_SIZE, memoryMB: decodeBudgetMB(url))
         }
         /// Fallback to loading image data from `ItemProvider`
         /// in case loading from disk is not possible. Required for sharing screenshots.
         guard let data = await imageData() else { return nil }
         let url = getTempFilesDirectory().appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
-        return (try? data.write(to: url)) != nil ? saveSharedImage(url, maxSize: MAX_DOWNSAMPLE_SIZE) : nil
+        return (try? data.write(to: url)) != nil ? saveSharedImage(url, maxSize: MAX_DOWNSAMPLE_SIZE, memoryMB: decodeBudgetMB(url)) : nil
     }
 
     func imageData() async -> Data? {
@@ -603,10 +623,17 @@ fileprivate func transcodeVideo(from input: URL) async -> URL? {
 #if MEASURE_SHARE_MEMORY
 final class MemoryMeasure: @unchecked Sendable {
     static let shared = MemoryMeasure()
+    static let deviceRoom = 92 << 20
     private let lock = NSLock()
     private var peakSinceRecord: UInt64 = 0
     private var lines: [String] = []
     private var show: (String) -> Void = { _ in }
+    private var collecting = false
+
+    var collectAfterImages: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return collecting }
+        set { lock.lock(); collecting = newValue; lock.unlock() }
+    }
 
     private init() {
         Thread { [self] in
@@ -650,10 +677,13 @@ final class MemoryMeasure: @unchecked Sendable {
     }
 
     func measureImageFunctions() {
+        chat_image_measure_hook { stage in
+            MemoryMeasure.shared.record("core: \(stage.map { String(cString: $0) } ?? "")")
+        }
         let api = chatImageAPI
         chatImageAPI = ChatImageAPI(
             open: { [self] request, info in
-                record("opening \(sourceKind(request.source)) in \(request.maxWidth)x\(request.maxHeight)")
+                record("opening \(sourceKind(request.source)) in \(request.maxWidth)x\(request.maxHeight), budget \(request.memoryMB) MiB")
                 let image = api.open(request, info)
                 record("opened: status \(info.pointee.status), \(info.pointee.width)x\(info.pointee.height), \(info.pointee.frame_count) frames")
                 return image
@@ -663,13 +693,18 @@ final class MemoryMeasure: @unchecked Sendable {
                 record("frame decoded: \(duration)")
                 return duration
             },
-            close: api.close
+            close: { [self] image in
+                api.close(image)
+                record("closed")
+                collectGarbage()
+            }
         )
         let resize = chatResizeImage
         chatResizeImage = { [self] data, maxSize, png in
             record("encoded for the file: \(data.count) bytes")
             let resized = resize(data, maxSize, png)
             record("resized for the file within \(maxSize) bytes: \(resized.count) characters")
+            collectGarbage()
             return resized
         }
         let resizeUri = chatResizeImageUri
@@ -677,7 +712,15 @@ final class MemoryMeasure: @unchecked Sendable {
             record("encoded for the preview: \(data.count) bytes")
             let uri = resizeUri(data, maxSize)
             record("resized for the preview within \(maxSize) bytes: \(uri.count) characters")
+            collectGarbage()
             return uri
+        }
+    }
+
+    private func collectGarbage() {
+        if collectAfterImages {
+            hs_perform_gc()
+            record("garbage collected")
         }
     }
 

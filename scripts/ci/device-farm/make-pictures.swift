@@ -46,7 +46,12 @@ let dir = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 let quality = [kCGImageDestinationLossyCompressionQuality: 0.9] as [CFString: Any]
 let progressive = quality.merging([kCGImagePropertyJFIFDictionary: [kCGImagePropertyJFIFIsProgressive: true]]) { a, _ in a }
+let rotated = quality.merging([kCGImagePropertyOrientation: 6]) { a, _ in a }
 writePicture(dir, "baseline-48mp.jpg", 8000, 6000, "public.jpeg", quality, noiseOnly: false)
 writePicture(dir, "progressive-24mp.jpg", 6000, 4000, "public.jpeg", progressive, noiseOnly: false)
 writePicture(dir, "noise-20mb.png", 2600, 2600, "public.png", [:], noiseOnly: true)
 writePicture(dir, "uncompressed-24mp.tiff", 6000, 4000, "public.tiff", [:], noiseOnly: false)
+writePicture(dir, "baseline-10mp.jpg", 3648, 2736, "public.jpeg", quality, noiseOnly: false)
+writePicture(dir, "progressive-12mp.jpg", 4000, 3000, "public.jpeg", progressive, noiseOnly: false)
+writePicture(dir, "progressive-16mp.jpg", 4608, 3456, "public.jpeg", progressive, noiseOnly: false)
+writePicture(dir, "rotated-12mp.jpg", 4032, 3024, "public.jpeg", rotated, noiseOnly: false)

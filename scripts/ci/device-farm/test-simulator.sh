@@ -23,7 +23,7 @@ while read -r runtime device_type <&3; do
     -destination "id=$udid" \
     -resultBundlePath "$dir/share-memory.xcresult" 2>&1 | tee "$dir/xcodebuild.log"
   test_status=${PIPESTATUS[0]}
-  xcrun simctl spawn "$udid" log show --last 30m --style compact --predicate 'eventMessage CONTAINS "SXMEASURE"' > "$dir/syslog.txt"
+  xcrun simctl spawn "$udid" log show --last 60m --style compact --predicate 'eventMessage CONTAINS "SXMEASURE"' > "$dir/syslog.txt"
   xcrun xcresulttool export attachments --path "$dir/share-memory.xcresult" --output-path "$dir/attachments"
   python3 -I scripts/ci/device-farm/parse-measure.py "$dir" --simulator | tee "$dir/measure.md"
   parse_status=${PIPESTATUS[0]}

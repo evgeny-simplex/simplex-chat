@@ -197,9 +197,10 @@ struct MeasureShareHostView: View {
         .sorted { $0.lastPathComponent < $1.lastPathComponent }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(pictures, id: \.self) { url in
                 Button("Picture \(url.lastPathComponent)") { share([url]) }
+                    .font(.caption)
                     .accessibilityIdentifier("measure-\(url.lastPathComponent)")
             }
             Button("Set up the extension's chat") { share(["setup"]) }

@@ -8,7 +8,9 @@ SYSLOG_LINE = re.compile(r"SimpleX SE[^\[]*\[(?P<pid>\d+)[\]:].*?SXMEASURE (?P<t
 RECORD = re.compile(r"^(?P<stage>.*) \| footprint (?P<footprint>[\d.]+) MB, peak since last (?P<since>[\d.]+) MB, process peak (?P<peak>[\d.]+) MB, limit remaining (?P<remaining>[\d.]+) MB$")
 PROBE = re.compile(r"^probe (?P<mib>\d+) MiB \| footprint (?P<footprint>[\d.]+) MB, limit remaining (?P<remaining>[\d.]+) MB$")
 JETSAM = re.compile(r"(SimpleX SE|SimpleX-SE).*(memorystatus|jetsam|limit|EXC_RESOURCE|highwater|terminat|kill)|(memorystatus|jetsam|EXC_RESOURCE).*(SimpleX SE|SimpleX-SE)|per-process-limit", re.IGNORECASE)
-SHARES = ["setup", "baseline-48mp.jpg", "progressive-24mp.jpg", "noise-20mb.png", "uncompressed-24mp.tiff", "probe", "probe slowly"]
+PICTURES = ["baseline-48mp.jpg", "progressive-24mp.jpg", "noise-20mb.png", "uncompressed-24mp.tiff", "baseline-10mp.jpg", "progressive-12mp.jpg", "progressive-16mp.jpg", "rotated-12mp.jpg"]
+SHARES = ["setup"] + [name for picture in PICTURES for name in (picture, "fit-" + picture)]
+REFUSED = {"fit-progressive-24mp.jpg", "fit-uncompressed-24mp.tiff", "fit-progressive-16mp.jpg"}
 
 
 def test_lines(folder):
@@ -34,6 +36,7 @@ def measures(log):
         "limitMB": limits,
         "probeLast": f"{probes[-1]['mib']} MiB, footprint {probes[-1]['footprint']} MB" if probes else None,
         "stages": [r["stage"] for r in records],
+        "records": [(r["stage"], float(r["footprint"]), float(r["since"])) for r in records],
         "completed": any(r["stage"] == "completing" for r in records),
     }
 
@@ -98,11 +101,20 @@ def main():
     for name, share in result["shares"].items():
         for source, measured in [("label", share["label"])] + [(f"syslog pid {s['pid']}", s) for s in share["syslog"]]:
             print(f"| {name} | {share['outcome']} | {source} | {measured['beforeDecodeMB']} | {measured['peakMB']} | {measured['increaseMB']} | {', '.join(map(str, measured['limitMB']))} | {measured['probeLast']} | {len(measured['stages'])} |")
-    errors = [f"{name}: no outcome" for name in SHARES[:-1] if result["shares"][name]["outcome"] is None]
+    for name, share in result["shares"].items():
+        for s in share["syslog"]:
+            print()
+            print(f"### {name}, pid {s['pid']}: {share['outcome']}")
+            print()
+            print("| stage | footprint MB | peak since the previous record MB |")
+            print("|---|---|---|")
+            for stage, footprint, since in s["records"]:
+                print(f"| {stage} | {footprint} | {since} |")
+    errors = [f"{name}: no outcome" for name in SHARES if result["shares"][name]["outcome"] is None]
     errors += [f"{name}: the extension recorded no start in the label ({share['outcome']})" for name, share in result["shares"].items() if share["outcome"] and share["extension"] is None]
     if simulator:
-        errors += [f"{name}: {result['shares'][name]['outcome']}" for name in SHARES[:5] if result["shares"][name]["outcome"] != "sent"]
-        errors += [f"{name}: {result['shares'][name]['outcome']}" for name in SHARES[5:] if result["shares"][name]["outcome"] != "probe stopped without termination"]
+        errors += [f"{name}: {result['shares'][name]['outcome']}" for name in SHARES if name not in REFUSED and result["shares"][name]["outcome"] != "sent"]
+        errors += [f"{name}: {result['shares'][name]['outcome']}" for name in REFUSED if not (result["shares"][name]["outcome"] or "").startswith("refused with alert")]
         errors += [f"{name}: no unified log lines" for name in SHARES if not result["shares"][name]["syslog"]]
     for error in errors:
         print(f"error: {error}")
