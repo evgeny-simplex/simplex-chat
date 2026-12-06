@@ -1,3 +1,4 @@
+import hashlib
 import pathlib
 import struct
 import sys
@@ -27,14 +28,25 @@ def tiff_compression(data):
     return 1
 
 
+EXPECTED = {
+    "baseline-48mp.jpg": "baseline JPEG 8000x6000",
+    "progressive-24mp.jpg": "progressive JPEG 6000x4000",
+    "noise-20mb.png": "PNG 2600x2600",
+    "uncompressed-24mp.tiff": "TIFF, compression 1",
+}
+
 folder = pathlib.Path(sys.argv[1])
-for path in sorted(folder.iterdir()):
-    data = path.read_bytes()
-    if path.suffix == ".jpg":
+names = sorted(path.name for path in folder.iterdir())
+if names != sorted(EXPECTED):
+    sys.exit(f"pictures {names}, expected {sorted(EXPECTED)}")
+for name in names:
+    data = (folder / name).read_bytes()
+    if name.endswith(".jpg"):
         kind = "%s JPEG %dx%d" % jpeg_frame(data)
-    elif path.suffix == ".png":
-        width, height = struct.unpack(">II", data[16:24])
-        kind = f"PNG {width}x{height}"
+    elif name.endswith(".png"):
+        kind = "PNG %dx%d" % struct.unpack(">II", data[16:24])
     else:
         kind = f"TIFF, compression {tiff_compression(data)}"
-    print(f"{path.name}: {len(data)} bytes ({len(data) / 1048576:.1f} MiB), {kind}")
+    print(f"{name}: {len(data)} bytes ({len(data) / 1048576:.1f} MiB), {kind}, sha256 {hashlib.sha256(data).hexdigest()}")
+    if kind != EXPECTED[name]:
+        sys.exit(f"{name}: {kind}, expected {EXPECTED[name]}")

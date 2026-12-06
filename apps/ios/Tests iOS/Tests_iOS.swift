@@ -4,6 +4,9 @@ import XCTest
 final class ShareMemoryTests: XCTestCase {
     private let app = XCUIApplication()
     private let pictures = ["baseline-48mp.jpg", "progressive-24mp.jpg", "noise-20mb.png", "uncompressed-24mp.tiff"]
+    private let started = Date()
+    private let shareSeconds: TimeInterval = 150
+    private let testSeconds: TimeInterval = 480
 
     override func setUpWithError() throws {
         continueAfterFailure = true
@@ -16,9 +19,6 @@ final class ShareMemoryTests: XCTestCase {
         for picture in pictures {
             share(app.buttons["measure-\(picture)"], picture)
         }
-        #if targetEnvironment(simulator)
-        return
-        #endif
         let fast = share(app.buttons["measure-probe"], "probe")
         if let reached = probeFootprints(fast).last, reached > 80 {
             let field = app.textFields["measure-probe-from"]
@@ -30,6 +30,10 @@ final class ShareMemoryTests: XCTestCase {
 
     @discardableResult
     private func share(_ trigger: XCUIElement, _ name: String) -> String {
+        guard Date().timeIntervalSince(started) < testSeconds else {
+            report(name, "outcome: not shared, the test ran \(Int(testSeconds)) s")
+            return ""
+        }
         closeShareSheet()
         guard trigger.waitForExistence(timeout: 30) else {
             report(name, "outcome: no button")
@@ -39,7 +43,7 @@ final class ShareMemoryTests: XCTestCase {
         trigger.tap()
         guard let target = shareTarget() else {
             report(name, "outcome: SimpleX not found in the share sheet")
-            report(name, String(app.debugDescription.prefix(40000)))
+            app.debugDescription.prefix(40000).split(separator: "\n").forEach { report(name, "tree: \($0)") }
             return ""
         }
         report(name, "share target: \(target.elementType.rawValue) \(target.label)")
@@ -48,7 +52,7 @@ final class ShareMemoryTests: XCTestCase {
         var alerts: [String] = []
         var sendTapped = false
         var result = ""
-        while Date().timeIntervalSince(start) < 300 {
+        while Date().timeIntervalSince(start) < shareSeconds {
             result = text("measure-result")
             if result.hasPrefix("completed") { break }
             let latest = text("sx-measure")
@@ -68,8 +72,8 @@ final class ShareMemoryTests: XCTestCase {
         }
         let seconds = String(format: "%.1f", Date().timeIntervalSince(start))
         report(name, "outcome after \(seconds) s: \(outcome(result, alerts))")
-        report(name, "last extension text:\n\(measured)")
-        report(name, "host result:\n\(result)")
+        measured.split(separator: "\n").forEach { report(name, "extension: \($0)") }
+        result.split(separator: "\n").forEach { report(name, "host: \($0)") }
         let attachment = XCTAttachment(string: "\(name)\n\(measured)\n\n\(result)")
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -78,8 +82,9 @@ final class ShareMemoryTests: XCTestCase {
     }
 
     private func outcome(_ result: String, _ alerts: [String]) -> String {
-        if !result.hasPrefix("completed") { return "no completion within 300 s" }
+        if !result.hasPrefix("completed") { return "no completion within \(Int(shareSeconds)) s" }
         if result.hasPrefix("completed true") && result.contains("sent to") { return "sent" }
+        if result.hasPrefix("completed true") && result.contains("probe stopped") { return "probe stopped without termination" }
         if !alerts.isEmpty { return "refused with alert \(alerts.joined(separator: "; "))" }
         if result.contains("error none") { return "closed without completion" }
         return "extension terminated"

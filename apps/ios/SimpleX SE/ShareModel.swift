@@ -86,17 +86,16 @@ class ShareModel: ObservableObject {
             #if MEASURE_SHARE_MEMORY
             self.completion = {
                 ShareModel.CompletionHandler.isEventLoopEnabled = false
-                MemoryMeasure.shared.record("completing")
-                let measured = NSExtensionItem()
-                measured.attributedContentText = NSAttributedString(string: MemoryMeasure.shared.log)
-                context.completeRequest(returningItems: [measured]) {
+                context.completeRequest(returningItems: [MemoryMeasure.shared.completedItem()]) {
                     apiSuspendChat(expired: $0)
                     exit(0)
                 }
             }
             if itemProvider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
                 _ = itemProvider.loadObject(ofClass: NSString.self) { text, _ in
-                    MemoryMeasure.shared.probe((text as? NSString).map { $0 as String } ?? "")
+                    MemoryMeasure.shared.probe((text as? NSString).map { $0 as String } ?? "") {
+                        context.completeRequest(returningItems: [MemoryMeasure.shared.completedItem()]) { _ in exit(0) }
+                    }
                 }
                 return
             }
@@ -614,10 +613,14 @@ final class MemoryMeasure: @unchecked Sendable {
         }.start()
     }
 
-    var log: String {
+    func completedItem() -> NSExtensionItem {
+        record("completing")
         lock.lock()
-        defer { lock.unlock() }
-        return lines.joined(separator: "\n")
+        let log = lines.joined(separator: "\n")
+        lock.unlock()
+        let item = NSExtensionItem()
+        item.attributedContentText = NSAttributedString(string: log)
+        return item
     }
 
     func shown(by show: @escaping (String) -> Void) {
@@ -674,26 +677,27 @@ final class MemoryMeasure: @unchecked Sendable {
         }
     }
 
-    func probe(_ text: String) {
+    func probe(_ text: String, stopped: @escaping () -> Void) {
         let fastUntil = text.split(separator: " ").last.flatMap { UInt64($0) }.map { $0 << 20 } ?? UInt64.max
         record("probe started: \(text)")
         Thread { [self] in
             var blocks: [UnsafeMutableRawPointer] = []
-            while blocks.count < 4096 {
+            while blocks.count < 2048 {
                 let block = UnsafeMutableRawPointer.allocate(byteCount: 1 << 20, alignment: 16)
                 arc4random_buf(block, 1 << 20)
                 blocks.append(block)
-                let footprint = vmInfo().phys_footprint
-                let line = "probe \(blocks.count) MiB | footprint \(megabytes(footprint)) MB"
+                let info = vmInfo()
+                let line = "probe \(blocks.count) MiB | footprint \(megabytes(info.phys_footprint)) MB, limit remaining \(megabytes(info.limit_bytes_remaining)) MB"
                 NSLog("SXMEASURE %@", line)
                 lock.lock()
                 let text = (lines + [line]).joined(separator: "\n")
                 let show = self.show
                 lock.unlock()
                 DispatchQueue.main.async { show(text) }
-                usleep(footprint < fastUntil ? 20_000 : 250_000)
+                usleep(info.phys_footprint < fastUntil ? 20_000 : 250_000)
             }
             record("probe stopped at \(blocks.count) MiB without termination")
+            DispatchQueue.main.async(execute: stopped)
         }.start()
     }
 
