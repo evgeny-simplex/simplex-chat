@@ -9,76 +9,52 @@ permissions:
   actions: read
 
 jobs:
-  android11:
-    name: Android 11 x86_64 emulator, armeabi-v7a and arm64-v8a APKs
+  apks:
+    name: APKs without the test-only flag, from the cores of the PR build
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
+        with:
+          submodules: recursive
       - uses: actions/download-artifact@v8
         with:
-          name: android-app-armeabi-v7a
-          path: apk32
+          name: android-core-3f6dd7a4b6a88b425607bb0e0f96b914b75c0eb9aec98bc1814651d36ebeb2ef
+          path: core64
           repository: simplex-chat/simplex-chat
           run-id: 47580712722
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v8
         with:
-          name: android-app-arm64-v8a
-          path: apk64
+          name: android-core-armeabi-v7a-3f6dd7a4b6a88b425607bb0e0f96b914b75c0eb9aec98bc1814651d36ebeb2ef
+          path: core32
           repository: simplex-chat/simplex-chat
           run-id: 47580712722
           github-token: ${{ github.token }}
-      - name: SDK, Android 11 image
+      - name: Install cores
         run: |
-          repo=https://dl.google.com/android/repository
-          scripts/ci/android/old-android.sh sdk "$RUNNER_TEMP/sdk" \
-            $repo/emulator-linux_x64-16428233.zip cd7362ea55dfb86a418958138dc396e74165dd01 \
-            $repo/platform-tools_r37.0.1-linux.zip 477254aa5f903c15cf51001717bdf347fb6b53e0 \
-            $repo/sys-img/google_apis/x86_64-30_r16.zip 6ae21030eaadc041078444d3798e4b399f3e787d 30 x86_64
-      - name: Boot
+          scripts/ci/android/install-core.sh core64/android-core-arm64-v8a.tar.gz arm64-v8a
+          scripts/ci/android/install-core.sh core32/android-core-armeabi-v7a.tar.gz armeabi-v7a
+      - uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+      - name: Build APKs
+        working-directory: apps/multiplatform
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          scripts/ci/android/old-android.sh boot "$RUNNER_TEMP/sdk" 30 x86_64 auto 900 "$RUNNER_TEMP/logs"
-      - name: armeabi-v7a APK
-        run: ADB=$RUNNER_TEMP/sdk/platform-tools/adb scripts/ci/android/old-android.sh run "$(ls apk32/*.apk)" android11-armv7a "$RUNNER_TEMP/logs" armeabi-v7a
-      - name: arm64-v8a APK
-        if: ${{ !cancelled() }}
-        run: ADB=$RUNNER_TEMP/sdk/platform-tools/adb scripts/ci/android/old-android.sh run "$(ls apk64/*.apk)" android11-arm64 "$RUNNER_TEMP/logs" arm64-v8a
+          printf 'application_id.suffix=.debug\napp.name=SimpleX Debug\n' > local.properties
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets :android:assembleFossDebug
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp android/build/outputs/apk/foss/debug/*.apk "$RUNNER_TEMP/apk"
+          ls -la "$RUNNER_TEMP/apk"
+          aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -n 1)
+          for apk in "$RUNNER_TEMP"/apk/*.apk; do
+            echo "$apk"
+            "$aapt" dump xmltree "$apk" AndroidManifest.xml | grep -i testOnly || echo "  no testOnly attribute"
+            unzip -l "$apk" | grep -E ' lib/.*libsimplex'
+          done
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
         with:
-          name: android11-logs
-          path: ${{ runner.temp }}/logs
-
-  android8:
-    name: Android 8.0 arm64 emulator on Apple silicon, arm64-v8a APK
-    runs-on: macos-15
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v8
-        with:
-          name: android-app-arm64-v8a
-          path: apk64
-          repository: simplex-chat/simplex-chat
-          run-id: 47580712722
-          github-token: ${{ github.token }}
-      - name: SDK, Android 8.0 image
-        run: |
-          repo=https://dl.google.com/android/repository
-          scripts/ci/android/old-android.sh sdk "$RUNNER_TEMP/sdk" \
-            $repo/emulator-darwin_aarch64-16982698.zip c147386c2d621e956ea508a9eb289e06ad7aafc4 \
-            $repo/platform-tools_r37.0.3-darwin.zip d48920e2650321710b4d15d3acd9e277d59cd55b \
-            $repo/sys-img/google_apis/arm64-v8a-26_r03.zip 7a9764f1856119c4ceb311f6c76ff975a4c1e65d 26 arm64-v8a
-      - name: Boot
-        run: ANDROID_I_WANT_MY_TCG=yes scripts/ci/android/old-android.sh boot "$RUNNER_TEMP/sdk" 26 arm64-v8a off 5400 "$RUNNER_TEMP/logs"
-      - name: arm64-v8a APK
-        run: ADB=$RUNNER_TEMP/sdk/platform-tools/adb scripts/ci/android/old-android.sh run "$(ls apk64/*.apk)" android8-arm64 "$RUNNER_TEMP/logs"
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: android8-logs
-          path: ${{ runner.temp }}/logs
+          name: pq-apks
+          path: ${{ runner.temp }}/apk
+          compression-level: 0
