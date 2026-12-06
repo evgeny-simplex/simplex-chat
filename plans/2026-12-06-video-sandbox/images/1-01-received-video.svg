@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="640" height="420" fill="#f4f5f7"/>
+  <text x="30" y="30" font-size="15" font-weight="bold" fill="#222">Before download</text>
+  <text x="350" y="30" font-size="15" font-weight="bold" fill="#222">After download</text>
+  <text x="30" y="50" fill="#555">the sender's picture, shape and length</text>
+  <text x="350" y="50" fill="#555">shape and length read by the core</text>
+  <rect x="30" y="70" width="260" height="146" rx="14" fill="#7aa7d9"/>
+  <path d="M30 186 L110 130 L170 170 L220 140 L290 190 L290 202 Q290 216 276 216 L44 216 Q30 216 30 202 Z" fill="#4e7fb5"/>
+  <circle cx="240" cy="100" r="14" fill="#f2d36b"/>
+  <circle cx="160" cy="143" r="22" fill="#000" fill-opacity="0.35"/>
+  <path d="M152 131 L152 155 L172 143 Z" fill="#fff"/>
+  <rect x="40" y="80" width="98" height="22" rx="11" fill="#000" fill-opacity="0.35"/>
+  <text x="50" y="96" fill="#fff">0:09  4.2 MB</text>
+  <path d="M270 82 l6 0 l0 12 l4 0 l-7 8 l-7 -8 l4 0 Z" fill="#fff"/>
+  <text x="30" y="240" fill="#555">landscape, 0:09: what the sender wrote</text>
+  <rect x="380" y="70" width="146" height="260" rx="14" fill="#7aa7d9"/>
+  <clipPath id="tall"><rect x="380" y="70" width="146" height="260" rx="14"/></clipPath>
+  <g clip-path="url(#tall)">
+    <rect x="337" y="70" width="232" height="260" fill="#7aa7d9"/>
+    <path d="M337 300 L417 210 L477 270 L527 220 L569 290 L569 330 L337 330 Z" fill="#4e7fb5"/>
+    <circle cx="500" cy="110" r="14" fill="#f2d36b"/>
+  </g>
+  <circle cx="453" cy="200" r="22" fill="#000" fill-opacity="0.35"/>
+  <path d="M445 188 L445 212 L465 200 Z" fill="#fff"/>
+  <rect x="390" y="80" width="98" height="22" rx="11" fill="#000" fill-opacity="0.35"/>
+  <text x="400" y="96" fill="#fff">0:02  4.2 MB</text>
+  <text x="350" y="354" fill="#555">portrait, 0:02: the video's own;</text>
+  <text x="350" y="372" fill="#555">the sender's picture fills it, cropped</text>
+  <text x="30" y="404" fill="#777">A video whose file states no length shows none until it plays.</text>
+</svg>
