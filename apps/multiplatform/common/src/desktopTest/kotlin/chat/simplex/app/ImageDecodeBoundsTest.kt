@@ -14,9 +14,12 @@ import chat.simplex.common.platform.PictureSource
 import chat.simplex.common.platform.appFilesDir
 import chat.simplex.common.platform.base64ToBitmap
 import chat.simplex.common.platform.bitmap
+import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.chatResizeImage
 import chat.simplex.common.platform.decodePicture
 import chat.simplex.common.platform.getWallpaperFilePath
+import chat.simplex.common.platform.loadPicture
+import chat.simplex.common.platform.systemAwoke
 import chat.simplex.common.ui.theme.ThemeWallpaper
 import chat.simplex.common.views.helpers.WallpaperType
 import chat.simplex.common.views.helpers.getBitmapFromUri
@@ -36,8 +39,10 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
+import java.util.Collections
 import java.util.UUID
 import javax.imageio.ImageIO
+import javax.swing.SwingUtilities
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -205,6 +210,28 @@ class ImageDecodeBoundsTest {
   }
 
   @Test
+  fun testPictureRefusedByADecodeAcrossASystemSleepIsDecodedAgain() = runBlocking {
+    val key = PictureKey(PictureSource.DataUri(pngDataUri(encodePng(3, 2))), PREVIEW_PICTURE_SIZE)
+    core.refuseNextOpen(key)
+    val release = core.hold(key.source)
+    val loading = async(Dispatchers.IO) { loadPicture(key) }
+    awaitOpened(1)
+    systemAwoke()
+    release.countDown()
+    assertEquals(3, loading.await().bitmap?.width)
+    assertEquals(listOf(key, key), core.opened.toList())
+  }
+
+  @Test
+  fun testPictureRefusedWithoutASystemSleepStaysRefused() {
+    val key = PictureKey(PictureSource.DataUri(pngDataUri(encodePng(2, 3))), PREVIEW_PICTURE_SIZE)
+    core.refuseNextOpen(key)
+    assertEquals(PictureResult.Refused, loadPicture(key))
+    assertEquals(PictureResult.Refused, loadPicture(key))
+    assertEquals(listOf(key), core.opened.toList())
+  }
+
+  @Test
   fun testPickedImageIsOpenedAsAPickedFile() {
     val picked = fixtureFile("test.jpg").toURI()
     assertEquals(1280, assertNotNull(getBitmapFromUri(picked, withAlertOnException = false)).width)
@@ -299,7 +326,7 @@ class ImageDecodeBoundsTest {
   fun testWallpaperPickedInAnotherFormatIsSavedAsAJpegOfItsPixels() = withTempDir { dir ->
     chatResizeImage = { buffer, _, _ -> Base64.getEncoder().encodeToString(ByteArray(buffer.remaining()).also { buffer.get(it) }) }
     val picked = dir.resolve("picked.wbmp").toFile().apply { writeBytes(binaryImage(7, 5, "wbmp")) }
-    val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
+    val fileName = assertNotNull(runBlocking { savePickedWallpaperFile(picked.toURI()) })
     try {
       assertTrue(ImageFileType.JPEG.matches(File(getWallpaperFilePath(fileName)).readBytes()))
       assertEquals(7, assertNotNull(loadedWallpaper(fileName)).width)
@@ -312,11 +339,25 @@ class ImageDecodeBoundsTest {
   fun testWallpaperPickedAsCameraRawIsSavedAsAJpegOfThePlatformsConversion() {
     chatResizeImage = { buffer, _, _ -> Base64.getEncoder().encodeToString(ByteArray(buffer.remaining()).also { buffer.get(it) }) }
     pickedImageConversion = { _, _ -> ImageBitmap(1952, 1104) }
-    val fileName = assertNotNull(savePickedWallpaperFile(fixtureFile("raw/blackmagic.dng").toURI()))
+    val fileName = assertNotNull(runBlocking { savePickedWallpaperFile(fixtureFile("raw/blackmagic.dng").toURI()) })
     try {
       val saved = File(getWallpaperFilePath(fileName))
       assertTrue(ImageFileType.JPEG.matches(saved.readBytes()))
       assertEquals(1952, ImageIO.read(saved).width)
+    } finally {
+      removeWallpaperFile(fileName)
+    }
+  }
+
+  @Test
+  fun testPickedWallpaperIsDecodedFromItsSavedCopyOffTheMainThread() {
+    val openedOnMainThread = Collections.synchronizedList(mutableListOf<Boolean>())
+    val open = chatImageOpen
+    chatImageOpen = { source, maxSize, info -> openedOnMainThread += SwingUtilities.isEventDispatchThread(); open(source, maxSize, info) }
+    val fileName = assertNotNull(runBlocking(Dispatchers.Main) { savePickedWallpaperFile(fixtureFile("test.jpg").toURI()) })
+    try {
+      assertEquals(listOf(false), openedOnMainThread.toList())
+      assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(getWallpaperFilePath(fileName))), PREVIEW_PICTURE_SIZE)), core.opened.toList())
     } finally {
       removeWallpaperFile(fileName)
     }
@@ -341,10 +382,10 @@ class ImageDecodeBoundsTest {
   }
 
   private fun assertPickedWallpaperIsSavedAsItsBytes(picked: File) {
-    val fileName = assertNotNull(savePickedWallpaperFile(picked.toURI()))
+    val fileName = assertNotNull(runBlocking { savePickedWallpaperFile(picked.toURI()) })
     try {
       assertContentEquals(picked.readBytes(), File(getWallpaperFilePath(fileName)).readBytes())
-      assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(picked.toURI())), PREVIEW_PICTURE_SIZE)), core.opened.toList())
+      assertEquals(listOf(PictureKey(PictureSource.PickedFile(File(getWallpaperFilePath(fileName))), PREVIEW_PICTURE_SIZE)), core.opened.toList())
     } finally {
       removeWallpaperFile(fileName)
     }

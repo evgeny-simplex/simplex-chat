@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.awt.Color
 import java.util.Collections
 import kotlin.test.AfterTest
@@ -117,11 +118,70 @@ class AnimatedImageBoundsTest {
   }
 
   @Test
+  fun testAtMostFiveAnimationsPlayAtOnce() {
+    val keys = (1..6).map(::playingAnimation)
+    runBlocking(frameClock) {
+      val playing = keys.associateWith { key -> launch(Dispatchers.Default) { playAnimation(key, { false }) {} } }
+      awaitOpened(5)
+      delay(300)
+      assertEquals(5, core.opened.size)
+      assertEquals(5, core.openHandles())
+      playing.getValue(core.opened.first()).cancel()
+      awaitOpened(6)
+      delay(100)
+      assertEquals(5, core.openHandles())
+      playing.values.forEach { it.cancel() }
+    }
+    assertEquals(0, core.openHandles())
+  }
+
+  @Test
+  fun testAnimationOpenedAgainAfterAFrameThatFailsKeepsPlaying() {
+    val reopened = playingAnimation(1)
+    core.animate(reopened.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20), FakeFrame(Color.BLUE, 20, fails = true)))
+    val waiting = playingAnimation(6)
+    runBlocking(frameClock) {
+      val playing = (listOf(reopened) + (2..5).map(::playingAnimation)).map { key -> launch(Dispatchers.Default) { playAnimation(key, { false }) {} } }
+      awaitOpened(5)
+      val playingWaiting = launch(Dispatchers.Default) { playAnimation(waiting, { false }) {} }
+      withTimeout(10_000) { while (core.opened.toList().count { it == reopened } < 3) delay(10) }
+      assertFalse(waiting in core.opened)
+      (playing + playingWaiting).forEach { it.cancel() }
+    }
+  }
+
+  @Test
+  fun testAnimationOpensWhenFivePlayingAnimationsAreHidden() {
+    val hidden = mutableStateOf(false)
+    val shown = playingAnimation(6)
+    runBlocking(frameClock) {
+      val playing = (1..5).map(::playingAnimation).map { key -> launch(Dispatchers.Default) { playAnimation(key, { hidden.value }) {} } }
+      awaitOpened(5)
+      hidden.value = true
+      Snapshot.sendApplyNotifications()
+      val playingShown = launch(Dispatchers.Default) { playAnimation(shown, { false }) {} }
+      withTimeout(10_000) { while (shown !in core.opened) delay(10) }
+      delay(300)
+      assertEquals(1, core.openHandles())
+      (playing + playingShown).forEach { it.cancel() }
+    }
+  }
+
+  @Test
   fun testFramesShownAtTheFrameClockKeepTheirDuration() {
     core.animate(animation.source, List(20) { FakeFrame(Color.RED, 20) }, loopCount = 1)
     val started = System.nanoTime()
     runBlocking(displayFrameClock) { playAnimation(animation, { false }) {} }
     assertTrue((System.nanoTime() - started) / 1_000_000 < 20 * 30)
+  }
+
+  private fun playingAnimation(index: Int): PictureKey =
+    PictureKey(PictureSource.DataUri("data:image/gif;base64,R0lGODlh$index"), IntSize(4, 4)).also {
+      core.animate(it.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20)))
+    }
+
+  private suspend fun awaitOpened(count: Int) = withTimeout(10_000) {
+    while (core.opened.size < count) delay(10)
   }
 
   private fun shownFrames(key: PictureKey = animation): List<Color> {

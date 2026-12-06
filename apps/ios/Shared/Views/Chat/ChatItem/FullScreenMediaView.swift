@@ -73,9 +73,11 @@ struct FullScreenMediaView: View {
             }
         }
         .onAppear {
+            AppSheetState.shared.fullScreenMediaShown = true
             startPlayerAndNotify()
         }
         .onDisappear {
+            AppSheetState.shared.fullScreenMediaShown = false
             player?.pause()
         }
         .gesture(
@@ -134,7 +136,7 @@ struct FullScreenMediaView: View {
             DecodedImageView(img.request) { decoded in
                 switch decoded {
                 case let .animated(first):
-                    AnimatedImageView(request: img.request, first: first)
+                    AnimatedImageView(request: img.request, first: first, inFullScreen: true)
                         .scaledToFit()
                 case .unsupported, .refused:
                     Text("Image cannot be shown")

@@ -387,13 +387,13 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
-    func testAnimationStopsOnFrameError() async {
+    func testAnimationStopsOnFrameError() async throws {
         let animation = request()
         images.add(animation.source, .animation(4, 4, [20, -1, 20]))
         let shown = ShownImages()
         await playAnimation(animation) { shown.record($0) }
         XCTAssertEqual(shown.images.count, 1)
-        XCTAssertEqual(images.closed, 1)
+        try await waitFor { self.images.closed == 1 }
     }
 
     @MainActor
@@ -408,14 +408,14 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
-    func testAnimationStopsWhenItsReopeningIsSlow() async {
+    func testAnimationStopsWhenItsReopeningIsSlow() async throws {
         let animation = request()
         images.add(animation.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: 20), FakeFrame(duration: 20), FakeFrame(duration: -1)], openMs: 1100))
         let shown = ShownImages()
         await playAnimation(animation) { shown.record($0) }
         XCTAssertEqual(shown.images.count, 2)
         XCTAssertEqual(images.requests, [animation, animation])
-        XCTAssertEqual(images.closed, 2)
+        try await waitFor { self.images.closed == 2 }
     }
 
     @MainActor
@@ -425,7 +425,7 @@ final class ImageDecodingTests: XCTestCase {
         let shown = ShownImages()
         await playAnimation(animation) { shown.record($0) }
         XCTAssertEqual(shown.images.count, 2)
-        XCTAssertEqual(images.closed, 1)
+        try await waitFor { self.images.closed == 1 }
     }
 
     @MainActor
@@ -482,12 +482,61 @@ final class ImageDecodingTests: XCTestCase {
     }
 
     @MainActor
-    func testStillImageIsNotPlayed() async {
+    func testAtMostFiveAnimationsPlayAtOnce() async throws {
+        let animations = (0 ..< 6).map { _ in playingAnimation() }
+        let playing = animations.map { animation in Task { await playAnimation(animation) { _ in } } }
+        try await waitFor { self.images.openSessions >= 5 }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(images.openSessions, 5)
+        XCTAssertEqual(images.requests.count, 5)
+        let first = try XCTUnwrap(images.requests.first.flatMap { animations.firstIndex(of: $0) })
+        playing[first].cancel()
+        try await waitFor { self.images.requests.count == 6 }
+        XCTAssertEqual(images.openSessions, 5)
+        playing.forEach { $0.cancel() }
+        for task in playing { await task.value }
+    }
+
+    @MainActor
+    func testAnimationOpenedAgainAfterAFrameErrorKeepsPlaying() async throws {
+        let reopened = request()
+        images.add(reopened.source, .animation(4, 4, [20, 20, -1]))
+        let waiting = playingAnimation()
+        let playing = ([reopened] + (0 ..< 4).map { _ in playingAnimation() }).map { animation in Task { await playAnimation(animation) { _ in } } }
+        try await waitFor { self.images.openSessions == 5 }
+        let playingWaiting = Task { await playAnimation(waiting) { _ in } }
+        try await waitFor { self.images.requests.filter { $0 == reopened }.count >= 3 }
+        XCTAssertFalse(images.requests.contains(waiting))
+        let tasks = playing + [playingWaiting]
+        tasks.forEach { $0.cancel() }
+        for task in tasks { await task.value }
+    }
+
+    @MainActor
+    func testAnimationsCoveredByTheFullScreenViewCloseTheirSessions() async throws {
+        let playing = (0 ..< 5).map { _ in playingAnimation() }.map { animation in Task { await playAnimation(animation) { _ in } } }
+        try await waitFor { self.images.openSessions == 5 }
+        let filename = "full-screen-\(UUID().uuidString).gif"
+        let item = ChatItem.getSample(1, .directRcv, .now, "", file: CIFile.getSample(fileName: filename, filePath: filename, fileStatus: .rcvComplete))
+        let fullScreen = try XCTUnwrap(fullImageRequest(item.file))
+        images.add(fullScreen.source, .animation(4, 4, [20, 20]))
+        defer { AppSheetState.shared.fullScreenMediaShown = false }
+        _ = try show(UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: fullScreenImage(item, nil), showView: .constant(true)).environmentObject(ChatModel.shared)))
+        try await waitFor { self.images.requests.filter { $0 == fullScreen }.count == 2 }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(images.openSessions, 1)
+        playing.forEach { $0.cancel() }
+        AppSheetState.shared.fullScreenMediaShown = false
+        for task in playing { await task.value }
+    }
+
+    @MainActor
+    func testStillImageIsNotPlayed() async throws {
         let still = ImageRequest(.file(fixtureURL("test.jpg"), nil, fileId: 1), maxWidth: 16, maxHeight: 16)
         let shown = ShownImages()
         await playAnimation(still) { shown.record($0) }
         XCTAssertEqual(shown.images.count, 0)
-        XCTAssertEqual(images.closed, 1)
+        try await waitFor { self.images.closed == 1 }
     }
 
     @MainActor
@@ -904,6 +953,12 @@ final class ImageDecodingTests: XCTestCase {
 
     private func request() -> ImageRequest {
         ImageRequest(.dataURI("data:image/png;base64,\(Data(UUID().uuidString.utf8).base64EncodedString())"), maxWidth: 100, maxHeight: 100)
+    }
+
+    private func playingAnimation() -> ImageRequest {
+        let animation = request()
+        images.add(animation.source, .animation(4, 4, [20, 20]))
+        return animation
     }
 
     private func pngDataURI() -> String {
