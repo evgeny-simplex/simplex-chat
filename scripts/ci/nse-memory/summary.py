@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 UNITS = {"": 1, "B": 1, "K": 1024, "KB": 1024, "M": 1024**2, "MB": 1024**2, "G": 1024**3, "GB": 1024**3}
-POINTS = ["cold-active", "cold-suspended", "warm-active", "warm-suspended"]
+POINTS = ["launched", "started", "handled", "suspended"]
 
 
 def size(text):
@@ -15,7 +15,8 @@ def size(text):
 
 
 def read_time(path):
-    return int(path.read_text().strip()) if path.exists() and path.read_text().strip() else None
+    text = path.read_text().strip() if path.exists() else ""
+    return int(text) if text else None
 
 
 def samples(run):
@@ -31,8 +32,8 @@ def at(rows, t):
     return before[-1]["phys_footprint"] if before else None
 
 
-def peak(rows, t0, t1):
-    values = [r["phys_footprint"] for r in rows if (t0 is None or r["epoch_ms"] >= t0) and (t1 is None or r["epoch_ms"] < t1)]
+def peak(rows, t):
+    values = [r["phys_footprint"] for r in rows if t is None or r["epoch_ms"] <= t]
     return max(values) if values else None
 
 
@@ -80,19 +81,21 @@ def rts_stats(path):
 
 def run_metrics(run):
     rows = samples(run)
-    times = {name: read_time(run / f"{name}.time") for name in ["push1", "push2"] + POINTS}
-    status = (run / "status").read_text().strip() if (run / "status").exists() else "unknown"
-    m = {"status": status, "samples": len(rows), "rts": (run / "rts.txt").read_text().strip() if (run / "rts.txt").exists() else ""}
-    m["rts_stats"] = rts_stats(run / "rts-stats.txt")
+    times = {p: read_time(run / f"{p}.time") for p in POINTS}
+    m = {"status": (run / "status").read_text().strip() if (run / "status").exists() else "unknown",
+         "rts": (run / "rts.txt").read_text().strip() if (run / "rts.txt").exists() else "",
+         "samples": len(rows), "rts_stats": rts_stats(run / "rts-stats.txt")}
     if rows:
-        m["cold_peak"] = peak(rows, None, times["push2"])
-        m["warm_peak"] = peak(rows, times["push2"], None) if times["push2"] else None
-        m["lifetime_max"] = rows[-1]["lifetime_max_phys_footprint"]
-        m["first_sample_ms_after_push"] = rows[0]["epoch_ms"] - times["push1"] if times["push1"] else None
         for p in POINTS:
-            m[p.replace("-", "_")] = at(rows, times[p]) if times[p] else None
+            m[f"at_{p}"] = at(rows, times[p]) if times[p] else None
+        m["peak_to_started"] = peak(rows, times["started"]) if times["started"] else None
+        m["peak_to_handled"] = peak(rows, times["handled"]) if times["handled"] else None
+        m["lifetime_max"] = rows[-1]["lifetime_max_phys_footprint"]
+        if m.get("at_started") is not None and m.get("at_launched") is not None:
+            m["start_increment"] = m["at_started"] - m["at_launched"]
+        if m.get("at_handled") is not None and m.get("at_started") is not None:
+            m["handle_increment"] = m["at_handled"] - m["at_started"]
     m["vmmap"] = {p: vmmap_summary(run / f"{p}.vmmap-summary.txt")[0] for p in POINTS}
-    m["vmmap_totals"] = {p: vmmap_summary(run / f"{p}.vmmap-summary.txt")[1] for p in POINTS}
     m["footprint"] = {p: footprint_categories(run / f"{p}.footprint.txt") for p in POINTS}
     return m
 
@@ -109,17 +112,37 @@ def stats(values):
             "stdev": statistics.stdev(values) if len(values) > 1 else 0.0}
 
 
+def table(title, keys, labels, runs, value):
+    print(f"\n## {title}\n")
+    print("| | " + " | ".join(labels) + " |")
+    print("|---" * (len(labels) + 1) + "|")
+    for k in keys:
+        cells = []
+        for label in labels:
+            s = stats([value(r, k) for r in runs[label].values()])
+            cells.append("" if s is None else mib(s["median"]))
+        if any(c not in ("", "0.00") for c in cells):
+            print(f"| {k} | " + " | ".join(cells) + " |")
+
+
 def main():
     out = Path(sys.argv[1])
-    runs = {}
+    all_runs = {}
     for label_dir in sorted((out / "runs").iterdir()):
-        runs[label_dir.name] = {r.name: run_metrics(r) for r in sorted(label_dir.iterdir(), key=lambda p: int(p.name))}
-    (out / "summary.json").write_text(json.dumps(runs, indent=1))
-    labels = list(runs)
-    all_runs = runs
-    runs = {label: {n: r for n, r in rs.items() if r["rts_stats"] is None} for label, rs in all_runs.items()}
-    metrics = ["cold_active", "cold_peak", "cold_suspended", "warm_active", "warm_peak", "warm_suspended", "lifetime_max"]
-    print("## Footprint of the notification service extension, MiB (median, min-max, stdev; n runs without -S)\n")
+        all_runs[label_dir.name] = {r.name: run_metrics(r) for r in sorted(label_dir.iterdir(), key=lambda p: int(p.name))}
+    nse_exe = {}
+    if (out / "nse-executable").exists():
+        for d in sorted((out / "nse-executable").iterdir()):
+            rows = samples(d)
+            nse_exe[d.name] = {"samples": len(rows), "max": max((r["phys_footprint"] for r in rows), default=None),
+                               "last": rows[-1]["phys_footprint"] if rows else None,
+                               "vmmap": vmmap_summary(d / "launched.vmmap-summary.txt")[0],
+                               "footprint": footprint_categories(d / "launched.footprint.txt")}
+    (out / "summary.json").write_text(json.dumps({"runs": all_runs, "nse_executable": nse_exe}, indent=1))
+    labels = list(all_runs)
+    runs = {label: {n: r for n, r in rs.items() if r["rts_stats"] is None and r["status"] == "ok"} for label, rs in all_runs.items()}
+    metrics = ["at_launched", "at_started", "at_handled", "at_suspended", "peak_to_started", "peak_to_handled", "lifetime_max", "start_increment", "handle_increment"]
+    print("## Footprint of the notification flow, MiB: median (min-max, sd; n runs with status ok, without -S)\n")
     print("| metric | " + " | ".join(labels) + " |")
     print("|---" * (len(labels) + 1) + "|")
     for k in metrics:
@@ -129,39 +152,24 @@ def main():
             cells.append("" if s is None else f"{mib(s['median'])} ({mib(s['min'])}-{mib(s['max'])}, sd {mib(s['stdev'])}; n {s['n']})")
         print(f"| {k} | " + " | ".join(cells) + " |")
     print("\n## Runs with RTS statistics (-S)\n")
-    print("| label | round | GHCRTS | cold_active | cold_peak | GCs | major GCs | max live | last live | allocated |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+    print("| label | round | RTS options | at_started | at_handled | lifetime_max | GCs | major GCs | max live | last live | allocated |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
     for label in labels:
         for n, r in all_runs[label].items():
             s = r["rts_stats"]
             if s is not None:
-                print(f"| {label} | {n} | {r['rts']} | {mib(r.get('cold_active'))} | {mib(r.get('cold_peak'))} | {s.get('gcs')} | {s.get('major_gcs', '')} | {mib(s.get('max_live'))} | {mib(s.get('last_live'))} | {mib(s.get('allocated'))} |")
+                print(f"| {label} | {n} | {r['rts']} | {mib(r.get('at_started'))} | {mib(r.get('at_handled'))} | {mib(r.get('lifetime_max'))} | {s.get('gcs')} | {s.get('major_gcs', '')} | {mib(s.get('max_live'))} | {mib(s.get('last_live'))} | {mib(s.get('allocated'))} |")
     print("\n## Run status\n")
     for label in labels:
         print(f"- {label}: " + ", ".join(f"{n}: {r['status']}" for n, r in all_runs[label].items()))
-    for point in ["cold-active", "cold-suspended"]:
-        print(f"\n## vmmap dirty size by region type at {point}, MiB (median)\n")
+    print("\n## NSE executable spawned alone (no chat), MiB\n")
+    for label, e in nse_exe.items():
+        print(f"- {label}: samples {e['samples']}, max {mib(e['max'])}, last {mib(e['last'])}")
+    for point in POINTS:
         types = sorted({t for label in labels for r in runs[label].values() for t in r["vmmap"][point]})
-        print("| region type | " + " | ".join(labels) + " |")
-        print("|---" * (len(labels) + 1) + "|")
-        for t in types:
-            cells = []
-            for label in labels:
-                s = stats([r["vmmap"][point].get(t, {}).get("dirty") for r in runs[label].values()])
-                cells.append("" if s is None else mib(s["median"]))
-            if any(c not in ("", "0.00") for c in cells):
-                print(f"| {t} | " + " | ".join(cells) + " |")
-        print(f"\n## footprint dirty size by category at {point}, MiB (median)\n")
+        table(f"vmmap dirty size by region type at {point}, MiB (median)", types, labels, runs, lambda r, k: r["vmmap"][point].get(k, {}).get("dirty"))
         cats = sorted({c for label in labels for r in runs[label].values() for c in r["footprint"][point]})
-        print("| category | " + " | ".join(labels) + " |")
-        print("|---" * (len(labels) + 1) + "|")
-        for c in cats:
-            cells = []
-            for label in labels:
-                s = stats([r["footprint"][point].get(c) for r in runs[label].values()])
-                cells.append("" if s is None else mib(s["median"]))
-            if any(x not in ("", "0.00") for x in cells):
-                print(f"| {c} | " + " | ".join(cells) + " |")
+        table(f"footprint dirty size by category at {point}, MiB (median)", cats, labels, runs, lambda r, k: r["footprint"][point].get(k))
 
 
 main()

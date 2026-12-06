@@ -248,9 +248,6 @@ jobs:
           tar -xzf "$RUNNER_TEMP/nse-apps.tar.gz" -C "$RUNNER_TEMP/apps"
           ls -la "$RUNNER_TEMP/apps"
 
-      - name: Install AXe
-        run: scripts/ci/ios-sim/install-axe.sh
-
       - name: Measure
         env:
           APPS_DIR: ${{ runner.temp }}/apps
@@ -307,10 +304,9 @@ jobs:
           tar -xzf "$RUNNER_TEMP/SimpleX.app.tar.gz" -C "$RUNNER_TEMP/apps/debug914"
           scripts/ci/nse-memory/binary.sh "$RUNNER_TEMP/apps/debug914/SimpleX.app" "$RUNNER_TEMP/apps/debug914/binary"
 
-      - name: Install AXe
-        run: scripts/ci/ios-sim/install-axe.sh
-
       - name: Measure
+        env:
+          STATS_ROUNDS: "1"
         run: scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" 2 debug914="$RUNNER_TEMP/apps/debug914/SimpleX.app"
 
       - name: Upload results

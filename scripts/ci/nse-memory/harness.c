@@ -1,0 +1,271 @@
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+typedef void *chat_ctrl;
+extern void haskell_init(void);
+extern void haskell_init_nse(void);
+extern void hs_init_with_rtsopts(int *argc, char **argv[]);
+extern char *chat_migrate_init_key(char *path, char *key, int keepKey, char *confirm, int backgroundMode, chat_ctrl *ctrl);
+extern char *chat_close_store(chat_ctrl ctl);
+extern char *chat_send_cmd_retry(chat_ctrl ctl, char *cmd, int retryNum);
+extern char *chat_recv_msg_wait(chat_ctrl ctl, int wait);
+
+static long long now_ms(void) {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return tv.tv_sec * 1000LL + tv.tv_usec / 1000;
+}
+
+static void mark(const char *name, int pause_s) {
+    printf("MARK %s %lld\n", name, now_ms());
+    fflush(stdout);
+    if (pause_s > 0) sleep(pause_s);
+}
+
+static void fail(const char *msg) {
+    printf("FAIL %s\n", msg);
+    fflush(stdout);
+    exit(1);
+}
+
+static chat_ctrl open_db(const char *db, int background) {
+    chat_ctrl ctrl = NULL;
+    char *r = chat_migrate_init_key((char *)db, "OtD0zbW3vE6ZKiTQh3n2rJ8yA9pXcL5uF1mG7sN4kHw=", 1, "yesUp", background, &ctrl);
+    printf("DB %s: %.300s\n", db, r ? r : "(null)");
+    free(r);
+    if (!ctrl) fail("no chat controller");
+    return ctrl;
+}
+
+static char *cmd(chat_ctrl c, const char *s) {
+    char *r = chat_send_cmd_retry(c, (char *)s, 0);
+    printf("CMD %.120s -> %.400s\n", s, r ? r : "(null)");
+    fflush(stdout);
+    return r;
+}
+
+static void cmd_(chat_ctrl c, const char *s) { free(cmd(c, s)); }
+
+typedef struct {
+    chat_ctrl ctrl;
+    const char *name;
+    volatile int stop;
+    volatile int connected;
+    volatile int ntf_message;
+    volatile int new_items;
+    volatile int suspended;
+    volatile int snd_sent;
+    pthread_t thread;
+} receiver;
+
+static void *receive_loop(void *arg) {
+    receiver *r = arg;
+    while (!r->stop) {
+        char *m = chat_recv_msg_wait(r->ctrl, 1000000);
+        if (m && *m) {
+            printf("EVT %s %lld %.200s\n", r->name, now_ms(), m);
+            fflush(stdout);
+            if (strstr(m, "contactConnected")) r->connected++;
+            if (strstr(m, "ntfMessage")) r->ntf_message++;
+            if (strstr(m, "newChatItems")) r->new_items++;
+            if (strstr(m, "chatSuspended")) r->suspended++;
+            if (strstr(m, "sndSent")) r->snd_sent++;
+        }
+        free(m);
+    }
+    return NULL;
+}
+
+static void start_receiver(receiver *r, chat_ctrl ctrl, const char *name) {
+    memset(r, 0, sizeof(*r));
+    r->ctrl = ctrl;
+    r->name = name;
+    pthread_create(&r->thread, NULL, receive_loop, r);
+}
+
+static int wait_for(volatile int *counter, int min, int secs) {
+    long long deadline = now_ms() + secs * 1000LL;
+    while (*counter < min) {
+        if (now_ms() > deadline) return 0;
+        usleep(50000);
+    }
+    return 1;
+}
+
+static char *json_string_after(const char *json, const char *key) {
+    const char *p = strstr(json, key);
+    if (!p) return NULL;
+    p = strchr(p + strlen(key), '"');
+    if (!p) return NULL;
+    const char *e = strchr(p + 1, '"');
+    if (!e) return NULL;
+    return strndup(p + 1, e - p - 1);
+}
+
+static char *base64url(const unsigned char *b, size_t n) {
+    static const char *t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    char *o = malloc(4 * ((n + 2) / 3) + 1), *q = o;
+    for (size_t i = 0; i < n; i += 3) {
+        unsigned v = b[i] << 16 | (i + 1 < n ? b[i + 1] << 8 : 0) | (i + 2 < n ? b[i + 2] : 0);
+        *q++ = t[v >> 18 & 63];
+        *q++ = t[v >> 12 & 63];
+        *q++ = i + 1 < n ? t[v >> 6 & 63] : '=';
+        *q++ = i + 2 < n ? t[v & 63] : '=';
+    }
+    *q = 0;
+    return o;
+}
+
+static void write_msg_req(chat_ctrl a, const char *path) {
+    char *r = cmd(a, "/sql agent SELECT hex(conn_id) || ':' || rcv_queue_id FROM rcv_queues WHERE deleted = 0");
+    const char *rows = r ? strstr(r, "\"rows\"") : NULL;
+    char *header = rows ? json_string_after(rows, "\"rows\"") : NULL;
+    char *row = header ? json_string_after(strstr(rows, header) + strlen(header) + 1, "") : NULL;
+    if (!row || !strchr(row, ':')) fail("no receive queue");
+    char *colon = strchr(row, ':');
+    size_t hex_len = colon - row;
+    unsigned char *bytes = malloc(hex_len / 2);
+    for (size_t i = 0; i < hex_len / 2; i++) sscanf(row + 2 * i, "%2hhx", &bytes[i]);
+    char *conn_id = base64url(bytes, hex_len / 2);
+    FILE *f = fopen(path, "w");
+    fprintf(f, "%s:%s:2026-01-01T00:00:00Z", conn_id, colon + 1);
+    fclose(f);
+    printf("REQ %s:%s\n", conn_id, colon + 1);
+    free(bytes);
+    free(conn_id);
+    free(row);
+    free(header);
+    free(r);
+}
+
+static void init_rts(int argc, char **argv) {
+    if (argc == 0) {
+        haskell_init_nse();
+        return;
+    }
+    int n = argc + 2;
+    char **args = calloc(n + 1, sizeof(char *));
+    args[0] = "simplex";
+    args[1] = "+RTS";
+    for (int i = 0; i < argc; i++) args[i + 2] = argv[i];
+    char **pargs = args;
+    hs_init_with_rtsopts(&n, &pargs);
+}
+
+static void file_paths(chat_ctrl c, const char *db) {
+    char base[1024], files[1100], tmp[1100], assets[1100], command[4000];
+    snprintf(base, sizeof(base), "%s", db);
+    char *slash = strrchr(base, '/');
+    if (slash) *slash = 0;
+    snprintf(files, sizeof(files), "%s/files", base);
+    snprintf(tmp, sizeof(tmp), "%s/tmp", base);
+    snprintf(assets, sizeof(assets), "%s/assets", base);
+    mkdir(files, 0755);
+    mkdir(tmp, 0755);
+    mkdir(assets, 0755);
+    snprintf(command, sizeof(command), "/set file paths {\"appFilesFolder\":\"%s\",\"appTempFolder\":\"%s\",\"appAssetsFolder\":\"%s\"}", files, tmp, assets);
+    cmd_(c, command);
+}
+
+static int setup(const char *db_a, const char *db_b) {
+    haskell_init();
+    chat_ctrl a = open_db(db_a, 0), b = open_db(db_b, 0);
+    cmd_(a, "/create user alice");
+    cmd_(b, "/create user bob");
+    cmd_(a, "/_start");
+    cmd_(b, "/_start");
+    receiver ra, rb;
+    start_receiver(&ra, a, "alice");
+    start_receiver(&rb, b, "bob");
+    char *inv = cmd(a, "/c");
+    char *link = inv ? json_string_after(inv, "\"connFullLink\"") : NULL;
+    if (!link) fail("no invitation link");
+    char command[8192];
+    snprintf(command, sizeof(command), "/c %s", link);
+    cmd_(b, command);
+    if (!wait_for(&ra.connected, 1, 120) || !wait_for(&rb.connected, 1, 120)) fail("contacts not connected");
+    sleep(3);
+    char path[1100];
+    snprintf(path, sizeof(path), "%s.req", db_a);
+    write_msg_req(a, path);
+    cmd_(a, "/_stop");
+    cmd_(b, "/_stop");
+    ra.stop = rb.stop = 1;
+    pthread_join(ra.thread, NULL);
+    pthread_join(rb.thread, NULL);
+    free(chat_close_store(a));
+    free(chat_close_store(b));
+    printf("SETUP OK\n");
+    return 0;
+}
+
+static int send_message(const char *db_b, const char *text) {
+    haskell_init();
+    chat_ctrl b = open_db(db_b, 0);
+    cmd_(b, "/_start");
+    receiver rb;
+    start_receiver(&rb, b, "bob");
+    sleep(3);
+    char command[4096];
+    snprintf(command, sizeof(command), "@alice %s", text);
+    cmd_(b, command);
+    if (!wait_for(&rb.snd_sent, 1, 60)) fail("message not sent");
+    cmd_(b, "/_stop");
+    rb.stop = 1;
+    pthread_join(rb.thread, NULL);
+    free(chat_close_store(b));
+    printf("SENT OK\n");
+    return 0;
+}
+
+static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
+    char path[1100], req[2048] = "", command[4096];
+    snprintf(path, sizeof(path), "%s.req", db);
+    FILE *f = fopen(path, "r");
+    if (f) {
+        if (!fgets(req, sizeof(req), f)) req[0] = 0;
+        fclose(f);
+    }
+    mark("launched", pause_s);
+    init_rts(rts_argc, rts_argv);
+    chat_ctrl c = open_db(db, 1);
+    cmd_(c, "/u");
+    file_paths(c, db);
+    cmd_(c, "/_files_encrypt on");
+    cmd_(c, "/_start main=off snd_files=off");
+    receiver r;
+    start_receiver(&r, c, "nse");
+    mark("started", pause_s);
+    cmd_(c, "/u");
+    cmd_(c, "/_ntf conns AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    if (req[0]) {
+        cmd_(c, "/u");
+        snprintf(command, sizeof(command), "/_ntf conn messages %s", req);
+        cmd_(c, command);
+        if (!wait_for(&r.ntf_message, 1, 30)) printf("NOTE no ntfMessage event\n");
+        printf("RECEIVED items=%d ntfMessage=%d\n", r.new_items, r.ntf_message);
+    }
+    mark("handled", pause_s);
+    cmd_(c, "/_app suspend 4000000");
+    if (!wait_for(&r.suspended, 1, 6)) printf("NOTE no chatSuspended event\n");
+    free(chat_close_store(c));
+    mark("suspended", pause_s);
+    r.stop = 1;
+    pthread_join(r.thread, NULL);
+    mark("end", 0);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    if (argc >= 4 && strcmp(argv[1], "setup") == 0) return setup(argv[2], argv[3]);
+    if (argc >= 4 && strcmp(argv[1], "send") == 0) return send_message(argv[2], argv[3]);
+    if (argc >= 4 && strcmp(argv[1], "nse") == 0) return nse(argv[2], atoi(argv[3]), argc - 4, argv + 4);
+    fprintf(stderr, "usage: %s setup <db a> <db b> | send <db b> <text> | nse <db a> <pause s> [RTS options]\n", argv[0]);
+    return 2;
+}

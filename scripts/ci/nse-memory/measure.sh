@@ -1,15 +1,17 @@
 #!/bin/bash
 
-# Measures the memory footprint of the app's notification service extension in an iPhone simulator.
-# The first app is onboarded by smoke-test.sh, put in the background until its chat is suspended, and terminated.
-# Then each round installs each app in turn, in alternating order, kills the extension, and sends two simulated pushes:
-# the first starts a new extension process (cold), the second reaches the same process (warm).
-# The sampler records the process footprint every 10 ms; footprint and vmmap record a breakdown when the
-# extension's chat is active and when it is suspended (nseState in the app group's defaults).
-# A label may add RTS options after @, which the extension's RTS reads from GHCRTS (launchctl setenv in the simulator);
-# options that hs_init.c passes in argv take precedence. The last STATS_ROUNDS rounds (default 1) add -S, the RTS
-# statistics of each garbage collection, written to the app group container and copied to the run.
-# An app path that is not a directory is taken relative to APPS_DIR.
+# Measures the memory footprint of the core's notification service flow in an iPhone simulator.
+# A simulated push (xcrun simctl push) does not start a notification service extension in the simulator: the
+# simulator adds it as a local notification request. So harness.c, linked with each app's SimpleXChat framework and
+# spawned in the simulator, makes the extension's calls: the RTS options of haskell_init_nse, the database opened in
+# background mode, the commands of doStartChat, /_ntf conns, /_ntf conn messages for a message waiting on the server,
+# and the suspension. Two profiles in a separate database pair, connected once through the preset servers, provide
+# the message: before each measured run the second profile sends one.
+# Each round runs each label in turn, in alternating order. The sampler records the footprint every 10 ms, and
+# footprint and vmmap record a breakdown at each step the harness marks (launched, started, handled, suspended).
+# A label may give RTS options after @, which replace those of haskell_init_nse. The last STATS_ROUNDS rounds
+# (default 1) add -S, the RTS statistics of each garbage collection. An app path that is not a directory is taken
+# relative to APPS_DIR.
 # Usage: scripts/ci/nse-memory/measure.sh <out dir> <rounds> <label>=<SimpleX.app>[@<RTS options>] ...
 
 set -euo pipefail
@@ -18,10 +20,9 @@ out=$1
 rounds=$2
 shift 2
 stats_rounds=${STATS_ROUNDS:-1}
+pause=8
+nse_rts="-A256k -H512k -F0.5 -Fd0.3 -c"
 here=$(cd "$(dirname "$0")" && pwd)
-bundle_id=chat.simplex.app
-app_group=group.chat.simplex.app
-nse_exe="SimpleX NSE.appex/SimpleX NSE"
 labels=()
 apps=()
 rts_opts=()
@@ -35,66 +36,34 @@ for arg in "$@"; do
 done
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+bin=$RUNNER_TEMP/nse-memory-bin
+mkdir -p "$bin"
 
-sample=$RUNNER_TEMP/nse-sample
+sample=$bin/sample
 cc -O2 -Wall -o "$sample" "$here/sample.c"
+for i in "${!labels[@]}"; do
+  mkdir -p "$bin/harness-${labels[$i]}"
+  xcrun --sdk iphonesimulator clang -O2 -Wall -target arm64-apple-ios15.0-simulator \
+    -F "${apps[$i]}/Frameworks" -framework SimpleXChat -Wl,-rpath,"${apps[$i]}/Frameworks" \
+    -o "$bin/harness-${labels[$i]}/nse-harness" "$here/harness.c"
+done
+harness0=$bin/harness-${labels[0]}/nse-harness
 
-python3 - "$out/payload.json" <<'EOF'
-import base64, json, os, sys
-payload = {
-    "Simulator Target Bundle": "chat.simplex.app",
-    "aps": {"mutable-content": 1, "alert": "Encrypted message or another app event", "category": "NTF_CAT_CHECK_MESSAGE"},
-    "notificationData": {
-        "nonce": base64.urlsafe_b64encode(os.urandom(24)).decode(),
-        "message": base64.urlsafe_b64encode(os.urandom(2048 + 16)).decode(),
-    },
+runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
+SIM_UDID=$(xcrun simctl create nse-memory com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
+echo "simulator $SIM_UDID, runtime $runtime"
+xcrun simctl boot "$SIM_UDID"
+xcrun simctl bootstatus "$SIM_UDID" -b
+
+data=$out/data
+mkdir -p "$data/a" "$data/b"
+db_a=$data/a/simplex_v1
+db_b=$data/b/simplex_v1
+xcrun simctl spawn "$SIM_UDID" "$harness0" setup "$db_a" "$db_b" > "$out/setup.log" 2>&1 || {
+  cat "$out/setup.log"
+  exit 1
 }
-json.dump(payload, open(sys.argv[1], "w"))
-EOF
-
-"$(dirname "$here")/ios-sim/smoke-test.sh" "${apps[0]}" "$out/onboarding"
-SIM_UDID=$(xcrun simctl list devices -j | jq -r '[.devices[][] | select(.name == "ci-iphone" and .state == "Booted") | .udid] | last')
-export SIM_UDID
-echo "simulator $SIM_UDID"
-prefs=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" "$app_group")/Library/Preferences/$app_group
-
-group_default() {
-  xcrun simctl spawn "$SIM_UDID" defaults read "$prefs" "$1" 2> /dev/null || true
-}
-
-wait_default() {
-  local key=$1 value=$2 secs=$3 deadline=$((SECONDS + $3))
-  until [ "$(group_default "$key")" = "$value" ]; do
-    if [ "$SECONDS" -ge "$deadline" ]; then
-      echo "$key is $(group_default "$key"), not $value, after $secs s"
-      return 1
-    fi
-    sleep 0.2
-  done
-}
-
-xcrun simctl spawn "$SIM_UDID" log stream --level debug --style compact --predicate 'process == "SimpleX NSE" OR process == "SimpleX"' > "$out/nse.log" 2>&1 &
-log_pid=$!
-xcrun simctl spawn "$SIM_UDID" log stream --level info --style compact --predicate '(process IN {"usernotificationsd", "SpringBoard", "pkd", "runningboardd", "launchd_sim", "extensionkitservice", "SimulatorBridge"}) AND (eventMessage CONTAINS[c] "simplex" OR eventMessage CONTAINS[c] "service extension" OR eventMessage CONTAINS[c] "push")' > "$out/system.log" 2>&1 &
-system_log_pid=$!
-trap 'kill "$log_pid" "$system_log_pid" 2> /dev/null || true' EXIT
-xcrun simctl spawn "$SIM_UDID" pluginkit -m -v -A -p com.apple.usernotifications.service > "$out/pluginkit.txt" 2>&1 || true
-cat "$out/pluginkit.txt"
-
-xcrun simctl launch "$SIM_UDID" com.apple.Preferences
-wait_default appState suspended 90
-xcrun simctl terminate "$SIM_UDID" "$bundle_id" || true
-sleep 2
-echo "app in the background and terminated, appState: $(group_default appState), nseState: $(group_default nseState)"
-
-kill_nse() {
-  local deadline=$((SECONDS + 10)) pids
-  while pids=$("$sample" "$SIM_UDID" "$nse_exe") && [ -n "$pids" ]; do
-    kill -9 $pids 2> /dev/null || true
-    [ "$SECONDS" -lt "$deadline" ] || break
-    sleep 0.2
-  done
-}
+grep -E 'REQ|SETUP|FAIL' "$out/setup.log"
 
 now_ms() {
   python3 -c 'import time; print(int(time.time() * 1000))'
@@ -112,69 +81,56 @@ limited() {
 snapshot() {
   local pid=$1 dir=$2 name=$3 full=$4
   now_ms > "$dir/$name.time"
-  limited 30 sudo footprint "$pid" > "$dir/$name.footprint.txt" 2>&1
-  limited 30 sudo vmmap -summary "$pid" > "$dir/$name.vmmap-summary.txt" 2>&1
+  limited 20 sudo footprint "$pid" > "$dir/$name.footprint.txt" 2>&1
+  limited 20 sudo vmmap -summary "$pid" > "$dir/$name.vmmap-summary.txt" 2>&1
   if [ "$full" = full ]; then
-    limited 60 sudo vmmap -w "$pid" > "$dir/$name.vmmap.txt" 2>&1
-    limited 60 sudo heap -s "$pid" > "$dir/$name.heap.txt" 2>&1
+    limited 30 sudo vmmap -w "$pid" > "$dir/$name.vmmap.txt" 2>&1
   fi
 }
 
-group_dir=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" "$app_group")
-installed=
 measure() {
-  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler status=ok full=summary stats=
+  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler harness status=ok full=summary run seen=
   dir=$out/runs/$label/$round
   mkdir -p "$dir"
   [ "$round" = 1 ] && full=full
-  if [ "$installed" != "$app" ]; then
-    xcrun simctl install "$SIM_UDID" "$app"
-    installed=$app
-    sleep 3
-  fi
+  harness=$bin/harness-$label/nse-harness
   if ((round > rounds - stats_rounds)); then
-    stats=$group_dir/rts-stats-$label-$round.txt
-    rm -f "$stats"
-    rts="$rts -S$stats"
+    rts="${rts:-$nse_rts} -S$dir/rts-stats.txt"
   fi
-  if [ -n "${rts// /}" ]; then
-    xcrun simctl spawn "$SIM_UDID" launchctl setenv GHCRTS "$rts"
-  else
-    xcrun simctl spawn "$SIM_UDID" launchctl unsetenv GHCRTS
-  fi
-  echo "GHCRTS: $(xcrun simctl spawn "$SIM_UDID" launchctl getenv GHCRTS || true)" > "$dir/rts.txt"
-  kill_nse
-  echo "appState before the push: $(group_default appState), nseState: $(group_default nseState)" > "$dir/state.txt"
-  "$sample" "$SIM_UDID" "$nse_exe" 40 300 "$dir/samples.csv" > "$dir/pid" 2> "$dir/sample.err" &
+  echo "${rts:-haskell_init_nse}" > "$dir/rts.txt"
+  xcrun simctl spawn "$SIM_UDID" "$harness0" send "$db_b" "round $round $label" > "$dir/send.log" 2>&1 || status="message not sent"
+  "$sample" "harness-$label/" "/nse-harness" 40 300 "$dir/samples.csv" > "$dir/pid" 2> "$dir/sample.err" &
   sampler=$!
-  now_ms > "$dir/push1.time"
-  xcrun simctl push "$SIM_UDID" "$bundle_id" "$out/payload.json"
+  # shellcheck disable=SC2086
+  xcrun simctl spawn "$SIM_UDID" "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
+  run=$!
   local deadline=$((SECONDS + 40))
   until [ -s "$dir/pid" ]; do
     if [ "$SECONDS" -ge "$deadline" ] || ! kill -0 "$sampler" 2> /dev/null; then
-      status="no extension process"
-      xcrun simctl io "$SIM_UDID" screenshot "$dir/no-extension.png" > /dev/null 2>&1 || true
+      status="no harness process"
       break
     fi
-    sleep 0.05
+    sleep 0.02
   done
-  if [ "$status" = ok ]; then
+  if [ -s "$dir/pid" ]; then
     pid=$(cat "$dir/pid")
-    if wait_default nseState active 30; then snapshot "$pid" "$dir" cold-active "$full"; else status="cold: chat not active"; fi
-    if wait_default nseState suspended 30; then snapshot "$pid" "$dir" cold-suspended "$full"; else status="cold: chat not suspended"; fi
-    sleep 2
-    now_ms > "$dir/push2.time"
-    xcrun simctl push "$SIM_UDID" "$bundle_id" "$out/payload.json"
-    if wait_default nseState active 30; then snapshot "$pid" "$dir" warm-active summary; else status="$status; warm: chat not active"; fi
-    if wait_default nseState suspended 30; then snapshot "$pid" "$dir" warm-suspended summary; else status="$status; warm: chat not suspended"; fi
-    kill -0 "$pid" 2> /dev/null && echo "alive" > "$dir/alive-at-end" || echo "ended" > "$dir/alive-at-end"
+    while kill -0 "$run" 2> /dev/null; do
+      for name in $(sed -n 's/^MARK \([a-z]*\) .*/\1/p' "$dir/harness.log"); do
+        case " $seen " in
+          *" $name "*) ;;
+          *)
+            seen="$seen $name"
+            [ "$name" = end ] || snapshot "$pid" "$dir" "$name" "$full"
+            ;;
+        esac
+      done
+      sleep 0.05
+    done
   fi
+  wait "$run" || status="$status; harness exit $?"
   kill "$sampler" 2> /dev/null || true
   wait "$sampler" 2> /dev/null || true
-  kill_nse
-  if [ -n "$stats" ]; then
-    cp "$stats" "$dir/rts-stats.txt" 2> /dev/null || echo "no RTS statistics written" > "$dir/rts-stats.txt"
-  fi
+  grep -q '^RECEIVED items=[1-9]' "$dir/harness.log" || status="$status; no message received"
   echo "$status" > "$dir/status"
   echo "$label round $round: $status, peak $(tail -n 1 "$dir/samples.csv" 2> /dev/null | cut -d, -f3) bytes"
 }
@@ -185,8 +141,24 @@ for ((round = 1; round <= rounds; round++)); do
     measure "${labels[$i]}" "${apps[$i]}" "${rts_opts[$i]}" "$round"
   done
 done
-xcrun simctl spawn "$SIM_UDID" launchctl unsetenv GHCRTS
 
+for i in "${!labels[@]}"; do
+  dir=$out/nse-executable/${labels[$i]}
+  mkdir -p "$dir"
+  "$sample" "/PlugIns/SimpleX NSE.appex/" "/SimpleX NSE" 20 15 "$dir/samples.csv" > "$dir/pid" 2> "$dir/sample.err" &
+  sampler=$!
+  xcrun simctl spawn "$SIM_UDID" "${apps[$i]}/PlugIns/SimpleX NSE.appex/SimpleX NSE" > "$dir/run.log" 2>&1 &
+  run=$!
+  sleep 8
+  if [ -s "$dir/pid" ] && kill -0 "$(cat "$dir/pid")" 2> /dev/null; then
+    snapshot "$(cat "$dir/pid")" "$dir" launched full
+  fi
+  kill "$run" 2> /dev/null || true
+  [ -s "$dir/pid" ] && kill -9 "$(cat "$dir/pid")" 2> /dev/null || true
+  wait "$sampler" 2> /dev/null || true
+done
+
+xcrun simctl shutdown "$SIM_UDID" || true
 python3 "$here/summary.py" "$out" > "$out/summary.md"
 cat "$out/summary.md"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
