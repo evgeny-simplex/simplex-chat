@@ -94,7 +94,7 @@ flowchart LR
 ```haskell
 -- what the core read from a received file, kept with the file and sent to the apps in its chat item
 data FileMedia
-  = FMVideo {width :: Int, height :: Int, duration :: Maybe Int} -- shape after rotation, seconds
+  = FMVideo {videoWidth :: Int, videoHeight :: Int, duration :: Maybe Int} -- shape after rotation, seconds
   | FMUnreadable
 
 data CIFile d = CIFile {..., fileMedia :: Maybe FileMedia} -- Nothing until read
