@@ -1,0 +1,156 @@
+name: device-farm-ios
+
+on:
+  workflow_dispatch:
+    inputs:
+      ghc-run:
+        description: run whose artifact ios-las-ghc holds the compiler, imported when its derivation is the job's
+        type: string
+        default: '47199388245'
+      core-run:
+        description: run whose artifact device-farm-ios-core holds the core library, used in place of a build
+        type: string
+        default: ''
+      configuration:
+        description: Xcode build configuration
+        type: string
+        default: Release
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: device-farm-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+  JOB: .#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
+jobs:
+  ipa:
+    name: iOS app for Device Farm with the Nix core
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        if: inputs.core-run == ''
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Derivations
+        if: inputs.core-run == ''
+        run: |
+          drv=$(nix path-info --derivation "$JOB")
+          ghcdrv=$(nix-store -q --references "$drv" | grep -E -- '-ghc-9\.14\.1\.drv$' | head -1)
+          echo "job: $drv"
+          echo "compiler: $ghcdrv"
+          echo "JOB_DRV=$drv" >> "$GITHUB_ENV"
+          echo "GHC_DRV=$ghcdrv" >> "$GITHUB_ENV"
+
+      - name: Download the compiler
+        if: inputs.core-run == '' && inputs.ghc-run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-las-ghc
+          path: ${{ runner.temp }}/ghc-export
+          run-id: ${{ inputs.ghc-run }}
+          github-token: ${{ github.token }}
+
+      - name: Import the compiler
+        if: inputs.core-run == ''
+        run: |
+          src=$RUNNER_TEMP/ghc-export
+          if [ -f "$src/ghc-drv.txt" ] && [ "$(cat "$src/ghc-drv.txt")" = "$GHC_DRV" ]; then
+            nix copy --from "file://$src/cache" --no-check-sigs $(cat "$src/paths.txt")
+            nix-store --verify-path "$(cat "$src/ghc.txt")"
+            echo "imported: $(cat "$src/ghc.txt")"
+          else
+            echo "not imported, the artifact's compiler is $(cat "$src/ghc-drv.txt" 2> /dev/null || echo missing)"
+          fi
+          rm -rf "$src"
+
+      - name: Build core library
+        if: inputs.core-run == ''
+        run: |
+          started=$SECONDS
+          if ! out=$(nix build --no-link --print-out-paths "$JOB_DRV^out"); then
+            nix log "$JOB_DRV" | tail -300
+            exit 1
+          fi
+          echo "built in $(((SECONDS - started) / 60)) min: $out"
+          ls -la "$out"
+          mkdir -p ~/Downloads
+          cp "$out/$CORE_PKG" ~/Downloads/
+          shasum -a 256 ~/Downloads/$CORE_PKG
+
+      - name: Upload core library
+        if: inputs.core-run == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: device-farm-ios-core
+          path: ~/Downloads/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Download core library
+        if: inputs.core-run != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: device-farm-ios-core
+          path: ~/Downloads
+          run-id: ${{ inputs.core-run }}
+          github-token: ${{ github.token }}
+
+      - name: Prepare libraries
+        run: |
+          shasum -a 256 ~/Downloads/$CORE_PKG
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+          ls -la apps/ios/Libraries/ios
+
+      - name: Build the app
+        env:
+          CONF: ${{ inputs.configuration }}
+        run: scripts/ci/device-farm/build-ipa.sh "$RUNNER_TEMP/DerivedData" "$CONF" "$RUNNER_TEMP/ipa/SimpleX-app-group.ipa"
+
+      - name: Build the app with its files in Documents
+        env:
+          CONF: ${{ inputs.configuration }}
+        run: |
+          git apply scripts/ci/device-farm/documents-container.patch
+          git diff --stat
+          scripts/ci/device-farm/build-ipa.sh "$RUNNER_TEMP/DerivedData" "$CONF" "$RUNNER_TEMP/ipa/SimpleX-documents.ipa"
+
+      - name: Upload the apps
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: device-farm-ios-ipa
+          path: ${{ runner.temp }}/ipa
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
