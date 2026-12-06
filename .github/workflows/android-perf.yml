@@ -248,13 +248,14 @@ jobs:
         run: |
           clang=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang
           mkdir -p "$RUNNER_TEMP/out"
-          for target in x86_64 armv7a aarch64; do
+          # a static arm64 binary stops with SIGSEGV in this image's runner for arm64 programs; the app is armeabi-v7a
+          for target in x86_64 armv7a; do
             "$clang" --target="$target-linux-android26" -O2 -static scripts/ci/android/perf/translation.c -o "$RUNNER_TEMP/translation-$target"
             adb push "$RUNNER_TEMP/translation-$target" /data/local/tmp/ > /dev/null
             adb shell chmod 755 "/data/local/tmp/translation-$target"
           done
           {
-            for target in x86_64 armv7a aarch64; do
+            for target in x86_64 armv7a; do
               echo "== emulator, $target"
               adb shell "/data/local/tmp/translation-$target" || echo "failed"
             done

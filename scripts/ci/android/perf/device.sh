@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # The app's data on the emulator, which runs adbd as root (emulator.sh):
-#   device.sh onboard <apk> <out dir>      installs the app and goes through onboarding (smoke-test.sh onboarding)
+#   device.sh onboard <apk> <out dir>      installs and starts the app (smoke-test.sh start) and goes through onboarding
 #   device.sh swap <phone dir>             replaces the app's databases and files with the seeded ones (seed.sh); the
 #                                          seeded databases are not encrypted, so the stored passphrase is removed
 #   device.sh prep <out dir> <chat name>   starts the app, answers what it asks until the chat list shows the chat,
@@ -24,17 +24,61 @@ owner() {
   adb shell "chown -R $uid:$uid $data && restorecon -RF $data"
 }
 
+# "x y" of the element whose whole text is the given one: a button, not a longer text that contains the word
+exact() {
+  local pos
+  pos=$("$here/../ui" text 2> /dev/null | awk -v t="$1" '{ s = substr($0, index($0, " ") + 1); if (s == t) { split($1, p, ","); print p[1], p[2]; exit } }')
+  [ -n "$pos" ] || return 1
+  echo "$pos"
+}
+
+# Answers what the app or Android asks, a button at a time, until the text shows; fails after the seconds.
+answer_until() {
+  local text=$1 secs=$2 out=$3 deadline answer pos answered=""
+  deadline=$((SECONDS + secs))
+  until "$here/../ui" find "$text" > /dev/null 2>&1; do
+    for answer in "Allow" "Accept" "OK" "Not now" "Later" "Close"; do
+      if pos=$(exact "$answer"); then
+        "$here/../ui" shot "answer-$(tr -cd 'A-Za-z' <<< "$answer")" > /dev/null
+        read -r x y <<< "$pos"
+        "$here/../ui" click "$x" "$y"
+        answered+=" $answer"
+        break
+      fi
+    done
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      "$here/../ui" shot "no-$(tr -cd 'A-Za-z' <<< "$text")"
+      echo "error: no \"$text\" after $secs s; answered:${answered:- nothing}"
+      return 1
+    fi
+    sleep 2
+  done
+  echo "\"$text\" shows; answered:${answered:- nothing}"
+}
+
+# smoke-test.sh's start, then onboarding with the alerts of this Android version, which differ from API 34's
 onboard() {
-  "$here/../smoke-test.sh" "$1" "$2" onboarding
-  UI_OUT=$2 "$here/../ui" stop
+  local ui=$here/../ui
+  "$here/../smoke-test.sh" "$1" "$2" start
+  export UI_OUT=$2
+  "$ui" click-text "Get started"
+  "$ui" click-text "Enter profile name" 30
+  "$ui" type citester
+  "$ui" wait citester 10
+  "$ui" click-text "Create profile"
+  "$ui" wait "Continue" 60
+  "$ui" click-text "Continue"
+  answer_until "Talk to someone" 180 "$2"
+  "$ui" shot onboarded > /dev/null
+  "$ui" stop
 }
 
 swap() {
   local phone=$1 tmp
   adb shell am force-stop "$package"
-  adb shell "rm -f $data/files_chat.db* $data/files_agent.db* && rm -rf $data/files/app_files && mkdir -p $data/files/app_files"
+  adb shell "rm -f $data/files_chat.db* $data/files_agent.db* && rm -rf $data/files/app_files && mkdir -p $data/files"
   adb push "$phone"/files_* "$data/"
-  adb push "$phone/app_files/." "$data/files/app_files/"
+  adb push "$phone/app_files" "$data/files/"
   tmp=$(mktemp)
   adb shell cat "$prefs" > "$tmp"
   python3 "$here/prefs-edit.py" "$tmp" -EncryptedDBPassphrase -InitializationVectorDBPassphrase string:NetworkSMPProxyMode=Never > "$tmp.new"
@@ -52,27 +96,10 @@ launch() {
 }
 
 prep() {
-  local out=$1 chat=$2 deadline answered=""
+  local out=$1 chat=$2
   export UI_OUT=$out
   launch
-  deadline=$((SECONDS + 180))
-  until "$here/../ui" find "$chat" > /dev/null 2>&1; do
-    for answer in "Accept" "OK" "Allow" "Not now" "Later" "Continue" "Close"; do
-      if "$here/../ui" find "$answer" > /dev/null 2>&1; then
-        "$here/../ui" shot "prep-$(tr -cd 'A-Za-z' <<< "$answer")"
-        "$here/../ui" click-text "$answer"
-        answered+=" $answer"
-        break
-      fi
-    done
-    if [ "$SECONDS" -ge "$deadline" ]; then
-      "$here/../ui" shot prep-no-chat-list
-      echo "error: no \"$chat\" in the chat list 180 s after the start"
-      return 1
-    fi
-    sleep 2
-  done
-  echo "the chat list shows \"$chat\"; answered:${answered:- nothing}"
+  answer_until "$chat" 180 "$out"
   "$here/../ui" shot prep-chat-list
   sleep 20
   "$here/../ui" shot prep-after-20s
