@@ -243,6 +243,25 @@ jobs:
           adb shell setprop persist.traced.enable 1
           adb shell pidof traced traced_probes || true
 
+      # the same kernels as native x86_64 code and under ARM translation, in the emulator, and on the runner
+      - name: Translation benchmark
+        run: |
+          clang=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang
+          mkdir -p "$RUNNER_TEMP/out"
+          for target in x86_64 armv7a aarch64; do
+            "$clang" --target="$target-linux-android26" -O2 -static scripts/ci/android/perf/translation.c -o "$RUNNER_TEMP/translation-$target"
+            adb push "$RUNNER_TEMP/translation-$target" /data/local/tmp/ > /dev/null
+            adb shell chmod 755 "/data/local/tmp/translation-$target"
+          done
+          {
+            for target in x86_64 armv7a aarch64; do
+              echo "== emulator, $target"
+              adb shell "/data/local/tmp/translation-$target" || echo "failed"
+            done
+            echo "== runner, x86_64"
+            "$RUNNER_TEMP/translation-x86_64" || echo "failed"
+          } | tee "$RUNNER_TEMP/out/translation.txt"
+
       - name: Measure
         env:
           BUILDS: ${{ needs.plan.outputs.builds }}
@@ -251,14 +270,68 @@ jobs:
           REPEAT=$(jq -r .repeat scripts/ci/android/perf/config.json) \
             scripts/ci/android/perf/run.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/apk" "$RUNNER_TEMP/out" $(jq -r '.[].name' <<< "$BUILDS")
 
+      - name: Keep the seeded state
+        if: ${{ !cancelled() }}
+        run: cp "$RUNNER_TEMP/work/state/state.json" "$RUNNER_TEMP/work/state"/*.log "$RUNNER_TEMP/out/" || true
+
       - name: Upload measurements
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: perf-raw-${{ matrix.name }}
-          path: |
-            ${{ runner.temp }}/out
-            ${{ runner.temp }}/work/state/state.json
-            ${{ runner.temp }}/work/state/*.log
+          path: ${{ runner.temp }}/out
           retention-days: 14
+          if-no-files-found: warn
+
+      - name: Analyze
+        if: ${{ !cancelled() }}
+        env:
+          BUILDS: ${{ needs.plan.outputs.builds }}
+        run: scripts/ci/android/perf/analyze-all.sh "$RUNNER_TEMP/out" "${{ matrix.name }}" $(jq -r '.[].name' <<< "$BUILDS")
+
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-report-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/out/report.md
+            ${{ runner.temp }}/out/*/*/analysis.json
+          retention-days: 30
+          if-no-files-found: warn
+
+  # analyze_run in config.json analyzes the measurements of that run again, with this commit's scripts
+  reanalyze:
+    name: analyze ${{ matrix.name }} of run ${{ needs.plan.outputs.analyze-run }}
+    needs: plan
+    if: needs.plan.outputs.analyze-run != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.devices) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download measurements
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ needs.plan.outputs.analyze-run }}" -R "$GITHUB_REPOSITORY" -n "perf-raw-${{ matrix.name }}" -D "$RUNNER_TEMP/out"
+
+      - name: Analyze
+        env:
+          BUILDS: ${{ needs.plan.outputs.builds }}
+        run: scripts/ci/android/perf/analyze-all.sh "$RUNNER_TEMP/out" "${{ matrix.name }}" $(jq -r '.[].name' <<< "$BUILDS")
+
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-report-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/out/report.md
+            ${{ runner.temp }}/out/*/*/analysis.json
+          retention-days: 30
           if-no-files-found: warn

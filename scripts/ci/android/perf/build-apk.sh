@@ -1,7 +1,8 @@
 #!/bin/bash
 
 # Builds the unsigned release APK of one ABI from an app checkout, as scripts/android/build-android.sh prepares a
-# released one: native libraries compressed in the APK and extracted at install. With r8, R8 also minifies the code.
+# released one: native libraries compressed in the APK and extracted at install. With r8, R8 also shrinks and optimizes
+# the code, keeping its names.
 # Usage: scripts/ci/android/perf/build-apk.sh <app checkout> <core .tar.gz> <arm64-v8a|armeabi-v7a> <off|r8> <output .apk>
 # R8 stops at classes that the app's dependencies name but do not ship; the rules AGP writes for them are added and
 # the build repeated once.
@@ -23,7 +24,11 @@ sed -i 's/${extract_native_libs}/true/' "$app/android/src/main/AndroidManifest.x
 sed -i 's/jniLibs.useLegacyPackaging =.*/jniLibs.useLegacyPackaging = true/' "$app/android/build.gradle.kts"
 case "$minify" in
   off) ;;
-  r8) sed -i 's/isMinifyEnabled = false/isMinifyEnabled = true/' "$app/android/build.gradle.kts" ;;
+  # names are kept so that method traces of both builds read alike; R8 still shrinks, inlines and merges
+  r8)
+    sed -i 's/isMinifyEnabled = false/isMinifyEnabled = true/' "$app/android/build.gradle.kts"
+    echo "-dontobfuscate" >> "$app/android/proguard-rules.pro"
+    ;;
   *)
     echo "error: minify is off or r8, not \"$minify\""
     exit 1
