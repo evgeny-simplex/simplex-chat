@@ -166,6 +166,12 @@ done
 wait_s 3
 end chat_scroll
 "$ui" shot "$mode-chat-scrolled" > /dev/null
+# back to the newest messages, where a user sends and receives
+for _ in 1 2 3 4 5 6; do
+  adb shell input swipe "$cx" $((height * 75 / 100)) "$cx" $((height * 25 / 100)) 120
+  sleep 1
+done
+wait_s 2
 
 # menu: a message text in the middle of the screen
 target=$("$ui" text | awk -v lo=$((height * 35 / 100)) -v hi=$((height * 75 / 100)) '{

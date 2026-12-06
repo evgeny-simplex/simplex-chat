@@ -70,7 +70,7 @@ onboard() {
   "$ui" click-text "Create profile"
   "$ui" wait "Continue" 60
   "$ui" click-text "Continue"
-  answer_until "Talk to someone" 180
+  answer_until "Talk to someone" $((180 * ${WAIT_SCALE:-1}))
   "$ui" shot onboarded > /dev/null
   "$ui" stop
 }
@@ -102,9 +102,9 @@ prep() {
   local out=$1 chat=$2
   export UI_OUT=$out
   launch
-  answer_until "$chat" 180 Back
+  answer_until "$chat" $((180 * ${WAIT_SCALE:-1})) Back
   "$here/../ui" shot prep-chat-list
-  sleep 20
+  sleep $((20 * ${WAIT_SCALE:-1}))
   "$here/../ui" shot prep-after-20s
   adb shell am force-stop "$package"
 }

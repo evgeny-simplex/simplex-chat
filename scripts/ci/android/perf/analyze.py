@@ -2,8 +2,9 @@
 
 # Reads the captures of one pass (scenario.sh) and writes <pass dir>/analysis.json, per step:
 #   gfxinfo      the frame statistics of dumpsys gfxinfo
-#   timing       from a Perfetto trace: latency from the touch to the first frame and to the last frame before the app is
-#                still for 0.4 s, frames, the main thread's states and slices, garbage collection, CPU time per thread
+#   timing       from a Perfetto trace: latency from the touch to the first frame and to the response (for a tap, its last
+#                frame with main-thread work), the frames in between, the main thread's states and slices, garbage
+#                collection, CPU time per thread
 #   profile      from an ART method trace: sampled time per thread group, category and method (art_trace.py)
 # Usage: analyze.py <pass dir>   (with the perfetto Python package for timing passes)
 
@@ -16,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import art_trace  # noqa: E402
 
 PACKAGE = "chat.simplex.app"
-SETTLE_GAP_NS = 400_000_000
+BUSY_FRAME_NS = 4_000_000
 TAP_STEPS = {"open_chat", "menu", "send"}
 
 
@@ -96,18 +97,26 @@ def timing(path, step):
 
     after = [f for f in frames if f.ts + f.dur > t0]
     first_frame_end = after[0].ts + after[0].dur if after else None
+    # A tap's response ends with its last frame in which the main thread worked (doFrame of at least 4 ms): a text
+    # cursor blinking twice a second draws frames with almost no main-thread work. Other steps end with their last frame.
     end = None
     if step in TAP_STEPS:
-        prev = None
-        for f in after:
-            if prev is not None and f.ts - prev > SETTLE_GAP_NS:
-                break
-            prev = f.ts + f.dur
-        end = prev
-    else:
+        busy = [d for d in doframes if d.ts + d.dur > t0 and d.dur >= BUSY_FRAME_NS]
+        if busy:
+            last = busy[-1]
+            end = next((r.ts + r.dur for r in draws if r.ts >= last.ts), last.ts + last.dur)
+    if end is None:
         end = after[-1].ts + after[-1].dur if after else None
     end = end or trace_end
     window = (t0, end)
+    # the frames from the touch to the response: offset, main thread and RenderThread time, ms
+    timeline = []
+    for d in doframes:
+        if t0 - 50_000_000 <= d.ts <= end:
+            r = next((x for x in draws if x.ts >= d.ts and x.ts < d.ts + d.dur + 50_000_000), None)
+            timeline.append([round((d.ts - t0) / 1e6), round(d.dur / 1e6, 1), round(r.dur / 1e6, 1) if r else None])
+    gaps = [b[0] - (a[0] + a[1]) for a, b in zip(timeline, timeline[1:])]
+    longest_gap_ms = max(gaps) if gaps else None
 
     def clip(ts, dur):
         return max(0, min(ts + dur, window[1]) - max(ts, window[0]))
@@ -178,6 +187,8 @@ def timing(path, step):
         "window_ms": round((window[1] - window[0]) / 1e6, 1),
         "first_frame_ms": ms(first_frame_end),
         "settled_ms": ms(end),
+        "longest_gap_ms": longest_gap_ms,
+        "timeline": timeline[:60],
         "inputs": len(inputs),
         "frames": {"count": len(in_window), "draw_p50_ms": pct(frame_ms, 50), "draw_p90_ms": pct(frame_ms, 90), "draw_max_ms": round(max(frame_ms), 1) if frame_ms else None,
                    "doframe_p50_ms": pct(doframe_ms, 50), "doframe_p90_ms": pct(doframe_ms, 90), "doframe_max_ms": round(max(doframe_ms), 1) if doframe_ms else None,

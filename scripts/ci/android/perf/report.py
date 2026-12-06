@@ -41,7 +41,8 @@ for p, label in [("timing", "compiled as after a night (speed-profile)"), ("firs
     lines += [f"### Timing: {label}", "", "| step | measure | " + " | ".join(builds) + " |", "|---|---|" + "---|" * len(builds)]
     rows = [
         ("first frame after the touch, ms", ("timing", "first_frame_ms")),
-        ("settled, ms", ("timing", "settled_ms")),
+        ("response (tap: last frame with main-thread work; else last frame), ms", ("timing", "settled_ms")),
+        ("longest wait between frames, ms", ("timing", "longest_gap_ms")),
         ("frames", ("timing", "frames", "count")),
         ("main thread per frame (doFrame) p50 / p90 / max, ms", None),
         ("doFrames over 16.7 / 100 / 700 ms", None),

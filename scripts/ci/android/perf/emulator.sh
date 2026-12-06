@@ -4,7 +4,8 @@
 # root. Animations keep the system's default scale, as on a phone; the screen stays on and unlocked.
 # Usage: scripts/ci/android/perf/emulator.sh start <log dir> <ram MB> <cores>
 #        scripts/ci/android/perf/emulator.sh throttle <percent of one host CPU per emulated core>
-#                                            limits the emulator's vCPU threads to that share in a cgroup with a 10 ms period
+#                                            limits each of the emulator's vCPU threads to that share in a cgroup with a 10 ms
+#                                            period, or the whole emulator when they cannot be told apart by name
 #        scripts/ci/android/perf/emulator.sh reverse <port>...   forwards the emulator's 127.0.0.1:<port> to the runner's
 # The emulator keeps running for later steps of the job.
 
@@ -71,15 +72,17 @@ throttle() {
   echo "qemu pid $pid, threads by name:"
   ps -L -o comm= -p "$pid" | sort | uniq -c
   tids=$(ps -L -o tid=,comm= -p "$pid" | awk '$2 ~ /CPU|vcpu|KVM/ { print $1 }')
-  if [ -z "$tids" ]; then
-    echo "error: no vCPU threads among qemu's"
-    return 1
-  fi
-  # the process goes into a domain cgroup, each vCPU thread into a threaded child of it with its own quota per 10 ms,
-  # so that each emulated core runs at that share of a host core
   sudo mkdir -p "$cg"
   echo "+cpu" | sudo tee /sys/fs/cgroup/cgroup.subtree_control > /dev/null
   echo "$pid" | sudo tee "$cg/cgroup.procs" > /dev/null
+  if [ -z "$tids" ]; then
+    # drawing and device emulation are then limited too
+    echo "::warning::no vCPU threads among qemu's by name: the whole emulator is limited to $percent% of a host core per emulated core"
+    echo "$((percent * 100 * $(adb shell nproc | tr -d '\r'))) 10000" | sudo tee "$cg/cpu.max"
+    return 0
+  fi
+  # each vCPU thread goes into a threaded child of the process's cgroup with its own quota per 10 ms, so that each
+  # emulated core runs at that share of a host core
   local t
   for t in $tids; do
     sudo mkdir -p "$cg/vcpu-$t"
