@@ -1,0 +1,97 @@
+name: android-repro-probe
+
+on:
+  push:
+    branches:
+      - ep/android-repro-probe
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MASTER_914: e79a4ef37f5d1c0beed94e2966d5c93091baec30
+  MASTER: a2edc93b05ded432fbbedc54158c7849df26f20e
+  SORTED_HASKELL_NIX: github:evgeny-simplex/haskell.nix/64c6011db834fdb757422267a175e21e7833b06b
+  SEED_1: 6f1c2e7a-3b44-4c1d-9a55-0e2d7c9b1a01
+  SEED_2: b3d9a8f0-52c6-4e7b-8d13-7a4f6e2c9d02
+
+jobs:
+  build:
+    name: ${{ matrix.variant }} ${{ matrix.arch }} seed ${{ matrix.seed }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [ghc9141, sorted, master]
+        arch: [aarch64, armv7a]
+        seed: [1, 2]
+    steps:
+      - name: Checkout probe
+        uses: actions/checkout@v6
+        with:
+          path: probe
+
+      - name: Checkout sources
+        uses: actions/checkout@v6
+        with:
+          repository: simplex-chat/simplex-chat
+          ref: ${{ matrix.variant == 'master' && env.MASTER || env.MASTER_914 }}
+          path: src
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+          grep -m1 'model name' /proc/cpuinfo
+          cat /sys/devices/virtual/dmi/id/sys_vendor || true
+
+      - name: Free disk space
+        run: probe/scripts/ci/linux_util_free_space.sh
+
+      - name: Build twice
+        env:
+          ARCH: ${{ matrix.arch }}
+          SEED: ${{ matrix.seed }}
+          OVERRIDE: ${{ matrix.variant == 'sorted' && env.SORTED_HASKELL_NIX || '' }}
+        run: |
+          if [ "$SEED" = 1 ]; then
+            store_seed=$SEED_1
+            tmp_seed=$SEED_2
+          else
+            store_seed=$SEED_2
+            tmp_seed=$SEED_1
+          fi
+          probe/scripts/ci/android/repro-probe.sh "$PWD/src" "$ARCH" "$store_seed" "$tmp_seed" "$RUNNER_TEMP/out" "$OVERRIDE"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: repro-${{ matrix.variant }}-${{ matrix.arch }}-${{ matrix.seed }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  compare:
+    name: compare
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout probe
+        uses: actions/checkout@v6
+
+      - name: Download results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: repro-*
+          path: ${{ runner.temp }}/results
+
+      - name: Compare
+        run: python3 scripts/ci/android/repro-compare.py "$RUNNER_TEMP/results"
