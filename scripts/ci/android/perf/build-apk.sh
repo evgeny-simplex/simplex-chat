@@ -42,6 +42,7 @@ build() {
     -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi="$abi" :android:assembleFossRelease)
 }
 
+# a failed download of a dependency (Maven Central answers 429 to busy runners) is retried once, after a minute
 if ! build; then
   missing=$app/android/build/outputs/mapping/fossRelease/missing_rules.txt
   if [ "$minify" = r8 ] && [ -s "$missing" ]; then
@@ -49,13 +50,14 @@ if ! build; then
     cat "$missing"
     echo "::endgroup::"
     cat "$missing" >> "$app/android/proguard-rules.pro"
-    build
   else
-    exit 1
+    sleep 60
   fi
+  build
 fi
 
-apks=("$app"/android/build/outputs/apk/foss/release/*.apk)
+# with an injected ABI the APK is under build/intermediates
+mapfile -t apks < <(find "$app/android/build" -name '*.apk' -path '*/foss/release/*')
 if [ ${#apks[@]} -ne 1 ]; then
   echo "error: ${#apks[@]} APKs, not one: ${apks[*]}"
   exit 1
