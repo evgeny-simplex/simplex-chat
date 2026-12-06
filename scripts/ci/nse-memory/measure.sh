@@ -1,19 +1,5 @@
 #!/bin/bash
 
-# Measures the memory footprint of the core's notification service flow in an iPhone simulator.
-# A simulated push (xcrun simctl push) does not start a notification service extension in the simulator: the
-# simulator adds it as a local notification request. So harness.c, linked with each app's SimpleXChat framework and
-# spawned in the simulator, makes the extension's calls: the RTS options of haskell_init_nse, the database opened in
-# background mode, the commands of doStartChat, /_ntf conns, /_ntf conn messages for a message waiting on the server,
-# and the suspension. Two profiles in a separate database pair, connected once through the preset servers, provide
-# the message: before each measured run the second profile sends one.
-# Each round runs each label in turn, in alternating order. The sampler records the footprint every 10 ms, and
-# footprint and vmmap record a breakdown at each step the harness marks (launched, started, handled, suspended).
-# A label may give RTS options after @, which replace those of haskell_init_nse. The last STATS_ROUNDS rounds
-# (default 1) add -S, the RTS statistics of each garbage collection. An app path that is not a directory is taken
-# relative to APPS_DIR.
-# Usage: scripts/ci/nse-memory/measure.sh <out dir> <rounds> <label>=<SimpleX.app>[@<RTS options>] ...
-
 set -euo pipefail
 
 out=$1
@@ -101,7 +87,6 @@ measure() {
   xcrun simctl spawn "$SIM_UDID" "$harness0" send "$db_b" "round $round $label" > "$dir/send.log" 2>&1 || status="message not sent"
   "$sample" "harness-$label/" "/nse-harness" 40 300 "$dir/samples.csv" > "$dir/pid" 2> "$dir/sample.err" &
   sampler=$!
-  # shellcheck disable=SC2086
   xcrun simctl spawn "$SIM_UDID" "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
   run=$!
   local deadline=$((SECONDS + 40))

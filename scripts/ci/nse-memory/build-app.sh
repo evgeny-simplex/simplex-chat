@@ -1,9 +1,5 @@
 #!/bin/bash
 
-# Builds the iOS app for the simulator with a core library package, in the configuration of the release,
-# and copies it to <out dir>/SimpleX.app, with the records of binary.sh in <out dir>/binary.
-# Usage: scripts/ci/nse-memory/build-app.sh <core zip> <derived data> <out dir> [<configuration>]
-
 set -euo pipefail
 
 core=$1
@@ -14,6 +10,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p ~/Downloads "$out"
 cp "$core" ~/Downloads/pkg-ios-aarch64-swift-json.zip
 "$here/../ios-sim/prepare-libs.sh"
+python3 "$here/sim-platform.py" apps/ios/Libraries/sim/*.a
 scripts/ios/update-pbxproj.sh
 ls -la apps/ios/Libraries/sim
 

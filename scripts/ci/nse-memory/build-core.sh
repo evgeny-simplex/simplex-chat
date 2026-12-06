@@ -1,10 +1,5 @@
 #!/bin/bash
 
-# Builds the iOS core library as the release does, hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat" of
-# flake.nix, from a checkout of simplex-chat, and copies its zip to the output path.
-# With an exported compiler (the artifact ios-las-ghc), the compiler is imported when the job requires the same derivation.
-# Usage: scripts/ci/nse-memory/build-core.sh <simplex-chat checkout> <output zip> [<exported compiler dir>]
-
 set -euo pipefail
 
 src=$1

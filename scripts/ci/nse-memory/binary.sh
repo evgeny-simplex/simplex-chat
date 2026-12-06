@@ -1,9 +1,5 @@
 #!/bin/bash
 
-# Records the segments, sections and load-time fixups of the binaries of an app's notification service extension:
-# the extension executable and the SimpleXChat framework, which contains the core library.
-# Usage: scripts/ci/nse-memory/binary.sh <SimpleX.app> <out dir>
-
 set -uo pipefail
 
 app=$1
