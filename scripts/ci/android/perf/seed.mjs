@@ -46,7 +46,8 @@ function text() {
   if (chance(0.04)) t = t.replace(/ (\w+) /, " _$1_ ");
   if (chance(0.03)) t += " `" + pick(WORDS) + "-" + Math.floor(rnd() * 100) + "`";
   if (chance(0.04)) t += " " + pick(LINKS);
-  return t;
+  // a reply carries the quoted text, and a message with both must stay within the core's encoded size limit
+  return t.slice(0, 2500);
 }
 
 const avatars = fs.readdirSync(path.join(mediaDir, "avatars")).sort().map((f) => fs.readFileSync(path.join(mediaDir, "avatars", f), "utf8").trim());
