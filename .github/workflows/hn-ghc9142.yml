@@ -1,6 +1,9 @@
 name: hn-ghc9142
 
 on:
+  push:
+    branches:
+      - ep/ghc9142-hn-check
   workflow_dispatch:
     inputs:
       jobs:
