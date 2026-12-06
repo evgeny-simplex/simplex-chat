@@ -61,7 +61,7 @@ extern char *chat_resize_image(char *ptr, int length, int max_size, int png);
 extern char *chat_resize_image_file_uri(const char *path, int max_size);
 extern char *chat_resize_image_file(const char *path, int max_size, int png);
 extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
-extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
+extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, int memory_mb, chat_image_info *info);
 extern void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image_info *info);
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
 extern void chat_image_close(void *image);
@@ -347,7 +347,7 @@ JNIEXPORT jlong JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatImageOpenPickedFile(JNIEnv *env, jclass clazz, jstring path, jint maxWidth, jint maxHeight, jintArray info) {
     char *_path = encode_to_utf8_chars(env, path);
     chat_image_info _info;
-    void *image = chat_image_open_picked_file(_path, maxWidth, maxHeight, &_info);
+    void *image = chat_image_open_picked_file(_path, maxWidth, maxHeight, 0, &_info);
     free(_path);
     return opened_image(env, image, &_info, info);
 }

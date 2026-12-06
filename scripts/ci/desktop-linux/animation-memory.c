@@ -28,7 +28,7 @@ void reallocarray(void) {}
 
 extern void hs_init_with_rtsopts(int *argc, char **argv[]);
 extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
-extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
+extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, int memory_mb, chat_image_info *info);
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
 extern void chat_image_close(void *image);
 
@@ -50,14 +50,14 @@ static long status_mib(const char *field) {
 
 static int open_picked_animation(const char *still, const char *animation, int max_w, int max_h) {
     chat_image_info info = {0};
-    void *image = chat_image_open_picked_file(still, max_w, max_h, &info);
+    void *image = chat_image_open_picked_file(still, max_w, max_h, 0, &info);
     if (!image) {
         printf("picked picture not opened: status %d\n", info.status);
         return 1;
     }
     chat_image_close(image);
     long peak = status_mib("VmPeak:");
-    image = chat_image_open_picked_file(animation, max_w, max_h, &info);
+    image = chat_image_open_picked_file(animation, max_w, max_h, 0, &info);
     long grown = status_mib("VmPeak:") - peak;
     if (image) chat_image_close(image);
     printf("picked animation outside the bounds of animations: status %d, VmPeak grew by %ld MiB\n", info.status, grown);

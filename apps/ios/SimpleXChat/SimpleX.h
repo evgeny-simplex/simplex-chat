@@ -73,8 +73,8 @@ typedef struct {
 // chat_image_open_file opens the picture of the file at path, decrypted with key and nonce unless both are NULL, within the limits of pictures from others and at its size fitted within max_w x max_h, writes info with status 0 (opened), 1 (a format other than JPEG, PNG, WebP, GIF, BMP and TIFF, or a camera RAW file), 2 (refused or stopped) or 3 (an animation outside the bounds, opened as its first frame), and returns the picture, or NULL unless status is 0 or 3
 extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
 
-// chat_image_open_picked_file is chat_image_open_file for the plain file at path that the user picked, within the limits of picked pictures, writing status 4 in place of 3, and returning the picture, for an animation beyond the limits of pictures from others
-extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
+// chat_image_open_picked_file is chat_image_open_file for the plain file at path that the user picked, within the limits of picked pictures, writing status 4 in place of 3, and returning the picture, for an animation beyond the limits of pictures from others; with memory_mb > 0, the file is mapped and the open, its copies of the picture included, stays within memory_mb MiB or is refused
+extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, int memory_mb, chat_image_info *info);
 
 // chat_image_open_data_uri is chat_image_open_file for the picture of a data:image/...;base64, uri
 extern void *chat_image_open_data_uri(const char *uri, int max_w, int max_h, chat_image_info *info);
@@ -84,5 +84,10 @@ extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, in
 
 // chat_image_close frees the picture, which may be NULL, once, after the last chat_image_next_frame of the picture has returned
 extern void chat_image_close(void *image);
+
+// chat_image_measure_hook sets the function that the core calls with the name of each stage of opening and resizing a picture, or none with NULL
+extern void chat_image_measure_hook(void (*hook)(const char *stage));
+
+extern void hs_perform_gc(void);
 
 #endif /* SimpleX_h */

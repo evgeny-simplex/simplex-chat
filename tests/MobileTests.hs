@@ -550,11 +550,11 @@ testImageInfoLayoutCApi _ = allocaBytes 28 $ \info -> do
   peekArray 7 info `shouldReturn` [0, 0, 0, 0, 0, 1, 0]
   _ <- withCString "./tests/fixtures/missing.jpg" $ \path -> cChatImageOpenFile path nullPtr nullPtr 400 400 (castPtr info)
   peekArray 7 info `shouldReturn` [0, 0, 0, 0, 0, 2, 0]
-  firstFrame <- withCString "./tests/fixtures/webp/animated-4097x128.webp" $ \path -> cChatImageOpenPickedFile path 400 400 (castPtr info)
+  firstFrame <- withCString "./tests/fixtures/webp/animated-4097x128.webp" $ \path -> cChatImageOpenPickedFile path 400 400 0 (castPtr info)
   peekArray 7 info `shouldReturn` [400, 12, 1, 1, 1, 3, 0]
   castStablePtrToPtr firstFrame `shouldNotBe` nullPtr
   cChatImageClose firstFrame
-  beyondReceived <- withCString "./tests/fixtures/gif/animated-4320x4321.gif" $ \path -> cChatImageOpenPickedFile path 400 400 (castPtr info)
+  beyondReceived <- withCString "./tests/fixtures/gif/animated-4320x4321.gif" $ \path -> cChatImageOpenPickedFile path 400 400 0 (castPtr info)
   peekArray 7 info `shouldReturn` [400, 400, 1, 1, 1, 4, 0]
   castStablePtrToPtr beyondReceived `shouldNotBe` nullPtr
   cChatImageClose beyondReceived
@@ -920,7 +920,7 @@ testImageFixturesCApi _ = do
   avif <- B.readFile avifFixture
   webp <- B.readFile "./tests/fixtures/webp/lossy.webp"
   fileOpens <- forM files $ \file -> (JK.fromString file J..=) <$> recordOpens (\w h info -> withCString (fixture file) $ \path -> cChatImageOpenFile path nullPtr nullPtr w h info)
-  pickedOpens <- forM files $ \file -> (JK.fromString file J..=) <$> recordOpens (\w h info -> withCString (fixture file) $ \path -> cChatImageOpenPickedFile path w h info)
+  pickedOpens <- forM files $ \file -> (JK.fromString file J..=) <$> recordOpens (\w h info -> withCString (fixture file) $ \path -> cChatImageOpenPickedFile path w h 0 info)
   uriOpens <- forM (uris avif webp) $ \uri -> (JK.fromString (BS.unpack uri) J..=) <$> recordOpens (\w h info -> B.useAsCString uri $ \cUri -> cChatImageOpenDataUri cUri w h info)
   writeFixture "api/images/open-frames" $ J.object ["chat_image_open_file" J..= J.object fileOpens, "chat_image_open_picked_file" J..= J.object pickedOpens, "chat_image_open_data_uri" J..= J.object uriOpens]
   where
@@ -968,7 +968,7 @@ openImageFile :: FilePath -> CInt -> CInt -> IO (OpenedImage, StablePtr DisplayI
 openImageFile path w h = withCString path $ \cPath -> openImage $ cChatImageOpenFile cPath nullPtr nullPtr w h
 
 openPickedFile :: FilePath -> CInt -> CInt -> IO (OpenedImage, StablePtr DisplayImage)
-openPickedFile path w h = withCString path $ \cPath -> openImage $ cChatImageOpenPickedFile cPath w h
+openPickedFile path w h = withCString path $ \cPath -> openImage $ cChatImageOpenPickedFile cPath w h 0
 
 openDataUri :: ByteString -> CInt -> CInt -> IO (OpenedImage, StablePtr DisplayImage)
 openDataUri uri w h = B.useAsCString uri $ \cUri -> openImage $ cChatImageOpenDataUri cUri w h

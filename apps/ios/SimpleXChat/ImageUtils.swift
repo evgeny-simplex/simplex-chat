@@ -33,11 +33,13 @@ public struct ImageRequest: Hashable, Sendable {
     public let source: ImageSource
     public let maxWidth: Int
     public let maxHeight: Int
+    public let memoryMB: Int
 
-    public init(_ source: ImageSource, maxWidth: Int, maxHeight: Int) {
+    public init(_ source: ImageSource, maxWidth: Int, maxHeight: Int, memoryMB: Int = 0) {
         self.source = source
         self.maxWidth = max(1, maxWidth)
         self.maxHeight = max(1, maxHeight)
+        self.memoryMB = memoryMB
     }
 
     public init(_ source: ImageSource, maxSize: CGSize, scale: CGFloat) {
@@ -76,7 +78,7 @@ public var chatImageAPI = ChatImageAPI(
         return switch request.source {
         case let .file(url, cryptoArgs?, _): chat_image_open_file(url.path, cryptoArgs.fileKey, cryptoArgs.fileNonce, w, h, info)
         case let .file(url, nil, _), let .linkPreview(url): chat_image_open_file(url.path, nil, nil, w, h, info)
-        case let .pickedFile(url): chat_image_open_picked_file(url.path, w, h, info)
+        case let .pickedFile(url): chat_image_open_picked_file(url.path, w, h, Int32(request.memoryMB), info)
         case let .dataURI(uri): chat_image_open_data_uri(uri, w, h, info)
         }
     },
@@ -425,13 +427,11 @@ public func saveImage(_ uiImage: UIImage) -> CryptoFile? {
 }
 
 public var chatResizeImage: (Data, Int32, Int32) -> String = { data, maxSize, png in
-    var data = data
-    return data.withUnsafeMutableBytes { fromCString(chat_resize_image($0.baseAddress!.assumingMemoryBound(to: CChar.self), Int32($0.count), maxSize, png)!) }
+    data.withUnsafeBytes { fromCString(chat_resize_image(UnsafeMutablePointer(mutating: $0.baseAddress!.assumingMemoryBound(to: CChar.self)), Int32($0.count), maxSize, png)!) }
 }
 
 public var chatResizeImageUri: (Data, Int32) -> String = { data, maxSize in
-    var data = data
-    return data.withUnsafeMutableBytes { fromCString(chat_resize_image_uri($0.baseAddress!.assumingMemoryBound(to: CChar.self), Int32($0.count), maxSize)!) }
+    data.withUnsafeBytes { fromCString(chat_resize_image_uri(UnsafeMutablePointer(mutating: $0.baseAddress!.assumingMemoryBound(to: CChar.self)), Int32($0.count), maxSize)!) }
 }
 
 public var chatResizeImageFile: (String, Int32, Int32) -> String = { path, maxSize, png in
@@ -455,8 +455,8 @@ public enum SharedImage {
     case file(CryptoFile)
 }
 
-public func saveSharedImage(_ url: URL, maxSize: Int64) -> SharedImage? {
-    switch decodeImage(ImageRequest(.pickedFile(url), maxWidth: Int(maxSize), maxHeight: Int(maxSize))) {
+public func saveSharedImage(_ url: URL, maxSize: Int64, memoryMB: Int = 0) -> SharedImage? {
+    switch decodeImage(ImageRequest(.pickedFile(url), maxWidth: Int(maxSize), maxHeight: Int(maxSize), memoryMB: memoryMB)) {
     case let .still(image): saveImage(image).map { SharedImage.picture(image, $0) }
     case let .animated(image), let .firstFrameOfAnimation(image): (try? Data(contentsOf: url)).flatMap(saveAnimImage).map { SharedImage.picture(image, $0) }
     case .firstFrameBeyondReceivedLimits: (try? Data(contentsOf: url)).flatMap(saveAnimImage).map(SharedImage.file)

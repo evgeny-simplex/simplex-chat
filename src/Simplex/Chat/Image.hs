@@ -15,6 +15,7 @@ module Simplex.Chat.Image
     ShownFrames (..),
     DisplayImage (displayInfo),
     pickedImageLimits,
+    pickedImageBudget,
     receivedImageLimits,
     imageFormat,
     decodeResizable,
@@ -30,6 +31,8 @@ module Simplex.Chat.Image
     maxDecodeMemoryMB,
     scaleRGB8,
     scaleRGBA8,
+    measureHook,
+    measureStage,
   )
 where
 
@@ -47,6 +50,7 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.FileEmbed (embedFile)
+import Data.IORef (IORef, newIORef, readIORef)
 import Data.Int (Int32, Int64)
 import Data.List (find, maximumBy, minimumBy)
 import Data.Maybe (fromMaybe, listToMaybe)
@@ -54,11 +58,13 @@ import Data.Ord (comparing)
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Storable.Mutable as VSM
 import Data.Word (Word8)
+import Foreign.C.String (CString, withCString)
 import Foreign.Marshal.Utils (copyBytes)
-import Foreign.Ptr (Ptr, nullPtr, plusPtr)
+import Foreign.Ptr (FunPtr, Ptr, nullFunPtr, nullPtr, plusPtr)
 import Foreign.Storable (Storable)
 import GHC.Float (double2Float, float2Double, int2Double, int2Float)
 import GHC.Float.RealFracMethods (floorDoubleInt)
+import System.IO.Unsafe (unsafePerformIO)
 
 data ImageFormat = IFJpeg | IFPng
 
@@ -67,14 +73,18 @@ data ColourProfile = CPNone | CPDisplayP3
 
 data ImageLimits = ImageLimits
   { maxPixels :: Int,
-    memoryLimitMB :: Int
+    memoryLimitMB :: Int,
+    openBudget :: Bool
   }
 
 pickedImageLimits :: ImageLimits
-pickedImageLimits = ImageLimits {maxPixels = maxImagePixels, memoryLimitMB = maxDecodeMemoryMB}
+pickedImageLimits = ImageLimits {maxPixels = maxImagePixels, memoryLimitMB = maxDecodeMemoryMB, openBudget = False}
+
+pickedImageBudget :: Int -> ImageLimits
+pickedImageBudget budgetMB = pickedImageLimits {memoryLimitMB = budgetMB, openBudget = True}
 
 receivedImageLimits :: ImageLimits
-receivedImageLimits = ImageLimits {maxPixels = maxDisplaySide * maxDisplaySide, memoryLimitMB = 128}
+receivedImageLimits = ImageLimits {maxPixels = maxDisplaySide * maxDisplaySide, memoryLimitMB = 128, openBudget = False}
 
 data ImageInfo = ImageInfo
   { frameWidth :: Int,
@@ -143,6 +153,9 @@ decodeSizes Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} 
 dctScaled :: Int -> Int -> Int
 dctScaled scale side = (side + scale - 1) `div` scale
 
+jpegScaled :: Int -> Int -> Int
+jpegScaled m side = (side * m + 7) `div` 8
+
 sandboxDecodable :: ByteString -> Bool
 sandboxDecodable s
   | any (`B.isPrefixOf` s) ["II*\0", "MM\0*"] = not cameraRaw
@@ -154,8 +167,9 @@ sandboxDecodable s
     rawEntry (tag, _, value) = tag == 330 || tag == 50706 || (tag == 254 && maybe False odd value) || (tag == 262 && value `elem` [Just 32803, Just 34892])
 
 openDisplayImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)
-openDisplayImage limits box s = runExceptT $ do
+openDisplayImage limits@ImageLimits {memoryLimitMB, openBudget} box s = runExceptT $ do
   frames <- ExceptT $ Sandbox.openFrames (decodeOptions limits $ Right . snd . plan) (fst . plan) s
+  linearBytes <- liftIO $ Sandbox.framesMemoryBytes frames
   let Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount, Sandbox.loopCount} = Sandbox.framesHeader frames
       Sandbox.Metadata {Sandbox.iccProfile, Sandbox.exif} = Sandbox.framesMetadata frames
       orientation = exifOrientation exif
@@ -164,33 +178,49 @@ openDisplayImage limits box s = runExceptT $ do
       stillShown = if frameCount > 1 then FirstFrame else AllFrames
       displayImage (w, h) (count, loops) shown displayFrames =
         DisplayImage {displayInfo = ImageInfo {frameWidth = w, frameHeight = h, frameCount = count, loopCount = loops, hasAlpha = Sandbox.framesAlpha frames, frameProfile = maybe CPNone colourProfile iccProfile, shownFrames = shown}, displayFrames}
+  liftIO $ measureStage $ "sandbox started: " <> show size <> " of " <> show (width, height) <> ", orientation " <> show orientation <> ", linear memory " <> show linearBytes <> " bytes"
   case Sandbox.framesPlayback frames of
     Sandbox.Animation -> pure $ displayImage size (frameCount, loopCount) AllFrames $ SessionFrames frames
     Sandbox.Still
       | orientation == 1 && size == stillSize -> pure $ displayImage size (1, 1) stillShown $ SessionFrames frames
       | otherwise -> do
+          when (openBudget && stillPeakBytes linearBytes orientation size stillSize > memoryLimitMB * 1048576) $ do
+            liftIO $ Sandbox.closeFrames frames
+            throwError "image copies do not fit in the memory limit"
           frame <- ExceptT $ readStillFrame frames `finally` Sandbox.closeFrames frames
+          liftIO $ measureStage "frame copied, sandbox closed"
           let still@Image {imageWidth, imageHeight} = resizePremultiplied stillSize $ orientPixels orientation frame
-          liftIO $ evaluate $ displayImage (imageWidth, imageHeight) (1, 1) stillShown $ StillFrame still
+          opened <- liftIO $ evaluate $ displayImage (imageWidth, imageHeight) (1, 1) stillShown $ StillFrame still
+          liftIO $ measureStage "frame oriented and resized"
+          pure opened
   where
-    plan = displayPlan box s
+    plan = displayPlan (jpegScales openBudget) box s
 
-openPickedImage :: (Int, Int) -> ByteString -> IO (Either String DisplayImage)
-openPickedImage box s =
-  openDisplayImage pickedImageLimits box s >>= \case
+stillPeakBytes :: Int -> Int -> (Int, Int) -> (Int, Int) -> Int
+stillPeakBytes linearBytes orientation (w, h) (stillW, stillH) = max (linearBytes + frame) (frame * (if orientation == 1 then 1 else 2) + 8 * stillW * stillH)
+  where
+    frame = 4 * w * h
+
+jpegScales :: Bool -> [Int]
+jpegScales openBudget = if openBudget then [1 .. 7] else [1, 2, 4]
+
+openPickedImage :: ImageLimits -> (Int, Int) -> ByteString -> IO (Either String DisplayImage)
+openPickedImage picked box s =
+  openDisplayImage picked box s >>= \case
     Right image@DisplayImage {displayInfo = ImageInfo {shownFrames = FirstFrame}} -> do
       closeDisplayImage image
-      openDisplayImage receivedImageLimits box s >>= \case
-        Left _ -> fmap beyondReceivedLimits <$> openDisplayImage pickedImageLimits box s
+      openDisplayImage receivedWithin box s >>= \case
+        Left _ -> fmap beyondReceivedLimits <$> openDisplayImage picked box s
         received -> pure received
     opened -> pure opened
   where
+    receivedWithin = receivedImageLimits {memoryLimitMB = min (memoryLimitMB receivedImageLimits) (memoryLimitMB picked), openBudget = openBudget picked}
     beyondReceivedLimits image@DisplayImage {displayInfo} = image {displayInfo = displayInfo {shownFrames = FirstFrameBeyondReceivedLimits}}
 
-displayPlan :: (Int, Int) -> ByteString -> Sandbox.ImageHeader -> (Sandbox.Playback, (Int, Int))
-displayPlan box s header@Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount}
+displayPlan :: [Int] -> (Int, Int) -> ByteString -> Sandbox.ImageHeader -> (Sandbox.Playback, (Int, Int))
+displayPlan scales box s header@Sandbox.ImageHeader {Sandbox.width, Sandbox.height, Sandbox.frameCount}
   | animated = (Sandbox.Animation, sizeWithin box (width, height))
-  | otherwise = (Sandbox.Still, displayDecodeSize box s header)
+  | otherwise = (Sandbox.Still, displayDecodeSize scales box s header)
   where
     animated =
       frameCount >= 2
@@ -225,9 +255,9 @@ closeDisplayImage DisplayImage {displayFrames} = case displayFrames of
   SessionFrames frames -> Sandbox.closeFrames frames
   StillFrame _ -> pure ()
 
-displayDecodeSize :: (Int, Int) -> ByteString -> Sandbox.ImageHeader -> (Int, Int)
-displayDecodeSize (bw, bh) s Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} = case format of
-  Sandbox.JPEG -> fromMaybe (width, height) $ find covers [(dctScaled scale width, dctScaled scale height) | scale <- [8, 4, 2]]
+displayDecodeSize :: [Int] -> (Int, Int) -> ByteString -> Sandbox.ImageHeader -> (Int, Int)
+displayDecodeSize scales (bw, bh) s Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} = case format of
+  Sandbox.JPEG -> fromMaybe (width, height) $ find covers [(jpegScaled m width, jpegScaled m height) | m <- scales]
   Sandbox.PNG -> (w1, h1)
   Sandbox.WebP -> (max w $ webpMinSide width, max h $ webpMinSide height)
   Sandbox.GIF -> (w1, h1)
@@ -600,6 +630,17 @@ sharpenSigma = 0.6
 
 scaledSide :: Float -> Int -> Int
 scaledSide scale side = round $ fromIntegral side / scale
+
+measureHook :: IORef (FunPtr (CString -> IO ()))
+measureHook = unsafePerformIO $ newIORef nullFunPtr
+{-# NOINLINE measureHook #-}
+
+foreign import ccall "dynamic" callMeasureHook :: FunPtr (CString -> IO ()) -> CString -> IO ()
+
+measureStage :: String -> IO ()
+measureStage stage = do
+  hook <- readIORef measureHook
+  unless (hook == nullFunPtr) $ withCString stage $ callMeasureHook hook
 
 toDataUri :: ImageFormat -> LB.ByteString -> LB.ByteString
 toDataUri format body = "data:image/" <> mime <> ";base64," <> LB64.encode body

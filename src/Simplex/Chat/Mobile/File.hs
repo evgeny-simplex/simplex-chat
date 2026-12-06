@@ -1,4 +1,5 @@
 {-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -22,6 +23,7 @@ module Simplex.Chat.Mobile.File
     cChatImageNextFrame,
     cChatImageClose,
     cChatImageBmpHeader,
+    cChatImageMeasureHook,
     DisplayImage,
     ImageInfo (..),
     OpenedImage (..),
@@ -47,6 +49,7 @@ import qualified Data.ByteString.Lazy as LB
 import qualified Data.ByteString.Lazy.Char8 as LB'
 import Data.Char (chr)
 import Data.Either (fromLeft)
+import Data.IORef (writeIORef)
 import Data.Int (Int32)
 import Data.Word (Word32, Word8)
 import Foreign.C
@@ -57,7 +60,7 @@ import Foreign.StablePtr
 import Foreign.Storable (Storable (..))
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat.Controller (ChatController (..))
-import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), ShownFrames (..), closeDisplayImage, decodeResizable, imageFormat, maxDecodeMemoryMB, openDisplayImage, openPickedImage, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, sandboxDecodable, writeDisplayFrame)
+import Simplex.Chat.Image (ColourProfile (..), DisplayImage (..), ImageFormat (..), ImageInfo (..), ImageLimits (..), ShownFrames (..), closeDisplayImage, decodeResizable, imageFormat, maxDecodeMemoryMB, measureHook, measureStage, openDisplayImage, openPickedImage, pickedImageBudget, pickedImageLimits, receivedImageLimits, resizeImage, resizeImageDataUri, sandboxDecodable, writeDisplayFrame)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Util (chunkSize, encryptFile)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle, FTCryptoError (..))
@@ -67,6 +70,12 @@ import Simplex.Messaging.Parsers (base64P, dropPrefix, parseAll, sumTypeJSON)
 import Simplex.Messaging.Util (catchAll)
 import System.Posix.Internals (c_close)
 import UnliftIO (Handle, IOMode (..), atomically, bracket, hClose, hFileSize, onException, tryIO, withBinaryFile, withFile)
+#if !defined(mingw32_HOST_OS)
+import qualified Data.ByteString.Unsafe as BU
+import qualified GHC.IO.FD as FD
+import GHC.IO.Handle.FD (handleToFd)
+import System.Posix.Types (COff (..))
+#endif
 
 data WriteFileResult
   = WFResult {cryptoArgs :: CryptoFileArgs}
@@ -216,7 +225,13 @@ cResizeImageData input maxSize png = cResizeImage LB64.encode resize input
 
 cResizeImage :: (LB.ByteString -> LB.ByteString) -> (DynamicImage -> ColourProfile -> IO (Either String LB.ByteString)) -> IO ByteString -> IO CString
 cResizeImage encode resize input = do
-  r <- runCatchExceptT $ ExceptT . uncurry resize =<< ExceptT (decodeResizable pickedImageLimits =<< input)
+  r <- runCatchExceptT $ do
+    s <- liftIO input
+    liftIO $ measureStage $ "resize input: " <> show (B.length s) <> " bytes"
+    decoded <- ExceptT $ decodeResizable pickedImageLimits s
+    liftIO $ measureStage "resize decoded"
+    ExceptT $ uncurry resize decoded
+  measureStage "resize encoded"
   newCStringFromLazyBS $ either (const "") encode r
 
 data OpenedImage = OIOpened ImageInfo | OIUnsupported | OIRefused
@@ -262,8 +277,45 @@ cChatImageOpenFile cPath cKey cNonce = cOpenImage (openDisplayImage receivedImag
     _ -> Left "file key or nonce missing"
   readImageFile receivedImageLimits $ CryptoFile path fileArgs
 
-cChatImageOpenPickedFile :: CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
-cChatImageOpenPickedFile cPath = cOpenImage openPickedImage $ readImageFile pickedImageLimits . CF.plain =<< liftIO (peekCString cPath)
+cChatImageOpenPickedFile :: CString -> CInt -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
+cChatImageOpenPickedFile cPath maxWidth maxHeight budgetMB info = do
+  path <- peekCString cPath
+  measureStage $ "picked file open, budget " <> show budgetMB <> " MiB"
+  let (limits, input)
+        | budgetMB > 0 = let budget = pickedImageBudget $ fromIntegral budgetMB in (budget, mapImageFile budget path)
+        | otherwise = (pickedImageLimits, readImageFile pickedImageLimits $ CF.plain path)
+      measuredInput = input >>= \s -> s <$ liftIO (measureStage $ "picked file read: " <> show (B.length s) <> " bytes")
+  cOpenImage (openPickedImage limits) measuredInput maxWidth maxHeight info
+
+mapImageFile :: ImageLimits -> FilePath -> ExceptT String IO ByteString
+mapImageFile limits path =
+  liftIO (withBinaryFile path ReadMode mapWithinLimit) >>= maybe (throwError "image file is too large") pure
+  where
+    mapWithinLimit h = do
+      size <- hFileSize h
+      if size > fromIntegral (memoryLimitMB limits) * 1048576
+        then pure Nothing
+        else Just <$> mapHandle h (fromIntegral size)
+
+mapHandle :: Handle -> Int -> IO ByteString
+#if defined(mingw32_HOST_OS)
+mapHandle = B.hGet
+#else
+mapHandle h size
+  | size == 0 = pure B.empty
+  | otherwise = do
+      fd <- handleToFd h
+      p <- c_mmap nullPtr (fromIntegral size) 1 2 (FD.fdFD fd) 0
+      when (p == intPtrToPtr (-1)) $ fail "image file is not mapped"
+      BU.unsafePackCStringFinalizer (castPtr p) size (void $ c_munmap p $ fromIntegral size)
+
+foreign import ccall unsafe "mmap" c_mmap :: Ptr () -> CSize -> CInt -> CInt -> CInt -> COff -> IO (Ptr ())
+
+foreign import ccall unsafe "munmap" c_munmap :: Ptr () -> CSize -> IO CInt
+#endif
+
+cChatImageMeasureHook :: FunPtr (CString -> IO ()) -> IO ()
+cChatImageMeasureHook = writeIORef measureHook
 
 cChatImageOpenDataUri :: CString -> CInt -> CInt -> Ptr OpenedImage -> IO (StablePtr DisplayImage)
 cChatImageOpenDataUri cUri = cOpenImage (openDisplayImage receivedImageLimits) $ liftEither . parseAll dataUriP =<< liftIO (B.packCString cUri)
