@@ -89,14 +89,25 @@ const phoneUser = (await phone.cmd("/u")).user;
 await phone.cmd(`/_profile ${phoneUser.userId} ${JSON.stringify({ displayName: PHONE, fullName: "Sam Lee", image: avatars[0] })}`);
 await phone.cmd("/_files_encrypt on");
 
-// users of the peers client: the first one exists, created by --user-display-name
+// The core runs a command of a user only while that user is active (checkSameUser in Library/Internal.hs), so each
+// command of the peers client is sent as a user, made active first.
+let activePeer;
+async function asPeer(uid, cmd) {
+  if (activePeer !== uid) {
+    await peers.cmd(`/_user ${uid}`);
+    activePeer = uid;
+  }
+  return peers.cmd(cmd);
+}
+
+// users of the peers client: the first one exists, created by --user-display-name; a new user becomes active
 const users = {};
 const first = (await peers.cmd("/u")).user;
-users[NAMES[0]] = first.userId;
+users[NAMES[0]] = activePeer = first.userId;
 for (const [i, name] of NAMES.entries()) {
   const profile = { displayName: name, fullName: `${name} ${SURNAMES[i % SURNAMES.length]}`, ...(i % 5 !== 3 ? { image: avatars[(i + 1) % avatars.length] } : {}) };
-  if (i === 0) await peers.cmd(`/_profile ${first.userId} ${JSON.stringify(profile)}`);
-  else users[name] = (await peers.cmd(`/_create user ${JSON.stringify({ profile, pastTimestamp: false })}`)).user.userId;
+  if (i === 0) await asPeer(first.userId, `/_profile ${first.userId} ${JSON.stringify(profile)}`);
+  else users[name] = activePeer = (await peers.cmd(`/_create user ${JSON.stringify({ profile, pastTimestamp: false })}`)).user.userId;
 }
 log(`${NAMES.length} peer users`);
 
@@ -109,10 +120,8 @@ async function connectBatch(pairs) {
   const fromPhone = phone.events.length;
   const fromPeers = peers.events.length;
   for (const [a, b] of pairs) {
-    const inviter = a === PHONE ? phone : peers;
-    const uid = a === PHONE ? phoneUser.userId : users[a];
-    const inv = await inviter.cmd(`/_connect ${uid}`);
-    await peers.cmd(`/_connect ${users[b]} ${inv.connLinkInvitation.connFullLink}`);
+    const inv = a === PHONE ? await phone.cmd(`/_connect ${phoneUser.userId}`) : await asPeer(users[a], `/_connect ${users[a]}`);
+    await asPeer(users[b], `/_connect ${users[b]} ${inv.connLinkInvitation.connFullLink}`);
   }
   for (const [a, b] of pairs) {
     if (a === PHONE) {
@@ -141,26 +150,24 @@ log(`${peerPairs.length} contacts between peers`);
 const groupIds = {};
 for (const g of GROUPS) {
   const ids = (groupIds[g.name] = {});
-  const owner = g.owner === PHONE ? phone : peers;
-  if (g.owner !== PHONE) await peers.cmd(`/_user ${users[g.owner]}`);
+  const ownerCmd = (cmd) => (g.owner === PHONE ? phone.cmd(cmd) : asPeer(users[g.owner], cmd));
   const ownerUid = g.owner === PHONE ? phoneUser.userId : users[g.owner];
   const profile = { displayName: g.name, fullName: "", image: avatars[(g.messages % 40) + 4], groupPreferences: { history: { enable: "on" } } };
-  ids[g.owner] = (await owner.cmd(`/_group ${ownerUid} ${JSON.stringify(profile)}`)).groupInfo.groupId;
+  ids[g.owner] = (await ownerCmd(`/_group ${ownerUid} ${JSON.stringify(profile)}`)).groupInfo.groupId;
   const invitees = g.owner === PHONE ? g.members : [PHONE, ...g.members];
   const fromPhone = phone.events.length;
   const fromPeers = peers.events.length;
   for (const m of invitees) {
     const contactId = g.owner === PHONE ? phoneContacts[m] : peerContacts[g.owner][m];
-    if (g.owner !== PHONE) await peers.cmd(`/_user ${users[g.owner]}`);
-    await owner.cmd(`/_add #${ids[g.owner]} ${contactId} member`);
+    await ownerCmd(`/_add #${ids[g.owner]} ${contactId} member`);
   }
   for (const m of invitees) {
     const client = m === PHONE ? phone : peers;
     const uid = m === PHONE ? phoneUser.userId : users[m];
     const [inv] = await client.waitEvents((e) => e.type === "receivedGroupInvitation" && e.user.userId === uid && e.groupInfo.groupProfile.displayName === g.name, 1, 120_000, m === PHONE ? fromPhone : fromPeers, `${m} invited to ${g.name}`);
     ids[m] = inv.groupInfo.groupId;
-    if (m !== PHONE) await peers.cmd(`/_user ${uid}`);
-    await client.cmd(`/_join #${ids[m]}`);
+    if (m === PHONE) await phone.cmd(`/_join #${ids[m]}`);
+    else await asPeer(uid, `/_join #${ids[m]}`);
   }
   // the phone as the owner sees each member join; as a member, it joins, then connects to each other member through
   // the owner's introductions
@@ -180,9 +187,8 @@ async function send(sender, chat, msg) {
     const ref = chat.group ? `#${groupIds[chat.group][PHONE]}` : `@${phoneContacts[chat.contact]}`;
     resp = await phone.cmd(`/_send ${ref} json ${JSON.stringify([msg])}`);
   } else {
-    await peers.cmd(`/_user ${users[sender]}`);
     const ref = chat.group ? `#${groupIds[chat.group][sender]}` : `@${peerContacts[sender][PHONE]}`;
-    resp = await peers.cmd(`/_send ${ref} json ${JSON.stringify([msg])}`);
+    resp = await asPeer(users[sender], `/_send ${ref} json ${JSON.stringify([msg])}`);
     expectedItems += 1;
     if (msg.filePath) expectedFiles += 1;
   }
