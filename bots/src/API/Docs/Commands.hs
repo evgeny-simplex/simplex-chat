@@ -417,6 +417,7 @@ undocumentedCommands =
     "APIMuteUser",
     "APIPlanForwardChatItems",
     "APIPurchaseBadge",
+    "APIReadMedia",
     "APIRedeemBadgeCode",
     "APIRegisterToken",
     "APIRejectCall",

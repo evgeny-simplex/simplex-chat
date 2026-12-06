@@ -266,6 +266,7 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
   CRConnectionAliasUpdated u c -> ttyUser u $ viewConnectionAliasUpdated c
   CRRcvStandaloneFileCreated u ft -> ttyUser u $ receivingFileStandalone "started" ft
   CRSndStandaloneFileCreated u ft -> ttyUser u $ uploadingFileStandalone "started" ft
+  CRMediaRead u (AChatItem _ _ _ ChatItem {file}) -> ttyUser u $ viewFileMedia $ file >>= \CIFile {fileMedia} -> fileMedia
   CRStandaloneFileInfo info_ -> maybe ["no file information in URI"] (\j -> [viewJSON j]) info_
   CRJoinedGroupMember u g m -> ttyUser u $ viewJoinedGroupMember g m
   CRMemberAccepted u g m -> ttyUser u $ viewMemberAccepted g m
@@ -915,6 +916,11 @@ viewItemUpdate chat ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, itemEd
 hideLive :: CIMeta c d -> [StyledString] -> [StyledString]
 hideLive CIMeta {itemLive = Just True} _ = []
 hideLive _ s = s
+
+viewFileMedia :: Maybe FileMedia -> [StyledString]
+viewFileMedia = \case
+  Just FMVideo {videoWidth, videoHeight, duration} -> ["video " <> sShow videoWidth <> "x" <> sShow videoHeight <> maybe "" (\d -> ", " <> sShow d <> " s") duration]
+  _ -> ["video cannot be read"]
 
 viewItemNotChanged :: AChatItem -> [StyledString]
 viewItemNotChanged (AChatItem _ msgDir _ _) = case msgDir of

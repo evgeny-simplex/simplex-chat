@@ -18,7 +18,7 @@
 
 module Simplex.Chat.Messages where
 
-import Control.Applicative ((<|>))
+import Control.Applicative (optional, (<|>))
 import Control.Monad (mfilter, (>=>))
 import Data.Aeson (FromJSON, ToJSON, (.:))
 import qualified Data.Aeson as J
@@ -749,9 +749,29 @@ data CIFile (d :: MsgDirection) = CIFile
     fileStatus :: CIFileStatus d,
     fileProtocol :: FileProtocol,
     fileExpires :: Maybe UTCTime,
-    fileProhibited :: Maybe FileProhibited
+    fileProhibited :: Maybe FileProhibited,
+    fileMedia :: Maybe FileMedia
   }
   deriving (Show)
+
+data FileMedia
+  = FMVideo {videoWidth :: Int, videoHeight :: Int, duration :: Maybe Int}
+  | FMUnreadable
+  deriving (Eq, Show)
+
+instance StrEncoding FileMedia where
+  strEncode = \case
+    FMVideo {videoWidth, videoHeight, duration} -> "video " <> strEncode videoWidth <> " " <> strEncode videoHeight <> maybe "" ((" " <>) . strEncode) duration
+    FMUnreadable -> "unreadable"
+  strP =
+    A.takeTill (== ' ') >>= \case
+      "video" -> FMVideo <$> (A.space *> strP) <*> (A.space *> strP) <*> optional (A.space *> strP)
+      "unreadable" -> pure FMUnreadable
+      _ -> fail "bad file media"
+
+instance FromField FileMedia where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
+
+instance ToField FileMedia where toField = toField . decodeLatin1 . strEncode
 
 data FileProtocol = FPSMP | FPXFTP | FPLocal
   deriving (Eq, Show, Ord)
@@ -1529,6 +1549,8 @@ instance ToJSON (CIFileStatus d) where
 instance MsgDirectionI d => ToField (CIFileStatus d) where toField = toField . decodeLatin1 . strEncode
 
 instance FromField ACIFileStatus where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
+
+$(JQ.deriveJSON (sumTypeJSON $ dropPrefix "FM") ''FileMedia)
 
 instance MsgDirectionI d => FromJSON (CIFile d) where
   parseJSON = $(JQ.mkParseJSON defaultJSON ''CIFile)
