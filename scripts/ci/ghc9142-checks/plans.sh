@@ -32,5 +32,6 @@ done
 
 python3 scripts/ci/ghc9142-checks/compare-plans.py "$out" "${configs[@]}" | tee "$out/summary.txt"
 echo "::group::license report, GHC 9.14.1 -> 9.14.2"
-diff -u "$out/HASKELL-9.14.1.md" "$out/HASKELL-9.14.2.md" | tee "$out/HASKELL.diff"
+diff -u "$out/HASKELL-9.14.1.md" "$out/HASKELL-9.14.2.md" > "$out/HASKELL.diff" || [ $? -eq 1 ]
+cat "$out/HASKELL.diff"
 echo "::endgroup::"

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: jobs to run, of ios plans emulator
+        description: jobs to run, of ios plans emulator mac-arm64 mac-intel windows docker
         type: string
         default: ios plans
       core-run:
@@ -35,7 +35,6 @@ env:
   JOB: .#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"
   CORE_PKG: pkg-ios-aarch64-swift-json.zip
   HOMEBREW_NO_AUTO_UPDATE: 1
-  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
   CORE_RUN: ${{ inputs.core-run || '' }}
 
 jobs:
@@ -44,6 +43,8 @@ jobs:
     if: github.event_name == 'push' || contains(inputs.jobs, 'ios')
     runs-on: macos-26
     timeout-minutes: 360
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -260,5 +261,246 @@ jobs:
         with:
           name: ghc9142-emulator-${{ matrix.abi }}
           path: ${{ runner.temp }}/results
+          retention-days: 14
+          if-no-files-found: warn
+
+  mac-arm64:
+    name: macos-latest desktop app
+    if: contains(inputs.jobs, 'mac-arm64')
+    runs-on: macos-latest
+    timeout-minutes: 300
+    env:
+      OPENSSL_DIR: /opt/homebrew/opt
+      ARTIFACT: ghc9142-desktop-macos-aarch64
+    steps: &mac-steps
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Prepare build
+        uses: ./.github/actions/prepare-build
+        with:
+          java_ver: 17
+          ghc_ver: 9.14.2
+          github_ref: ${{ github.ref }}
+
+      - name: Setup Java
+        uses: actions/setup-java@v3
+        with:
+          distribution: corretto
+          java-version: 17
+          cache: gradle
+
+      - name: Install OpenSSL
+        run: brew install openssl@3.0
+
+      - name: Prepare cabal.project.local
+        run: |
+          {
+            echo "ignore-project: False"
+            echo "package simplexmq"
+            echo "    extra-include-dirs: $OPENSSL_DIR/openssl@3.0/include"
+            echo "    extra-lib-dirs: $OPENSSL_DIR/openssl@3.0/lib"
+            echo ""
+            echo "package direct-sqlcipher"
+            echo "    extra-include-dirs: $OPENSSL_DIR/openssl@3.0/include"
+            echo "    extra-lib-dirs: $OPENSSL_DIR/openssl@3.0/lib"
+            echo "    flags: +openssl"
+          } >> cabal.project.local
+          cat cabal.project.local
+
+      - name: GHC library directory
+        run: |
+          ghc --version
+          ls "$(ghc --print-libdir)"
+
+      - name: Build the library and the app, as build-desktop-mac.sh without signing
+        run: |
+          export ASSETS_DIR='../../assets'
+          scripts/desktop/build-lib-mac.sh
+          cd apps/multiplatform
+          ./gradlew -Psimplex.assets.dir="$ASSETS_DIR" packageDmg
+
+      - name: Check the libraries of the app and start it
+        timeout-minutes: 15
+        run: scripts/ci/ghc9142-checks/mac-app.sh apps/multiplatform/release/main/dmg/SimpleX-*.dmg "$RUNNER_TEMP/out"
+
+      - name: Upload the app, screenshots and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: |
+            ${{ runner.temp }}/out
+            apps/multiplatform/release/main/dmg/SimpleX-*.dmg
+          retention-days: 14
+          if-no-files-found: warn
+
+  mac-intel:
+    name: macos-15-intel desktop app
+    if: contains(inputs.jobs, 'mac-intel')
+    runs-on: macos-15-intel
+    timeout-minutes: 300
+    env:
+      OPENSSL_DIR: /usr/local/opt
+      ARTIFACT: ghc9142-desktop-macos-x86_64
+    steps: *mac-steps
+
+  windows:
+    name: windows-latest desktop library and app
+    if: contains(inputs.jobs, 'windows')
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Prepare build
+        uses: ./.github/actions/prepare-build
+        with:
+          java_ver: 17
+          ghc_ver: 9.14.2
+          github_ref: ${{ github.ref }}
+
+      - name: Setup Java
+        uses: actions/setup-java@v3
+        with:
+          distribution: corretto
+          java-version: 17
+          cache: gradle
+
+      - name: Configure pagefile
+        uses: simplex-chat/configure-pagefile-action@v1.4
+        with:
+          minimum-size: 16GB
+          maximum-size: 16GB
+          disk-root: "C:"
+
+      - name: Setup MSYS2
+        uses: simplex-chat/setup-msys2@v2
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            perl
+            make
+            zip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+
+      - name: Build the library, as build.yml for libraries and the desktop app
+        shell: msys2 {0}
+        run: |
+          set -e
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          ghc --version
+          grep -n '"ld command"' "$(cygpath -u "$(ghc --print-libdir)")/settings" || echo "GHC settings without ld command"
+          scripts/desktop/build-lib-windows.sh
+          dlltool -d libsimplex.dll.def -l libsimplex.lib -D libsimplex.dll
+          ls -la apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64
+
+      - name: Exports and imports of the library
+        shell: msys2 {0}
+        run: |
+          set -e
+          objdump -p libsimplex.dll > exports.txt
+          grep "DLL Name" exports.txt
+          sed -n '/Ordinal\/Name Pointer/,/^$/p' exports.txt > names.txt
+          missing=0
+          for name in $(sed -n '/^EXPORTS/,$p' libsimplex.dll.def | tail -n +2 | tr -d '\r'); do
+            if grep -q -E "[[:space:]]$name\$" names.txt; then echo "exported $name"; else echo "MISSING $name"; missing=$((missing + 1)); fi
+          done
+          echo "missing: $missing"
+          [ "$missing" = 0 ]
+
+      - name: Load the library and call it
+        shell: bash
+        run: |
+          python --version
+          python -I scripts/ci/ghc9142-checks/windows-dll.py apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64
+
+      - name: Build the app
+        shell: msys2 {0}
+        run: |
+          set -e
+          cd apps/multiplatform
+          ./gradlew -Psimplex.assets.dir=../../assets packageMsi
+          ls -la release/main/msi
+
+      - name: Install the app and start it
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem apps/multiplatform/release/main/msi/*.msi | Select-Object -First 1
+          scripts/ci/ghc9142-checks/windows-app.ps1 -Msi $msi.FullName -Out "$env:RUNNER_TEMP\out"
+
+      - name: Upload the library, the app, screenshots and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghc9142-desktop-windows-x86_64
+          path: |
+            ${{ runner.temp }}/out
+            libsimplex.dll
+            libsimplex.lib
+            apps/multiplatform/release/main/msi/*.msi
+          retention-days: 14
+          if-no-files-found: warn
+
+  docker:
+    name: Docker image of ${{ matrix.file }}
+    if: contains(inputs.jobs, 'docker')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - file: Dockerfile
+            name: cli
+            args: ''
+          - file: scripts/store-service/Dockerfile
+            name: store-service
+            args: ''
+          - file: scripts/support-bot/Dockerfile
+            name: support-bot
+            args: --build-arg LIBS=source
+          - file: scripts/calculator-bot/Dockerfile
+            name: calculator-bot
+            args: ''
+          - file: apps/simplex-support-bot-light/Dockerfile
+            name: support-bot-light
+            args: ''
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Build the image
+        shell: bash
+        run: |
+          docker version --format '{{.Server.Version}}'
+          DOCKER_BUILDKIT=1 docker build --progress=plain -f ${{ matrix.file }} ${{ matrix.args }} -t ghc9142-${{ matrix.name }} . 2>&1 | tee "$RUNNER_TEMP/build-${{ matrix.name }}.log"
+          docker image ls ghc9142-${{ matrix.name }}
+          grep -E 'ghc-9\.14\.[0-9]+|Compiling Simplex.Chat.Badges|Linking' "$RUNNER_TEMP/build-${{ matrix.name }}.log" | head -n 40 || true
+
+      - name: Upload the build log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghc9142-docker-${{ matrix.name }}
+          path: ${{ runner.temp }}/build-${{ matrix.name }}.log
           retention-days: 14
           if-no-files-found: warn
