@@ -162,7 +162,7 @@ testReadVideoMedia =
             bob <## ("completed receiving file " <> show fileId <> " (" <> name <> ") from alice")
             when encrypted $ void $ getTermLine bob
       acceptFile 1 "h264.mp4" mediaVideoContent False
-      apiFixture "media/received-video" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chat @2 count=1"]}
+      apiFixture "files/received-video" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chat @2 count=1"]}
       readMediaOf bob 1 "video 320x240, 2 s"
       acceptFile 2 "rotated.mp4" mediaVideoContent True
       readMediaOf bob 2 "video 240x320, 2 s"
@@ -183,7 +183,7 @@ testReadVideoMedia =
       readMediaOf alice 1 "video 320x240, 2 s"
       withCCTransaction bob (\db -> DB.query_ db "SELECT file_media FROM files WHERE file_media IS NOT NULL ORDER BY file_id")
         `shouldReturn` [["video 320 240 2" :: String], ["video 240 320 2"], ["video 320 240 2"], ["video 320 240 2"], ["voice 2"], ["file"], ["file"]]
-      apiFixture "media/read-videos" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_read media 1", "/_read media 2", "/_read media 6"]}
+      apiFixture "files/read-media" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_read media 1", "/_read media 2", "/_read media 6"]}
       withCCTransaction bob (\db -> DB.execute_ db "UPDATE files SET file_media = 'stream 1 2' WHERE file_id = 1")
       readMediaOf bob 1 "video 320x240, 2 s"
       removeFile $ tmpFile bob "app_files" </> "vp9.webm"
