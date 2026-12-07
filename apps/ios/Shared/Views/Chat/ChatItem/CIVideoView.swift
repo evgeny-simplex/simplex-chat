@@ -17,6 +17,7 @@ struct CIVideoView: View {
     @EnvironmentObject var m: ChatModel
     private let chatItem: ChatItem
     private let preview: UIImage?
+    private let sentDuration: Int
     @State private var duration: Int
     @State private var progress: Int = 0
     @State private var videoPlaying: Bool = false
@@ -38,7 +39,8 @@ struct CIVideoView: View {
     init(chatItem: ChatItem, preview: UIImage?, duration: Int, maxWidth: CGFloat, videoWidth: CGFloat?, smallView: Bool = false, showFullscreenPlayer: Binding<Bool>) {
         self.chatItem = chatItem
         self.preview = preview
-        self._duration = State(initialValue: duration)
+        self.sentDuration = duration
+        self._duration = State(initialValue: CIVideoView.shownDuration(chatItem.file, duration))
         self.maxWidth = maxWidth
         self.videoWidth = videoWidth
         self.smallView = smallView
@@ -89,7 +91,7 @@ struct CIVideoView: View {
                                 }
                             })
                     }
-                } else if file != nil, !smallView, case let .video(_, image, _) = chatItem.content.msgContent, let size = base64ImageSize(image) {
+                } else if file != nil, !smallView, case let .video(_, image, _) = chatItem.content.msgContent, let size = file?.mediaSize ?? base64ImageSize(image) {
                     let w = size.width <= size.height ? maxWidth * 0.75 : maxWidth
                     Color.clear.frame(width: w, height: w * heightRatio(size))
                 }
@@ -113,10 +115,17 @@ struct CIVideoView: View {
         }
         .onAppear {
             setupPlayer(chatItem.file)
+            if let file = chatItem.file, needsMediaRead(file) {
+                Task { await readMedia(fileId: file.fileId) }
+            }
         }
         .onChange(of: chatItem.file) { file in
             // ChatItem can be changed in small view on chat list screen
             setupPlayer(file)
+            duration = CIVideoView.shownDuration(file, sentDuration)
+            if let file, needsMediaRead(file) {
+                Task { await readMedia(fileId: file.fileId) }
+            }
         }
         .onDisappear {
             showFullScreenPlayer = false
@@ -147,19 +156,22 @@ struct CIVideoView: View {
         if newUrl == url {
             return
         }
-        url = nil
+        url = newUrl
         urlDecrypted = nil
         player = nil
         fullPlayer = nil
-        if let newUrl {
-            let decrypted = file?.fileSource?.cryptoArgs == nil ? newUrl : file?.fileSource?.decryptedGet()
-            urlDecrypted = decrypted
-            if let decrypted = decrypted {
-                player = VideoPlayerView.getOrCreatePlayer(decrypted, false)
-                fullPlayer = AVPlayer(url: decrypted)
-            }
-            url = newUrl
+    }
+
+    private static func shownDuration(_ file: CIFile?, _ sentDuration: Int) -> Int {
+        if case let .video(_, _, duration) = file?.fileMedia {
+            duration ?? 0
+        } else {
+            sentDuration
         }
+    }
+
+    private func needsMediaRead(_ file: CIFile) -> Bool {
+        file.loaded && file.fileMedia == nil
     }
 
     private func showDownloadButton(_ fileStatus: CIFileStatus?) -> Bool {
@@ -204,12 +216,13 @@ struct CIVideoView: View {
     }
 
     private func videoView(_ player: AVPlayer, _ url: URL, _ file: CIFile, _ preview: UIImage, _ duration: Int) -> some View {
-        let w = preview.size.width <= preview.size.height ? maxWidth * 0.75 : maxWidth
+        let size = file.mediaSize ?? preview.size
+        let w = size.width <= size.height ? maxWidth * 0.75 : maxWidth
         return ZStack(alignment: .topTrailing) {
             ZStack(alignment: .center) {
                 let canBePlayed = !chatItem.chatDir.sent || file.fileStatus == CIFileStatus.sndComplete || (file.fileStatus == .sndStored && file.fileProtocol == .local)
                 VideoPlayerView(player: player, url: url, showControls: false)
-                .frame(width: w, height: w * heightRatio(preview.size))
+                .frame(width: w, height: w * heightRatio(size))
                 .clipped()
                 .onChange(of: m.stopPreviousRecPlay) { playingUrl in
                     if playingUrl != url {
@@ -317,16 +330,17 @@ struct CIVideoView: View {
             .clipShape(Circle())
     }
 
-    private var fileSizeString: String {
+    private var fileSizeString: String? {
         if let file = chatItem.file, !videoPlaying {
-            "  " + ByteCountFormatter.string(fromByteCount: file.fileSize, countStyle: .binary)
+            ByteCountFormatter.string(fromByteCount: file.fileSize, countStyle: .binary)
         } else {
-            ""
+            nil
         }
     }
 
     private func durationProgress() -> some View {
-        Text((durationText(videoPlaying ? progress : duration)) + fileSizeString)
+        let time = videoPlaying || duration > 0 ? durationText(videoPlaying ? progress : duration) : nil
+        return Text([time, fileSizeString].compactMap { $0 }.joined(separator: "  "))
             .invertedForegroundStyle()
             .font(.caption)
             .padding(.vertical, 6)
@@ -334,12 +348,13 @@ struct CIVideoView: View {
     }
 
     private func imageView(_ img: UIImage) -> some View {
-        let w = img.size.width <= img.size.height ? maxWidth * 0.75 : maxWidth
+        let size = chatItem.file?.mediaSize ?? img.size
+        let w = size.width <= size.height ? maxWidth * 0.75 : maxWidth
         return ZStack(alignment: .topTrailing) {
             Image(uiImage: img)
             .resizable()
             .scaledToFill()
-            .frame(width: w, height: w * heightRatio(img.size))
+            .frame(width: w, height: w * heightRatio(size))
             .clipped()
             .modifier(PrivacyBlur(blurred: $blurred))
             if !blurred || !showDownloadButton(chatItem.file?.fileStatus) {
@@ -518,7 +533,11 @@ struct CIVideoView: View {
         if decryptionInProgress { return }
         decryptionInProgress = true
         Task {
-            urlDecrypted = await file.fileSource?.decryptedGetOrCreate(&ChatModel.shared.filesToDelete)
+            if file.fileSource?.cryptoArgs == nil {
+                urlDecrypted = getLoadedVideo(file)
+            } else {
+                urlDecrypted = await file.fileSource?.decryptedGetOrCreate(&ChatModel.shared.filesToDelete)
+            }
             await MainActor.run {
                 if let decrypted = urlDecrypted {
                     if !smallView {
@@ -534,11 +553,7 @@ struct CIVideoView: View {
 
     private func addObserver(_ player: AVPlayer, _ url: URL) {
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.01, preferredTimescale: CMTimeScale(NSEC_PER_SEC)), queue: .main) { time in
-            if let item = player.currentItem {
-                let dur = CMTimeGetSeconds(item.duration)
-                if !dur.isInfinite && !dur.isNaN {
-                    duration = wholeSeconds(dur)
-                }
+            if player.currentItem != nil {
                 progress = wholeSeconds(CMTimeGetSeconds(player.currentTime()))
                 // `if` prevents showing Play button while the playback seeks to start and then plays
                 if player.currentTime() != player.currentItem?.duration && player.currentTime() != .zero {

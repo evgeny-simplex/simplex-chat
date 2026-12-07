@@ -1655,7 +1655,17 @@ func standaloneFileInfo(url: String, ctrl: chat_ctrl? = nil) async -> MigrationF
 
 let mediaReader = DispatchQueue(label: "chat.simplex.app.media")
 
-func readMedia(fileId: Int64) async {}
+func readMedia(fileId: Int64) async {
+    if !(await MainActor.run { mediaReads.insert(fileId).inserted }) { return }
+    let r: APIResult<ChatResponse2> = await withCheckedContinuation { cont in
+        mediaReader.async { cont.resume(returning: chatApiSendCmdSync(.apiReadMedia(fileId: fileId))) }
+    }
+    if case let .result(.mediaRead(user, chatItem)) = r {
+        await chatItemSimpleUpdate(user, chatItem)
+    } else {
+        logger.error("readMedia error: \(String(describing: r))")
+    }
+}
 
 // Spec: spec/services/files.md#receiveFile
 func receiveFile(user: any UserLike, fileId: Int64, userApprovedRelays: Bool = false, auto: Bool = false) async {
