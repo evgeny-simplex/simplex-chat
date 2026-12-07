@@ -18,6 +18,7 @@
 
 module Simplex.Chat.Library.Commands where
 
+import Codec.Picture.Sandbox (MediaError (..))
 import Control.Applicative (optional, (<|>))
 import Control.Concurrent.STM (retry)
 import Control.Logger.Simple
@@ -3721,7 +3722,8 @@ processChatCommand cxt nm = \case
         media <-
           liftIO (readMediaFile limits $ CryptoFile fsFilePath cfArgs) >>= \case
             Right m -> pure $ toFileMedia m
-            Left e -> FMFile <$ logInfo ("file " <> tshow fileId <> " media not read: " <> tshow e)
+            Left (MediaRefused e) -> FMFile <$ logInfo ("file " <> tshow fileId <> " media refused: " <> T.pack e)
+            Left (MediaUnfinished e) -> throwChatError $ CEFileInternal $ "media not read: " <> e
         CRMediaRead user <$> withFastStore (\db -> liftIO (setFileMedia db user fileId media) >> getChatItemByFileId db cxt user fileId)
       _ -> throwChatError $ CEFileNotReceived fileId
   ShowProfile -> withUser $ \user@User {profile} -> pure $ CRUserProfile user (fromLocalProfile profile)

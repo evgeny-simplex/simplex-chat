@@ -27,6 +27,7 @@ import qualified Data.Aeson.Encoding as JE
 import qualified Data.Aeson.TH as JQ
 import qualified Data.Aeson.Types as JT
 import qualified Data.Attoparsec.ByteString.Char8 as A
+import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Char (isSpace)
@@ -809,10 +810,13 @@ videoCodecs =
 audioCodecs :: Sandbox.Container -> [Sandbox.Codec]
 audioCodecs = \case
   Sandbox.MP4 -> aacCodecs <> map Sandbox.Codec ["mp4a.67", "mp4a.69", "mp4a.6B", ".mp3", "Opus"]
-  Sandbox.Matroska -> map Sandbox.Codec ["A_AAC", "A_OPUS", "A_VORBIS", "A_MPEG/L3"]
+  Sandbox.Matroska -> aacCodecsOf "A_AAC." <> map Sandbox.Codec ["A_OPUS", "A_VORBIS", "A_MPEG/L3"]
 
 aacCodecs :: [Sandbox.Codec]
-aacCodecs = map Sandbox.Codec ["mp4a.40.2", "mp4a.40.5", "mp4a.40.29"]
+aacCodecs = aacCodecsOf "mp4a.40."
+
+aacCodecsOf :: ByteString -> [Sandbox.Codec]
+aacCodecsOf prefix = map (Sandbox.Codec . (prefix <>)) ["2", "5", "29"]
 
 data FileProtocol = FPSMP | FPXFTP | FPLocal
   deriving (Eq, Show, Ord)
