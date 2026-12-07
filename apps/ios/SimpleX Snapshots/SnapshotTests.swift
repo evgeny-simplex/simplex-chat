@@ -917,6 +917,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(DeveloperView_Previews.self),
         SnapshotScene(EmojiItemView_Previews.self, allSizes: true),
         SnapshotScene(FramedCIVoiceView_Previews.self, allSizes: true),
+        SnapshotScene(FramedVoiceSpeed_Previews.self),
         SnapshotScene(FramedItemView_Deleted_Previews.self, allSizes: true),
         SnapshotScene(FramedItemView_Edited_Previews.self, allSizes: true),
         SnapshotScene(FramedItemView_Previews.self, allSizes: true),
@@ -1353,9 +1354,9 @@ private struct FramedVoicePlayback: View {
             recordingFile: chatItem.file,
             duration: 21,
             audioPlayer: AudioPlayer(onTimer: { _ in }, onFinishPlayback: {}),
-            playbackState: .playing,
-            playbackTime: 8,
-            playbackSpeed: .x1_4,
+            playbackState: .constant(.playing),
+            playbackTime: .constant(8),
+            playbackSpeed: .constant(.x1_4),
             allowMenu: .constant(true)
         )
         .background(chatItemFrameColor(chatItem, theme))
@@ -1365,7 +1366,34 @@ private struct FramedVoicePlayback: View {
     }
 }
 
-private let previewWalletUri = "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u?amount=0.0012"
+struct FramedVoiceSpeed_Previews: PreviewProvider {
+    static var previews: some View {
+        VStack(spacing: 8) {
+            framedVoice(121, .directRcv, .noPlayback)
+            framedVoice(122, .directRcv, .playing)
+            framedVoice(123, .directSnd, .noPlayback)
+            framedVoice(124, .directSnd, .playing)
+        }
+    }
+}
+
+private func framedVoice(_ id: Int64, _ dir: CIDirection, _ state: VoiceMessagePlaybackState) -> some View {
+    let ci = ChatItem(
+        chatDir: dir,
+        meta: CIMeta.getSample(id, previewDate, "", dir.sent ? .sndSent(sndProgress: .complete) : .rcvRead),
+        content: dir.sent ? .sndMsgContent(msgContent: .voice(text: "", duration: 21)) : .rcvMsgContent(msgContent: .voice(text: "", duration: 21)),
+        quotedItem: CIQuote.getSample(1, previewDate, "Hi", chatDir: dir.sent ? .directRcv : .directSnd),
+        file: CIFile.getSample(fileId: id, fileName: "voice.m4a", fileSize: 20_480, filePath: nil, fileStatus: dir.sent ? .sndComplete : .rcvComplete)
+    )
+    VoiceItemState.chatView[VoiceItemState.id(Chat.sampleData, ci)] = state == .noPlayback ? nil : VoiceItemState(audioPlayer: AudioPlayer(onTimer: { _ in }, onFinishPlayback: {}), playbackState: state, playbackTime: 8, playbackSpeed: .x1_4)
+    return ChatItemView(chat: Chat.sampleData, im: ItemsModel.shared, chatItem: ci, scrollToItem: { _ in }, scrollToItemId: Binding.constant(nil), allowMenu: .constant(true))
+        .modifier(ChatItemClipped(ci, tailVisible: false))
+        .frame(maxWidth: 300, alignment: dir.sent ? .trailing : .leading)
+        .frame(maxWidth: .infinity, alignment: dir.sent ? .trailing : .leading)
+        .padding(.horizontal, 16)
+}
+
+private let previewWalletUri ="bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u?amount=0.0012"
 
 private let previewInvoice = "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
 

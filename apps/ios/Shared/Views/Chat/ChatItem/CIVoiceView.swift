@@ -242,7 +242,7 @@ struct VoiceMessagePlayerTime: View {
     }
 }
 
-private struct PlaybackSpeedButton: View {
+struct PlaybackSpeedButton: View {
     @EnvironmentObject var theme: AppTheme
     @Binding var speed: PlaybackSpeed
     var alignment: Alignment
