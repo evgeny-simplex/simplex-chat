@@ -36,7 +36,7 @@ class BubblesDiagTest {
   fun diagBubbles320() {
     simplexWindowState.windowState = WindowState(size = DpSize(320.dp, 1100.dp))
     for (playing in listOf(false, true)) {
-      val image = renderScene(width = 320, height = 1100) {
+      val image = renderScene(width = 320, height = 1600) {
         CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
           SimpleXTheme { VoiceBubbles(playing) }
         }
