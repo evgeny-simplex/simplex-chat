@@ -43,7 +43,7 @@ class BubblesDiagTest {
         }
       }
       File("build/snapshots").mkdirs()
-      File("build/snapshots", "bubbles-option4-font-150-width-320-${if (playing) "playing" else "stopped"}.png").writeBytes(image.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+      File("build/snapshots", "bubbles-beside-font-150-width-320-${if (playing) "playing" else "stopped"}.png").writeBytes(image.encodeToData(EncodedImageFormat.PNG)!!.bytes)
     }
   }
 }
