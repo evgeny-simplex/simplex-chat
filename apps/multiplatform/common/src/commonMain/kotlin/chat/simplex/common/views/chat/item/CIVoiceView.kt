@@ -260,7 +260,7 @@ private fun VoiceLayout(
           val metaGrowth: (@Composable () -> Unit)? = if (LocalChatLayout.current == ChatLayoutMode.Terminal && !hasText && !showTimestamp && !playback.inProgress) {
             { AllSpeeds() }
           } else null
-          VoiceControlsLayout(sliderPadding, keepsSliderLine = LocalChatLayout.current == ChatLayoutMode.Terminal && !hasText, metaGrowth) {
+          VoiceControlsLayout(sliderPadding, keepsSliderLine = !hasText, metaGrowth) {
             VoiceMsgIndicator(file, audioPlaying.value, sent, false, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
             DurationText(text, PaddingValues(start = 12.sp.toDp() * sizeMultiplier))
             Row { Slider(MaterialTheme.colors.background, sliderPadding) }

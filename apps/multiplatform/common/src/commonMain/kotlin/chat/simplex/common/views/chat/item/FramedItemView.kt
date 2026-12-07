@@ -276,7 +276,7 @@ fun FramedItemView(
         if (voiceSpeed != null) {
           val onSpeedChanged: (PlaybackSpeed) -> Unit = { AudioPlayer.setSpeed(it, voiceSpeed.speed, ci.file?.fileSource?.filePath) }
           if (layout == ChatLayoutMode.Terminal) {
-            TerminalVoiceMeta(ci, chatTTL, showViaProxy, showTimestamp, voiceSpeed, onSpeedChanged, keepsWidth = true)
+            TerminalVoiceMeta(ci, chatTTL, showViaProxy, showTimestamp, voiceSpeed, onSpeedChanged, keepsWidth = false)
           } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
               if (voiceSpeed.inProgress) {
