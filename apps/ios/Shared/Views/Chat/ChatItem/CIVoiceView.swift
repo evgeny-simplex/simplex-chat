@@ -49,53 +49,19 @@ struct CIVoiceView: View {
                         player()
                     }
                     .frame(alignment: .trailing)
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        if playbackInProgress {
-                            speedButton(.trailing, reserve: AllPlaybackSpeeds())
-                        }
-                        metaView()
-                    }
-                    .padding(.trailing, 10)
+                    metaView().padding(.trailing, 10)
                 }
             } else {
                 ItemWithMeta {
-                    if terminal && playbackInProgress && showTimestamp {
-                        HStack(alignment: .firstTextBaseline, spacing: 0) {
-                            metaView(timestampReplaced: true)
-                            textSpace.font(.caption)
-                            speedButton(.leading, reserve: chatItem.meta.timestampText)
-                        }
-                    } else if terminal && playbackInProgress {
-                        HStack(alignment: .firstTextBaseline, spacing: 0) {
-                            speedBeforeMeta()
-                            metaView()
-                        }
-                    } else {
-                        metaView()
-                    }
+                    metaView()
                 } content: { inlineMeta in
                     VStack (alignment: .leading, spacing: 6) {
-                        if #available(iOS 16, *) {
-                            VoiceControlsLayout(hasSlider: showsSlider, keepsSliderLine: terminal, hasMetaGrowth: metaGrows) {
-                                controls()
-                                if metaGrows {
-                                    speedBeforeMeta().hidden()
-                                }
-                            }
-                        } else {
-                            HStack {
-                                controls()
-                            }
-                            .frame(alignment: .leading)
+                        HStack {
+                            controls()
                         }
+                        .frame(alignment: .leading)
                         if let inlineMeta {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                inlineMeta
-                                if playbackInProgress {
-                                    speedButton(.leading, reserve: AllPlaybackSpeeds())
-                                }
-                            }
-                            .padding(.leading, -6)
+                            inlineMeta.padding(.leading, -6)
                         }
                     }
                 }
