@@ -41,7 +41,7 @@ jobs:
 
       - name: Probe
         timeout-minutes: 335
-        run:scripts/ci/android/nocache-probe.sh ${{ matrix.arch }} ${{ matrix.mode }} "$RUNNER_TEMP/out"
+        run: scripts/ci/android/nocache-probe.sh ${{ matrix.arch }} ${{ matrix.mode }} "$RUNNER_TEMP/out"
 
       - name: Upload results
         if: ${{ !cancelled() }}
