@@ -971,7 +971,7 @@ val LocalChatListHidden = compositionLocalOf { false }
 internal fun chatsShownInList(): List<Chat> {
   val hidden = LocalChatListHidden.current
   val hiddenChats = remember(hidden) { if (hidden) Snapshot.withoutReadObservation { chatModel.chats.value.toList() } else null }
-  return hiddenChats ?: chatModel.chats.value
+  return chatModel.chats.value
 }
 
 enum class ScrollDirection {
