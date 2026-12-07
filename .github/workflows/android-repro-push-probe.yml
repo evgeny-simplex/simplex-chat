@@ -1,0 +1,41 @@
+name: android-repro-push-probe
+
+on:
+  push:
+    branches:
+      - ep/android-repro-push-probe
+
+env:
+  release_branch: ${{ github.ref_name }}
+  release: false
+
+jobs:
+  maybe-release:
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.changes.outputs.android }}
+    steps:
+      - name: Check changes
+        id: changes
+        shell: bash
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request | merge_group | workflow_dispatch)
+              ;;
+            *)
+              echo "haskell=true"
+              if [ -n "$release_branch" ] || [ "$release" = true ]; then
+                echo "android=true"
+              fi
+              ;;
+          esac >> "$GITHUB_OUTPUT"
+
+  android-emu:
+    needs: maybe-release
+    if: needs.maybe-release.outputs.android == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/android-emu.yml
+    with:
+      reproduce: true
