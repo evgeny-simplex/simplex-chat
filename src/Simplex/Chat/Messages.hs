@@ -18,6 +18,7 @@
 
 module Simplex.Chat.Messages where
 
+import qualified Codec.Picture.Sandbox as Sandbox
 import Control.Applicative (optional, (<|>))
 import Control.Monad (mfilter, (>=>))
 import Data.Aeson (FromJSON, ToJSON, (.:))
@@ -756,22 +757,43 @@ data CIFile (d :: MsgDirection) = CIFile
 
 data FileMedia
   = FMVideo {videoWidth :: Int, videoHeight :: Int, duration :: Maybe Int}
-  | FMUnreadable
+  | FMVoice {duration :: Maybe Int}
+  | FMFile
   deriving (Eq, Show)
 
 instance StrEncoding FileMedia where
   strEncode = \case
-    FMVideo {videoWidth, videoHeight, duration} -> "video " <> strEncode videoWidth <> " " <> strEncode videoHeight <> maybe "" ((" " <>) . strEncode) duration
-    FMUnreadable -> "unreadable"
+    FMVideo {videoWidth, videoHeight, duration} -> "video " <> strEncode videoWidth <> " " <> strEncode videoHeight <> durationStr duration
+    FMVoice {duration} -> "voice" <> durationStr duration
+    FMFile -> "file"
+    where
+      durationStr = maybe "" ((" " <>) . strEncode)
   strP =
     A.takeTill (== ' ') >>= \case
-      "video" -> FMVideo <$> (A.space *> strP) <*> (A.space *> strP) <*> optional (A.space *> strP)
-      "unreadable" -> pure FMUnreadable
+      "video" -> FMVideo <$> (A.space *> strP) <*> (A.space *> strP) <*> durationP
+      "voice" -> FMVoice <$> durationP
+      "file" -> pure FMFile
       _ -> fail "bad file media"
+    where
+      durationP = optional (A.space *> strP)
 
 instance FromField FileMedia where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
 
 instance ToField FileMedia where toField = toField . decodeLatin1 . strEncode
+
+storedFileMedia :: Text -> Maybe FileMedia
+storedFileMedia = eitherToMaybe . strDecode . encodeUtf8
+
+videoFileMedia :: Sandbox.Media -> FileMedia
+videoFileMedia (Sandbox.Media _ durationMs tracks) = case [shape | Sandbox.VideoTrack _ shape <- tracks] of
+  Sandbox.VideoShape w h rotation : _ ->
+    if rotation == Sandbox.Rotation90 || rotation == Sandbox.Rotation270 then FMVideo h w secs else FMVideo w h secs
+  [] -> FMFile
+  where
+    secs = fromIntegral . (`div` 1000) <$> durationMs
+
+voiceFileMedia :: Sandbox.Media -> FileMedia
+voiceFileMedia _ = FMFile
 
 data FileProtocol = FPSMP | FPXFTP | FPLocal
   deriving (Eq, Show, Ord)

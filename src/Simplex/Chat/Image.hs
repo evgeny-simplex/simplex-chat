@@ -27,7 +27,7 @@ module Simplex.Chat.Image
     prepareOne,
     preparedOne,
     maxDecodeMemoryMB,
-    readVideoFile,
+    readMediaFile,
   )
 where
 
@@ -52,7 +52,6 @@ import qualified Data.Vector.Storable.Mutable as VSM
 import Data.Word (Word64, Word8)
 import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr (Ptr, nullPtr, plusPtr)
-import Simplex.Chat.Messages (FileMedia (FMUnreadable, FMVideo))
 import Simplex.Messaging.Crypto.File (CryptoFile (CryptoFile), CryptoFileHandle)
 import qualified Simplex.Messaging.Crypto.File as CF
 import System.IO (IOMode (..), SeekMode (..), hSeek, withBinaryFile)
@@ -232,9 +231,6 @@ closeDisplayImage DisplayImage {displayFrames} = case displayFrames of
   SessionFrames frames -> Sandbox.closeFrames frames
   StillFrame _ -> pure ()
 
-readVideoFile :: CryptoFile -> IO FileMedia
-readVideoFile file = either (const FMUnreadable) videoMedia <$> readMediaFile file
-
 readMediaFile :: CryptoFile -> IO (Either String Sandbox.Media)
 readMediaFile file@(CryptoFile path cfArgs) = do
   size <- fromIntegral . max 0 <$> CF.getFileContentsSize file
@@ -259,15 +255,6 @@ decryptedParts h = do
 
 mediaLimits :: Sandbox.Limits
 mediaLimits = Sandbox.defaultLimits {Sandbox.memoryLimitMB = 64}
-
-videoMedia :: Sandbox.Media -> FileMedia
-videoMedia Sandbox.Media {Sandbox.durationMs, Sandbox.video} = case video of
-  Just Sandbox.VideoTrack {Sandbox.videoWidth, Sandbox.videoHeight, Sandbox.rotation}
-    | rotation == 90 || rotation == 270 -> shown videoHeight videoWidth
-    | otherwise -> shown videoWidth videoHeight
-  Nothing -> FMUnreadable
-  where
-    shown w h = FMVideo w h $ fromIntegral . (`div` 1000) <$> durationMs
 
 displayDecodeSize :: (Int, Int) -> ByteString -> Sandbox.ImageHeader -> (Int, Int)
 displayDecodeSize (bw, bh) s Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} = case format of

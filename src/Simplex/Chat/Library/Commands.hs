@@ -71,7 +71,7 @@ import Simplex.Chat.Call
 import Simplex.Chat.Controller
 import Simplex.Chat.Delivery (DeliveryJobScope (..), DeliveryJobSpec (..), DeliveryWorkerScope (..))
 import Simplex.Chat.Files
-import Simplex.Chat.Image (ImageLimits, PreparedOutput (..), pickedImageLimits, prepareOne, readVideoFile, receivedImageLimits)
+import Simplex.Chat.Image (ImageLimits, PreparedOutput (..), pickedImageLimits, prepareOne, readMediaFile, receivedImageLimits)
 import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
 import Simplex.Chat.Messages.Batch (BatchMode, encodeBatchElement)
@@ -3712,7 +3712,7 @@ processChatCommand cxt nm = \case
     withFastStore (\db -> getChatItemByFileId db cxt user fileId) >>= \case
       AChatItem _ SMDRcv _ ChatItem {content = CIRcvMsgContent MCVideo {}, file = Just CIFile {fileStatus = CIFSRcvComplete, fileSource = Just (CryptoFile filePath cfArgs)}} -> do
         fsFilePath <- lift $ toFSFilePath filePath
-        media <- liftIO $ readVideoFile $ CryptoFile fsFilePath cfArgs
+        media <- either (const FMFile) videoFileMedia <$> liftIO (readMediaFile $ CryptoFile fsFilePath cfArgs)
         CRMediaRead user <$> withFastStore (\db -> liftIO (setFileMedia db user fileId media) >> getChatItemByFileId db cxt user fileId)
       AChatItem _ SMDRcv _ ChatItem {file = Just CIFile {fileStatus = CIFSRcvComplete}} -> throwCmdError "not a video"
       _ -> throwChatError $ CEFileNotReceived fileId
