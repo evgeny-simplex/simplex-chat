@@ -1,0 +1,28 @@
+name: Haskell tokenizer sizes
+
+on:
+  push:
+    branches:
+      - ep/code-highlight-sizes
+    paths:
+      - .github/measure/CodeTokens.hs
+      - .github/measure/hs-sizes.sh
+      - .github/workflows/hs-sizes.yml
+
+jobs:
+  haskell:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        ghc: ['9.6.3', '8.10.7']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/measure
+          fetch-depth: 1
+      - uses: haskell-actions/setup@v2
+        with:
+          ghc-version: ${{ matrix.ghc }}
+      - run: bash .github/measure/hs-sizes.sh
