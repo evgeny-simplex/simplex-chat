@@ -38,13 +38,17 @@ retry() {
   "$@" || { sleep 300 && "$@"; } || { sleep 600 && "$@"; }
 }
 
-start_container() {
+build_image() {
   docker build \
     -f Dockerfile.build \
     -t "$image" \
     --build-arg=USER_UID="$(id -u)" \
     --build-arg=USER_GID="$(id -g)" \
     "$work/context"
+}
+
+start_container() {
+  retry build_image
   docker run -t -d \
     --name "$container" \
     --device /dev/fuse \
