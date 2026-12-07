@@ -1,0 +1,55 @@
+name: pq-xver
+
+on:
+  push:
+    branches: [ep/sntrup761-openssh-xver]
+
+permissions:
+  contents: read
+
+jobs:
+  xver:
+    name: the released CLI and this branch's CLI exchange post-quantum messages
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: "9.6.3"
+          cabal-version: "3.10.2.0"
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev
+
+      - name: Build this branch's CLI
+        run: |
+          printf 'ignore-project: False\njobs: $ncpus\n\npackage direct-sqlcipher\n    flags: +openssl\n' > cabal.project.local
+          cabal build --ghc-options=-O0 exe:simplex-chat
+          mkdir -p "$RUNNER_TEMP/bin"
+          cp "$(cabal list-bin --ghc-options=-O0 exe:simplex-chat | tail -n 1)" "$RUNNER_TEMP/bin/simplex-chat-branch"
+
+      - name: Download the released CLI and SMP server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v7.1.5 --repo simplex-chat/simplex-chat --pattern simplex-chat-ubuntu-22_04-x86_64 --dir "$RUNNER_TEMP/bin"
+          gh release download v6.5.0 --repo simplex-chat/simplexmq --pattern smp-server-ubuntu-22_04-x86-64 --dir "$RUNNER_TEMP/bin"
+          chmod +x "$RUNNER_TEMP"/bin/*
+          sha256sum "$RUNNER_TEMP"/bin/*
+
+      - name: Exchange messages
+        run: |
+          pip install websockets==12.0
+          python3 scripts/ci/pq-xver.py "$RUNNER_TEMP/bin/simplex-chat-ubuntu-22_04-x86_64" "$RUNNER_TEMP/bin/simplex-chat-branch" "$RUNNER_TEMP/bin/smp-server-ubuntu-22_04-x86-64" "$RUNNER_TEMP/xver"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: pq-xver-logs
+          path: ${{ runner.temp }}/xver/*.log
+          retention-days: 7
