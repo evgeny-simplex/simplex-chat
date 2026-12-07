@@ -4,7 +4,7 @@ set -euo pipefail
 
 core=$1
 out=$2
-variant=${3:-}
+variants=" ${3:-} "
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 mkdir -p "$out/lib"
@@ -15,11 +15,14 @@ python3 "$here/sim-platform.py" mac "$out"/lib/*.a
 ghc_lib=$(ls "$out"/lib/libHSsimplex-chat-*-ghc*.a)
 sources=("$repo/apps/ios/SimpleXChat/hs_init.c")
 order=
-if [ "$variant" = static ]; then
+if [[ "$variants" == *" static "* ]]; then
   python3 "$here/static-evac.py" "$ghc_lib"
   sources+=("$here/keep-cafs.c")
 fi
-if [ "$variant" = order ]; then
+if [[ "$variants" == *" pinned "* ]]; then
+  python3 "$here/pinned-empty.py" "$ghc_lib" 16
+fi
+if [[ "$variants" == *" order "* ]]; then
   ghc=${ghc_lib##*-ghc}
   order=$here/order-ghc${ghc%.a}.txt
 fi

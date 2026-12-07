@@ -365,6 +365,9 @@ jobs:
       - name: Build macOS harness with GHC 9.14.1 core, written modules linked first
         run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914order" order
 
+      - name: Build macOS harness with GHC 9.14.1 core, written modules linked first, empty pinned blocks taken 16 at a time
+        run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914orderpin" "order pinned"
+
       - name: Measure
         env:
           APPS_DIR: ${{ runner.temp }}/apps
