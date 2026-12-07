@@ -23,7 +23,8 @@ schemaMigrations =
     ("20260925_badge_store_receipts", m20260925_badge_store_receipts, Just down_m20260925_badge_store_receipts),
     ("20261012_badge_subscriptions", m20261012_badge_subscriptions, Just down_m20261012_badge_subscriptions),
     ("20261013_names", m20261013_names, Just down_m20261013_names),
-    ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale)
+    ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale),
+    ("20261206_sanctions", m20261206_sanctions, Just down_m20261206_sanctions)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -569,8 +570,6 @@ CREATE TABLE @name_sale(
 
 INSERT INTO @name_sale (sale_on) VALUES (1);
 
-ALTER TABLE @name_registrations ADD COLUMN tester TEXT;
-
 ALTER TABLE @name_registrations ADD COLUMN tester_opens_at TEXT;
 
 DROP INDEX @idx_name_registrations_held_label;
@@ -592,9 +591,23 @@ CREATE UNIQUE INDEX @idx_name_registrations_held_label ON @name_registrations(la
 
 ALTER TABLE @name_registrations DROP COLUMN tester_opens_at;
 
-ALTER TABLE @name_registrations DROP COLUMN tester;
-
 DROP TABLE @name_sale;
+|]
+
+m20261206_sanctions :: Query
+m20261206_sanctions =
+  withPrefix
+    servicePrefix
+    [sql|
+ALTER TABLE @name_registrations ADD COLUMN sanctions_read_at TEXT;
+|]
+
+down_m20261206_sanctions :: Query
+down_m20261206_sanctions =
+  withPrefix
+    servicePrefix
+    [sql|
+ALTER TABLE @name_registrations DROP COLUMN sanctions_read_at;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.
