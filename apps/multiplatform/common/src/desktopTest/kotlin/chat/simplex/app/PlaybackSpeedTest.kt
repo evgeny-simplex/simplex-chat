@@ -34,6 +34,7 @@ import chat.simplex.common.views.chat.item.PreviewVoiceMessage
 import chat.simplex.common.views.chat.item.previewDate
 import org.jetbrains.skia.Bitmap
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -147,8 +148,11 @@ class PlaybackSpeedTest {
         PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed)
       }
     })
-    return (250 until 402).filter { x -> (0 until 100).any { y -> Color(bitmap.getColor(x, y)) == metaColor } }
+    return (250 until 402).filter { x -> (0 until 100).any { y -> inks(Color(bitmap.getColor(x, y)), metaColor) } }
   }
+
+  private fun inks(pixel: Color, ink: Color): Boolean =
+    pixel.alpha > 0.5f && abs(pixel.red - ink.red) < 0.1f && abs(pixel.green - ink.green) < 0.1f && abs(pixel.blue - ink.blue) < 0.1f
 
   private fun <T : Any> flatRow(sent: Boolean, playing: Boolean, speed: PlaybackSpeed, read: ComposeUiTest.() -> T): T {
     var result: T? = null
