@@ -1,0 +1,53 @@
+name: android-nocache-probe
+
+on:
+  push:
+    branches:
+      - ep/android-repro-nocache-probe
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: ${{ matrix.arch }} ${{ matrix.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            mode: extra
+          - arch: armv7a
+            mode: plan
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+          grep -m1 'model name' /proc/cpuinfo
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Probe
+        timeout-minutes: 335
+        run:scripts/ci/android/nocache-probe.sh ${{ matrix.arch }} ${{ matrix.mode }} "$RUNNER_TEMP/out"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nocache-${{ matrix.arch }}-${{ matrix.mode }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
