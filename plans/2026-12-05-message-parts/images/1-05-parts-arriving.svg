@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="600" viewBox="0 0 820 600" font-family="Roboto, -apple-system, 'Segoe UI', Helvetica, Arial, 'Liberation Sans', sans-serif">
+  <rect width="820" height="600" fill="#ffffff"/>
+
+  <text x="10" y="26" font-size="13" font-weight="600" fill="#555555">In the chat: parts 1 and 2 of 5 received, part 3 arriving</text>
+  <text x="420" y="26" font-size="13" font-weight="600" fill="#555555">After "Read more": no part received for 10 seconds</text>
+
+  <rect x="10" y="40" width="390" height="418" rx="8" fill="#ffffff" stroke="#d6d9e0"/>
+  <rect x="22" y="56" width="302" height="386" rx="13.5" fill="#f5f5f6"/>
+  <g font-size="16" fill="#000000">
+    <text x="34" y="78">$ npm test</text>
+    <text x="34" y="100">&gt; simplex-web@7.2.0 test</text>
+    <text x="34" y="122">&gt; jest --ci</text>
+    <text x="34" y="144">PASS chat/markdown.test.ts</text>
+    <text x="34" y="166">PASS chat/compose.test.ts</text>
+    <text x="34" y="188">FAIL chat/parts.test.ts</text>
+    <text x="34" y="210">● edit splices › applies</text>
+    <text x="34" y="232">splices in order</text>
+    <text x="34" y="254">expect(received).toBe()</text>
+    <text x="34" y="276">Expected: "fixed"</text>
+    <text x="34" y="298">Received: "fixde"</text>
+    <text x="34" y="320">at parts.test.ts:87:13</text>
+    <text x="34" y="342">FAIL chat/relay.test.ts</text>
+    <text x="34" y="364">● relay › forwards parts</text>
+    <text x="34" y="386">in the order received</text>
+    <text x="34" y="408">Expected: [2, 3, 4]</text>
+  </g>
+  <text x="34" y="430" font-size="16" fill="#0088ff">Read more</text>
+  <g fill="#8b8786">
+    <circle cx="123" cy="428" r="2.4"/>
+    <circle cx="131.6" cy="428" r="1.4"/>
+    <circle cx="140.2" cy="428" r="1.4"/>
+  </g>
+  <text x="312" y="430" font-size="12" fill="#8b8786" text-anchor="end">12:40</text>
+  <circle cx="162" cy="425" r="9" fill="#7c3aed"/>
+  <text x="162" y="429.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+
+  <rect x="420" y="40" width="390" height="418" rx="8" fill="#ffffff" stroke="#d6d9e0"/>
+  <rect x="421" y="41" width="388" height="47" rx="7" fill="#f6f6f8"/>
+  <rect x="421" y="70" width="388" height="18" fill="#f6f6f8"/>
+  <line x1="420" y1="88" x2="810" y2="88" stroke="#d6d9e0"/>
+  <text x="615" y="70" font-size="16" font-weight="700" fill="#000000" text-anchor="middle">Received message</text>
+  <text x="794" y="70" font-size="16" fill="#0088ff" text-anchor="end">Copy</text>
+  <g font-size="16" fill="#000000">
+    <text x="436" y="118">Received: [2, 4, 3]</text>
+    <text x="436" y="140">at relay.test.ts:142:9</text>
+    <text x="436" y="162">PASS chat/viewer.test.ts</text>
+    <text x="436" y="184">PASS chat/folding.test.ts</text>
+    <text x="436" y="206">Test Suites: 2 failed,</text>
+    <text x="436" y="228">42 passed, 44 total</text>
+    <text x="436" y="250">Tests: 2 failed, 394</text>
+    <text x="436" y="272">passed, 396 total</text>
+    <text x="436" y="294">Time: 48.213 s</text>
+  </g>
+  <g fill="#8b8786">
+    <circle cx="441" cy="314" r="1.4"/>
+    <circle cx="449.6" cy="314" r="1.4"/>
+    <circle cx="458.2" cy="314" r="1.4"/>
+  </g>
+  <circle cx="480" cy="311" r="9" fill="#7c3aed"/>
+  <text x="480" y="315.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+  <rect x="802" y="380" width="4" height="60" rx="2" fill="#a0a6b0"/>
+
+  <g font-size="13" fill="#333333">
+    <circle cx="19" cy="487" r="9" fill="#7c3aed"/>
+    <text x="19" y="491.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+    <text x="36" y="492">After "Read more", the dots of a live message, animated while parts are received: a frame of today's animation.</text>
+    <circle cx="19" cy="513" r="9" fill="#7c3aed"/>
+    <text x="19" y="517.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+    <text x="36" y="518">No part for 10 seconds: the dots stay, still. New look: today the dots of a live message disappear after 10 seconds.</text>
+    <circle cx="19" cy="539" r="9" fill="#7c3aed"/>
+    <text x="19" y="543.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+    <text x="36" y="544">The dots are removed when the last part is received; Claude and bots get the message then.</text>
+  </g>
+  <text x="10" y="572" font-size="12" fill="#555555">Light theme, 1 px = 1 dp: text 16 sp in 22 sp lines, time 12 sp, padding 12 dp; dots #8b8786: a heavy dot is a bolder weight.</text>
+  <text x="10" y="590" font-size="12" fill="#777777">Mockup for R14 and Q20, options A and B. A real part is up to about 15 KB, so in the chat only part 1 is visible above "Read more".</text>
+</svg>

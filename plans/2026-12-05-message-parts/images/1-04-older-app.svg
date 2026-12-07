@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="280" viewBox="0 0 760 280" font-family="Roboto, -apple-system, 'Segoe UI', Helvetica, Arial, 'Liberation Sans', sans-serif">
+  <rect width="760" height="280" fill="#ffffff"/>
+
+  <text x="10" y="24" font-size="13" font-weight="600" fill="#555555">A. "can be shown"</text>
+  <text x="260" y="24" font-size="13" font-weight="600" fill="#555555">B. "this app version"</text>
+  <text x="510" y="24" font-size="13" font-weight="600" fill="#555555">C. "a newer app version"</text>
+
+  <rect x="10" y="40" width="232" height="122" rx="13.5" fill="#f5f5f6"/>
+  <g font-size="16" fill="#000000">
+    <text x="22" y="64">the cache was rebuilt,</text>
+    <text x="22" y="86">… (only the beginning of</text>
+    <text x="22" y="108">this long message can be</text>
+    <text x="22" y="130">shown)</text>
+  </g>
+  <text x="230" y="150" font-size="12" fill="#8b8786" text-anchor="end">12:40</text>
+
+  <rect x="260" y="40" width="232" height="144" rx="13.5" fill="#f5f5f6"/>
+  <g font-size="16" fill="#000000">
+    <text x="272" y="64">the cache was rebuilt,</text>
+    <text x="272" y="86">… (this message</text>
+    <text x="272" y="108">continues; this app</text>
+    <text x="272" y="130">version shows only its</text>
+    <text x="272" y="152">beginning)</text>
+  </g>
+  <text x="480" y="172" font-size="12" fill="#8b8786" text-anchor="end">12:40</text>
+
+  <rect x="510" y="40" width="232" height="122" rx="13.5" fill="#f5f5f6"/>
+  <g font-size="16" fill="#000000">
+    <text x="522" y="64">the cache was rebuilt,</text>
+    <text x="522" y="86">… (long message: the</text>
+    <text x="522" y="108">rest needs a newer app</text>
+    <text x="522" y="130">version)</text>
+  </g>
+  <text x="730" y="150" font-size="12" fill="#8b8786" text-anchor="end">12:40</text>
+
+  <text x="10" y="216" font-size="12" fill="#555555">As an older app shows a long message: the end of part 1, which ends before a line break, then a newline and the text.</text>
+  <text x="10" y="236" font-size="12" fill="#555555">A received message in the light theme, 1 px = 1 dp: text 16 sp in 22 sp lines, time 12 sp, text padding 12 dp.</text>
+  <text x="10" y="256" font-size="12" fill="#777777">Mockup for Q22. Members who receive the message through an admin with an older app, in a group without relays, see the same.</text>
+</svg>

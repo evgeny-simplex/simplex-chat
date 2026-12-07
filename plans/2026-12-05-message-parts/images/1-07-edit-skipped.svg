@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="820" height="600" viewBox="0 0 820 600" font-family="Roboto, -apple-system, 'Segoe UI', Helvetica, Arial, 'Liberation Sans', sans-serif">
+  <defs>
+    <g id="bubble">
+      <rect x="12" y="16" width="302" height="386" rx="13.5" fill="#f5f5f6"/>
+      <g font-size="16" fill="#000000">
+        <text x="24" y="38">$ npm test</text>
+        <text x="24" y="60">&gt; simplex-web@7.2.0 test</text>
+        <text x="24" y="82">&gt; jest --ci</text>
+        <text x="24" y="104">PASS chat/markdown.test.ts</text>
+        <text x="24" y="126">PASS chat/compose.test.ts</text>
+        <text x="24" y="148">FAIL chat/parts.test.ts</text>
+        <text x="24" y="170">● edit splices › applies</text>
+        <text x="24" y="192">splices in order</text>
+        <text x="24" y="214">expect(received).toBe()</text>
+        <text x="24" y="236">Expected: "fixed"</text>
+        <text x="24" y="258">Received: "fixde"</text>
+        <text x="24" y="280">at parts.test.ts:87:13</text>
+        <text x="24" y="302">FAIL chat/relay.test.ts</text>
+        <text x="24" y="324">● relay › forwards parts</text>
+        <text x="24" y="346">in the order received</text>
+        <text x="24" y="368">Expected: [2, 3, 4]</text>
+      </g>
+      <text x="24" y="390" font-size="16" fill="#0088ff">Read more</text>
+      <path d="M 166 391 L 166 388.2 L 173.6 380.6 L 176.4 383.4 L 168.8 391 Z M 174.4 379.8 L 175.6 378.6 Q 176.2 378 176.8 378.6 L 178.4 380.2 Q 179 380.8 178.4 381.4 L 177.2 382.6 Z" fill="#8b8786"/>
+      <text x="182" y="390" font-size="12" fill="#ff0000">edit skipped</text>
+      <text x="302" y="390" font-size="12" fill="#8b8786" text-anchor="end">12:40</text>
+    </g>
+  </defs>
+  <rect width="820" height="600" fill="#ffffff"/>
+
+  <text x="10" y="26" font-size="13" font-weight="600" fill="#555555">In the chat: version 2 was lost, version 3 is not applied</text>
+  <text x="420" y="26" font-size="13" font-weight="600" fill="#555555">After a tap on the message</text>
+
+  <rect x="10" y="40" width="390" height="418" rx="8" fill="#ffffff" stroke="#d6d9e0"/>
+  <use xlink:href="#bubble" x="10" y="40"/>
+  <circle cx="226" cy="404" r="9" fill="#7c3aed"/>
+  <text x="226" y="408.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+
+  <rect x="420" y="40" width="390" height="418" rx="8" fill="#ffffff" stroke="#d6d9e0"/>
+  <use xlink:href="#bubble" x="420" y="40"/>
+  <rect x="420.5" y="40.5" width="389" height="417" rx="8" fill="#000000" fill-opacity="0.32"/>
+  <rect x="451" y="160" width="328" height="176" rx="12" fill="#ffffff"/>
+  <text x="615" y="200" font-size="20" fill="#000000" text-anchor="middle">Edit skipped</text>
+  <text x="615" y="236" font-size="16" fill="#000000" text-anchor="middle">An edit of this message didn't arrive.</text>
+  <text x="615" y="258" font-size="16" fill="#000000" text-anchor="middle">Its text may be out of date.</text>
+  <text x="615" y="310" font-size="16" font-weight="600" fill="#0088ff" text-anchor="middle">OK</text>
+  <circle cx="768" cy="178" r="9" fill="#7c3aed"/>
+  <text x="768" y="182.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+
+  <g font-size="13" fill="#333333">
+    <circle cx="19" cy="487" r="9" fill="#7c3aed"/>
+    <text x="19" y="491.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+    <text x="36" y="492">Red "edit skipped" after the grey pencil of an edited message, 12 sp, as the red seal of a missing signature (text: Q16).</text>
+    <circle cx="19" cy="513" r="9" fill="#7c3aed"/>
+    <text x="19" y="517.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+    <text x="36" y="518">A tap on the message shows the alert, as a tap on a message with a missing signature does today.</text>
+    <circle cx="19" cy="539" r="9" fill="#7c3aed"/>
+    <text x="19" y="543.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+    <text x="36" y="544">The text stays at version 1; the mark and the alert are removed when an edit with the whole text is received.</text>
+  </g>
+  <text x="10" y="572" font-size="12" fill="#555555">Alert: title 20 sp, text 16 sp, centred, as other alerts of the Android and desktop app; other values as in 1-05.</text>
+  <text x="10" y="590" font-size="12" fill="#777777">Mockup for R23 and Q16, option A.</text>
+</svg>

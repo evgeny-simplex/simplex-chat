@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="600" viewBox="0 0 820 600" font-family="Roboto, -apple-system, 'Segoe UI', Helvetica, Arial, 'Liberation Sans', sans-serif">
+  <rect width="820" height="600" fill="#ffffff"/>
+
+  <text x="10" y="26" font-size="13" font-weight="600" fill="#555555">In the chat: parts 1, 2, 4 and 5 of 5 received, part 3 lost</text>
+  <text x="420" y="26" font-size="13" font-weight="600" fill="#555555">After a tap on "Read more": where part 3 was</text>
+
+  <rect x="10" y="40" width="390" height="418" rx="8" fill="#ffffff" stroke="#d6d9e0"/>
+  <rect x="22" y="56" width="302" height="386" rx="13.5" fill="#f5f5f6"/>
+  <g font-size="16" fill="#000000">
+    <text x="34" y="78">$ npm test</text>
+    <text x="34" y="100">&gt; simplex-web@7.2.0 test</text>
+    <text x="34" y="122">&gt; jest --ci</text>
+    <text x="34" y="144">PASS chat/markdown.test.ts</text>
+    <text x="34" y="166">PASS chat/compose.test.ts</text>
+    <text x="34" y="188">FAIL chat/parts.test.ts</text>
+    <text x="34" y="210">● edit splices › applies</text>
+    <text x="34" y="232">splices in order</text>
+    <text x="34" y="254">expect(received).toBe()</text>
+    <text x="34" y="276">Expected: "fixed"</text>
+    <text x="34" y="298">Received: "fixde"</text>
+    <text x="34" y="320">at parts.test.ts:87:13</text>
+    <text x="34" y="342">FAIL chat/relay.test.ts</text>
+    <text x="34" y="364">● relay › forwards parts</text>
+    <text x="34" y="386">in the order received</text>
+    <text x="34" y="408">Expected: [2, 3, 4]</text>
+  </g>
+  <text x="34" y="430" font-size="16" fill="#0088ff">Read more</text>
+  <g fill="#8b8786">
+    <circle cx="123" cy="428" r="1.4"/>
+    <circle cx="131.6" cy="428" r="1.4"/>
+    <circle cx="140.2" cy="428" r="1.4"/>
+  </g>
+  <text x="312" y="430" font-size="12" fill="#8b8786" text-anchor="end">12:40</text>
+  <circle cx="162" cy="425" r="9" fill="#7c3aed"/>
+  <text x="162" y="429.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+
+  <rect x="420" y="40" width="390" height="418" rx="8" fill="#ffffff" stroke="#d6d9e0"/>
+  <rect x="421" y="41" width="388" height="47" rx="7" fill="#f6f6f8"/>
+  <rect x="421" y="70" width="388" height="18" fill="#f6f6f8"/>
+  <line x1="420" y1="88" x2="810" y2="88" stroke="#d6d9e0"/>
+  <text x="615" y="70" font-size="16" font-weight="700" fill="#000000" text-anchor="middle">Received message</text>
+  <text x="794" y="70" font-size="16" fill="#0088ff" text-anchor="end">Copy</text>
+  <g font-size="16" fill="#000000">
+    <text x="436" y="118">Test Suites: 2 failed,</text>
+    <text x="436" y="140">42 passed, 44 total</text>
+    <text x="436" y="162">Tests: 2 failed, 394</text>
+    <text x="436" y="184">passed, 396 total</text>
+    <text x="436" y="206">Time: 48.213 s</text>
+  </g>
+  <g fill="#8b8786">
+    <circle cx="441" cy="226" r="1.4"/>
+    <circle cx="449.6" cy="226" r="1.4"/>
+    <circle cx="458.2" cy="226" r="1.4"/>
+  </g>
+  <circle cx="480" cy="223" r="9" fill="#7c3aed"/>
+  <text x="480" y="227.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+  <g font-size="16" fill="#000000">
+    <text x="436" y="250">src/chat/relay.ts</text>
+    <text x="436" y="272">  58:3 warning: missing</text>
+    <text x="436" y="294">return type</text>
+    <text x="436" y="316">2 problems (0 errors,</text>
+    <text x="436" y="338">2 warnings)</text>
+    <text x="436" y="360">$ npm run build</text>
+    <text x="436" y="382">&gt; tsc &amp;&amp; vite build</text>
+    <text x="436" y="404">built in 6.40 s</text>
+  </g>
+  <rect x="802" y="200" width="4" height="60" rx="2" fill="#a0a6b0"/>
+  <text x="792" y="205" font-size="11" fill="#999999" text-anchor="end">← end of part 2</text>
+  <text x="792" y="249" font-size="11" fill="#999999" text-anchor="end">← start of part 4</text>
+
+  <g font-size="13" fill="#333333">
+    <circle cx="19" cy="487" r="9" fill="#7c3aed"/>
+    <text x="19" y="491.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+    <text x="36" y="492">After "Read more", still dots: the message looks like one whose parts are on their way.</text>
+    <circle cx="19" cy="513" r="9" fill="#7c3aed"/>
+    <text x="19" y="517.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+    <text x="36" y="518">In the viewer, still dots on a line of their own, in place of part 3; without red.</text>
+    <circle cx="19" cy="539" r="9" fill="#7c3aed"/>
+    <text x="19" y="543.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+    <text x="36" y="544">Copy, Forward, Claude and bots get what Q21 decides.</text>
+  </g>
+  <text x="10" y="572" font-size="12" fill="#555555">Still dots as in 1-05; other values as in 1-05.</text>
+  <text x="10" y="590" font-size="12" fill="#777777">Mockup for Q20, option B, the owner's alternative. The grey labels on the right of the viewer are notes, not drawn by the app.</text>
+</svg>
