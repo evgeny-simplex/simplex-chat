@@ -8,7 +8,7 @@ Decided: Claude Code sessions move into sessions of Claude Control (D1); a sessi
 
 Today: each Claude Code session has a group of its own (`src/hub.ts:1628-1646`). The core has one kind of part in a group, the chat with admins (`Messages.hs:119`); it appears in about 100 lines of 8 core modules. The `sessions` preference is reserved and hidden (`Types/Preferences.hs:284-299`).
 
-On 13 November the owner asked to plan threads, channel comments and sessions together: "To me they are related and should be planned, designed and executed together, vertically" (plans page, threads Q4); that plan is on branch `ep/mcp-threads` and was never merged. On 15 November: "All the ideas of threads and pinned messages were to compensate for the absent state" (item 3090). The roadmap names sessions only. On 3 December the owner removed submembers from #8314 for their lasting cost: "we just added the whole new dimension to an already quite complex mechanism" (item 31606).
+On 13 November the owner asked to plan, design and build threads, channel comments and sessions together, from how agents use them (plans page, threads Q4); that plan is on branch `ep/mcp-threads` and was never merged. On 15 November the owner described threads and pinned messages as ways to make up for the missing record of the work's state (item 3090). The roadmap names sessions only. On 3 December the owner removed submembers from #8314, because a new dimension in an already complex part of the core costs more over time than it gives (item 31606).
 
 | Option | What people get |
 |---|---|
@@ -20,18 +20,18 @@ Recommendation: A. It is the roadmap step, in the form the owner chose on 7 Nove
 
 ## Q2. Who reads a session
 
-Today: everyone in Claude Control can `/join` any session's group, as an admin (`src/hub.ts:1682-1693`); owners are invited to every one (`src/hub.ts:1643`, `:1696-1700`); observers can't `/join` (`REFERENCE.md:577`); an admin can add a person to one session's group only (`REFERENCE.md:630`). Decided: access by role, with no list of members per session (D3); everyone in Claude Control takes part in every session, with the rights of their role there (D7).
+Today: everyone in Claude Control can `/join` any session's group, as an admin (`src/hub.ts:1682-1693`); owners are invited to every one (`src/hub.ts:1643`, `:1696-1700`); observers can't `/join` (`REFERENCE.md:577`); an admin can add a person to one session's group only (`REFERENCE.md:630`). Decided: access by role, with no list of members per session, and a session can be limited to a higher role (D3); everyone in Claude Control takes part in every session, with the rights of their role there (D7). On 13 November the owner noted that one group for all Claude Code sessions rules out adding a person to one session only, and left that open (plans page, threads Q8).
 
 | Option | What people get |
 |---|---|
 | A. Every member of a group reads every session of it. Mockup [1-04](images/1-04-who-reads.svg), left. | In Claude Control: a new member sees all sessions at once; members prompt and owners and admins approve (today `/join` makes everyone an admin); observers read every session (today none); a person can't be given one session only: whoever is invited to Claude Control reads all sessions. |
-| B. Each session has a lowest role that reads it ("we can limit some sessions to moderators or to admin", D3); members below it see neither the session nor its messages (D6). Mockup [1-04](images/1-04-who-reads.svg), right. | In Claude Control the plugin opens every session to every member, so people get A there; other groups can keep a session to admins. More core work: the role kept with each session, its messages sent by role, and its history sent to a member promoted to that role. |
+| B. Each session has a lowest role that reads it, such as moderators or admins (D3); members below it see neither the session nor its messages (D6). Mockup [1-04](images/1-04-who-reads.svg), right. | In Claude Control the plugin opens every session to every member, so people get A there; other groups can keep a session to admins. More core work: the role kept with each session, its messages sent by role, and its history sent to a member promoted to that role. |
 
 Recommendation: A. In Claude Control, people get the same with B, whose added work is for other groups only.
 
 ## Q3. What a session is for members: counts, alerts and history
 
-Today, for chats with admins: the group's count in the chat list includes its main chat only (`Store/Messages.hs:931`), and a flag marks new messages in chats with members (`views/chatlist/ChatPreviewView.kt:395-396`). A new member gets the last 100 items of the main chat (`Store/Messages.hs:3812-3836`). The owner, 8 November: "maybe history should include one last message in all available sessions until we have history navigation in new public groups?" (D3).
+Today, for chats with admins: the group's count in the chat list includes its main chat only (`Store/Messages.hs:931`), and a flag marks new messages in chats with members (`views/chatlist/ChatPreviewView.kt:395-396`). A new member gets the last 100 items of the main chat (`Store/Messages.hs:3812-3836`). On 8 November the owner suggested that, until groups have navigation in their history, a new member get the last message of each session they can read (group sessions page, the comment on D1).
 
 | Option | What people get |
 |---|---|
