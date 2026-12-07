@@ -22,16 +22,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - build: master-914
+            ref: e79a4ef37f5d1c0beed94e2966d5c93091baec30
+            runner: 1
+            fs: seed A
+          - build: master-914
+            ref: e79a4ef37f5d1c0beed94e2966d5c93091baec30
+            runner: 2
+            fs: seed B
           - build: sorted
-            ref: 3542619048d77fca7962c18860d29f57f229a663
+            ref: 86084633bb0eea8d28eb02d787ec402a1b5e06da
             runner: 3
             fs: seed A
           - build: sorted
-            ref: 3542619048d77fca7962c18860d29f57f229a663
+            ref: 86084633bb0eea8d28eb02d787ec402a1b5e06da
             runner: 4
             fs: seed B
           - build: sorted
-            ref: 3542619048d77fca7962c18860d29f57f229a663
+            ref: 86084633bb0eea8d28eb02d787ec402a1b5e06da
             runner: 5
             fs: runner disk
     env:
@@ -124,10 +132,7 @@ jobs:
             -v /home/runner/work/_temp:/home/runner/work/_temp \
             -v "$w/src":/project \
             build/${{ env.os }}:latest
-          if [ -f "$w/src/scripts/sort-dir-listings.sh" ]; then
-            docker exec -u root builder scripts/sort-dir-listings.sh
-            docker exec builder sh -c 'mount | grep -i fuse || :; ghc-pkg --no-user-package-db --global dump | grep "^id:"'
-          fi
+          docker exec builder sh -c 'echo "LD_PRELOAD=$LD_PRELOAD"; ghc-pkg --no-user-package-db --global dump | grep "^id:"'
 
       - name: Prepare cabal.project.local
         working-directory: w/src
