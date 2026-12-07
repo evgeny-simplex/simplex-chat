@@ -5283,6 +5283,7 @@ public struct CIFile: Decodable, Hashable {
     public var fileProtocol: FileProtocol
     public var fileExpires: Date? = nil
     public var fileProhibited: FileProhibited? = nil
+    public var fileMedia: FileMedia? = nil
 
     public static func getSample(fileId: Int64 = 1, fileName: String = "test.txt", fileSize: Int64 = 100, filePath: String? = "test.txt", fileStatus: CIFileStatus = .rcvComplete) -> CIFile {
         let f: CryptoFile?
@@ -5292,6 +5293,14 @@ public struct CIFile: Decodable, Hashable {
             f = nil
         }
         return CIFile(fileId: fileId, fileName: fileName, fileSize: fileSize, fileSource: f, fileStatus: fileStatus, fileProtocol: .xftp)
+    }
+
+    public var mediaSize: CGSize? {
+        if case let .video(videoWidth, videoHeight, _) = fileMedia {
+            CGSize(width: videoWidth, height: videoHeight)
+        } else {
+            nil
+        }
     }
 
     public var loaded: Bool {
@@ -5472,6 +5481,12 @@ public enum FileProtocol: String, Decodable, Hashable {
     case smp = "smp"
     case xftp = "xftp"
     case local = "local"
+}
+
+public enum FileMedia: Decodable, Hashable {
+    case video(videoWidth: Int, videoHeight: Int, duration: Int?)
+    case voice(duration: Int?)
+    case file
 }
 
 public enum CIFileStatus: Decodable, Equatable, Hashable {
