@@ -6,6 +6,7 @@
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -20,23 +21,29 @@ def log(*args):
     print(time.strftime("%H:%M:%S"), *args, flush=True)
 
 
-def wait_port(port, secs=60):
+def wait_port(port, proc, secs=60):
     deadline = time.time() + secs
     while time.time() < deadline:
         with socket.socket() as s:
             if s.connect_ex(("127.0.0.1", port)) == 0:
                 return
         time.sleep(0.5)
-    sys.exit(f"error: nothing listens on port {port} after {secs} s")
+    print(subprocess.run(["ss", "-ltnp"], capture_output=True, text=True).stdout, flush=True)
+    sys.exit(f"error: nothing listens on port {port} after {secs} s; process exit code: {proc.poll()}")
 
 
 def start_server():
     env = dict(os.environ, SMP_SERVER_CFG_PATH=f"{work}/smp/cfg", SMP_SERVER_LOG_PATH=f"{work}/smp/log")
     subprocess.run([server, "init", "--yes", "--no-password", "--ip", "127.0.0.1", "--source-code"], env=env, check=True)
     fingerprint = open(f"{work}/smp/cfg/fingerprint").read().strip()
+    ini_path = f"{work}/smp/cfg/smp-server.ini"
+    ini = open(ini_path).read()
+    ini = re.sub(r"^port = .*$", "port = 5223", ini, flags=re.M)
+    ini = re.sub(r"^https = ", "# https = ", ini, flags=re.M)
+    open(ini_path, "w").write(ini)
     out = open(f"{work}/smp-server.log", "w")
     proc = subprocess.Popen([server, "start"], env=env, stdout=out, stderr=subprocess.STDOUT)
-    wait_port(5223)
+    wait_port(5223, proc)
     return proc, f"smp://{fingerprint}@127.0.0.1:5223"
 
 
@@ -46,7 +53,7 @@ class Chat:
         out = open(f"{work}/{label}.log", "w")
         args = [cli, "-d", f"{work}/{label}/db", "-s", smp, "--smp-proxy", "never", "--user-display-name", name, "-p", str(port)]
         self.proc = subprocess.Popen(args, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
-        wait_port(port)
+        wait_port(port, self.proc)
         self.ws = connect(f"ws://127.0.0.1:{port}", max_size=None)
 
     def recv(self, secs):

@@ -26,6 +26,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev
 
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cabal/store
+            dist-newstyle
+          key: pq-xver-${{ hashFiles('cabal.project', 'simplex-chat.cabal', 'src/**', 'apps/simplex-chat/**') }}
+
       - name: Build this branch's CLI
         run: |
           printf 'ignore-project: False\njobs: $ncpus\n\npackage direct-sqlcipher\n    flags: +openssl\n' > cabal.project.local
