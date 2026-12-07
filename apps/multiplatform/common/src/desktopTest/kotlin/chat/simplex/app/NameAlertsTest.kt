@@ -1,7 +1,10 @@
 package chat.simplex.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -100,6 +103,7 @@ abstract class RecordedApiTest {
 
   protected fun recordedAlerts(fixture: String, test: ComposeUiTest.() -> Unit) = recorded(fixture) {
     setContent {
+      Box(Modifier.fillMaxSize())
       AlertManager.shared.showInView()
       AlertManager.privacySensitive.showInView()
     }
