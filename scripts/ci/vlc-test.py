@@ -176,6 +176,8 @@ SIGNATURES = {
     "libvlc_media_player_play": (c_int, [c_void_p]),
     "libvlc_media_player_set_rate": (c_int, [c_void_p, c_float]),
     "libvlc_media_player_get_state": (c_int, [c_void_p]),
+    "libvlc_media_player_get_time": (c_int64, [c_void_p]),
+    "libvlc_media_player_is_playing": (c_int, [c_void_p]),
     "libvlc_media_player_stop": (None, [c_void_p]),
     "libvlc_media_player_release": (None, [c_void_p]),
 }
@@ -440,6 +442,34 @@ def check_fast_audio(player: Player, path: Path) -> list[str]:
     return []
 
 
+def observe_end(player: Player, path: Path, rate: float) -> None:
+    libvlc = player.libvlc
+    media = player.media(path)
+    mp = libvlc.libvlc_media_player_new_from_media(media)
+    libvlc.libvlc_media_player_set_rate(mp, rate)
+    libvlc.libvlc_media_player_play(mp)
+    polls = []
+    deadline = time.monotonic() + PLAY_TIMEOUT
+    while time.monotonic() < deadline:
+        state = libvlc.libvlc_media_player_get_state(mp)
+        polls.append((max(0, libvlc.libvlc_media_player_get_time(mp)), libvlc.libvlc_media_get_duration(media), libvlc.libvlc_media_player_is_playing(mp), state))
+        if state in (STATE_ENDED, STATE_ERROR):
+            break
+        time.sleep(POLL_SECONDS)
+    libvlc.libvlc_media_player_stop(mp)
+    libvlc.libvlc_media_player_release(mp)
+    libvlc.libvlc_media_release(media)
+    outcome = "loop never entered"
+    for t, d, playing, state in polls:
+        if not (playing or state == 1):
+            break
+        outcome = "paused path: progress and speed kept"
+        if t == d:
+            outcome = "end path: progress and speed reset"
+            break
+    print(f"DIAG {path.name} rate {rate}: {outcome}; {len(polls)} polls, first {polls[:3]}, last {polls[-10:]}", flush=True)
+
+
 def report(failures: list[str]) -> None:
     for failure in failures:
         print(f"FAIL {failure}", flush=True)
@@ -474,6 +504,9 @@ def check_audio(vlc_dir: Path, media_dir: Path) -> list[str]:
     for path in [media_dir / media.name for media in GENERATED if not media.video] + [APP_SOUNDS / sound.name for sound in SOUNDS]:
         failures += check_played_audio(player, path)
     failures += check_fast_audio(player, media_dir / "voice.m4a")
+    for _ in range(3):
+        for rate in (0.5, 1.0, 1.4142, 2.0):
+            observe_end(player, media_dir / "voice.m4a", rate)
     failures += player.unexpected_modules()
     player.release()
     return failures
