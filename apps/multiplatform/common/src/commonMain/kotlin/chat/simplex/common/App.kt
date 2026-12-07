@@ -330,7 +330,10 @@ fun AndroidScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
           translationX = -minOf(offset.value.dp, maxWidth).toPx()
         }
     ) {
-      StartPartOfScreen(userPickerState)
+      val listHidden = remember(maxWidth) { derivedStateOf { currentChatId.value != null && !offset.isRunning && offset.value >= maxWidth.value } }
+      CompositionLocalProvider(LocalChatListHidden provides listHidden.value) {
+        StartPartOfScreen(userPickerState)
+      }
     }
     val scope = rememberCoroutineScope()
     val onComposed: suspend (chatId: String?) -> Unit = { chatId ->
