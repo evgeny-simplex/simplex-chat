@@ -227,6 +227,13 @@ final class SnapshotTests: XCTestCase {
         XCTAssertEqual(voiceMessageTime_(TimeInterval(Int.max)), "00:00")
     }
 
+    func testDiagTimeWidths() {
+        let font = UIFont.preferredFont(forTextStyle: .caption1)
+        for s in ["0.85×", "0,85×", "1.4×", "1×", "9:05", "09:05", "10:15", "21:45", "23:59", "9:05 AM", "10:15 AM", "12:59 PM"] {
+            print("DIAG-WIDTH ios \"\(s)\" \((s as NSString).size(withAttributes: [.font: font]).width) \(UIApplication.shared.preferredContentSizeCategory.rawValue)")
+        }
+    }
+
     @MainActor
     func testVoicePlaybackKeepsPlayButtonAndTimeInPlace() throws {
         guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }

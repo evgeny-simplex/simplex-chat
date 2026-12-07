@@ -202,6 +202,19 @@ speed_tap() {
   "$ui" shot "speed-$name"
 }
 
+speed_tap_edge() {
+  local name=$1 side=$2 line x y w h tx before after
+  line=$(element_line '"Playback speed"')
+  [ -n "$line" ] || { echo "VOICE-SPEED $name: no speed element"; return 0; }
+  read -r x y w h < <(element_frame "$line")
+  if [ "$side" = left ]; then tx=$((x + 3)); else tx=$((x + w - 3)); fi
+  before=$(speed_value)
+  "$ui" tap-xy "$tx" $((y + h / 2))
+  after=$(speed_value)
+  echo "VOICE-SPEED $name: frame $x,$y ${w}x$h, tap at x $tx inside the $side edge: $before -> $after"
+  "$ui" shot "speed-$name"
+}
+
 voice_speed_pass() {
   local layout=$1 line x y w h
   "$ui" shot "voice-$layout"
@@ -210,6 +223,8 @@ voice_speed_pass() {
   "$ui" shot "voice-paused-$layout"
   echo "VOICE-SPEED $layout speed element: $(element_line '"Playback speed"')"
   speed_tap "$layout-text" 0 0
+  speed_tap_edge "$layout-left-inside" left
+  speed_tap_edge "$layout-right-inside" right
   speed_tap "$layout-below-6" 0 6
   speed_tap "$layout-above-6" 0 -6
   speed_tap "$layout-below-20" 0 20
