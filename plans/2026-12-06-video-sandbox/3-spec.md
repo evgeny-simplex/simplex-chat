@@ -175,8 +175,9 @@ Step 2:
 | Controller.hs, Library/Commands.hs, View.hs | the command, its response, its view |
 | Library/Internal.hs, Library/Subscriber.hs, Library/Commands.hs | `fileMedia = Nothing` where a file is made |
 | bots/src/API/Docs | `FileMedia` among the types of the API; the command and its response in the lists of undocumented ones, as the apps use them |
-| Kotlin: ChatModel.kt, SimpleXAPI.kt, CIVideoView.kt | the type, `apiReadMedia`, the box shape and length from `fileMedia`, the read when a downloaded item without it is shown |
-| iOS: ChatTypes.swift, APITypes.swift, SimpleXAPI.swift, CIVideoView.swift | the same |
+| Kotlin: ChatModel.kt, SimpleXAPI.kt, CIVideoView.kt | the type; `readMedia`, one request of a file at a time, its item updated in the model; the box shape and length from `fileMedia`, the preview cropped to the box; the read when a downloaded received item without it is shown |
+| iOS: ChatTypes.swift, AppAPITypes.swift, SimpleXAPI.swift, CIVideoView.swift, ChatItemView.swift | the same; no length shown when the file states none |
+| docs/guide/send-messages.md | what a received video shows before and after download |
 
 Steps 3 to 9, at the level of design:
 
@@ -198,7 +199,7 @@ CI patterns of the core tests: `/SimpleX chat client/file tests/media of receive
 |---|---|
 | R1 | package: `unit_mediaModuleOutputChecks` (the host's checks of the step record), `unit_mediaRefusals` (errors, the memory limit, a file shorter than its size); the reader runs only in the sandbox |
 | R2 | package: `unit_mediaMp4`, `unit_mediaMp4HeaderAfterData` (moov after 8 MiB of mdat read with less than 256 KiB requested), `unit_mediaMp4Rotation`, `unit_mediaMp4Duration`, `unit_mediaMp4SampleEntries`, `unit_mediaMatroska`; core: `/files tests/` "read the media of received videos": the fixture videos tests/fixtures/vlc h264.mp4, rotated.mp4, h264.mov, vp9.webm and h264.mkv sent as videos over XFTP, received plain and encrypted, `/_read media` printing their size and length, the stored value read from the database, a PDF sent as a video printing `video cannot be read`, a sent file and an item that is not a video refused; the responses recorded in tests/fixtures/api/media |
-| R2, R3 | Kotlin `VideoMediaTest`: the recorded response applied to the model; the box of a received video laid out at the shape of `fileMedia` and its length shown, and at the preview's shape and the sender's length without it; the read requested once for a downloaded item without `fileMedia` and not for a sent or not downloaded one. iOS `VideoMediaTests`: the same on the recording |
+| R2, R3 | Kotlin `VideoMediaTest`, on the recordings: the read applied to the listed item; the box of a received video laid out at the shape of `fileMedia` with its length, at the preview's shape with the sender's length before the read and when unreadable, and without a length when the file states none; a read for a downloaded item without `fileMedia`, none for items with it or not downloaded; one read of a file at a time. iOS `VideoMediaTests`: the same, except the shown length |
 
 ## 8. Order of work
 
