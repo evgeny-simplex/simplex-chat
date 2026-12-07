@@ -82,6 +82,8 @@ fun initChatControllerOnStart() {
   }
 }
 
+private var pqDebugSent = false
+
 // Spec: spec/architecture.md#initChatController
 suspend fun initChatController(useKey: String? = null, confirmMigrations: MigrationConfirmation? = null, startChat: () -> CompletableDeferred<Boolean> = { CompletableDeferred(true) }) {
   Log.d(TAG, "initChatController")
@@ -199,6 +201,10 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
       chatController.getUserChatData(null)
       chatModel.localUserCreated.value = currentUser.value != null
       chatModel.chatRunning.value = false
+    }
+    if (ctrl != null && !pqDebugSent) {
+      pqDebugSent = true
+      withLongRunningApi { Log.w(TAG, "debugPQ response ${chatSendCmdRetry(ctrl, "/debug pq 100", 0)}") }
     }
   } finally {
     chatModel.ctrlInitInProgress.value = false

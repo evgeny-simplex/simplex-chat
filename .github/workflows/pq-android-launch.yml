@@ -1,0 +1,96 @@
+name: pq-android-launch
+
+on:
+  push:
+    branches: [ep/pq-launch-914]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CORE_HASH: de2d611bf5e429cb6500a83c36c7a66718c50a33d627193f37b0499a61053e94
+  CORE_RUN: 47706441484
+
+jobs:
+  apks:
+    name: APKs without the test-only flag, from the cores of run 47706441484
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-core-${{ env.CORE_HASH }}
+          path: core64
+          run-id: ${{ env.CORE_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-core-armeabi-v7a-${{ env.CORE_HASH }}
+          path: core32
+          run-id: ${{ env.CORE_RUN }}
+          github-token: ${{ github.token }}
+      - name: Install cores
+        run: |
+          scripts/ci/android/install-core.sh core64/android-core-arm64-v8a.tar.gz arm64-v8a
+          scripts/ci/android/install-core.sh core32/android-core-armeabi-v7a.tar.gz armeabi-v7a
+      - uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+      - name: Build APKs
+        working-directory: apps/multiplatform
+        run: |
+          printf 'application_id.suffix=.debug\napp.name=SimpleX Debug\n' > local.properties
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets :android:assembleFossDebug
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp android/build/outputs/apk/foss/debug/*.apk "$RUNNER_TEMP/apk"
+          ls -la "$RUNNER_TEMP/apk"
+          aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -n 1)
+          for apk in "$RUNNER_TEMP"/apk/*.apk; do
+            echo "$apk"
+            if "$aapt" dump xmltree "$apk" AndroidManifest.xml | grep -i testOnly; then
+              echo "::error::$apk has the testOnly attribute"
+              exit 1
+            fi
+            unzip -l "$apk" | grep -E ' lib/.*libsimplex'
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pq-launch-apks
+          path: ${{ runner.temp }}/apk
+          compression-level: 0
+          retention-days: 7
+
+  emulator:
+    name: the arm64 APK in the emulator, the response of /debug pq 100 at launch
+    needs: apks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
+      - uses: actions/download-artifact@v8
+        with:
+          name: pq-launch-apks
+          path: ${{ runner.temp }}/apk
+      - name: Install emulator and system image
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk"
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/emulator"
+      - name: Launch the app
+        run: scripts/ci/android/pq-launch.sh "$(ls "$RUNNER_TEMP"/apk/*arm64-v8a*.apk)" "$RUNNER_TEMP/out" 1200
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: pq-launch-emulator
+          path: |
+            ${{ runner.temp }}/out
+            ${{ runner.temp }}/emulator
+          retention-days: 7
