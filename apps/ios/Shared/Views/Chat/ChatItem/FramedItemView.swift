@@ -54,7 +54,7 @@ struct FramedItemView: View {
                     chatItem: chatItem,
                     metaColor: theme.colors.secondary,
                     invertedMaterial: useWhiteMetaColor && !terminal,
-                    statusSpacer: !voiceSpeedShown
+                    statusSpacer: true
                 )
             }
         } content: { inlineMeta in
