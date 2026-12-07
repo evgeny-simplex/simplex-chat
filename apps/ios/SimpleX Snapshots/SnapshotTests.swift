@@ -298,6 +298,23 @@ final class SnapshotTests: XCTestCase {
     }
 
     @MainActor
+    func testFlatVoiceRowKeepsItsHeightWhenPlaybackStarts() throws {
+        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        let theme = snapshotTheme(false)
+        CurrentColors = theme
+        let appTheme = theme.toAppTheme()
+        func height(_ state: VoiceMessagePlaybackState, _ width: CGFloat) -> CGFloat {
+            UIHostingController(rootView: voicePlayback(111, .directRcv, state, .x1, terminal: true).environmentObject(ChatModel.shared).environmentObject(appTheme))
+                .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        }
+        for width: CGFloat in [200, 240, 280, 320, 360, 402] {
+            XCTAssertEqual(height(.noPlayback, width), height(.playing, width), accuracy: 0.5, "width \(width)")
+        }
+        XCTAssertEqual(height(.noPlayback, 402), height(.noPlayback, 2000), accuracy: 0.5, "402: the stopped row as on master, the slider fits beside")
+        XCTAssertGreaterThan(height(.noPlayback, 200), height(.noPlayback, 2000) + 1, "200: the stopped row keeps the slider's line")
+    }
+
+    @MainActor
     func testFlatVoiceSpeedFitsAShortTime() throws {
         guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
         NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: "UTC"))
