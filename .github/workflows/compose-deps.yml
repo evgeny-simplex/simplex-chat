@@ -1,0 +1,52 @@
+name: compose-deps
+
+on:
+  push:
+    branches:
+      - ep/compose-1.10-up-deps
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: resolved dependencies with and without the skiko override
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+
+      - name: Dependency reports
+        run: |
+          out="$RUNNER_TEMP/deps"
+          mkdir -p "$out"
+          for c in 32095e85f1943bef02a0aa70db5f4a59d0401dc1 cb778daee1806593960ef77efa33aeaf61b62a3d e3e69118e5cceee0b3198428778a7a9378e24d20; do
+            git checkout -q "$c"
+            git submodule update -q --init --recursive
+            (cd apps/multiplatform && ./gradlew --no-daemon -q -Psimplex.assets.dir=../../assets :common:dependencies :desktop:dependencies :android:dependencies) > "$out/$c.txt"
+            echo "== $c: $(wc -l < "$out/$c.txt") lines, FAILED: $(grep -c FAILED "$out/$c.txt")"
+            grep -o 'org\.jetbrains\.skiko:[^ ]*\( -> [^ ]*\)\?' "$out/$c.txt" | sort | uniq -c
+          done
+          if diff "$out/cb778daee1806593960ef77efa33aeaf61b62a3d.txt" "$out/e3e69118e5cceee0b3198428778a7a9378e24d20.txt" > "$out/override.diff"; then
+            echo "== with and without the override: identical"
+          else
+            echo "== with and without the override: different"
+            head -100 "$out/override.diff"
+          fi
+
+      - name: Upload reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: compose-deps
+          path: ${{ runner.temp }}/deps
