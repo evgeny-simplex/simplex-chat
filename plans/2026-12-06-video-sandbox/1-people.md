@@ -26,7 +26,7 @@ A received video shows the picture and the length that its sender chose, so a gr
 | Where | Before | After | Step |
 |---|---|---|---|
 | A received video, before download | the sender's picture, shape and length | unchanged | |
-| A video whose file is on the device: received, forwarded or sent | the sender's picture, shape and length; on iOS the first frame and the player's length once the file is downloaded | the shape and length that the file states, as the core read them; the sender's picture fills that shape, cropped, until the video plays; no length when the file states none | 2 |
+| A video whose file is on the device: received, forwarded or sent | the sender's picture, shape and length; on iOS, for a file stored without encryption or decrypted in this run, the player's first frame and length | the shape and length that the file states, as the core read them; the sender's picture fills that shape, cropped, until the video plays; no length when the file states none | 2 |
 | A video whose file the core could not open, such as a deleted file | the sender's picture, shape and length | unchanged until the app restarts | 2 |
 | A video in another format, or one the core cannot read | played where the platform plays it | a file, with its name and size | 3 |
 | A voice message that is not one AAC track in M4A | played where the platform plays it | a file | 4 |
