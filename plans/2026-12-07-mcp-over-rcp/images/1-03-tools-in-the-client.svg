@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="510" viewBox="0 0 1200 510">
+  <style>
+    text { white-space: pre; }
+    .bg { fill: #ffffff; }
+    .panel { fill: #ffffff; stroke: #d0d7de; stroke-width: 2; }
+    .title { font: bold 20px Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .caption { font: 16px Helvetica, Arial, sans-serif; fill: #424a53; }
+    .note { font: italic 13px Helvetica, Arial, sans-serif; fill: #6e7781; }
+    .win { fill: #f6f8fa; stroke: #8c959f; stroke-width: 1.5; }
+    .bar { fill: #e1e6eb; }
+    .wintitle { font: bold 15px Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .term { fill: #1f2430; }
+    .mono { font: 14px "DejaVu Sans Mono", Menlo, monospace; fill: #e6edf3; }
+    .monodim { font: 14px "DejaVu Sans Mono", Menlo, monospace; fill: #8b98a8; }
+    .monosel { font: bold 14px "DejaVu Sans Mono", Menlo, monospace; fill: #7cc4ff; }
+  </style>
+  <rect class="bg" x="0" y="0" width="1200" height="510"/>
+
+  <rect class="panel" x="10" y="10" width="580" height="460" rx="14"/>
+  <text class="title" x="34" y="50">A. A server of its own</text>
+
+  <rect class="win" x="110" y="80" width="380" height="290" rx="10"/>
+  <rect class="bar" x="111" y="81" width="378" height="30" rx="9"/>
+  <rect class="bar" x="111" y="100" width="378" height="11"/>
+  <text class="wintitle" x="126" y="101">Laptop: Claude Code</text>
+  <rect class="term" x="122" y="120" width="356" height="238" rx="6"/>
+  <text class="mono" x="136" y="146">MCP servers</text>
+  <text class="mono" x="136" y="172">  home      paired, 3 tools</text>
+  <text class="monodim" x="136" y="198">  simplex   plugin</text>
+  <text class="mono" x="136" y="232">Claude calls</text>
+  <text class="monosel" x="136" y="258">  mcp__home__read_file</text>
+  <text class="mono" x="136" y="300">Allow rule</text>
+  <text class="monosel" x="136" y="326">  mcp__home__read_file</text>
+
+  <text class="caption" x="34" y="420">Each paired server is an entry, with its tools.</text>
+  <text class="caption" x="34" y="446">Any MCP client works.</text>
+
+  <rect class="panel" x="610" y="10" width="580" height="460" rx="14"/>
+  <text class="title" x="634" y="50">B. Two tools of the SimpleX plugin</text>
+
+  <rect class="win" x="710" y="80" width="380" height="290" rx="10"/>
+  <rect class="bar" x="711" y="81" width="378" height="30" rx="9"/>
+  <rect class="bar" x="711" y="100" width="378" height="11"/>
+  <text class="wintitle" x="726" y="101">Laptop: Claude Code</text>
+  <rect class="term" x="722" y="120" width="356" height="238" rx="6"/>
+  <text class="mono" x="736" y="146">MCP servers</text>
+  <text class="mono" x="736" y="172">  simplex   plugin</text>
+  <text class="monodim" x="736" y="198">            + mcp_tools, mcp_call</text>
+  <text class="mono" x="736" y="232">Claude calls</text>
+  <text class="monosel" x="736" y="258">  mcp_tools {server: home}</text>
+  <text class="monosel" x="736" y="280">  mcp_call {server: home,</text>
+  <text class="monosel" x="736" y="300">            tool: read_file}</text>
+  <text class="mono" x="736" y="326">Allow rule</text>
+  <text class="monosel" x="736" y="348">  mcp__plugin_simplex_simplex__mcp_call</text>
+
+  <text class="caption" x="634" y="420">Nothing to add per pairing.</text>
+  <text class="caption" x="634" y="446">Only Claude Code with the SimpleX plugin.</text>
+
+  <text class="note" x="600" y="496" text-anchor="middle">Illustrations: the texts on the screens are decided after the answers.</text>
+</svg>

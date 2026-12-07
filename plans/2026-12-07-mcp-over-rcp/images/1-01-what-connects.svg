@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="680" viewBox="0 0 1200 680">
+  <style>
+    text { white-space: pre; }
+    .bg { fill: #ffffff; }
+    .panel { fill: #ffffff; stroke: #d0d7de; stroke-width: 2; }
+    .title { font: bold 20px Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .caption { font: 16px Helvetica, Arial, sans-serif; fill: #424a53; }
+    .note { font: italic 13px Helvetica, Arial, sans-serif; fill: #6e7781; }
+    .win { fill: #f6f8fa; stroke: #8c959f; stroke-width: 1.5; }
+    .bar { fill: #e1e6eb; }
+    .wintitle { font: bold 15px Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .term { fill: #1f2430; }
+    .mono { font: 14px "DejaVu Sans Mono", Menlo, monospace; fill: #e6edf3; }
+    .monodim { font: 14px "DejaVu Sans Mono", Menlo, monospace; fill: #8b98a8; }
+    .router { fill: #eaf3ff; stroke: #4a90d9; stroke-width: 2; }
+    .routertext { font: bold 17px Helvetica, Arial, sans-serif; fill: #1b5fa8; }
+    .link { stroke: #4a90d9; stroke-width: 3; fill: none; }
+    .phone { fill: #ffffff; stroke: #2b2b2b; stroke-width: 3; }
+    .phonetitle { font: bold 14px Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .phonetext { font: 13px Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .banner { fill: #e3f6e8; stroke: #3fa65a; stroke-width: 1.5; }
+    .bannertext { font: 12px Helvetica, Arial, sans-serif; fill: #1e6b34; }
+    .row { stroke: #e1e6eb; stroke-width: 1; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4a90d9"/>
+    </marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1200" height="680"/>
+
+  <rect class="panel" x="10" y="10" width="580" height="630" rx="14"/>
+  <text class="title" x="34" y="50">A. An MCP client and an MCP server of one person</text>
+
+  <rect class="win" x="110" y="80" width="380" height="150" rx="10"/>
+  <rect class="bar" x="111" y="81" width="378" height="30" rx="9"/>
+  <rect class="bar" x="111" y="100" width="378" height="11"/>
+  <text class="wintitle" x="126" y="101">Laptop</text>
+  <rect class="term" x="122" y="120" width="356" height="98" rx="6"/>
+  <text class="mono" x="136" y="146">Claude Code</text>
+  <text class="monodim" x="136" y="172">MCP server "home": paired</text>
+  <text class="mono" x="136" y="198">calls home: read_file</text>
+
+  <line class="link" x1="300" y1="236" x2="300" y2="276" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <rect class="router" x="190" y="282" width="220" height="56" rx="28"/>
+  <text class="routertext" x="300" y="316" text-anchor="middle">SMP routers</text>
+  <line class="link" x1="300" y1="344" x2="300" y2="384" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+
+  <rect class="win" x="110" y="390" width="380" height="150" rx="10"/>
+  <rect class="bar" x="111" y="391" width="378" height="30" rx="9"/>
+  <rect class="bar" x="111" y="410" width="378" height="11"/>
+  <text class="wintitle" x="126" y="411">Home computer</text>
+  <rect class="term" x="122" y="430" width="356" height="98" rx="6"/>
+  <text class="mono" x="136" y="456">MCP server: files, browser</text>
+  <text class="monodim" x="136" y="482">paired with Laptop</text>
+  <text class="mono" x="136" y="508">runs read_file</text>
+
+  <text class="caption" x="34" y="600">Set up in a terminal on each device.</text>
+  <text class="caption" x="34" y="626">The SimpleX apps take no part.</text>
+
+  <rect class="panel" x="610" y="10" width="580" height="630" rx="14"/>
+  <text class="title" x="634" y="50">B. An agent and the person's SimpleX app</text>
+
+  <rect class="win" x="710" y="80" width="380" height="150" rx="10"/>
+  <rect class="bar" x="711" y="81" width="378" height="30" rx="9"/>
+  <rect class="bar" x="711" y="100" width="378" height="11"/>
+  <text class="wintitle" x="726" y="101">Computer</text>
+  <rect class="term" x="722" y="120" width="356" height="98" rx="6"/>
+  <text class="mono" x="736" y="146">Agent: Claude Code</text>
+  <text class="monodim" x="736" y="172">MCP server "phone": paired</text>
+  <text class="mono" x="736" y="198">calls phone: send_message</text>
+
+  <line class="link" x1="900" y1="236" x2="900" y2="276" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <rect class="router" x="790" y="282" width="220" height="56" rx="28"/>
+  <text class="routertext" x="900" y="316" text-anchor="middle">SMP routers</text>
+  <line class="link" x1="900" y1="344" x2="900" y2="384" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+
+  <rect class="phone" x="825" y="390" width="150" height="182" rx="20"/>
+  <rect x="875" y="398" width="50" height="8" rx="4" fill="#2b2b2b"/>
+  <text class="phonetitle" x="900" y="428" text-anchor="middle">SimpleX</text>
+  <rect class="banner" x="837" y="438" width="126" height="28" rx="6"/>
+  <text class="bannertext" x="900" y="457" text-anchor="middle">Agent connected</text>
+  <text class="phonetext" x="845" y="490">Profiles</text>
+  <line class="row" x1="837" y1="500" x2="963" y2="500"/>
+  <text class="phonetext" x="845" y="520">Chats</text>
+  <line class="row" x1="837" y1="530" x2="963" y2="530"/>
+  <text class="phonetext" x="845" y="550">Contacts</text>
+
+  <text class="caption" x="634" y="600">Paired in the app, as a desktop is today.</text>
+  <text class="caption" x="634" y="626">Which profiles and chats: a separate decision.</text>
+
+  <text class="note" x="600" y="664" text-anchor="middle">Illustrations: the texts on the screens are decided after the answers.</text>
+</svg>
