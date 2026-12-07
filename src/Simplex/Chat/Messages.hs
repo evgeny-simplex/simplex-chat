@@ -41,6 +41,7 @@ import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Time.Clock (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
 import Data.Type.Equality
 import Data.Typeable (Typeable)
+import Data.Word (Word64)
 import GHC.TypeLits (ErrorMessage (ShowType, type (:<>:)), TypeError)
 import qualified GHC.TypeLits as Type
 import Simplex.Chat.Markdown
@@ -777,23 +778,41 @@ instance StrEncoding FileMedia where
     where
       durationP = optional (A.space *> strP)
 
-instance FromField FileMedia where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
-
 instance ToField FileMedia where toField = toField . decodeLatin1 . strEncode
 
 storedFileMedia :: Text -> Maybe FileMedia
 storedFileMedia = eitherToMaybe . strDecode . encodeUtf8
 
 videoFileMedia :: Sandbox.Media -> FileMedia
-videoFileMedia (Sandbox.Media _ durationMs tracks) = case [shape | Sandbox.VideoTrack _ shape <- tracks] of
-  Sandbox.VideoShape w h rotation : _ ->
-    if rotation == Sandbox.Rotation90 || rotation == Sandbox.Rotation270 then FMVideo h w secs else FMVideo w h secs
-  [] -> FMFile
+videoFileMedia (Sandbox.Media container durationMs tracks) = case [(c, shape) | Sandbox.VideoTrack c shape <- tracks] of
+  [(c, Sandbox.VideoShape w h rotation)]
+    | c `elem` videoCodecs container && all (`elem` audioCodecs container) [a | Sandbox.AudioTrack a <- tracks] && null [t | Sandbox.TextTrack t <- tracks] ->
+        if rotation == Sandbox.Rotation90 || rotation == Sandbox.Rotation270 then FMVideo h w secs else FMVideo w h secs
+  _ -> FMFile
   where
-    secs = fromIntegral . (`div` 1000) <$> durationMs
+    secs = mediaSeconds durationMs
 
 voiceFileMedia :: Sandbox.Media -> FileMedia
-voiceFileMedia _ = FMFile
+voiceFileMedia = \case
+  Sandbox.Media Sandbox.MP4 durationMs [Sandbox.AudioTrack c] | c `elem` aacCodecs -> FMVoice $ mediaSeconds durationMs
+  _ -> FMFile
+
+mediaSeconds :: Maybe Word64 -> Maybe Int
+mediaSeconds = fmap $ fromIntegral . (`div` 1000)
+
+videoCodecs :: Sandbox.Container -> [Sandbox.Codec]
+videoCodecs =
+  map Sandbox.Codec . \case
+    Sandbox.MP4 -> ["avc1", "avc3", "hvc1", "hev1", "vp08", "vp09", "av01"]
+    Sandbox.Matroska -> ["V_MPEG4/ISO/AVC", "V_MPEGH/ISO/HEVC", "V_VP8", "V_VP9", "V_AV1"]
+
+audioCodecs :: Sandbox.Container -> [Sandbox.Codec]
+audioCodecs = \case
+  Sandbox.MP4 -> aacCodecs <> map Sandbox.Codec ["mp4a.67", "mp4a.69", "mp4a.6B", ".mp3", "Opus"]
+  Sandbox.Matroska -> map Sandbox.Codec ["A_AAC", "A_OPUS", "A_VORBIS", "A_MPEG/L3"]
+
+aacCodecs :: [Sandbox.Codec]
+aacCodecs = map Sandbox.Codec ["mp4a.40.2", "mp4a.40.5", "mp4a.40.29"]
 
 data FileProtocol = FPSMP | FPXFTP | FPLocal
   deriving (Eq, Show, Ord)
