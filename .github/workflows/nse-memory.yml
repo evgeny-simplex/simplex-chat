@@ -25,9 +25,9 @@ on:
         type: string
         default: "ghc963=ghc963/SimpleX.app;ghc914=ghc914/SimpleX.app;ghc9142=ghc9142/SimpleX.app;mac963=mac963;mac914=mac914;mac9142=mac9142"
       variants:
-        description: Labels of the macOS harnesses with the GHC 9.6.3 and 9.14.1 cores measured in a parallel job, as labels
+        description: Labels of the macOS harnesses with the GHC 9.6.3 and 9.14.1 cores measured in a parallel job, as labels, for example mac963=mac963;mac914=mac914;mac914a128=mac914@-A128k -H256k -F0.5 -Fd0.3 -c
         type: string
-        default: "mac963=mac963;mac914=mac914;mac963dump=mac963;mac914dump=mac914;mac963nogc=mac963@-A64m -I0;mac914nogc=mac914@-A64m -I0;mac914i0=mac914@-A256k -H512k -F0.5 -Fd0.3 -c -I0;mac914a128=mac914@-A128k -H256k -F0.5 -Fd0.3 -c;mac914f025=mac914@-A256k -H512k -F0.25 -Fd0.3 -c;mac914copy=mac914@-A256k -H512k -F0.5 -Fd0.3"
+        default: ""
       variant_rounds:
         description: Measurement rounds of the variants job
         type: string
