@@ -491,3 +491,35 @@ private fun ProgressIndicator(sizeMultiplier: Float) {
     strokeWidth = 4.sp.toDp() * sizeMultiplier
   )
 }
+
+@Composable
+internal fun PreviewVoiceGeometry(playing: Boolean) {
+  val durationMs = 21_000
+  val progressMs = if (playing) 8_000 else 0
+  val ci = ChatItem.getSampleData(1, CIDirection.DirectRcv(), previewDate, "", CIStatus.RcvRead())
+    .copy(content = CIContent.RcvMsgContent(MsgContent.MCVoice("", durationMs / 1000)))
+  val file = CIFile.getSample(fileName = "voice.m4a", filePath = null, fileStatus = CIFileStatus.RcvComplete)
+  Row(Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = terminalCardTop(ci).toDp()), verticalAlignment = Alignment.CenterVertically) {
+    VoiceLayout(
+      file,
+      ci,
+      text = remember { mutableStateOf(durationText((if (playing) progressMs else durationMs) / 1000)) },
+      audioPlaying = remember { mutableStateOf(playing) },
+      progress = remember { mutableStateOf(progressMs) },
+      duration = remember { mutableStateOf(durationMs) },
+      brokenAudio = false,
+      sent = false,
+      hasText = false,
+      classicWithText = false,
+      timedMessagesTTL = null,
+      showViaProxy = false,
+      showTimestamp = true,
+      sizeMultiplier = 1f,
+      play = {},
+      pause = {},
+      longClick = {},
+      receiveFile = {},
+      onProgressChanged = {}
+    )
+  }
+}
