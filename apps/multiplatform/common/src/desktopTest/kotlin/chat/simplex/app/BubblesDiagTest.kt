@@ -17,8 +17,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowState
 import chat.simplex.common.platform.PlaybackSpeed
+import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.ui.theme.appColors
 import chat.simplex.common.views.chat.item.BubblePreview
@@ -32,6 +35,7 @@ import kotlin.test.Test
 class BubblesDiagTest {
   @Test
   fun diagBubbles320() {
+    simplexWindowState.windowState = WindowState(size = DpSize(320.dp, 1100.dp))
     for (playing in listOf(false, true)) {
       val image = renderScene(width = 320, height = 1100) {
         CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
