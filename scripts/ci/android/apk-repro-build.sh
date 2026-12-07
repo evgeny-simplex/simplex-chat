@@ -117,6 +117,13 @@ EOF
 runner_build() {
   sudo apt-get update
   sudo apt-get install -y zipalign
+  if [ "$variant" = d ]; then
+    sudo locale-gen en_US.UTF-8
+    export TZ=Pacific/Auckland LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+    printf 'A\nb\nB\na\n_c\n' | sort | tr '\n' ' ' | sed 's/^/sort order: /' | tee -a "$out/build.txt"
+    echo | tee -a "$out/build.txt"
+    date | tee -a "$out/build.txt"
+  fi
   export JAVA_HOME=$JAVA_HOME_17_X64
   export PATH="$JAVA_HOME/bin:$PATH"
   mkdir -p "$HOME/.nix-profile/etc/profile.d" "$HOME/.nix-profile/bin"
@@ -147,7 +154,7 @@ case $variant in
     findmnt -T /var/lib/containerd | tee -a "$out/build.txt"
     df -h / /seeded | tee -a "$out/build.txt"
     ;;
-  c) runner_build ;;
+  c | d) runner_build ;;
 esac
 echo "built in $(((SECONDS - started) / 60)) min" | tee -a "$out/build.txt"
 

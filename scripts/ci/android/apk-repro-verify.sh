@@ -39,3 +39,8 @@ if apksigcopier compare --unsigned "$work/first-signed.apk" "$second"; then
 else
   echo "apksigcopier compare: the signature of the first build does not verify on the second build"
 fi
+if apksigcopier compare --unsigned "$work/first-signed.apk" "$work/second-aligned.apk"; then
+  echo "apksigcopier compare, realigned as REPRODUCE.md: the signature of the first build verifies on the second build"
+else
+  echo "apksigcopier compare, realigned as REPRODUCE.md: the signature of the first build does not verify on the second build"
+fi

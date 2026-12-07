@@ -70,7 +70,7 @@ def main():
             print("build a missing")
             status = 1
             continue
-        for other in ("b", "c"):
+        for other in ("b", "c", "d"):
             if other not in variants:
                 print(f"build {other} missing")
                 status = 1

@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [aarch64, armv7a]
-        variant: [a, b, c]
+        variant: [a, b, c, d]
         include:
           - arch: aarch64
             core: android-core-73c8c32f48f4b39ba63baeb60151f81845f5c4d3783f727379c70597d4e98b08
@@ -47,7 +47,7 @@ jobs:
           cat /sys/devices/virtual/dmi/id/sys_vendor || true
 
       - name: Free disk space
-        if: matrix.variant != 'c'
+        if: matrix.variant == 'a' || matrix.variant == 'b'
         run: scripts/ci/linux_util_free_space.sh
 
       - name: Download core library
@@ -115,7 +115,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           for arch in aarch64 armv7a; do
-            for other in b c; do
+            for other in b c d; do
               first=$(ls "$RUNNER_TEMP"/results/apk-a-$arch/simplex-chat-*.apk)
               second=$(ls "$RUNNER_TEMP"/results/apk-$other-$arch/simplex-chat-*.apk)
               echo "::group::$arch: a signed, $other with the signature of a"
@@ -128,7 +128,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           for arch in aarch64 armv7a; do
-            for other in b c; do
+            for other in b c d; do
               first=$(ls "$RUNNER_TEMP"/results/apk-a-$arch/simplex-chat-*.apk)
               second=$(ls "$RUNNER_TEMP"/results/apk-$other-$arch/simplex-chat-*.apk)
               if ! cmp -s "$first" "$second"; then
