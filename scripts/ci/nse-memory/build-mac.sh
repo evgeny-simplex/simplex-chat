@@ -14,9 +14,14 @@ chmod u+w "$out"/lib/*.a
 python3 "$here/sim-platform.py" mac "$out"/lib/*.a
 ghc_lib=$(ls "$out"/lib/libHSsimplex-chat-*-ghc*.a)
 sources=("$repo/apps/ios/SimpleXChat/hs_init.c")
+order=
 if [ "$variant" = static ]; then
   python3 "$here/static-evac.py" "$ghc_lib"
   sources+=("$here/keep-cafs.c")
+fi
+if [ "$variant" = order ]; then
+  ghc=${ghc_lib##*-ghc}
+  order=$here/order-ghc${ghc%.a}.txt
 fi
 
 exported=(chat_migrate_init_key chat_send_cmd_retry chat_recv_msg_wait chat_close_store chat_reopen_store)
@@ -28,7 +33,7 @@ xcrun clang -dynamiclib -arch arm64 -mmacosx-version-min=13.0 \
   -I "$repo/apps/ios/SimpleXChat" "${sources[@]}" \
   "${undefined[@]}" \
   -Wl,-exported_symbols_list,"$repo/apps/ios/SimpleXChat/exported_symbols.txt" \
-  -Wl,-dead_strip \
+  -Wl,-dead_strip ${order:+"-Wl,-order_file,$order"} \
   "$ghc_lib" "$out/lib/libffi.a" "$out/lib/libgmp.a" \
   -liconv -lz -lc++ -lcharset -framework Security -framework CoreFoundation \
   -o "$out/libsimplexcore.dylib"

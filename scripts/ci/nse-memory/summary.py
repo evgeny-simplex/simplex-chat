@@ -7,8 +7,8 @@ from pathlib import Path
 
 UNITS = {"": 1, "B": 1, "K": 1024, "KB": 1024, "M": 1024**2, "MB": 1024**2, "G": 1024**3, "GB": 1024**3, "T": 1024**4, "TB": 1024**4}
 POINTS = ["launched", "started", "handled", "suspended"]
+CYCLE = re.compile(r"(handled|suspended)(\d+)")
 MINCORE = {"modified": 0x4, "resident": 0x1}
-IDLE = [("launched", "starting"), ("started", "handling"), ("handled", "suspending"), ("suspended", "end")]
 OPS = {"peak_start": ("starting", "handling"), "peak_handle": ("handling", "suspending")}
 
 
@@ -93,6 +93,15 @@ def marks(run):
     return found
 
 
+def cycle_key(point):
+    m = CYCLE.fullmatch(point)
+    return int(m.group(2)), m.group(1)
+
+
+def cycle_points(names):
+    return sorted({p for p in names if CYCLE.fullmatch(p)}, key=cycle_key)
+
+
 def window(rows, t0, t1):
     values = [r["phys_footprint"] for r in rows if t0 <= r["epoch_ms"] < t1]
     return (statistics.median(values), max(values)) if values else (None, None)
@@ -104,9 +113,11 @@ def run_metrics(run):
     m = {"status": (run / "status").read_text().strip() if (run / "status").exists() else "unknown",
          "rts": (run / "rts.txt").read_text().strip() if (run / "rts.txt").exists() else "",
          "samples": len(rows), "rts_stats": rts_stats(run / "rts-stats.txt")}
+    points = POINTS + cycle_points(times)
     if rows:
-        for p, q in IDLE:
-            if p in times and q in times:
+        ordered = sorted(times, key=times.get)
+        for p, q in zip(ordered, ordered[1:]):
+            if p in points:
                 m[f"at_{p}"] = window(rows, times[p] + 500, times[q])[0]
         for name, (p, q) in OPS.items():
             if p in times and q in times:
@@ -116,9 +127,9 @@ def run_metrics(run):
             m["start_increment"] = m["at_started"] - m["at_launched"]
         if m.get("at_handled") is not None and m.get("at_started") is not None:
             m["handle_increment"] = m["at_handled"] - m["at_started"]
-    m["vmmap"] = {p: vmmap_summary(run / f"{p}.vmmap-summary.txt")[0] for p in POINTS}
-    m["footprint"] = {p: footprint_categories(run / f"{p}.footprint.txt") for p in POINTS}
-    m["pages"] = {p: core_pages(run, p) for p in POINTS}
+    m["vmmap"] = {p: vmmap_summary(run / f"{p}.vmmap-summary.txt")[0] for p in points}
+    m["footprint"] = {p: footprint_categories(run / f"{p}.footprint.txt") for p in points}
+    m["pages"] = {p: core_pages(run, p) for p in points}
     return m
 
 
@@ -155,7 +166,8 @@ def main():
     (out / "summary.json").write_text(json.dumps(all_runs, indent=1))
     labels = list(all_runs)
     runs = {label: {n: r for n, r in rs.items() if r["rts_stats"] is None and r["status"] == "ok"} for label, rs in all_runs.items()}
-    metrics = ["at_launched", "peak_start", "at_started", "peak_handle", "at_handled", "at_suspended", "lifetime_max", "start_increment", "handle_increment"]
+    cycles = cycle_points(p for rs in all_runs.values() for r in rs.values() for p in r["pages"])
+    metrics = ["at_launched", "peak_start", "at_started", "peak_handle", "at_handled", "at_suspended"] + [f"at_{p}" for p in cycles] + ["lifetime_max", "start_increment", "handle_increment"]
     print("## Footprint of the notification flow, MiB: median (min-max, sd; n runs with status ok, without -S)\n")
     print("| metric | " + " | ".join(labels) + " |")
     print("|---" * (len(labels) + 1) + "|")
@@ -176,13 +188,16 @@ def main():
     print("\n## Run status\n")
     for label in labels:
         print(f"- {label}: " + ", ".join(f"{n}: {r['status']}" for n, r in all_runs[label].items()))
-    for point in POINTS:
-        types = sorted({t for label in labels for r in runs[label].values() for t in r["vmmap"][point]})
-        table(f"vmmap dirty size by region type at {point}, MiB (median)", types, labels, runs, lambda r, k: r["vmmap"][point].get(k, {}).get("dirty"))
-        cats = sorted({c for label in labels for r in runs[label].values() for c in r["footprint"][point]})
-        table(f"footprint dirty size by category at {point}, MiB (median)", cats, labels, runs, lambda r, k: r["footprint"][point].get(k))
-        kinds = sorted({k for label in labels for r in runs[label].values() for k in r["pages"][point]})
-        table(f"pages of the core image by mincore state at {point}, MiB (median)", kinds, labels, runs, lambda r, k: r["pages"][point].get(k))
+    for point in POINTS + cycles:
+        types = sorted({t for label in labels for r in runs[label].values() for t in r["vmmap"].get(point, {})})
+        if types:
+            table(f"vmmap dirty size by region type at {point}, MiB (median)", types, labels, runs, lambda r, k: r["vmmap"].get(point, {}).get(k, {}).get("dirty"))
+        cats = sorted({c for label in labels for r in runs[label].values() for c in r["footprint"].get(point, {})})
+        if cats:
+            table(f"footprint dirty size by category at {point}, MiB (median)", cats, labels, runs, lambda r, k: r["footprint"].get(point, {}).get(k))
+        kinds = sorted({k for label in labels for r in runs[label].values() for k in r["pages"].get(point, {})})
+        if kinds:
+            table(f"pages of the core image by mincore state at {point}, MiB (median)", kinds, labels, runs, lambda r, k: r["pages"].get(point, {}).get(k))
 
 
 main()

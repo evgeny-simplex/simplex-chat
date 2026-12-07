@@ -6,6 +6,7 @@ out=$1
 rounds=$2
 shift 2
 stats_rounds=${STATS_ROUNDS:-1}
+notifications=${NSE_NOTIFICATIONS:-1}
 pause=12
 nse_rts="-A256k -H512k -F0.5 -Fd0.3 -c"
 here=$(cd "$(dirname "$0")" && pwd)
@@ -52,7 +53,7 @@ run_harness() {
   if [ -f "$(dirname "$harness")/native" ]; then
     "$harness" "$@"
   else
-    SIMCTL_CHILD_NSE_PAGES="${NSE_PAGES:-}" SIMCTL_CHILD_NSE_DUMP="${NSE_DUMP:-}" xcrun simctl spawn "$SIM_UDID" "$harness" "$@"
+    SIMCTL_CHILD_NSE_PAGES="${NSE_PAGES:-}" SIMCTL_CHILD_NSE_DUMP="${NSE_DUMP:-}" SIMCTL_CHILD_NSE_NOTIFICATIONS="$notifications" xcrun simctl spawn "$SIM_UDID" "$harness" "$@"
   fi
 }
 
@@ -90,7 +91,7 @@ snapshot() {
 }
 
 measure() {
-  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler harness status=ok full=summary run seen= dump=
+  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler harness status=ok full=summary run seen= dump= received
   dir=$out/runs/$label/$round
   mkdir -p "$dir"
   [ "$round" = 1 ] && full=full
@@ -100,10 +101,10 @@ measure() {
     rts="${rts:-$nse_rts} -S$dir/rts-stats.txt"
   fi
   echo "${rts:-haskell_init_nse}" > "$dir/rts.txt"
-  run_harness "$harness0" send "$db_b" "round $round $label" > "$dir/send.log" 2>&1 || status="message not sent"
+  run_harness "$harness0" send "$db_b" "round $round $label" "$notifications" > "$dir/send.log" 2>&1 || status="message not sent"
   "$sample" "harness-$label/" "/nse-harness" 40 300 "$dir/samples.csv" > "$dir/pid" 2> "$dir/sample.err" &
   sampler=$!
-  NSE_PAGES=$dir NSE_DUMP=$dump run_harness "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
+  NSE_PAGES=$dir NSE_DUMP=$dump NSE_NOTIFICATIONS=$notifications run_harness "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
   run=$!
   local deadline=$((SECONDS + 40))
   until [ -s "$dir/pid" ]; do
@@ -122,7 +123,7 @@ measure() {
           *)
             seen="$seen $name"
             case "$name" in
-              launched | started | handled | suspended) snapshot "$pid" "$dir" "$name" "$full" ;;
+              launched | started | handled | suspended | "handled$notifications" | "suspended$notifications") snapshot "$pid" "$dir" "$name" "$full" ;;
             esac
             ;;
         esac
@@ -133,7 +134,8 @@ measure() {
   wait "$run" || status="$status; harness exit $?"
   kill "$sampler" 2> /dev/null || true
   wait "$sampler" 2> /dev/null || true
-  grep -q '^RECEIVED items=[1-9]' "$dir/harness.log" || status="$status; no message received"
+  received=$(sed -n 's/^RECEIVED items=[0-9]* ntfMessage=\([0-9]*\)$/\1/p' "$dir/harness.log" | tail -n 1)
+  [ "${received:-0}" -ge "$notifications" ] || status="$status; ${received:-0} of $notifications messages received"
   echo "$status" > "$dir/status"
   echo "$label round $round: $status, peak $(tail -n 1 "$dir/samples.csv" 2> /dev/null | cut -d, -f3) bytes"
 }

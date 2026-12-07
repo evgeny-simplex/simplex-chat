@@ -16,6 +16,7 @@ extern void haskell_init_nse(void);
 extern void hs_init_with_rtsopts(int *argc, char **argv[]);
 extern char *chat_migrate_init_key(char *path, char *key, int keepKey, char *confirm, int backgroundMode, chat_ctrl *ctrl);
 extern char *chat_close_store(chat_ctrl ctl);
+extern char *chat_reopen_store(chat_ctrl ctl);
 extern char *chat_send_cmd_retry(chat_ctrl ctl, char *cmd, int retryNum);
 extern char *chat_recv_msg_wait(chat_ctrl ctl, int wait);
 
@@ -27,6 +28,8 @@ static long long now_ms(void) {
 
 static const char *pages_dir;
 static int dump_data;
+static int notifications = 1;
+static const int cycle_pause_s = 4;
 
 static void write_file(const char *path, const void *bytes, size_t n) {
     FILE *f = fopen(path, "wb");
@@ -79,6 +82,12 @@ static void mark(const char *name, int pause_s, int dump) {
     printf("MARK %s %lld\n", name, now_ms());
     fflush(stdout);
     if (pause_s > 0) sleep(pause_s);
+}
+
+static void mark_cycle(const char *name, int cycle, int pause_s) {
+    char numbered[64];
+    snprintf(numbered, sizeof(numbered), "%s%d", name, cycle);
+    mark(numbered, pause_s, 0);
 }
 
 static void fail(const char *msg) {
@@ -258,7 +267,7 @@ static int setup(const char *db_a, const char *db_b) {
     return 0;
 }
 
-static int send_message(const char *db_b, const char *text) {
+static int send_messages(const char *db_b, const char *text, int count) {
     haskell_init();
     chat_ctrl b = open_db(db_b, 0);
     cmd_(b, "/_start");
@@ -266,9 +275,11 @@ static int send_message(const char *db_b, const char *text) {
     start_receiver(&rb, b, "bob");
     sleep(3);
     char command[4096];
-    snprintf(command, sizeof(command), "@alice %s", text);
-    cmd_(b, command);
-    if (!wait_for(&rb.snd_sent, 1, 60)) fail("message not sent");
+    for (int i = 1; i <= count; i++) {
+        snprintf(command, sizeof(command), "@alice %s %d", text, i);
+        cmd_(b, command);
+    }
+    if (!wait_for(&rb.snd_sent, count, 60)) fail("message not sent");
     cmd_(b, "/_stop");
     rb.stop = 1;
     pthread_join(rb.thread, NULL);
@@ -277,8 +288,26 @@ static int send_message(const char *db_b, const char *text) {
     return 0;
 }
 
+static void receive_notification(chat_ctrl c, receiver *r, const char *req, int cycle) {
+    char command[4096];
+    cmd_(c, "/u");
+    cmd_(c, "/_ntf conns AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    if (!req[0]) return;
+    cmd_(c, "/u");
+    snprintf(command, sizeof(command), "/_ntf conn messages %s", req);
+    cmd_(c, command);
+    if (!wait_for(&r->ntf_message, cycle, 30)) printf("NOTE no ntfMessage event\n");
+    printf("RECEIVED items=%d ntfMessage=%d\n", r->new_items, r->ntf_message);
+}
+
+static void suspend_chat(chat_ctrl c, receiver *r, int cycle) {
+    cmd_(c, "/_app suspend 4000000");
+    if (!wait_for(&r->suspended, cycle, 6)) printf("NOTE no chatSuspended event\n");
+    free(chat_close_store(c));
+}
+
 static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
-    char path[1100], req[2048] = "", command[4096];
+    char path[1100], req[2048] = "";
     snprintf(path, sizeof(path), "%s.req", db);
     FILE *f = fopen(path, "r");
     if (f) {
@@ -297,21 +326,22 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
     start_receiver(&r, c, "nse");
     mark("started", pause_s, 0);
     mark("handling", 0, 0);
-    cmd_(c, "/u");
-    cmd_(c, "/_ntf conns AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
-    if (req[0]) {
-        cmd_(c, "/u");
-        snprintf(command, sizeof(command), "/_ntf conn messages %s", req);
-        cmd_(c, command);
-        if (!wait_for(&r.ntf_message, 1, 30)) printf("NOTE no ntfMessage event\n");
-        printf("RECEIVED items=%d ntfMessage=%d\n", r.new_items, r.ntf_message);
-    }
+    receive_notification(c, &r, req, 1);
     mark("handled", pause_s, dump_data);
     mark("suspending", 0, 0);
-    cmd_(c, "/_app suspend 4000000");
-    if (!wait_for(&r.suspended, 1, 6)) printf("NOTE no chatSuspended event\n");
-    free(chat_close_store(c));
+    suspend_chat(c, &r, 1);
     mark("suspended", pause_s, 0);
+    for (int cycle = 2; cycle <= notifications; cycle++) {
+        int pause = cycle < notifications ? cycle_pause_s : pause_s;
+        mark_cycle("activating", cycle, 0);
+        free(chat_reopen_store(c));
+        cmd_(c, "/_app activate restore=off");
+        receive_notification(c, &r, req, cycle);
+        mark_cycle("handled", cycle, pause);
+        mark_cycle("suspending", cycle, 0);
+        suspend_chat(c, &r, cycle);
+        mark_cycle("suspended", cycle, pause);
+    }
     r.stop = 1;
     pthread_join(r.thread, NULL);
     mark("end", 0, 0);
@@ -320,12 +350,13 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
-    const char *pages = getenv("NSE_PAGES"), *dump = getenv("NSE_DUMP");
+    const char *pages = getenv("NSE_PAGES"), *dump = getenv("NSE_DUMP"), *ntfs = getenv("NSE_NOTIFICATIONS");
     pages_dir = pages && *pages ? pages : NULL;
     dump_data = dump && *dump;
+    if (ntfs && atoi(ntfs) > 1) notifications = atoi(ntfs);
     if (argc >= 4 && strcmp(argv[1], "setup") == 0) return setup(argv[2], argv[3]);
-    if (argc >= 4 && strcmp(argv[1], "send") == 0) return send_message(argv[2], argv[3]);
+    if (argc >= 4 && strcmp(argv[1], "send") == 0) return send_messages(argv[2], argv[3], argc >= 5 ? atoi(argv[4]) : 1);
     if (argc >= 4 && strcmp(argv[1], "nse") == 0) return nse(argv[2], atoi(argv[3]), argc - 4, argv + 4);
-    fprintf(stderr, "usage: %s setup <db a> <db b> | send <db b> <text> | nse <db a> <pause s> [RTS options]\n", argv[0]);
+    fprintf(stderr, "usage: %s setup <db a> <db b> | send <db b> <text> [count] | nse <db a> <pause s> [RTS options]\n", argv[0]);
     return 2;
 }

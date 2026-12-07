@@ -40,6 +40,10 @@ on:
         description: Run whose artifact nse-apps is measured, in place of building the apps
         type: string
         default: ""
+      notifications:
+        description: Notifications handled by each NSE process, with the store closed and reopened between them
+        type: string
+        default: "1"
       feasibility:
         description: Measure the master-914 app of ios-sim run 47425445852
         type: boolean
@@ -290,6 +294,7 @@ jobs:
         env:
           APPS_DIR: ${{ runner.temp }}/apps
           STATS_ROUNDS: ${{ inputs.stats_rounds }}
+          NSE_NOTIFICATIONS: ${{ inputs.notifications }}
           LABELS: ${{ inputs.labels }}
           ROUNDS: ${{ inputs.rounds }}
         run: |
@@ -354,10 +359,17 @@ jobs:
       - name: Build macOS harness with GHC 9.14.1 core, static closures unwritten
         run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914static" static
 
+      - name: Build macOS harness with GHC 9.6.3 core, written modules linked first
+        run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac963order" order
+
+      - name: Build macOS harness with GHC 9.14.1 core, written modules linked first
+        run: scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914order" order
+
       - name: Measure
         env:
           APPS_DIR: ${{ runner.temp }}/apps
           STATS_ROUNDS: ${{ inputs.stats_rounds }}
+          NSE_NOTIFICATIONS: ${{ inputs.notifications }}
           DUMP_LABELS: ${{ inputs.dump_labels }}
           LABELS: ${{ inputs.variants }}
           ROUNDS: ${{ inputs.variant_rounds }}
