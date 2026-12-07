@@ -271,6 +271,8 @@ private fun VoiceLayout(
 
 private val VOICE_SLIDER_MIN_WIDTH = 88.dp
 
+internal var voiceSliderOption = 0
+
 @Composable
 private fun VoiceControlsLayout(sliderPadding: PaddingValues, content: @Composable () -> Unit) {
   Layout(content) { measurables, constraints ->
@@ -280,12 +282,14 @@ private fun VoiceControlsLayout(sliderPadding: PaddingValues, content: @Composab
       measurable.measure(loose.offset(horizontal = -controlsWidth)).also { controlsWidth += it.width }
     }
     val besideControls = loose.offset(horizontal = -controlsWidth)
-    val sliderMinWidth = VOICE_SLIDER_MIN_WIDTH + sliderPadding.calculateLeftPadding(layoutDirection) + sliderPadding.calculateRightPadding(layoutDirection)
+    val minWidth = if (voiceSliderOption >= 2) 44.dp else VOICE_SLIDER_MIN_WIDTH
+    val sliderMinWidth = minWidth + sliderPadding.calculateLeftPadding(layoutDirection) + sliderPadding.calculateRightPadding(layoutDirection)
     val beside = besideControls.maxWidth >= sliderMinWidth.roundToPx()
     val slider = measurables.last().measure(if (beside) besideControls else loose)
+    val sliderLine = if (voiceSliderOption == 1 || voiceSliderOption == 3) max(slider.height, 48.sp.roundToPx()) else slider.height
     val lineHeight = maxOf(controls.maxOf { it.height }, if (beside) slider.height else 0)
     val width = if (beside) controlsWidth + slider.width else max(controlsWidth, slider.width)
-    layout(constraints.constrainWidth(width), constraints.constrainHeight(if (beside) lineHeight else lineHeight + slider.height)) {
+    layout(constraints.constrainWidth(width), constraints.constrainHeight(if (beside) lineHeight else lineHeight + sliderLine)) {
       var x = 0
       controls.forEach {
         it.placeRelative(x, Alignment.CenterVertically.align(it.height, lineHeight))
