@@ -28,7 +28,9 @@ import chat.simplex.common.platform.*
 import chat.simplex.res.*
 import dev.icerock.moko.resources.ImageResource
 import kotlinx.coroutines.flow.*
+import kotlinx.datetime.Instant
 import kotlin.math.*
+import kotlin.time.Duration.Companion.minutes
 
 // TODO refactor https://github.com/simplex-chat/simplex-chat/pull/1451#discussion_r1033429901
 
@@ -223,7 +225,7 @@ private fun VoiceLayout(
         }
         Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier, end = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically) {
           if (playbackInProgress) {
-            PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged)
+            PlaybackSpeedButton(speed, Alignment.CenterEnd, onSpeedChanged) { AllSpeeds() }
           }
           CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
         }
@@ -243,7 +245,7 @@ private fun VoiceLayout(
             Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               inlineMeta()
               if (playbackInProgress) {
-                PlaybackSpeedButton(speed, Alignment.CenterStart, onSpeedChanged)
+                PlaybackSpeedButton(speed, Alignment.CenterStart, onSpeedChanged) { AllSpeeds() }
               }
             }
           }
@@ -255,7 +257,9 @@ private fun VoiceLayout(
           Row(verticalAlignment = Alignment.CenterVertically) {
             CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, timestampReplaced = true)
             Spacer(Modifier.width(4.dp))
-            PlaybackSpeedButton(speed, Alignment.CenterStart, onSpeedChanged, replaces = ci.meta.timestampText)
+            PlaybackSpeedButton(speed, Alignment.CenterStart, onSpeedChanged) {
+              Text(ci.meta.timestampText, color = Color.Transparent, fontSize = 12.sp, maxLines = 1)
+            }
           }
         } else {
           CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
@@ -311,23 +315,30 @@ private fun DurationText(text: State<String>, padding: PaddingValues, smallView:
 }
 
 @Composable
-private fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpeedChanged: (PlaybackSpeed) -> Unit, replaces: String? = null) {
+private fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpeedChanged: (PlaybackSpeed) -> Unit, reserve: @Composable () -> Unit) {
   val current = speed.value
   val showMenu = remember { mutableStateOf(false) }
   val showAllSpeeds = remember { mutableStateOf(false) }
   val description = stringResource(MR.strings.voice_playback_speed)
   Box {
-    Box(
-      Modifier
-        .combinedClickable(role = Role.Button, onClick = { onSpeedChanged(current.next) }, onLongClick = { showMenu.value = true })
-        .onRightClick { showMenu.value = true }
-        .semantics { contentDescription = description; stateDescription = current.text },
-      contentAlignment = alignment
-    ) {
-      Box(Modifier.clearAndSetSemantics {}, contentAlignment = alignment) {
-        replaces?.let { Text(it, color = Color.Transparent, fontSize = 12.sp, maxLines = 1) }
-        PlaybackSpeed.entries.forEach { SpeedText(it, Color.Transparent) }
-        SpeedText(current, MaterialTheme.colors.primary)
+    Layout({
+      Box(Modifier.clearAndSetSemantics {}) { reserve() }
+      Box(
+        Modifier
+          .combinedClickable(role = Role.Button, onClick = { onSpeedChanged(current.next) }, onLongClick = { showMenu.value = true })
+          .onRightClick { showMenu.value = true }
+          .semantics { contentDescription = description; stateDescription = current.text },
+        contentAlignment = alignment
+      ) {
+        Box(Modifier.clearAndSetSemantics {}) { SpeedText(current, MaterialTheme.colors.primary) }
+      }
+    }) { measurables, constraints ->
+      val box = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
+      val width = max(box.width, measurables[1].maxIntrinsicWidth(box.height))
+      val label = measurables[1].measure(Constraints.fixed(width, box.height))
+      layout(box.width, box.height) {
+        box.place(0, 0)
+        label.place(alignment.align(IntSize(width, box.height), IntSize(box.width, box.height), layoutDirection))
       }
     }
     DefaultDropdownMenu(showMenu) {
@@ -344,8 +355,15 @@ private fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignmen
 }
 
 @Composable
+private fun AllSpeeds() {
+  Box {
+    PlaybackSpeed.entries.forEach { SpeedText(it, Color.Transparent) }
+  }
+}
+
+@Composable
 private fun SpeedText(speed: PlaybackSpeed, color: Color) {
-  Text(speed.text, color = color, fontSize = 12.sp, maxLines = 1)
+  Text(speed.text, color = color, fontSize = 12.sp, maxLines = 1, softWrap = false)
 }
 
 @Composable
@@ -606,9 +624,9 @@ private fun ProgressIndicator(sizeMultiplier: Float) {
 }
 
 @Composable
-internal fun PreviewVoiceMessage(sent: Boolean, playing: Boolean, progressMs: Int, speed: PlaybackSpeed, hasText: Boolean = false, small: Boolean = false) {
+internal fun PreviewVoiceMessage(sent: Boolean, playing: Boolean, progressMs: Int, speed: PlaybackSpeed, hasText: Boolean = false, small: Boolean = false, itemTs: Instant = previewDate) {
   val durationMs = 21_000
-  val ci = ChatItem.getSampleData(1, if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv(), previewDate, "", if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead())
+  val ci = ChatItem.getSampleData(1, if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv(), itemTs, "", if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead())
     .copy(content = if (sent) CIContent.SndMsgContent(MsgContent.MCVoice("", durationMs / 1000)) else CIContent.RcvMsgContent(MsgContent.MCVoice("", durationMs / 1000)))
   val file = CIFile.getSample(fileName = "voice.m4a", filePath = null, fileStatus = if (sent) CIFileStatus.SndComplete else CIFileStatus.RcvComplete)
   VoiceItemRow(ci, hasText, small) { sizeMultiplier, classicWithText ->
@@ -667,6 +685,22 @@ fun PreviewVoiceMessagesFramedAndSmall() {
       Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X1_4, hasText = true)
         PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X1_4, small = true)
+      }
+    }
+  }
+}
+
+@Preview
+@Composable
+fun PreviewVoiceMessagesTerminalShortTime() {
+  val itemTs = previewDate - 70.minutes
+  SimpleXTheme {
+    CompositionLocalProvider(LocalTerminalLayout provides true) {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PreviewVoiceMessage(sent = false, playing = false, progressMs = 0, speed = PlaybackSpeed.X1, itemTs = itemTs)
+        PreviewVoiceMessage(sent = false, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X0_85, itemTs = itemTs)
+        PreviewVoiceMessage(sent = true, playing = false, progressMs = 0, speed = PlaybackSpeed.X1, itemTs = itemTs)
+        PreviewVoiceMessage(sent = true, playing = true, progressMs = 8_000, speed = PlaybackSpeed.X0_85, itemTs = itemTs)
       }
     }
   }

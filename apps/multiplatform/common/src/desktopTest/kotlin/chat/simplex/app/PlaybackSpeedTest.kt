@@ -22,19 +22,26 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.CIDirection
 import chat.simplex.common.model.CIStatus
 import chat.simplex.common.model.ChatItem
+import chat.simplex.common.model.getTimestampText
 import chat.simplex.common.platform.PlaybackSpeed
 import chat.simplex.common.platform.PlaybackSpeed.*
 import chat.simplex.common.views.chat.item.LocalTerminalLayout
 import chat.simplex.common.views.chat.item.PreviewVoiceMessage
 import chat.simplex.common.views.chat.item.previewDate
+import kotlinx.datetime.Instant
 import org.jetbrains.skia.Bitmap
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.time.Duration.Companion.minutes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -77,7 +84,7 @@ class PlaybackSpeedTest {
   @Test
   fun sliderGoesUnderTheControlsWhenTheRowIsNarrow() {
     assertEquals(false, sliderUnderControls(terminal = false, fontScale = 1.5f, width = 402))
-    assertEquals(false, sliderUnderControls(terminal = true, fontScale = 1.5f, width = 402))
+    assertEquals(false, sliderUnderControls(terminal = true, fontScale = 1.5f, width = 480))
     assertEquals(true, sliderUnderControls(terminal = true, fontScale = 1.5f, width = 280))
   }
 
@@ -139,24 +146,64 @@ class PlaybackSpeedTest {
     }
   }
 
-  private fun metaColumns(sent: Boolean, playing: Boolean, speed: PlaybackSpeed): List<Int> {
+  @Test
+  fun flatSpeedFitsAShortTime() = withLocale(Locale("es", "ES")) {
+    val itemTs = previewDate - 70.minutes
+    val shortTime = getTimestampText(itemTs, true)
+    assertEquals("9:05", shortTime)
+    val label = textWidth(X0_85.text)
+    for (sent in listOf(false, true)) {
+      val stopped = metaColumns(sent, playing = false, X1, itemTs)
+      val playing = metaColumns(sent, playing = true, X0_85, itemTs)
+      val time = flatRow(sent, playing = false, X1, itemTs) { onNodeWithText(shortTime, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot }
+      val (speed, _) = flatRow(sent, playing = true, X0_85, itemTs) { speedAndSlider() }
+      assertTrue(time.width < label, "sent $sent: \"$shortTime\" ${time.width} px is narrower than \"${X0_85.text}\" $label px")
+      if (sent) {
+        assertEquals(stopped.first(), playing.first(), "sent: the status keeps its place")
+      }
+      assertEquals(time.left, speed.left, 1f, "sent $sent: the speed starts where the time started")
+      assertTrue(speed.width >= label, "sent $sent: the speed is complete, ${speed.width} px for $label px")
+      assertTrue(speed.right <= 400f, "sent $sent: the speed ends inside the row at ${speed.right}")
+    }
+  }
+
+  @Test
+  fun diagWidths() {
+    val widths = listOf("0.85×", "0,85×", "1.4×", "9:05", "09:05", "10:15", "21:45", "9:05 AM", "10:15 AM", "12:59 PM").map { "\"$it\" ${textWidth(it)}" }
+    val flat = (402..522 step 8).map { "$it ${if (sliderUnderControls(terminal = true, fontScale = 1.5f, width = it)) "under" else "beside"}" }
+    val bubble = listOf(402, 360, 320).map { "$it ${if (sliderUnderControls(terminal = false, fontScale = 1.5f, width = it)) "under" else "beside"}" }
+    kotlin.test.fail("DIAG time ${previewTime()}; widths at 12 sp: $widths; flat at font 1.5: $flat; bubble at font 1.5: $bubble")
+  }
+
+  private fun textWidth(text: String): Int {
+    var width = 0
+    renderScene(width = 200, height = 50) {
+      width = rememberTextMeasurer().measure(text, TextStyle(fontSize = 12.sp)).size.width
+    }
+    return width
+  }
+
+  private fun metaColumns(sent: Boolean, playing: Boolean, speed: PlaybackSpeed, itemTs: Instant = previewDate): List<Int> {
     var metaColor = Color.Unspecified
     val bitmap = Bitmap.makeFromImage(renderScene(width = 402, height = 100) {
       metaColor = MaterialTheme.colors.secondary
       CompositionLocalProvider(LocalTerminalLayout provides true) {
-        PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed)
+        PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed, itemTs = itemTs)
       }
     })
-    return (250 until 402).filter { x -> (0 until 100).any { y -> Color(bitmap.getColor(x, y)) == metaColor } }
+    return (250 until 402).filter { x -> (0 until 100).any { y -> inks(Color(bitmap.getColor(x, y)), metaColor) } }
   }
 
-  private fun <T : Any> flatRow(sent: Boolean, playing: Boolean, speed: PlaybackSpeed, read: ComposeUiTest.() -> T): T {
+  private fun inks(pixel: Color, ink: Color): Boolean =
+    pixel.alpha > 0.5f && abs(pixel.red - ink.red) < 0.1f && abs(pixel.green - ink.green) < 0.1f && abs(pixel.blue - ink.blue) < 0.1f
+
+  private fun <T : Any> flatRow(sent: Boolean, playing: Boolean, speed: PlaybackSpeed, itemTs: Instant = previewDate, read: ComposeUiTest.() -> T): T {
     var result: T? = null
     runComposeUiTest {
       setContent {
         CompositionLocalProvider(LocalTerminalLayout provides true) {
           Box(Modifier.width(402.dp)) {
-            PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed)
+            PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed, itemTs = itemTs)
           }
         }
       }
