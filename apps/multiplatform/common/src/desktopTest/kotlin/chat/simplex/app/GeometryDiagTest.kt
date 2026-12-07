@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.chat.item.LocalTerminalLayout
 import chat.simplex.common.views.chat.item.PreviewVoiceGeometry
 import kotlin.test.Test
@@ -24,12 +25,16 @@ import kotlin.test.fail
 class GeometryDiagTest {
   private class Geometry(val slider: Float?, val under: Boolean, val height: Float)
 
-  private fun geometry(fontScale: Float, width: Int, playing: Boolean): Geometry {
+  private fun geometry(fontScale: Float, width: Int, playing: Boolean, themed: Boolean): Geometry {
     var g: Geometry? = null
     runComposeUiTest {
       setContent {
         CompositionLocalProvider(LocalDensity provides Density(1f, fontScale), LocalTerminalLayout provides true) {
-          Box(Modifier.width(width.dp).testTag("row")) { Voice(playing) }
+          if (themed) {
+            SimpleXTheme { Box(Modifier.width(width.dp).testTag("row")) { Voice(playing) } }
+          } else {
+            Box(Modifier.width(width.dp).testTag("row")) { Voice(playing) }
+          }
         }
       }
       val range = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
@@ -43,11 +48,13 @@ class GeometryDiagTest {
   @Test
   fun diagGeometry() {
     val lines = mutableListOf<String>()
-    for (scale in listOf(1f, 1.3f, 1.5f)) {
-      val narrow = (200..600 step 4).filter { w -> geometry(scale, w, true).let { it.under || (it.slider ?: 0f) < 88f } }
-      val playing = geometry(scale, 402, true)
-      val stopped = geometry(scale, 402, false)
-      lines += "font $scale: slider under or narrower than 88 up to ${narrow.lastOrNull()}; at 402 slider ${playing.slider} ${if (playing.under) "under" else "beside"}, row height stopped ${stopped.height} playing ${playing.height}"
+    for (themed in listOf(true, false)) {
+      for (scale in listOf(1f, 1.3f, 1.5f)) {
+        val narrow = (200..600 step 4).filter { w -> geometry(scale, w, true, themed).let { it.under || (it.slider ?: 0f) < 88f } }
+        val playing = geometry(scale, 402, true, themed)
+        val stopped = geometry(scale, 402, false, themed)
+        lines += "${if (themed) "themed" else "unthemed"} font $scale: slider under or narrower than 88 up to ${narrow.lastOrNull()}; at 402 slider ${playing.slider} ${if (playing.under) "under" else "beside"}, row height stopped ${stopped.height} playing ${playing.height}"
+      }
     }
     fail("DIAG " + lines.joinToString(" | "))
   }
