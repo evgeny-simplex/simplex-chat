@@ -236,6 +236,7 @@ The desktop helper of step 6:
 | macOS | a helper executable per played file, started with posix_spawn, restricted by `sandbox_init` with a deny-default profile that allows only the services VideoToolbox needs, measured in CI; only the pipe and the shared memory inherited |
 | Windows | an AppContainer without capabilities; win32k system calls disabled; dynamic code and image loads restricted; `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` with only the pipe and the section; access entries of the AppContainer on the helper's files; a job object with limits of memory, processes and UI |
 | Restriction failed | a missing report of a restriction shows the video as a file (Q1) |
+| Play | an item of `FMVideo` or `FMVoice`, and an item whose read failed, such as on a desktop linked to a phone whose core has no `/_read media` |
 | libVLC | the decoding in VideoPlayer.desktop.kt at the making of a player (`setPreviewAndDuration`, `getBitmapFromVideo`) moves to the helper; libVLC stays to record voice and, until step 7, to preview the user's own picked videos |
 | Limits | the memory and time of the helper measured on each package before they are set (D12) |
 
