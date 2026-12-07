@@ -26,8 +26,10 @@ import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Char8 as BS
 import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
-import Data.Time.Clock (getCurrentTime)
+import Data.Time.Clock (diffUTCTime, getCurrentTime)
 import Data.Word (Word8, Word32)
+import Database.SQLite.Simple (Only (..))
+import qualified Database.SQLite.Simple as SQL
 import Foreign.C
 import Foreign.Marshal.Alloc (alloca, mallocBytes)
 import Foreign.Marshal.Utils (copyBytes)
@@ -54,6 +56,8 @@ import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Types (AgentUserId (..), Profile (..))
 import Simplex.Messaging.Agent.Client (AgentClient (..))
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..), Env (..))
+import Simplex.Messaging.Agent.Store.Interface (DBOpts (..), closeDBStore, createDBStore)
+import Simplex.Messaging.Agent.Store.Migrations.App (appMigrations)
 import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConfirmation (..))
 import qualified Simplex.Messaging.Agent.Store.SQLite.DB as DB
 import qualified Simplex.Messaging.Crypto as C
@@ -79,6 +83,7 @@ mobileTests = do
     it "start new chat without user" testChatApiNoUser
     it "start new chat with existing user" testChatApi
     it "should set queue size via C API" testChatMigrateInitQueueCApi
+    it "should vacuum at the next start after a background migration via C API" testChatMigrateInitBackgroundCApi
     it "should encrypt/decrypt WebRTC frames" testMediaApi
     it "should encrypt/decrypt WebRTC frames via C API" testMediaCApi
     describe "should read/write encrypted files via C API" $ do
@@ -202,6 +207,50 @@ testChatMigrateInitQueueCApi ps = do
     agentQSize `shouldBe` 65536
   where
     jsonStr = LB.unpack . J.encode
+
+testChatMigrateInitBackgroundCApi :: TestParams -> IO ()
+testChatMigrateInitBackgroundCApi ps = do
+  let dbPrefix = tmpPath ps </> "1"
+      chatDb = dbPrefix <> chatSuffix
+      agentDb = dbPrefix <> agentSuffix
+  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) (init migrations) (MigrationConfig MCError Nothing)
+  withTransaction chatSt $ \db ->
+    mapM_
+      (DB.execute_ db)
+      [ "CREATE TABLE vacuum_test (data BLOB)",
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000) INSERT INTO vacuum_test SELECT randomblob(1000) FROM n",
+        "DELETE FROM vacuum_test WHERE rowid % 2 = 0"
+      ]
+  closeDBStore chatSt
+  Right agentSt <- createDBStore (DBOpts agentDb [] "" False True DB.TQOff) (init appMigrations) (MigrationConfig MCError Nothing)
+  closeDBStore agentSt
+  pages <- pragma "page_count" chatDb
+  cPath <- newCString dbPrefix
+  cKey <- newCString ""
+  cConfirm <- newCString "yesUp"
+  alloca $ \ctrlPtr -> do
+    let migrateInit background = do
+          t <- getCurrentTime
+          r <- peekCAString =<< cChatMigrateInitKey cPath cKey 1 cConfirm background ctrlPtr
+          t' <- getCurrentTime
+          r `shouldBe` LB.unpack (J.encode DBMOk)
+          (peekCAString =<< cChatCloseStore =<< peek ctrlPtr) `shouldReturn` ""
+          pure $ diffUTCTime t' t
+    tBackground <- migrateInit 1
+    pagesBackground <- pragma "page_count" chatDb
+    versionsBackground <- mapM (pragma "user_version") [chatDb, agentDb]
+    tNext <- migrateInit 0
+    pagesNext <- pragma "page_count" chatDb
+    versionsNext <- mapM (pragma "user_version") [chatDb, agentDb]
+    putStrLn $ "pages " <> show [pages, pagesBackground, pagesNext] <> ", background start " <> show tBackground <> ", next start " <> show tNext
+    pagesBackground `shouldSatisfy` (> pages * 3 `div` 4)
+    versionsBackground `shouldBe` [1, 1]
+    pagesNext `shouldSatisfy` (< pages * 3 `div` 4)
+    versionsNext `shouldBe` [0, 0]
+  where
+    pragma name f = SQL.withConnection f $ \db -> do
+      [Only n] <- SQL.query_ db ("PRAGMA " <> name)
+      pure (n :: Int)
 
 testMediaApi :: HasCallStack => TestParams -> IO ()
 testMediaApi ps = do
