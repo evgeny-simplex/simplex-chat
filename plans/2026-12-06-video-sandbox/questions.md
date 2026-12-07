@@ -14,7 +14,7 @@ Around it: D3 decodes videos from others in a separate process restricted by the
 |---|---|
 | (a) recommended: the video shows as a file | Desktop users on such a system, when they open a chat with a video from others: a file to save or to open in another app; the promise of R1 holds on every system |
 | (b) the helper runs without the restriction | The same users: the video plays as on other systems; the decoder runs in a separate process with the user's rights |
-| (c) the app decodes it, as today | The same users: the video plays; R1 does not hold on that system |
+| (c) the app decodes it in its own process | The same users: the video plays; R1 does not hold on that system |
 
 ## Q2. A sent video that cannot be converted (step 7)
 
