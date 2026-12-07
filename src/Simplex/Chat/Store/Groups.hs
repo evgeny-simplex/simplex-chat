@@ -1360,7 +1360,7 @@ getGroupRelayMembers db cxt user@User {userId, userContactId} GroupInfo {groupId
       (userId, groupId, userContactId, GRRelay)
 
 getGroupMembersForExpiration :: DB.Connection -> StoreCxt -> User -> GroupInfo -> Int -> IO [GroupMember]
-getGroupMembersForExpiration db cxt user@User {userId, userContactId} GroupInfo {groupId} count = do
+getGroupMembersForExpiration db cxt user@User {userId, userContactId} GroupInfo {groupId} _count = do
   currentTs <- getCurrentTime
   map (toContactMember currentTs cxt user)
     <$> DB.query
@@ -1372,10 +1372,6 @@ getGroupMembersForExpiration db cxt user@User {userId, userContactId} GroupInfo 
                   AND m.member_status IN (?, ?, ?, ?)
                   AND m.removed_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.group_member_id = m.group_member_id)
-                  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.item_deleted_by_group_member_id = m.group_member_id)
-                  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.forwarded_by_group_member_id = m.group_member_id)
-                  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.item_signed_by_group_member_id = m.group_member_id)
-                  AND NOT EXISTS (SELECT 1 FROM chat_items i WHERE i.group_scope_group_member_id = m.group_member_id)
                   AND NOT EXISTS (
                     SELECT 1 FROM delivery_tasks t
                     WHERE t.sender_group_member_id = m.group_member_id AND t.failed = 0 AND t.task_status = ?
@@ -1388,7 +1384,7 @@ getGroupMembersForExpiration db cxt user@User {userId, userContactId} GroupInfo 
                 LIMIT ?
               |]
       )
-      ((groupId, userId, userContactId, GSMemRemoved, GSMemLeft, GSMemGroupDeleted, GSMemUnknown) :. (DTSNew, DWSGroup, DWSMemberSupport, DJSPending, count))
+      ((groupId, userId, userContactId, GSMemRemoved, GSMemLeft, GSMemGroupDeleted, GSMemUnknown) :. (DTSNew, DWSGroup, DWSMemberSupport, DJSPending, maxBound :: Int))
 
 getRemovedMembersToCleanup :: DB.Connection -> StoreCxt -> User -> UTCTime -> IO [GroupMember]
 getRemovedMembersToCleanup db cxt user@User {userId} cutoffTs = do
