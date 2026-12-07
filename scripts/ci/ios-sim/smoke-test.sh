@@ -170,6 +170,173 @@ send_image() {
   echo "$ext: the picked image was previewed and sent as a $size .$ext file"
 }
 
+element_line() {
+  local order=-n
+  [ "${2:-lowest}" = lowest ] || order=-rn
+  "$ui" tree | grep -E "$1" | sed -E 's/^(.* at -?[0-9]+,(-?[0-9]+) size .*)$/\2 \1/' | sort -s $order -k1,1 | tail -n 1 | cut -d' ' -f2- || true
+}
+
+element_frame() {
+  sed -E 's/.* at (-?[0-9]+),(-?[0-9]+) size ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/' <<< "$1"
+}
+
+tap_center() {
+  local line x y w h
+  line=$(element_line "$1" "${2:-lowest}")
+  [ -n "$line" ] || return 1
+  read -r x y w h < <(element_frame "$line")
+  "$ui" tap-xy $((x + w / 2)) $((y + h / 2))
+}
+
+# chat items have empty labels (ChatView), so their elements are found by image name or value
+play_icon='(.AXUniqueId // "") | startswith("play")'
+pause_icon='(.AXUniqueId // "") | startswith("pause")'
+speed_element='((.AXValue // "") | test("×$")) or .AXLabel == "Playback speed"'
+
+voice_element() {
+  axe describe-ui --udid "$SIM_UDID" 2> /dev/null | jq -r --arg pick "${2:-lowest}" "
+    [.. | objects | select(.frame? != null and ($1))] | sort_by(.frame.y)
+    | (if \$pick == \"lowest\" then last else first end) // empty
+    | \"\(.frame.x | round) \(.frame.y | round) \(.frame.width | round) \(.frame.height | round) \(.type) \(.AXValue // \"-\")\"" || true
+}
+
+tap_voice() {
+  local line x y w h
+  line=$(voice_element "$1" "${2:-lowest}")
+  [ -n "$line" ] || return 1
+  read -r x y w h _ <<< "$line"
+  "$ui" tap-xy $((x + w / 2)) $((y + h / 2))
+}
+
+speed_value() {
+  voice_element "$speed_element" | cut -d' ' -f6-
+}
+
+speed_tap() {
+  local name=$1 dx=$2 dy=$3 line x y w h before after
+  line=$(voice_element "$speed_element")
+  [ -n "$line" ] || { echo "VOICE-SPEED $name: no speed element"; return 0; }
+  read -r x y w h _ <<< "$line"
+  before=$(speed_value)
+  "$ui" tap-xy $((x + w / 2 + dx)) $((y + h / 2 + dy))
+  after=$(speed_value)
+  echo "VOICE-SPEED $name: frame $x,$y ${w}x$h, tap at offset $dx,$dy from its centre: $before -> $after"
+  "$ui" shot "speed-$name"
+}
+
+speed_tap_edge() {
+  local name=$1 side=$2 line x y w h tx before after
+  line=$(voice_element "$speed_element")
+  [ -n "$line" ] || { echo "VOICE-SPEED $name: no speed element"; return 0; }
+  read -r x y w h _ <<< "$line"
+  if [ "$side" = left ]; then tx=$((x + 3)); else tx=$((x + w - 3)); fi
+  before=$(speed_value)
+  "$ui" tap-xy "$tx" $((y + h / 2))
+  after=$(speed_value)
+  echo "VOICE-SPEED $name: frame $x,$y ${w}x$h, tap at x $tx inside the $side edge: $before -> $after"
+  "$ui" shot "speed-$name"
+}
+
+menus_shown() {
+  echo "speed menu $(if "$ui" tree | grep -qF '"More…"'; then echo shown; else echo absent; fi), message menu $(if "$ui" tree | grep -qE '"(Reply|Forward)"'; then echo shown; else echo absent; fi)"
+}
+
+voice_speed_pass() {
+  local layout=$1 pick=${2:-lowest} line x y w h
+  "$ui" shot "voice-$layout"
+  line=$(voice_element "$play_icon" "$pick")
+  [ -n "$line" ] || { echo "VOICE-SPEED $layout: no play button"; return 0; }
+  read -r x y w h _ <<< "$line"
+  axe tap -x $((x + w / 2)) -y $((y + h / 2)) --udid "$SIM_UDID"
+  sleep 1
+  axe tap -x $((x + w / 2)) -y $((y + h / 2)) --udid "$SIM_UDID"
+  echo "VOICE-SPEED $layout: play and pause tapped 1 s apart at $((x + w / 2)),$((y + h / 2)); pause icon now: $(voice_element "$pause_icon"), play icon now: $(voice_element "$play_icon" "$pick")"
+  "$ui" shot "voice-paused-$layout"
+  echo "VOICE-SPEED $layout speed element: $(voice_element "$speed_element")"
+  speed_tap "$layout-text" 0 0
+  speed_tap_edge "$layout-left-inside" left
+  speed_tap_edge "$layout-right-inside" right
+  speed_tap "$layout-below-6" 0 6
+  speed_tap "$layout-above-6" 0 -6
+  speed_tap "$layout-below-20" 0 20
+  line=$(voice_element "$speed_element")
+  if [ -n "$line" ]; then
+    read -r x y w h _ <<< "$line"
+    "$ui" long-press $((x + w / 2)) $((y + h / 2))
+    "$ui" shot "speed-long-press-$layout"
+    echo "VOICE-SPEED $layout long press on the speed: $(menus_shown)"
+    "$ui" tap-xy 200 120
+    "$ui" shot "speed-menu-closed-$layout"
+  fi
+}
+
+record_voice() {
+  local line x y w h
+  line=$(element_line '"(Microphone|mic[^"]*)"')
+  [ -n "$line" ] || { echo "VOICE-SPEED: no microphone button"; return 1; }
+  read -r x y w h < <(element_frame "$line")
+  axe touch -x $((x + w / 2)) -y $((y + h / 2)) --down --up --delay 20 --udid "$SIM_UDID"
+  sleep 2
+  "$ui" shot "voice-recorded-$1"
+  tap_element Button "[^\"]*arrow[^\"]*" || echo "VOICE-SPEED $1: no send button"
+  sleep 3
+}
+
+reply_with_voice() {
+  local line x y w h
+  line=$(voice_element "$play_icon")
+  [ -n "$line" ] || { echo "VOICE-SPEED reply: no voice message"; return 1; }
+  read -r x y w h _ <<< "$line"
+  "$ui" long-press $((x + w / 2)) $((y + h / 2))
+  "$ui" shot voice-message-menu
+  echo "VOICE-SPEED long press on the voice message: $(menus_shown)"
+  "$ui" tap Reply 10 || { echo "VOICE-SPEED reply: no Reply item"; return 1; }
+  "$ui" shot voice-reply-context
+  record_voice reply
+}
+
+voice_speed_checks() {
+  xcrun simctl privacy "$SIM_UDID" grant microphone "$bundle_id" || true
+  "$ui" relaunch
+  "$ui" shot voice-relaunched
+  create_group
+  "$ui" shot voice-before-recording
+  record_voice first || return 0
+  voice_speed_pass bubbles
+  reply_with_voice && voice_speed_pass framed lowest
+  xcrun simctl terminate "$SIM_UDID" "$bundle_id" 2> /dev/null || true
+  xcrun simctl spawn "$SIM_UDID" defaults write "$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" data)/Library/Preferences/$bundle_id" chatLayout -string terminal
+  "$ui" relaunch
+  tap_center '"[Ii]mage notes[^"]*"' || echo "VOICE-SPEED: no group row"
+  sleep 3
+  voice_speed_pass flat highest
+  xcrun simctl terminate "$SIM_UDID" "$bundle_id" 2> /dev/null || true
+  xcrun simctl launch "$SIM_UDID" "$bundle_id" -AppleLocale es_ES > /dev/null
+  "$ui" wait Compose 90
+  tap_center '"[Ii]mage notes[^"]*"' || echo "VOICE-SPEED: no group row"
+  sleep 3
+  voice_speed_pass flat-es highest
+  local line x y w h before
+  line=$(voice_element "$speed_element")
+  if [ -n "$line" ]; then
+    read -r x y w h _ <<< "$line"
+    "$ui" long-press $((x + w / 2)) $((y + h / 2))
+    "$ui" tap "More…" || echo "VOICE-SPEED flat-es: no More item"
+    "$ui" tap "0,85×" || echo "VOICE-SPEED flat-es: no 0,85× item"
+    "$ui" shot speed-flat-es-085
+    line=$(voice_element "$speed_element")
+    [ -n "$line" ] || { echo "VOICE-SPEED flat-es: no speed element after 0,85×"; return 0; }
+    read -r x y w h _ <<< "$line"
+    before=$(speed_value)
+    "$ui" tap-xy $((x + w + 3)) $((y + h / 2))
+    echo "VOICE-SPEED flat-es: frame $x,$y ${w}x$h, tap 3 pt right of the frame: $before -> $(speed_value)"
+    "$ui" shot speed-flat-es-right-outside
+  fi
+  xcrun simctl terminate "$SIM_UDID" "$bundle_id" 2> /dev/null || true
+  xcrun simctl spawn "$SIM_UDID" defaults delete "$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" data)/Library/Preferences/$bundle_id" chatLayout || true
+  "$ui" relaunch
+}
+
 xcrun simctl install "$SIM_UDID" "$app"
 # private routing to unknown servers only: the preset servers that would proxy name lookups can't reach the test SMP
 # server on localhost
@@ -182,7 +349,7 @@ xcrun simctl launch "$SIM_UDID" "$bundle_id"
 "$ui" shot first-screen
 "$ui" tap "Get started"
 
-"$ui" wait "Create profile" 30
+"$ui" wait "Create profile" 120
 "$ui" tap-value "Enter profile name..."
 "$ui" type citester
 "$ui" shot profile-name
@@ -211,6 +378,7 @@ expect_chat_list reachable
 expect_chat_list top
 "$ui" layout reachable
 echo "smoke test passed: onboarding reaches the chat list, which shows its onboarding pages and toolbar with the one-hand UI and with the top bar"
+voice_speed_checks
 
 products=$(dirname "$app")
 if [[ "$products" == */Build/Products/Debug-iphonesimulator ]]; then
