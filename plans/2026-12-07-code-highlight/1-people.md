@@ -22,7 +22,7 @@ In a Claude Code session group, code in Claude's answers is drawn in one colour 
 | Inline code, `like this` | Monospace at the text size, in the text colour, without a background | [Markdown.hs:407-415](../../src/Simplex/Chat/Markdown.hs#L407-L415); Kotlin [model/ChatModel.kt:5518](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L5518); iOS [MsgContentView.swift:659-661](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L659-L661) |
 | The same card elsewhere | Message versions in item info, the profile description, the welcome message | Kotlin [views/chat/ChatItemInfoView.kt:67-68](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatItemInfoView.kt#L67-L68), [views/chat/item/TextItemView.kt:75-96](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TextItemView.kt#L75-L96), [views/chat/group/WelcomeMessageView.kt:158](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/WelcomeMessageView.kt#L158); iOS [ChatItemInfoView.swift:334](../../apps/ios/Shared/Views/Chat/ChatItemInfoView.swift#L334), [MsgContentView.swift:472](../../apps/ios/Shared/Views/Chat/ChatItem/MsgContentView.swift#L472), [GroupWelcomeView.swift:63](../../apps/ios/Shared/Views/Chat/Group/GroupWelcomeView.swift#L63) |
 | Session groups | Created in the terminal layout; Claude's answers are posted as Claude wrote them | [hub.ts:1739](../../packages/simplex-chat-mcp/src/hub.ts#L1739), [:1148-1156](../../packages/simplex-chat-mcp/src/hub.ts#L1148-L1156), [:1871-1873](../../packages/simplex-chat-mcp/src/hub.ts#L1871-L1873) |
-| Libraries | The Kotlin app's Markdown renderer draws Markdown files, and the iOS app's Ink parses operator conditions. A highlighter is new code or a new dependency in every option of Q4. | [common/build.gradle.kts:79-81](../../apps/multiplatform/common/build.gradle.kts#L79-L81), [SimpleX.xcodeproj/project.pbxproj:1605-1611](../../apps/ios/SimpleX.xcodeproj/project.pbxproj#L1605-L1611) |
+| Libraries | The Kotlin app's Markdown renderer draws Markdown files, and the iOS app's Ink parses operator conditions. A highlighter is new code or a new dependency in every option of Q3. | [common/build.gradle.kts:79-81](../../apps/multiplatform/common/build.gradle.kts#L79-L81), [SimpleX.xcodeproj/project.pbxproj:1605-1611](../../apps/ios/SimpleX.xcodeproj/project.pbxproj#L1605-L1611) |
 
 Real use, from the transcripts of five Claude Code sessions on the owner's agent machine: 684 fenced blocks in Claude's answers, 477 of them (70%) without a tag, and about 33,000 inline code spans. The tags by count: [1-05](images/1-05-languages.svg).
 
@@ -38,18 +38,18 @@ Real use, from the transcripts of five Claude Code sessions on the owner's agent
 
 | Where | Today | After |
 |---|---|---|
-| A code block with a language tag, in a message, in the classic and terminal layouts | One colour | Its tokens in colours (R1; colours: Q2; languages: Q3) |
+| A code block with a language tag, in a message, in the classic and terminal layouts | One colour | Its tokens in colours (R1; colours: D2; languages: Q3) |
 | A code block without a tag | One colour | As today (R5; Q1) |
 | Inline code | Monospace, one colour | As today (R5; Q1) |
 | Message versions in item info, the profile description, the welcome message | The same card as in messages | The same as in messages (R3) |
 | The card: its colour, corners, padding, font, size, sideways scroll and copy button | As in section 1 | Unchanged (R2) |
 | The chat list, quotes, the compose box, notifications | Plain text | Unchanged |
 
-On iOS, in the recommended colours (Q2 A):
+On iOS, in GitHub's colours (D2):
 
 ![iOS](images/1-07-ios.svg)
 
-The colour options are drawn in [1-03](images/1-03-colours-light.svg) and [1-04](images/1-04-colours-dark.svg); untagged code in [1-02](images/1-02-untagged.svg).
+The colour options of D2 are drawn in [1-03](images/1-03-colours-light.svg) and [1-04](images/1-04-colours-dark.svg); untagged code in [1-02](images/1-02-untagged.svg).
 
 ## 4. Flows
 
@@ -59,7 +59,7 @@ flowchart LR
   F -->|"no"| P["Drawn as today"]
   F -->|"yes"| L{"Its tag names a highlighted language? (Q3)"}
   L -->|"no tag (Q1), or another language"| C["Card in one colour, as today"]
-  L -->|"yes"| H["Card with its tokens in colours of the light or dark theme (Q2)"]
+  L -->|"yes"| H["Card with its tokens in colours of the light or dark theme (D2)"]
 ```
 
 A live answer is parsed again on each update, as today; an open block is code to the end of the text received ([plans/2026-10-13-block-markdown.md:178](../2026-10-13-block-markdown.md#L178)). So colours are added as the text is received.
@@ -68,14 +68,14 @@ A live answer is parsed again on each update, as today; an open block is code to
 
 | Rule | Stories | Source |
 |---|---|---|
-| R1. A fenced block whose tag names a highlighted language is drawn with its tokens in colours: comments, keywords, types, strings and numbers; in a `diff` block, its added, removed and header lines. | U1, U2, U3 | D1; classes and colours: Q2; languages: Q3 |
+| R1. A fenced block whose tag names a highlighted language is drawn with its tokens in colours: comments, keywords, types, strings and numbers; in a `diff` block, its added, removed and header lines. | U1, U2, U3 | D1; classes and colours: D2; languages: Q3 |
 | R2. Only the colour of the code changes. The card's colour, corners, padding, font, size, sideways scroll and copy button are unchanged; Copy copies the text without colours. | U1, U3 | D1 |
 | R3. The code card is highlighted wherever it is drawn: messages in both layouts, sent and received, message versions in item info, the profile description and the welcome message. | U3 | D1; the card is drawn there by the same view (section 1) |
-| R4. The colours depend on whether the theme is light or dark, so they are the same on every card colour of that kind, the user's own theme colours included. | U1, U3 | Q2 |
+| R4. The colours depend on whether the theme is light or dark, so they are the same on every card colour of that kind, the user's own theme colours included. | U1, U3 | D2 |
 | R5. A block without a tag, a block in a language that is not highlighted, and inline code are drawn as today. | U1 | Q1, Q3 |
 | R6. The same rules on iOS, Android and desktop. | U1, U3 | D1 |
 
-## 6. System design (Q4 A, recommended)
+## 6. System design (Q3 A, recommended)
 
 ```mermaid
 flowchart LR
@@ -84,9 +84,9 @@ flowchart LR
   P -->|"formatted text and blocks, in the item's JSON"| I["iOS<br/>colour of each class by the theme"]
 ```
 
-The message protocol is unchanged: the tokens are found from the text where the text is parsed today. The diagram of both options of Q4: [1-06](images/1-06-where.svg).
+The message protocol is unchanged: the tokens are found from the text where the text is parsed today. The four options of Q3, with sizes: [1-06](images/1-06-build-options.svg).
 
-## 7. Core types (Q4 A, recommended)
+## 7. Core types (Q3 A, recommended)
 
 The classes of tokens, sent from the core to the apps, beside `BlockToken` in `src/Simplex/Chat/Markdown.hs`:
 
