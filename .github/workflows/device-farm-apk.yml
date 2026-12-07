@@ -1,0 +1,68 @@
+name: device-farm-apk
+
+on:
+  push:
+    branches: [ep/ghc-9.14.2-devices]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  apk:
+    name: ${{ matrix.abi }} APK without the test-only flag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            artifact: android-app
+            repository: evgeny-simplex/simplex-chat
+            run: '47764253432'
+          - abi: armeabi-v7a
+            artifact: android-app-armeabi-v7a
+            repository: simplex-chat/simplex-chat
+            run: '47753121613'
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/in
+          repository: ${{ matrix.repository }}
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+
+      - name: Patch, align and sign
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "build-tools: $bt"
+          src=$(ls "$RUNNER_TEMP"/in/*.apk)
+          out="$RUNNER_TEMP/out/$(basename "$src" .apk)-installable.apk"
+          mkdir -p "$RUNNER_TEMP/out"
+          sha256sum "$src"
+          python3 scripts/ci/device-farm/installable-apk.py "$src" "$RUNNER_TEMP/unsigned.apk"
+          "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/unsigned.apk" "$RUNNER_TEMP/aligned.apk"
+          "$bt/zipalign" -c -P 16 4 "$RUNNER_TEMP/aligned.apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/debug.keystore" --ks-pass pass:android --key-pass pass:android --out "$out" "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify --verbose "$out" | grep -E '^(Verifies|Verified using)'
+          "$bt/aapt" dump badging "$out" | grep -E '^(package|native-code|sdkVersion|targetSdkVersion):'
+          "$bt/aapt" dump xmltree "$out" AndroidManifest.xml | grep -E 'testOnly|debuggable'
+          for apk in "$src" "$out"; do
+            echo "$(unzip -p "$apk" "lib/$ABI/libsimplex.so" | sha256sum | cut -d' ' -f1) libsimplex.so of $(basename "$apk")"
+          done
+          sha256sum "$out"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: device-farm-apk-${{ matrix.abi }}
+          path: ${{ runner.temp }}/out
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
