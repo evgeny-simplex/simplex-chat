@@ -203,7 +203,7 @@ private struct VoiceControlsLayout: Layout {
         let each = zip(subviews, p.frames).map { subview, frame in
             "frame \(frame) explicit \(String(describing: subview.dimensions(in: ProposedViewSize(frame.size))[explicit: guide]))"
         }
-        print("DIAG-VCL guide \(guide == .firstTextBaseline ? "first" : guide == .lastTextBaseline ? "last" : "other") hasSlider \(hasSlider) lineCount \(p.lineCount) result \(String(describing: guide == .firstTextBaseline ? values.min() : values.max())) subviews \(each)")
+        print("DIAG-VCL guide \(guide == .firstTextBaseline ? "first" : guide == .lastTextBaseline ? "last" : "other") hasSlider \(hasSlider) result \(String(describing: guide == .firstTextBaseline ? values.min() : values.max())) subviews \(each)")
         return guide == .firstTextBaseline ? values.min() : values.max()
     }
 
