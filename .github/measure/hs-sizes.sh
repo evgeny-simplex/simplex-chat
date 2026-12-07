@@ -34,5 +34,6 @@ main = mapM_ check
       mapM_ (\(a, b, c) -> T.putStrLn $ T.pack (show c) <> ": " <> T.take (b - a) (T.drop a code)) (codeTokens lang code)
 EOF
 mkdir -p check
+echo "CHECK tokens of sample code"
 ghc -O1 Check.hs CodeTokens.hs -odir check -hidir check -o check/check
 ./check/check
