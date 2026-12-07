@@ -21,6 +21,14 @@ class UserPickerClosedTest {
   }
 
   @Test
+  fun diagnoseUncaught() {
+    try {
+      closingPickerKeepsTheUsersItHadWhenItStartedClosing()
+    } catch (e: Throwable) {
+      throw AssertionError("suppressed:\n" + e.suppressed.joinToString("\n----\n") { it.stackTraceToString() }, e)
+    }
+  }
+
   fun closingPickerKeepsTheUsersItHadWhenItStartedClosing() = runComposeUiTest {
     chatSendCmdRetry = { _, _, _ -> throw Exception("no core") }
     val bob = User.sampleData.copy(userId = 2, localDisplayName = "bob", activeUser = false, activeOrder = 1)
