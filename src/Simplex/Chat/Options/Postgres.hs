@@ -76,8 +76,8 @@ agentSuffix = "_agent_schema"
 chatDBFunctions :: [()]
 chatDBFunctions = []
 
-mobileDbOpts :: CString -> CString -> IO ChatDbOpts
-mobileDbOpts schemaPrefix connstr = do
+mobileDbOpts :: CString -> CString -> Bool -> IO ChatDbOpts
+mobileDbOpts schemaPrefix connstr _background = do
   dbSchemaPrefix <- peekCString schemaPrefix
   dbConnstr <- peekCString connstr
   pure $

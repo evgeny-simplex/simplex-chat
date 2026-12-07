@@ -197,7 +197,7 @@ cChatMigrateInit_ fp key keepKey conf background queueSize ctrl = do
   setFileSystemEncoding utf8
   setForeignEncoding utf8
 
-  chatDbOpts <- mobileDbOpts fp key
+  chatDbOpts <- mobileDbOpts fp key background
   confirm <- peekCAString conf
   r <-
     chatMigrateInitKey chatDbOpts keepKey confirm background queueSize >>= \case

@@ -95,8 +95,8 @@ chatDBFunctions =
     SQLiteFuncDef "set_member_vector_new_relation" 4 (SQLiteFuncPtr True sqliteSetMemberVectorNewRelationPtr)
   ]
 
-mobileDbOpts :: CString -> CString -> IO ChatDbOpts
-mobileDbOpts fp key = do
+mobileDbOpts :: CString -> CString -> Bool -> IO ChatDbOpts
+mobileDbOpts fp key background = do
   dbFilePrefix <- peekCString fp
   dbKey <- BA.convert <$> B.packCString key
   pure $
@@ -104,7 +104,7 @@ mobileDbOpts fp key = do
       { dbFilePrefix,
         dbKey,
         trackQueries = TQSlow 5000, -- 5ms
-        vacuumOnMigration = True
+        vacuumOnMigration = not background
       }
 
 -- used to create new chat controller,
