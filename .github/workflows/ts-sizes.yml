@@ -1,0 +1,65 @@
+name: tree-sitter sizes
+
+on:
+  push:
+    branches:
+      - ep/code-highlight-sizes
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/measure
+          fetch-depth: 1
+      - run: sudo apt-get install -y time bc
+      - run: bash .github/measure/ts-sizes.sh linux-x86_64 gcc size strip so
+
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/measure
+          fetch-depth: 1
+      - run: sudo apt-get install -y time bc gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+      - run: bash .github/measure/ts-sizes.sh windows-x86_64 x86_64-w64-mingw32-gcc x86_64-w64-mingw32-size x86_64-w64-mingw32-strip dll
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [aarch64-linux-android26, armv7a-linux-androideabi26]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/measure
+          fetch-depth: 1
+      - run: sudo apt-get install -y time bc
+      - run: |
+          bin=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+          bash .github/measure/ts-sizes.sh android-${{ matrix.abi }} $bin/${{ matrix.abi }}-clang $bin/llvm-size $bin/llvm-strip so
+
+  apple:
+    runs-on: macos-14
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macos, ios]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/measure
+          fetch-depth: 1
+      - run: |
+          if [ "${{ matrix.platform }}" = ios ]; then
+            bash .github/measure/ts-sizes.sh ios-arm64 clang size strip dylib -target arm64-apple-ios15.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)"
+          else
+            bash .github/measure/ts-sizes.sh macos-arm64 clang size strip dylib -arch arm64
+          fi
