@@ -1,79 +1,110 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="650" viewBox="0 0 820 650" font-family="Roboto, -apple-system, 'Segoe UI', Helvetica, Arial, 'Liberation Sans', sans-serif">
-  <rect width="820" height="650" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="1124" viewBox="0 0 868 1124">
+<rect width="868" height="1124" fill="#ffffff"/>
+<text x="20" y="60" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Android and desktop app</text>
+<text x="20" y="34" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">In the chat: parts 1, 2, 4 and 5 of 5, part 3 lost</text>
+<clipPath id="c00"><rect x="20" y="70" width="402" height="440" rx="8"/></clipPath>
+<g clip-path="url(#c00)">
+<rect x="32" y="86" width="314" height="408" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="109" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="46" y="131" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; simplex-web@7.2.0 test</text>
+<text x="46" y="153" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; jest --ci</text>
+<text x="46" y="175" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="46" y="197" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="46" y="219" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/parts.test.ts</text>
+<text x="46" y="241" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● edit splices › applies in order</text>
+<text x="46" y="263" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: "fixed"</text>
+<text x="46" y="285" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: "fixde"</text>
+<text x="46" y="307" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">at Object.&lt;anonymous&gt;</text>
+<text x="46" y="329" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">(/home/runner/work/web/src/chat/pa</text>
+<text x="46" y="351" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">rts.test.ts:87:13)</text>
+<text x="46" y="373" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="46" y="395" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › forwards parts in order</text>
+<text x="46" y="417" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: [2, 3, 4]</text>
+<text x="46" y="439" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: [2, 4, 3]</text>
+<text x="46" y="461" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
+<text x="46" y="483" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve"><tspan fill="#FF0000" font-style="italic">part 3 skipped</tspan></text>
+<text x="332" y="483" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="20" y="70" width="402" height="440" rx="8" fill="none" stroke="#D6D9E0"/>
+<circle cx="171.98" cy="478" r="9" fill="#7C3AED"/><text x="171.98" y="482.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">1</text><text x="446" y="34" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">After "Read more": where part 3 was</text>
+<clipPath id="c01"><rect x="446" y="70" width="402" height="440" rx="8"/></clipPath>
+<g clip-path="url(#c01)">
+<rect x="458" y="-545" width="314" height="1685" rx="13.5" fill="#F5F5F6"/>
+<text x="472" y="78" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 922 - relay keeps the order</text>
+<text x="472" y="100" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 923 - relay resends on restart</text>
+<text x="472" y="122" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 924 - relay drops duplicates</text>
+<text x="472" y="144" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 925 - relay limits the queue</text>
+<text x="472" y="166" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 926 - relay closes idle links</text>
+<text x="472" y="188" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 927 - group link opens the chat</text>
+<text x="472" y="210" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 928 - member sees the history</text>
+<text x="472" y="232" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 929 - admin forwards the parts</text>
+<text x="472" y="254" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 930 - parts are appended</text>
+<text x="472" y="276" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve"><tspan fill="#FF0000" font-style="italic">part 3 skipped</tspan></text>
+<text x="472" y="298" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1397 - file goes after its head</text>
+<text x="472" y="320" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1398 - live message is folded</text>
+<text x="472" y="342" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1399 - quote has the beginning</text>
+<text x="472" y="364" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1400 - forward sends all parts</text>
+<text x="472" y="386" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1401 - relay forwards edits</text>
+<text x="472" y="408" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1402 - relay keeps the order</text>
+<text x="472" y="430" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1403 - relay resends on restart</text>
+<text x="472" y="452" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1404 - relay drops duplicates</text>
+<text x="472" y="474" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1405 - relay limits the queue</text>
+<text x="472" y="496" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1406 - relay closes idle links</text>
+<text x="472" y="518" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1407 - group link opens the chat</text>
 
-  <text x="10" y="26" font-size="13" font-weight="600" fill="#555555">In the chat: parts 1, 2, 4 and 5 of 5 received, part 3 lost</text>
-  <text x="420" y="26" font-size="13" font-weight="600" fill="#555555">After a tap on "Read more": where part 3 was</text>
+</g>
+<rect x="446" y="70" width="402" height="440" rx="8" fill="none" stroke="#D6D9E0"/>
+<circle cx="794" cy="271" r="9" fill="#7C3AED"/><text x="794" y="275.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">2</text><text x="20" y="544" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">iOS app</text>
+<clipPath id="c10"><rect x="20" y="554" width="402" height="440" rx="8"/></clipPath>
+<g clip-path="url(#c10)">
+<rect x="36" y="570" width="310.8" height="405.5" rx="13.5" fill="#F5F5F6"/>
+<text x="48" y="592" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="48" y="614" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; simplex-web@7.2.0 test</text>
+<text x="48" y="636" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; jest --ci</text>
+<text x="48" y="658" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="48" y="680" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="48" y="702" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/parts.test.ts</text>
+<text x="48" y="724" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● edit splices › applies in order</text>
+<text x="48" y="746" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: "fixed"</text>
+<text x="48" y="768" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: "fixde"</text>
+<text x="48" y="790" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">at Object.&lt;anonymous&gt;</text>
+<text x="48" y="812" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">(/home/runner/work/web/src/chat/part</text>
+<text x="48" y="834" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">s.test.ts:87:13)</text>
+<text x="48" y="856" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="48" y="878" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › forwards parts in order</text>
+<text x="48" y="900" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: [2, 3, 4]</text>
+<text x="48" y="922" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: [2, 4, 3]</text>
+<text x="48" y="944" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
+<text x="48" y="966" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve"><tspan fill="#FF3B30" font-style="italic">part 3 skipped</tspan></text>
+<text x="334.8" y="966" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+</g>
+<rect x="20" y="554" width="402" height="440" rx="8" fill="none" stroke="#D6D9E0"/>
+<circle cx="172.79" cy="961" r="9" fill="#7C3AED"/><text x="172.79" y="965.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">1</text><clipPath id="c11"><rect x="446" y="554" width="402" height="440" rx="8"/></clipPath>
+<g clip-path="url(#c11)">
+<rect x="462" y="-60" width="310.8" height="1684" rx="13.5" fill="#F5F5F6"/>
+<text x="474" y="562" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 922 - relay keeps the order</text>
+<text x="474" y="584" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 923 - relay resends on restart</text>
+<text x="474" y="606" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 924 - relay drops duplicates</text>
+<text x="474" y="628" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 925 - relay limits the queue</text>
+<text x="474" y="650" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 926 - relay closes idle links</text>
+<text x="474" y="672" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 927 - group link opens the chat</text>
+<text x="474" y="694" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 928 - member sees the history</text>
+<text x="474" y="716" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 929 - admin forwards the parts</text>
+<text x="474" y="738" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 930 - parts are appended</text>
+<text x="474" y="760" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve"><tspan fill="#FF3B30" font-style="italic">part 3 skipped</tspan></text>
+<text x="474" y="782" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1397 - file goes after its head</text>
+<text x="474" y="804" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1398 - live message is folded</text>
+<text x="474" y="826" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1399 - quote has the beginning</text>
+<text x="474" y="848" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1400 - forward sends all parts</text>
+<text x="474" y="870" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1401 - relay forwards edits</text>
+<text x="474" y="892" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1402 - relay keeps the order</text>
+<text x="474" y="914" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1403 - relay resends on restart</text>
+<text x="474" y="936" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1404 - relay drops duplicates</text>
+<text x="474" y="958" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1405 - relay limits the queue</text>
+<text x="474" y="980" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1406 - relay closes idle links</text>
+<text x="474" y="1002" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">ok 1407 - group link opens the chat</text>
 
-  <rect x="10" y="40" width="390" height="440" rx="8" fill="#ffffff" stroke="#d6d9e0"/>
-  <rect x="22" y="56" width="302" height="408" rx="13.5" fill="#f5f5f6"/>
-  <g font-size="16" fill="#000000">
-    <text x="34" y="78">$ npm test</text>
-    <text x="34" y="100">&gt; simplex-web@7.2.0 test</text>
-    <text x="34" y="122">&gt; jest --ci</text>
-    <text x="34" y="144">PASS chat/markdown.test.ts</text>
-    <text x="34" y="166">PASS chat/compose.test.ts</text>
-    <text x="34" y="188">FAIL chat/parts.test.ts</text>
-    <text x="34" y="210">● edit splices › applies</text>
-    <text x="34" y="232">splices in order</text>
-    <text x="34" y="254">expect(received).toBe()</text>
-    <text x="34" y="276">Expected: "fixed"</text>
-    <text x="34" y="298">Received: "fixde"</text>
-    <text x="34" y="320">at parts.test.ts:87:13</text>
-    <text x="34" y="342">FAIL chat/relay.test.ts</text>
-    <text x="34" y="364">● relay › forwards parts</text>
-    <text x="34" y="386">in the order received</text>
-    <text x="34" y="408">Expected: [2, 3, 4]</text>
-  </g>
-  <text x="34" y="430" font-size="16" fill="#0088ff">Read more</text>
-  <text x="34" y="452" font-size="16" font-style="italic" fill="#ff0000">part 3 skipped</text>
-  <text x="312" y="452" font-size="12" fill="#8b8786" text-anchor="end">12:40</text>
-  <circle cx="160" cy="447" r="9" fill="#7c3aed"/>
-  <text x="160" y="451.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
-
-  <rect x="420" y="40" width="390" height="440" rx="8" fill="#ffffff" stroke="#d6d9e0"/>
-  <rect x="421" y="41" width="388" height="47" rx="7" fill="#f6f6f8"/>
-  <rect x="421" y="70" width="388" height="18" fill="#f6f6f8"/>
-  <line x1="420" y1="88" x2="810" y2="88" stroke="#d6d9e0"/>
-  <text x="615" y="70" font-size="16" font-weight="700" fill="#000000" text-anchor="middle">Received message</text>
-  <text x="794" y="70" font-size="16" fill="#0088ff" text-anchor="end">Copy</text>
-  <g font-size="16" fill="#000000">
-    <text x="436" y="118">Test Suites: 2 failed,</text>
-    <text x="436" y="140">42 passed, 44 total</text>
-    <text x="436" y="162">Tests: 2 failed, 394</text>
-    <text x="436" y="184">passed, 396 total</text>
-    <text x="436" y="206">Time: 48.213 s</text>
-  </g>
-  <text x="436" y="228" font-size="16" font-style="italic" fill="#ff0000">part 3 skipped</text>
-  <circle cx="562" cy="223" r="9" fill="#7c3aed"/>
-  <text x="562" y="227.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
-  <g font-size="16" fill="#000000">
-    <text x="436" y="250">src/chat/relay.ts</text>
-    <text x="436" y="272">  58:3 warning: missing</text>
-    <text x="436" y="294">return type</text>
-    <text x="436" y="316">2 problems (0 errors,</text>
-    <text x="436" y="338">2 warnings)</text>
-    <text x="436" y="360">$ npm run build</text>
-    <text x="436" y="382">&gt; tsc &amp;&amp; vite build</text>
-    <text x="436" y="404">built in 6.40 s</text>
-  </g>
-  <rect x="802" y="200" width="4" height="60" rx="2" fill="#a0a6b0"/>
-  <text x="792" y="205" font-size="11" fill="#999999" text-anchor="end">← end of part 2</text>
-  <text x="792" y="249" font-size="11" fill="#999999" text-anchor="end">← start of part 4</text>
-
-  <g font-size="13" fill="#333333">
-    <circle cx="19" cy="509" r="9" fill="#7c3aed"/>
-    <text x="19" y="513.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
-    <text x="36" y="514">After "Read more", a red line for each lost part, in the style of the skipped-messages item.</text>
-    <circle cx="19" cy="535" r="9" fill="#7c3aed"/>
-    <text x="19" y="539.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
-    <text x="36" y="540">In the viewer, the red line stands in place of the part, on a line of its own.</text>
-    <circle cx="19" cy="561" r="9" fill="#7c3aed"/>
-    <text x="19" y="565.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
-    <text x="36" y="566">The line appears when part 4 is received; a part 3 received later is not placed.</text>
-    <circle cx="19" cy="587" r="9" fill="#7c3aed"/>
-    <text x="19" y="591.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
-    <text x="36" y="592">Copy, Forward, Claude and bots get the text with "[part 3 skipped]" in its place (Q21).</text>
-  </g>
-  <text x="10" y="620" font-size="12" fill="#555555">Red italic 16 sp, as "1 skipped message(s)" (Kotlin Color.Red #ff0000; iOS .red); other values as in 1-05.</text>
-  <text x="10" y="638" font-size="12" fill="#777777">Mockup for R14, R21 and Q20, option A. The grey labels on the right of the viewer are notes, not drawn by the app.</text>
+</g>
+<rect x="446" y="554" width="402" height="440" rx="8" fill="none" stroke="#D6D9E0"/>
+<circle cx="794.8" cy="755" r="9" fill="#7C3AED"/><text x="794.8" y="759.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">2</text><circle cx="29" cy="1020" r="9" fill="#7C3AED"/><text x="29" y="1024.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">1</text><text x="44" y="1024" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">After "Read more", a red italic line for each lost part, as the skipped-messages item.</text><circle cx="29" cy="1040" r="9" fill="#7C3AED"/><text x="29" y="1044.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">2</text><text x="44" y="1044" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">After "Read more", the line stands in place of the part, between the end of part 2 and the start of part 4.</text><circle cx="29" cy="1060" r="9" fill="#7C3AED"/><text x="29" y="1064.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">3</text><text x="44" y="1064" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">The line is shown when the author sends anything after the part, here part 4; a part 3 received later is not placed.</text><circle cx="29" cy="1080" r="9" fill="#7C3AED"/><text x="29" y="1084.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">4</text><text x="44" y="1084" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Copy, Forward, Claude and bots get "[part 3 skipped]" in its place (D30).</text><text x="20" y="1104" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Red #FF0000 on Android and desktop, the system red on iOS, as "1 skipped message(s)". Light theme; iOS with a substitute for SF Pro.</text>
 </svg>

@@ -1,63 +1,113 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="820" height="600" viewBox="0 0 820 600" font-family="Roboto, -apple-system, 'Segoe UI', Helvetica, Arial, 'Liberation Sans', sans-serif">
-  <defs>
-    <g id="bubble">
-      <rect x="12" y="16" width="302" height="386" rx="13.5" fill="#f5f5f6"/>
-      <g font-size="16" fill="#000000">
-        <text x="24" y="38">$ npm test</text>
-        <text x="24" y="60">&gt; simplex-web@7.2.0 test</text>
-        <text x="24" y="82">&gt; jest --ci</text>
-        <text x="24" y="104">PASS chat/markdown.test.ts</text>
-        <text x="24" y="126">PASS chat/compose.test.ts</text>
-        <text x="24" y="148">FAIL chat/parts.test.ts</text>
-        <text x="24" y="170">● edit splices › applies</text>
-        <text x="24" y="192">splices in order</text>
-        <text x="24" y="214">expect(received).toBe()</text>
-        <text x="24" y="236">Expected: "fixed"</text>
-        <text x="24" y="258">Received: "fixde"</text>
-        <text x="24" y="280">at parts.test.ts:87:13</text>
-        <text x="24" y="302">FAIL chat/relay.test.ts</text>
-        <text x="24" y="324">● relay › forwards parts</text>
-        <text x="24" y="346">in the order received</text>
-        <text x="24" y="368">Expected: [2, 3, 4]</text>
-      </g>
-      <text x="24" y="390" font-size="16" fill="#0088ff">Read more</text>
-      <path d="M 166 391 L 166 388.2 L 173.6 380.6 L 176.4 383.4 L 168.8 391 Z M 174.4 379.8 L 175.6 378.6 Q 176.2 378 176.8 378.6 L 178.4 380.2 Q 179 380.8 178.4 381.4 L 177.2 382.6 Z" fill="#8b8786"/>
-      <text x="182" y="390" font-size="12" fill="#ff0000">edit skipped</text>
-      <text x="302" y="390" font-size="12" fill="#8b8786" text-anchor="end">12:40</text>
-    </g>
-  </defs>
-  <rect width="820" height="600" fill="#ffffff"/>
-
-  <text x="10" y="26" font-size="13" font-weight="600" fill="#555555">In the chat: version 2 was lost, version 3 is not applied</text>
-  <text x="420" y="26" font-size="13" font-weight="600" fill="#555555">After a tap on the message</text>
-
-  <rect x="10" y="40" width="390" height="418" rx="8" fill="#ffffff" stroke="#d6d9e0"/>
-  <use xlink:href="#bubble" x="10" y="40"/>
-  <circle cx="226" cy="404" r="9" fill="#7c3aed"/>
-  <text x="226" y="408.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
-
-  <rect x="420" y="40" width="390" height="418" rx="8" fill="#ffffff" stroke="#d6d9e0"/>
-  <use xlink:href="#bubble" x="420" y="40"/>
-  <rect x="420.5" y="40.5" width="389" height="417" rx="8" fill="#000000" fill-opacity="0.32"/>
-  <rect x="451" y="160" width="328" height="176" rx="12" fill="#ffffff"/>
-  <text x="615" y="200" font-size="20" fill="#000000" text-anchor="middle">Edit skipped</text>
-  <text x="615" y="236" font-size="16" fill="#000000" text-anchor="middle">An edit of this message didn't arrive.</text>
-  <text x="615" y="258" font-size="16" fill="#000000" text-anchor="middle">Its text may be out of date.</text>
-  <text x="615" y="310" font-size="16" font-weight="600" fill="#0088ff" text-anchor="middle">OK</text>
-  <circle cx="768" cy="178" r="9" fill="#7c3aed"/>
-  <text x="768" y="182.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
-
-  <g font-size="13" fill="#333333">
-    <circle cx="19" cy="487" r="9" fill="#7c3aed"/>
-    <text x="19" y="491.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
-    <text x="36" y="492">Red "edit skipped" after the grey pencil of an edited message, 12 sp, as the red seal of a missing signature (text: Q16).</text>
-    <circle cx="19" cy="513" r="9" fill="#7c3aed"/>
-    <text x="19" y="517.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
-    <text x="36" y="518">A tap on the message shows the alert, as a tap on a message with a missing signature does today.</text>
-    <circle cx="19" cy="539" r="9" fill="#7c3aed"/>
-    <text x="19" y="543.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
-    <text x="36" y="544">The text stays at version 1; the mark and the alert are removed when an edit with the whole text is received.</text>
-  </g>
-  <text x="10" y="572" font-size="12" fill="#555555">Alert: title 20 sp, text 16 sp, centred, as other alerts of the Android and desktop app; other values as in 1-05.</text>
-  <text x="10" y="590" font-size="12" fill="#777777">Mockup for R23 and Q16, option A.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="1060" viewBox="0 0 868 1060">
+<rect width="868" height="1060" fill="#ffffff"/>
+<text x="20" y="60" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Android and desktop app</text>
+<text x="20" y="34" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">In the chat: version 2 lost, version 3 not applied</text>
+<clipPath id="c00"><rect x="20" y="70" width="402" height="418" rx="8"/></clipPath>
+<g clip-path="url(#c00)">
+<rect x="32" y="86" width="314" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="109" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="46" y="131" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; simplex-web@7.2.0 test</text>
+<text x="46" y="153" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; jest --ci</text>
+<text x="46" y="175" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="46" y="197" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="46" y="219" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/parts.test.ts</text>
+<text x="46" y="241" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● edit splices › applies in order</text>
+<text x="46" y="263" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: "fixed"</text>
+<text x="46" y="285" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: "fixde"</text>
+<text x="46" y="307" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">at Object.&lt;anonymous&gt;</text>
+<text x="46" y="329" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">(/home/runner/work/web/src/chat/pa</text>
+<text x="46" y="351" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">rts.test.ts:87:13)</text>
+<text x="46" y="373" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="46" y="395" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › forwards parts in order</text>
+<text x="46" y="417" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: [2, 3, 4]</text>
+<text x="46" y="439" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: [2, 4, 3]</text>
+<text x="46" y="461" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
+<text x="332" y="461" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text><path transform="translate(246.5 451) scale(0.0125) translate(0 -96)" d="M183 872.5h42l444-444-42-42-444 444v42ZM790.5 388 668 265l40.323-40.323Q725.094 208 749.297 208.5q24.203.5 40.737 17.147l41.432 41.206Q847.5 283.5 847.25 307.5q-.25 24-16.275 40.025L790.5 388ZM154.327 930q-12.614 0-20.721-8.102-8.106-8.102-8.106-20.709v-82.09q0-5.599 2-10.635 2-5.035 6.5-9.464l494.5-494L751 427.5l-494.5 494q-4.483 4.5-9.554 6.5-5.07 2-9.946 2h-82.673ZM648 407.5l-21-21 42 42-21-21Z" fill="#FF0000"/>
+</g>
+<rect x="20" y="70" width="402" height="418" rx="8" fill="none" stroke="#D6D9E0"/>
+<circle cx="368" cy="456" r="9" fill="#7C3AED"/><text x="368" y="460.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">1</text><text x="446" y="34" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">After a tap on the message</text>
+<clipPath id="c01"><rect x="446" y="70" width="402" height="418" rx="8"/></clipPath>
+<g clip-path="url(#c01)">
+<rect x="458" y="86" width="314" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="472" y="109" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="472" y="131" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; simplex-web@7.2.0 test</text>
+<text x="472" y="153" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; jest --ci</text>
+<text x="472" y="175" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="472" y="197" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="472" y="219" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/parts.test.ts</text>
+<text x="472" y="241" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● edit splices › applies in order</text>
+<text x="472" y="263" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: "fixed"</text>
+<text x="472" y="285" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: "fixde"</text>
+<text x="472" y="307" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">at Object.&lt;anonymous&gt;</text>
+<text x="472" y="329" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">(/home/runner/work/web/src/chat/pa</text>
+<text x="472" y="351" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">rts.test.ts:87:13)</text>
+<text x="472" y="373" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="472" y="395" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › forwards parts in order</text>
+<text x="472" y="417" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: [2, 3, 4]</text>
+<text x="472" y="439" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: [2, 4, 3]</text>
+<text x="472" y="461" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
+<text x="758" y="461" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text><path transform="translate(672.5 451) scale(0.0125) translate(0 -96)" d="M183 872.5h42l444-444-42-42-444 444v42ZM790.5 388 668 265l40.323-40.323Q725.094 208 749.297 208.5q24.203.5 40.737 17.147l41.432 41.206Q847.5 283.5 847.25 307.5q-.25 24-16.275 40.025L790.5 388ZM154.327 930q-12.614 0-20.721-8.102-8.106-8.102-8.106-20.709v-82.09q0-5.599 2-10.635 2-5.035 6.5-9.464l494.5-494L751 427.5l-494.5 494q-4.483 4.5-9.554 6.5-5.07 2-9.946 2h-82.673ZM648 407.5l-21-21 42 42-21-21Z" fill="#FF0000"/>
+<rect x="446" y="70" width="402" height="418" fill="#000000" fill-opacity="0.6"/>
+<rect x="487" y="168" width="320" height="222" rx="25" fill="#ffffff"/>
+<text x="647" y="208" font-size="20" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">Edit skipped</text>
+<text x="647" y="269" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="middle">An edit of this message didn't arrive.</text>
+<text x="647" y="288" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="middle">Its text may be out of date.</text>
+<text x="647" y="352" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-anchor="middle">OK</text>
+</g>
+<rect x="446" y="70" width="402" height="418" rx="8" fill="none" stroke="#D6D9E0"/>
+<circle cx="803" cy="172" r="9" fill="#7C3AED"/><text x="803" y="176.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">2</text><text x="20" y="522" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">iOS app</text>
+<clipPath id="c10"><rect x="20" y="532" width="402" height="418" rx="8"/></clipPath>
+<g clip-path="url(#c10)">
+<rect x="36" y="548" width="310.8" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="48" y="570" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="48" y="592" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; simplex-web@7.2.0 test</text>
+<text x="48" y="614" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; jest --ci</text>
+<text x="48" y="636" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="48" y="658" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="48" y="680" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/parts.test.ts</text>
+<text x="48" y="702" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● edit splices › applies in order</text>
+<text x="48" y="724" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: "fixed"</text>
+<text x="48" y="746" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: "fixde"</text>
+<text x="48" y="768" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">at Object.&lt;anonymous&gt;</text>
+<text x="48" y="790" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">(/home/runner/work/web/src/chat/part</text>
+<text x="48" y="812" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">s.test.ts:87:13)</text>
+<text x="48" y="834" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="48" y="856" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › forwards parts in order</text>
+<text x="48" y="878" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: [2, 3, 4]</text>
+<text x="48" y="900" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: [2, 4, 3]</text>
+<text x="48" y="922" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
+<text x="334.8" y="922" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text><g fill="none" stroke="#FF3B30" stroke-width="1.2" stroke-linejoin="round"><path d="M 257.44 922.5 L 258.24 919.5 L 265.04 912.7 Q 265.84 911.9 266.64 912.7 L 267.24 913.3 Q 268.04 914.1 267.24 914.9 L 260.44 921.7 Z"/><path d="M 258.24 919.5 L 260.44 921.7 M 263.84 913.9 L 266.04 916.1"/></g>
+</g>
+<rect x="20" y="532" width="402" height="418" rx="8" fill="none" stroke="#D6D9E0"/>
+<circle cx="368.8" cy="917" r="9" fill="#7C3AED"/><text x="368.8" y="921.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">1</text><clipPath id="c11"><rect x="446" y="532" width="402" height="418" rx="8"/></clipPath>
+<g clip-path="url(#c11)">
+<rect x="462" y="548" width="310.8" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="474" y="570" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="474" y="592" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; simplex-web@7.2.0 test</text>
+<text x="474" y="614" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; jest --ci</text>
+<text x="474" y="636" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="474" y="658" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="474" y="680" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/parts.test.ts</text>
+<text x="474" y="702" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● edit splices › applies in order</text>
+<text x="474" y="724" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: "fixed"</text>
+<text x="474" y="746" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: "fixde"</text>
+<text x="474" y="768" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">at Object.&lt;anonymous&gt;</text>
+<text x="474" y="790" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">(/home/runner/work/web/src/chat/part</text>
+<text x="474" y="812" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">s.test.ts:87:13)</text>
+<text x="474" y="834" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="474" y="856" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › forwards parts in order</text>
+<text x="474" y="878" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: [2, 3, 4]</text>
+<text x="474" y="900" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: [2, 4, 3]</text>
+<text x="474" y="922" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve"><tspan fill="#0088FF" text-decoration="underline">Read more</tspan></text>
+<text x="760.8" y="922" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text><g fill="none" stroke="#FF3B30" stroke-width="1.2" stroke-linejoin="round"><path d="M 683.44 922.5 L 684.24 919.5 L 691.04 912.7 Q 691.84 911.9 692.64 912.7 L 693.24 913.3 Q 694.04 914.1 693.24 914.9 L 686.44 921.7 Z"/><path d="M 684.24 919.5 L 686.44 921.7 M 689.84 913.9 L 692.04 916.1"/></g>
+<rect x="446" y="532" width="402" height="418" fill="#000000" fill-opacity="0.2"/>
+<rect x="512" y="671" width="270" height="140" rx="14" fill="#F2F2F2"/>
+<text x="647" y="707" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#000000" text-anchor="middle">Edit skipped</text>
+<text x="647" y="727" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">An edit of this message didn't arrive. Its</text>
+<text x="647" y="743" font-size="13" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" text-anchor="middle">text may be out of date.</text>
+<line x1="512" y1="767" x2="782" y2="767" stroke="#C8C8CC" stroke-width="0.66"/>
+<text x="647" y="795" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-anchor="middle">OK</text>
+</g>
+<rect x="446" y="532" width="402" height="418" rx="8" fill="none" stroke="#D6D9E0"/>
+<circle cx="778" cy="675" r="9" fill="#7C3AED"/><text x="778" y="679.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">2</text><circle cx="29" cy="976" r="9" fill="#7C3AED"/><text x="29" y="980.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">1</text><text x="44" y="980" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">The pencil of an edited message, red, without text (D31).</text><circle cx="29" cy="996" r="9" fill="#7C3AED"/><text x="29" y="1000.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">2</text><text x="44" y="1000" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A tap on the message shows the alert, as a tap on a message without its signature does today.</text><circle cx="29" cy="1016" r="9" fill="#7C3AED"/><text x="29" y="1020.5" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">3</text><text x="44" y="1020" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">The text stays at version 1; the red pencil and the alert are removed when an edit with the whole text is received.</text><text x="20" y="1040" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Alerts as for a missing signature: AlertManager on Android and desktop, the system alert on iOS. Light theme; iOS with a substitute for SF Pro.</text>
 </svg>
