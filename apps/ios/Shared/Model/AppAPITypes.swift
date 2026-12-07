@@ -179,6 +179,7 @@ enum ChatCommand: ChatCmdProtocol {
     case receiveFile(fileId: Int64, userApprovedRelays: Bool, encrypted: Bool?, inline: Bool?)
     case setFileToReceive(fileId: Int64, userApprovedRelays: Bool, encrypted: Bool?)
     case cancelFile(fileId: Int64)
+    case apiReadMedia(fileId: Int64)
     // remote desktop commands
     case setLocalDeviceName(displayName: String)
     case connectRemoteCtrl(xrcpInvitation: String)
@@ -410,6 +411,7 @@ enum ChatCommand: ChatCmdProtocol {
             case let .receiveFile(fileId, userApprovedRelays, encrypt, inline): return "/freceive \(fileId)\(onOffParam("approved_relays", userApprovedRelays))\(onOffParam("encrypt", encrypt))\(onOffParam("inline", inline))"
             case let .setFileToReceive(fileId, userApprovedRelays, encrypt): return "/_set_file_to_receive \(fileId)\(onOffParam("approved_relays", userApprovedRelays))\(onOffParam("encrypt", encrypt))"
             case let .cancelFile(fileId): return "/fcancel \(fileId)"
+            case let .apiReadMedia(fileId): return "/_read media \(fileId)"
             case let .setLocalDeviceName(displayName): return "/set device name \(displayName)"
             case let .connectRemoteCtrl(xrcpInv): return "/connect remote ctrl \(xrcpInv)"
             case .findKnownRemoteCtrl: return "/find remote ctrl"
@@ -606,6 +608,7 @@ enum ChatCommand: ChatCmdProtocol {
             case .receiveFile: return "receiveFile"
             case .setFileToReceive: return "setFileToReceive"
             case .cancelFile: return "cancelFile"
+            case .apiReadMedia: return "apiReadMedia"
             case .setLocalDeviceName: return "setLocalDeviceName"
             case .connectRemoteCtrl: return "connectRemoteCtrl"
             case .findKnownRemoteCtrl: return "findKnownRemoteCtrl"
@@ -1077,6 +1080,7 @@ indirect enum ChatResponse2: Decodable, ChatAPIResult {
     // receiving file responses
     case rcvFileAccepted(user: UserRef, chatItem: AChatItem)
     case rcvFileAcceptedSndCancelled(user: UserRef, rcvFileTransfer: RcvFileTransfer)
+    case mediaRead(user: UserRef, chatItem: AChatItem)
     case standaloneFileInfo(fileMeta: MigrationFileLinkData?)
     case rcvStandaloneFileCreated(user: UserRef, rcvFileTransfer: RcvFileTransfer)
     case rcvFileCancelled(user: UserRef, chatItem_: AChatItem?, rcvFileTransfer: RcvFileTransfer)
@@ -1140,6 +1144,7 @@ indirect enum ChatResponse2: Decodable, ChatAPIResult {
         case .memberContactAccepted: "memberContactAccepted"
         case .rcvFileAccepted: "rcvFileAccepted"
         case .rcvFileAcceptedSndCancelled: "rcvFileAcceptedSndCancelled"
+        case .mediaRead: "mediaRead"
         case .standaloneFileInfo: "standaloneFileInfo"
         case .rcvStandaloneFileCreated: "rcvStandaloneFileCreated"
         case .rcvFileCancelled: "rcvFileCancelled"
@@ -1198,6 +1203,7 @@ indirect enum ChatResponse2: Decodable, ChatAPIResult {
         case let .memberContactAccepted(u, contact): return withUser(u, "contact: \(contact)")
         case let .rcvFileAccepted(u, chatItem): return withUser(u, String(describing: chatItem))
         case .rcvFileAcceptedSndCancelled: return noDetails
+        case let .mediaRead(u, chatItem): return withUser(u, String(describing: chatItem))
         case let .standaloneFileInfo(fileMeta): return String(describing: fileMeta)
         case .rcvStandaloneFileCreated: return noDetails
         case let .rcvFileCancelled(u, chatItem, _): return withUser(u, String(describing: chatItem))

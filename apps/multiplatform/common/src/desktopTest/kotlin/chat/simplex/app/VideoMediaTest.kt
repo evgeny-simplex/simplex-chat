@@ -1,0 +1,222 @@
+package chat.simplex.app
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowState
+import chat.simplex.common.model.*
+import chat.simplex.common.platform.chatSendCmdRetry
+import chat.simplex.common.simplexWindowState
+import chat.simplex.common.views.chat.item.CIVideoView
+import chat.simplex.common.views.chat.providerForGallery
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.test.*
+
+@OptIn(ExperimentalTestApi::class)
+class VideoMediaTest {
+  private val sendCmd = chatSendCmdRetry
+  private val requests = mutableListOf<String>()
+  private val unrecorded = mutableListOf<String>()
+  private lateinit var core: FakeCoreImages
+
+  @BeforeTest
+  fun setUp() {
+    simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 800.dp))
+    core = FakeCoreImages().install()
+    ChatModel.currentUser.value = User.sampleData
+    ChatController.mediaReads.clear()
+    val commands = recordedCommands("files/received-video") + recordedCommands("files/read-media")
+    chatSendCmdRetry = { _, cmd, _ ->
+      synchronized(requests) { requests += cmd }
+      commands[cmd]?.toString() ?: unrecordedRequest(cmd)
+    }
+  }
+
+  @AfterTest
+  fun tearDown() {
+    runBlocking {
+      ChatController.mediaReadLock.withLock {}
+      withContext(Dispatchers.Main) {}
+    }
+    core.restore()
+    ChatModel.chatsContext.chats.value.clear()
+    ChatModel.chatsContext.chatItems.value.clear()
+    ChatModel.currentUser.value = null
+    ChatController.mediaReads.clear()
+    chatSendCmdRetry = sendCmd
+    assertEquals(listOf(), unrecorded.toList(), "requests without recorded responses")
+  }
+
+  @Test
+  fun readMediaPutsTheVideoShapeAndLengthInTheListedItem() = runBlocking {
+    val (chat, item) = receivedVideo()
+    assertNull(item.file?.fileMedia)
+    withContext(Dispatchers.Main) { ChatModel.chatsContext.addChat(chat) }
+    assertNotNull(ChatController.readMedia(null, assertNotNull(item.file).fileId)).join()
+    val listed = ChatModel.chatsContext.chats.value.single().chatItems.single()
+    assertEquals(item.id, listed.id)
+    assertEquals(FileMedia.Video(320, 240, 2), listed.file?.fileMedia)
+  }
+
+  @Test
+  fun recordedReadsHaveTheShapeOfEachVideo() {
+    assertEquals(FileMedia.Video(320, 240, 2), readItem(1).file?.fileMedia)
+    assertEquals(FileMedia.Video(240, 320, 2), readItem(2).file?.fileMedia)
+    assertEquals(FileMedia.File, readItem(6).file?.fileMedia)
+  }
+
+  @Test
+  fun videoIsShownInTheShapeAndLengthThatTheCoreRead() = runComposeUiTest {
+    val (chat, item) = receivedVideo()
+    val shown = mutableStateOf(item)
+    val placed = mutableMapOf<String, Placed>()
+    setContent { Box(Modifier.record(placed, "video")) { VideoItem(chat, shown.value) } }
+    assertShown(placed, 1f, "00:09")
+    shown.value = readItem(1)
+    assertShown(placed, 0.75f, "00:02")
+    shown.value = readItem(2)
+    assertShown(placed, 4f / 3f, "00:02")
+  }
+
+  @Test
+  fun videoWithoutAStatedLengthShowsNone() = runComposeUiTest {
+    val (chat, _) = receivedVideo()
+    val read = readItem(1)
+    val placed = mutableMapOf<String, Placed>()
+    setContent { Box(Modifier.record(placed, "video")) { VideoItem(chat, read.copy(file = read.file?.copy(fileMedia = FileMedia.Video(320, 240, null)))) } }
+    assertShape(placed, 0.75f)
+    onNodeWithText("00:09").assertDoesNotExist()
+    onNodeWithText("00:00").assertDoesNotExist()
+  }
+
+  @Test
+  fun videoShownAsAFileKeepsTheSenderShapeAndLength() = runComposeUiTest {
+    val (chat, _) = receivedVideo()
+    val placed = mutableMapOf<String, Placed>()
+    setContent { Box(Modifier.record(placed, "video")) { VideoItem(chat, readItem(6)) } }
+    assertShown(placed, 1f, "00:09")
+  }
+
+  @Test
+  fun mediaOfAFileIsReadOnceInARun() = runBlocking {
+    chatSendCmdRetry = { _, cmd, _ ->
+      synchronized(requests) { requests += cmd }
+      """{"error": {"type": "error", "errorType": {"type": "fileNotReceived", "fileId": 1}}}"""
+    }
+    assertNotNull(ChatController.readMedia(null, 1)).join()
+    assertNull(ChatController.readMedia(null, 1))
+    assertNotNull(ChatController.readMedia(null, 2)).join()
+    assertNull(ChatController.readMedia(null, 2))
+    assertEquals(listOf("/_read media 1", "/_read media 2"), synchronized(requests) { requests.toList() })
+  }
+
+  @Test
+  fun mediaIsReadOneFileAtATime() = runBlocking {
+    val started = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val recorded = chatSendCmdRetry
+    chatSendCmdRetry = { rh, cmd, retry ->
+      val response = recorded(rh, cmd, retry)
+      if (cmd == "/_read media 1") {
+        started.countDown()
+        release.await(5, TimeUnit.SECONDS)
+      }
+      response
+    }
+    val first = assertNotNull(ChatController.readMedia(null, 1))
+    val second = assertNotNull(ChatController.readMedia(null, 2))
+    assertTrue(started.await(5, TimeUnit.SECONDS))
+    Thread.sleep(200)
+    assertEquals(listOf("/_read media 1"), synchronized(requests) { requests.toList() })
+    release.countDown()
+    first.join()
+    second.join()
+    assertEquals(listOf("/_read media 1", "/_read media 2"), synchronized(requests) { requests.toList() })
+  }
+
+  @Test
+  fun downloadedVideoWithoutMediaIsRead() = runComposeUiTest {
+    val (chat, item) = receivedVideo()
+    synchronized(requests) { requests.clear() }
+    setContent { VideoItem(chat, item) }
+    waitUntil(timeoutMillis = 5_000) { synchronized(requests) { requests.isNotEmpty() } }
+    runBlocking { ChatController.mediaReadLock.withLock {} }
+    assertEquals(listOf("/_read media 1"), synchronized(requests) { requests.toList() })
+  }
+
+  @Test
+  fun sentVideoWithoutMediaIsRead() = runComposeUiTest {
+    val (chat, item) = receivedVideo()
+    synchronized(requests) { requests.clear() }
+    setContent { VideoItem(chat, item.copy(chatDir = CIDirection.DirectSnd(), file = item.file?.copy(fileStatus = CIFileStatus.SndComplete))) }
+    waitUntil(timeoutMillis = 5_000) { synchronized(requests) { requests.isNotEmpty() } }
+    runBlocking { ChatController.mediaReadLock.withLock {} }
+    assertEquals(listOf("/_read media 1"), synchronized(requests) { requests.toList() })
+  }
+
+  @Test
+  fun videoWithMediaOrNotDownloadedIsNotRead() = runComposeUiTest {
+    val (chat, item) = receivedVideo()
+    synchronized(requests) { requests.clear() }
+    setContent {
+      VideoItem(chat, readItem(1))
+      VideoItem(chat, readItem(6))
+      VideoItem(chat, item.copy(file = item.file?.copy(fileStatus = CIFileStatus.RcvInvitation)))
+    }
+    waitForIdle()
+    runBlocking { ChatController.mediaReadLock.withLock {} }
+    assertEquals(listOf(), synchronized(requests) { requests.toList() })
+  }
+
+  @androidx.compose.runtime.Composable
+  private fun VideoItem(chat: Chat, item: ChatItem) {
+    val content = item.content.msgContent as MsgContent.MCVideo
+    CIVideoView(content.image, content.duration, item.file, { providerForGallery(chat.chatItems, item.id) {} }, mutableStateOf(false), receiveFile = {})
+  }
+
+  private fun ComposeUiTest.assertShown(placed: Map<String, Placed>, ratio: Float, duration: String) {
+    assertShape(placed, ratio)
+    onNodeWithText(duration).assertExists()
+  }
+
+  private fun ComposeUiTest.assertShape(placed: Map<String, Placed>, ratio: Float) {
+    runCatching { waitUntil(timeoutMillis = 5_000) { placed["video"]?.let { abs(it.height.toFloat() / it.width - ratio) < 0.02f } == true } }
+    val video = assertNotNull(placed["video"])
+    assertEquals(ratio, video.height.toFloat() / video.width, 0.02f)
+  }
+
+  private fun receivedVideo(): Pair<Chat, ChatItem> {
+    val (chat, _) = assertNotNull(runBlocking { ChatController.apiGetChat(null, ChatType.Direct, 2, null, pagination = ChatPagination.Last(1)) })
+    return chat to chat.chatItems.last()
+  }
+
+  private fun readItem(fileId: Long): ChatItem {
+    val response = assertNotNull(recordedCommands("files/read-media")["/_read media $fileId"], "no recorded read of file $fileId")
+    val result = assertIs<API.Result>(json.decodeFromString<API>(response.toString())).res
+    return assertIs<CR.MediaRead>(result).chatItem.chatItem
+  }
+
+  private fun recordedCommands(fixture: String): Map<String, JsonElement> =
+    Json.parseToJsonElement(fixtureText(fixture)).jsonObject.getValue("commands").jsonObject
+
+  private fun unrecordedRequest(request: String): String {
+    synchronized(unrecorded) { unrecorded += request }
+    return "{}"
+  }
+}

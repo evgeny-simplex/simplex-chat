@@ -4845,7 +4845,8 @@ data class CIFile(
   val fileStatus: CIFileStatus,
   val fileProtocol: FileProtocol,
   val fileExpires: Instant? = null,
-  val fileProhibited: FileProhibited? = null
+  val fileProhibited: FileProhibited? = null,
+  val fileMedia: FileMedia? = null
 ) {
   val expired: Boolean = fileExpires != null && fileExpires < Clock.System.now()
 
@@ -5071,6 +5072,13 @@ enum class FileProtocol {
   @SerialName("smp") SMP,
   @SerialName("xftp") XFTP,
   @SerialName("local") LOCAL;
+}
+
+@Serializable
+sealed class FileMedia {
+  @Serializable @SerialName("video") data class Video(val videoWidth: Int, val videoHeight: Int, val duration: Int? = null): FileMedia()
+  @Serializable @SerialName("voice") data class Voice(val duration: Int? = null): FileMedia()
+  @Serializable @SerialName("file") object File: FileMedia()
 }
 
 @Serializable
