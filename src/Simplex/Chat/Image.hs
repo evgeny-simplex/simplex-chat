@@ -43,16 +43,19 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.FileEmbed (embedFile)
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Int (Int32, Int64)
 import Data.List (find)
 import Data.Maybe (fromMaybe, listToMaybe)
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Storable.Mutable as VSM
-import Data.Word (Word8)
+import Data.Word (Word64, Word8)
 import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr (Ptr, nullPtr, plusPtr)
-import Simplex.Chat.Messages (FileMedia (FMUnreadable))
-import Simplex.Messaging.Crypto.File (CryptoFile)
+import Simplex.Chat.Messages (FileMedia (FMUnreadable, FMVideo))
+import Simplex.Messaging.Crypto.File (CryptoFile (CryptoFile), CryptoFileHandle)
+import qualified Simplex.Messaging.Crypto.File as CF
+import System.IO (IOMode (..), SeekMode (..), hSeek, withBinaryFile)
 
 data ImageFormat = IFJpeg | IFPng
 
@@ -230,7 +233,41 @@ closeDisplayImage DisplayImage {displayFrames} = case displayFrames of
   StillFrame _ -> pure ()
 
 readVideoFile :: CryptoFile -> IO FileMedia
-readVideoFile _ = pure FMUnreadable
+readVideoFile file = either (const FMUnreadable) videoMedia <$> readMediaFile file
+
+readMediaFile :: CryptoFile -> IO (Either String Sandbox.Media)
+readMediaFile file@(CryptoFile path cfArgs) = do
+  size <- fromIntegral . max 0 <$> CF.getFileContentsSize file
+  case cfArgs of
+    Nothing -> withBinaryFile path ReadMode $ \h ->
+      Sandbox.readMedia mediaLimits size $ \offset n -> hSeek h AbsoluteSeek (toInteger offset) >> B.hGet h n
+    Just _ -> either (Left . show) id <$> runExceptT (CF.withFile file ReadMode $ liftIO . (Sandbox.readMedia mediaLimits size <=< decryptedParts))
+
+decryptedParts :: CryptoFileHandle -> IO (Word64 -> Int -> IO ByteString)
+decryptedParts h = do
+  position <- newIORef 0
+  let readPart n = do
+        s <- CF.hGet h n
+        modifyIORef' position (+ fromIntegral (B.length s))
+        pure s
+      skipTo offset = do
+        p <- readIORef position
+        when (p < offset) $ do
+          s <- readPart $ fromIntegral $ min (offset - p) 1048576
+          unless (B.null s) $ skipTo offset
+  pure $ \offset n -> skipTo offset >> readPart n
+
+mediaLimits :: Sandbox.Limits
+mediaLimits = Sandbox.defaultLimits {Sandbox.memoryLimitMB = 64}
+
+videoMedia :: Sandbox.Media -> FileMedia
+videoMedia Sandbox.Media {Sandbox.durationMs, Sandbox.video} = case video of
+  Just Sandbox.VideoTrack {Sandbox.videoWidth, Sandbox.videoHeight, Sandbox.rotation}
+    | rotation == 90 || rotation == 270 -> shown videoHeight videoWidth
+    | otherwise -> shown videoWidth videoHeight
+  Nothing -> FMUnreadable
+  where
+    shown w h = FMVideo w h $ fromIntegral . (`div` 1000) <$> durationMs
 
 displayDecodeSize :: (Int, Int) -> ByteString -> Sandbox.ImageHeader -> (Int, Int)
 displayDecodeSize (bw, bh) s Sandbox.ImageHeader {Sandbox.format, Sandbox.width, Sandbox.height} = case format of
