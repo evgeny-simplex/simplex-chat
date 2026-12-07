@@ -73,6 +73,9 @@ jobs:
         working-directory: ${{ runner.temp }}/apk
         run: |
           sha256sum android-release-apk-*/*.apk
+          for apk in android-release-apk-*/*.apk; do
+            echo "$apk: versionCode $("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest version-code "$apk")"
+          done
           for abi in arm64-v8a armeabi-v7a; do
             cmp "android-release-apk-first/simplex-chat-$abi.apk" "android-release-apk-again/simplex-chat-$abi.apk"
             echo "$abi: equal"
