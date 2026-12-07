@@ -55,6 +55,11 @@ image that the app cannot show appears as its preview with ×, or as a grey
 rectangle with × when it has no preview, and a tap on it shows "Image cannot be
 shown". The full-screen view shows "Image cannot be shown" in its place.
 
+A video shows the preview and the length that its sender chose until its file
+is downloaded. Then it shows the shape and length that the file states, read
+from the file, with the sender's preview cropped to that shape until it plays;
+a video whose file states no length shows none.
+
 Files can be up to 1 GB, or larger with a [supporter
 badge](./supporter-badges.md).
 

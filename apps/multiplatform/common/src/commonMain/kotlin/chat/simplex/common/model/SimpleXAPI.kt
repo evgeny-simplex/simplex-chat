@@ -2339,7 +2339,19 @@ object ChatController {
   internal val mediaReads: MutableSet<Pair<Long?, Long>> = ConcurrentHashMap.newKeySet()
   internal val mediaReadLock: Mutex = Mutex()
 
-  fun readMedia(rh: Long?, fileId: Long): Job? = null
+  fun readMedia(rh: Long?, fileId: Long): Job? =
+    if (mediaReads.add(rh to fileId)) {
+      CoroutineScope(Dispatchers.IO).launch {
+        mediaReadLock.withLock {
+          val r = sendCmd(rh, CC.ApiReadMedia(fileId))
+          if (r is API.Result && r.res is CR.MediaRead) {
+            chatItemSimpleUpdate(rh, r.res.user, r.res.chatItem)
+          } else {
+            Log.e(TAG, "readMedia error: $r")
+          }
+        }
+      }
+    } else null
 
   suspend fun receiveFiles(rhId: Long?, user: UserLike, fileIds: List<Long>, userApprovedRelays: Boolean = false, auto: Boolean = false) {
     val fileIdsToApprove = mutableListOf<Long>()

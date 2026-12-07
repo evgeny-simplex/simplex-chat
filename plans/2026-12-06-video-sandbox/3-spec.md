@@ -101,7 +101,7 @@ A video item in the apps, any direction:
 | read: `FMVoice` or `FMFile` | sender's picture, shape and length; a file from step 3 | |
 | playing | the player, made on play | |
 
-The requested files of each app are a set in memory, per remote host on desktop: a file is requested once in a run of the app, and a failed read is repeated after a restart. Each app reads one file at a time, on its own thread: Kotlin a dispatcher of parallelism 1, iOS a serial queue.
+The requested files of each app are a set in memory, per remote host on desktop: a file is requested once in a run of the app, and a failed read is repeated after a restart. Each app reads one file at a time, off the main thread: Kotlin under a mutex on the IO dispatcher, iOS on a serial queue.
 
 ## 3. Flows
 

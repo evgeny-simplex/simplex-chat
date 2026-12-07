@@ -103,7 +103,7 @@ struct ChatItemView: View {
             }
         return Base64Image(previewStr) { preview in
             let adjustedMaxWidth = {
-                if let size = preview?.size ?? previewStr.flatMap(base64ImageSize), size.width <= size.height {
+                if let size = chatItem.file?.mediaSize ?? preview?.size ?? previewStr.flatMap(base64ImageSize), size.width <= size.height {
                     maxWidth * 0.75
                 } else {
                     maxWidth
