@@ -21,10 +21,10 @@ def narinfo(cache, path):
     error = None
     for attempt in range(8):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=30) as r:
+            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers={"User-Agent": "Nix/2.22.0"}), timeout=30) as r:
                 return r.status == 200
         except urllib.error.HTTPError as e:
-            if e.code in (403, 404):
+            if e.code == 404:
                 return False
             error = e
         except Exception as e:
@@ -69,7 +69,7 @@ for config in caches:
     built = plan(config)
     fixed = sorted(d["name"] for d in built.values() if any("hash" in o for o in d["outputs"].values()))
     names = sorted(d["name"] for d in built.values())
-    ghcs = sorted(n for n in names if re.fullmatch(r"(.*-)?ghc-\d+\.\d+\.\d+", n))
+    ghcs = sorted(n for n in names if re.fullmatch(r"(.*-)?ghc-\d+\.\d+\.\d+(-llvm)?", n))
     result[config] = {"count": len(built), "fixed-output": fixed, "compilers": ghcs, "names": names, "drvs": sorted(built)}
     print(f"\n{config}: {len(built)} derivations to build, {len(fixed)} of them fixed-output downloads")
     print(f"  compilers: {' '.join(ghcs)}")

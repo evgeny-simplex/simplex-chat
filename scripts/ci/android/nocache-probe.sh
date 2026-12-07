@@ -43,6 +43,7 @@ for d in sorted(set(p["nixos"]["drvs"]) - set(p["zw3rk"]["drvs"])):
     print(d + "^*")
 ' "$out/plan-$arch.json")
   echo "building ${#extra[@]} derivations without cache.zw3rk.com"
+  [ "${#extra[@]}" -gt 0 ]
   df -h /
   started=$SECONDS
   set +e
