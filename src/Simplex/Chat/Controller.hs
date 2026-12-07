@@ -17,6 +17,7 @@
 
 module Simplex.Chat.Controller where
 
+import qualified Codec.Picture.Sandbox as Sandbox
 import Control.Concurrent (ThreadId)
 import Control.Concurrent.Async (Async)
 import Control.Exception (Exception)
@@ -172,6 +173,7 @@ data ChatConfig = ChatConfig
     inlineFiles :: InlineFilesConfig,
     autoAcceptFileSize :: Integer,
     fileSizeLimits :: FileSizeLimits,
+    mediaReadLimits :: Sandbox.Limits,
     showReactions :: Bool,
     showFullLinks :: Bool,
     showReceipts :: Bool,

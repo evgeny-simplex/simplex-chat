@@ -31,6 +31,7 @@ import Data.Time.Clock (getCurrentTime, nominalDay)
 import Simplex.Chat.Badges (badgeServerCredential, defaultFileSizeLimits)
 import Simplex.Chat.Call (supportedCallVRange)
 import Simplex.Chat.Controller
+import Simplex.Chat.Image (mediaLimits)
 import Simplex.Chat.Library.Commands
 import Simplex.Chat.Operators
 import Simplex.Chat.Operators.Presets
@@ -117,6 +118,7 @@ defaultChatConfig =
       inlineFiles = defaultInlineFilesConfig,
       autoAcceptFileSize = 0,
       fileSizeLimits = defaultFileSizeLimits,
+      mediaReadLimits = mediaLimits,
       showReactions = False,
       showFullLinks = False,
       showReceipts = False,

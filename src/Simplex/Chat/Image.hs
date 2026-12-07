@@ -28,6 +28,7 @@ module Simplex.Chat.Image
     preparedOne,
     maxDecodeMemoryMB,
     readMediaFile,
+    mediaLimits,
   )
 where
 
@@ -231,13 +232,13 @@ closeDisplayImage DisplayImage {displayFrames} = case displayFrames of
   SessionFrames frames -> Sandbox.closeFrames frames
   StillFrame _ -> pure ()
 
-readMediaFile :: CryptoFile -> IO (Either String Sandbox.Media)
-readMediaFile file@(CryptoFile path cfArgs) = do
+readMediaFile :: Sandbox.Limits -> CryptoFile -> IO (Either Sandbox.MediaError Sandbox.Media)
+readMediaFile limits file@(CryptoFile path cfArgs) = do
   size <- fromIntegral . max 0 <$> CF.getFileContentsSize file
   case cfArgs of
     Nothing -> withBinaryFile path ReadMode $ \h ->
-      Sandbox.readMedia mediaLimits size $ \offset n -> hSeek h AbsoluteSeek (toInteger offset) >> B.hGet h n
-    Just _ -> either (Left . show) id <$> runExceptT (CF.withFile file ReadMode $ liftIO . (Sandbox.readMedia mediaLimits size <=< decryptedParts))
+      Sandbox.readMedia limits size $ \offset n -> hSeek h AbsoluteSeek (toInteger offset) >> B.hGet h n
+    Just _ -> either (Left . Sandbox.MediaUnfinished . show) id <$> runExceptT (CF.withFile file ReadMode $ liftIO . (Sandbox.readMedia limits size <=< decryptedParts))
 
 decryptedParts :: CryptoFileHandle -> IO (Word64 -> Int -> IO ByteString)
 decryptedParts h = do
