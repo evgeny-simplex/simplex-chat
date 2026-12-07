@@ -1,10 +1,41 @@
 # MCP over SMP remote control: open questions
 
-Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Q1 and Q2 are principles; Q3 is what people see in the MCP client. With Q1 B, Q2 and Q3 apply to the app as the host.
+Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Q1, Q2 and Q3 are principles; Q4 is what people see in the MCP client. With Q2 B, Q3 and Q4 apply to the app as the host.
 
-Decided: MCP clients and servers are connected by remote control, through SMP routers (D1).
+Decided: MCP clients and servers on different devices are connected by SimpleX remote control over SMP (D1).
 
-## Q1. What MCP over remote control connects
+## Q1. How the two ends talk
+
+Today: remote control connects the two devices directly, within one local network ([Discovery.hs:54-62](https://github.com/simplex-chat/simplexmq/blob/58b9ad474a6c49d2a7537d5bc4373567363feafe/src/Simplex/RemoteControl/Discovery.hs#L54-L62), [:80-101](https://github.com/simplex-chat/simplexmq/blob/58b9ad474a6c49d2a7537d5bc4373567363feafe/src/Simplex/RemoteControl/Discovery.hs#L80-L101)). SimpleX calls are set up by chat messages through SMP routers, and then use WebRTC, directly or through a relay ([Protocol.hs:1196-1199](../../src/Simplex/Chat/Protocol.hs#L1196-L1199), [strings.xml:1486-1487](../../apps/multiplatform/common/src/commonMain/moko-resources/base/strings.xml#L1486-L1487)). In [agent-protocols.md](../../docs/protocol/agent-protocols.md?plain=1#L230-L258), MCP messages between profiles are chat messages after `/_call mcp`. An SMP message is at most 16,384 bytes ([Transport.hs:155-156](https://github.com/simplex-chat/simplexmq/blob/58b9ad474a6c49d2a7537d5bc4373567363feafe/src/Simplex/Messaging/Transport.hs#L155-L156)).
+
+```mermaid
+flowchart TB
+  subgraph A["A. A pairing in the core"]
+    direction LR
+    A1["Client device: core"] <-->|"every MCP message, through SMP routers"| A2["Server device: core"]
+  end
+  subgraph B["B. Direct, set up by SMP"]
+    direction LR
+    B1["Client device"] -.->|"setup, through SMP routers"| B2["Server device"]
+    B1 <-->|"MCP messages, direct"| B2
+  end
+  subgraph C["C. Two profiles as contacts"]
+    direction LR
+    C1["Client device: profile"] <-->|"chat messages with /_call mcp, through SMP routers"| C2["Server device: profile"]
+  end
+  A ~~~ B
+  B ~~~ C
+```
+
+| Option | What people get |
+|---|---|
+| A. A pairing in the core: every MCP message is sent through SMP routers, over the pairing's SMP connection. | Works from any network, without an open port; neither device sees the other's IP address. A large result is sent as several SMP messages. A new core API for pairings and their messages ([1-people.md, section 7](1-people.md#7-core-types)). |
+| B. SMP routers only to set up the connection, then a direct link between the devices, as calls set up WebRTC. | Faster for large results. Needs a direct path between the devices, or a relay; on a direct path each device sees the other's IP address, as in calls without the relay. The direct link is built beside the setup through SMP. |
+| C. No core change: two profiles as contacts, and MCP messages as chat messages with `/_call mcp`. | Only `@simplex-chat/mcp` changes. A message is at most 15,602 bytes ([agent-protocols.md:256-258](../../docs/protocol/agent-protocols.md?plain=1#L256-L258)). Each call and each result is stored as a chat item of the two profiles ([agent-protocols.md:254](../../docs/protocol/agent-protocols.md?plain=1#L254)). |
+
+Recommendation: A.
+
+## Q2. What MCP over remote control connects
 
 Today: with remote control, the desktop app uses the profiles of the mobile app ([xrcp.md:19](https://github.com/simplex-chat/simplexmq/blob/58b9ad474a6c49d2a7537d5bc4373567363feafe/protocol/xrcp.md?plain=1#L19), [Remote.hs:142-164](../../src/Simplex/Chat/Remote.hs#L142-L164)). The plugin's MCP servers serve their own machine only ([REFERENCE.md:461](../../packages/simplex-chat-mcp/REFERENCE.md?plain=1#L461), [:918](../../packages/simplex-chat-mcp/REFERENCE.md?plain=1#L918)). In [agent-protocols.md](../../docs/protocol/agent-protocols.md), agents call the bots of other profiles through chats and Service RPC.
 
@@ -28,7 +59,7 @@ flowchart TB
 
 Recommendation: A. With A, any MCP client is connected with any MCP server through SMP routers. The app can become a host of the same pairings later, with an MCP server of its own.
 
-## Q2. What a paired MCP client may do on the host
+## Q3. What a paired MCP client may do on the host
 
 Today: a controller runs every command of the host's chat API, except starting and stopping the chat, storage, network settings and remote control itself ([Controller.hs:750-789](../../src/Simplex/Chat/Controller.hs#L750-L789)). Claude Code asks before each MCP tool call, unless an allow rule or its mode allows it ([REFERENCE.md:89](../../packages/simplex-chat-mcp/REFERENCE.md?plain=1#L89), [:193](../../packages/simplex-chat-mcp/REFERENCE.md?plain=1#L193)). The plugin's agents ask in the SimpleX app before they connect, send, download or leave ([REFERENCE.md:184-195](../../packages/simplex-chat-mcp/REFERENCE.md?plain=1#L184-L195), [approval.png](../../packages/simplex-chat-mcp/images/approval.png)).
 
@@ -59,7 +90,7 @@ sequenceDiagram
 
 Recommendation: A. A paired client uses the host as a client uses a server of its machine, and as a confirmed controller uses its host today.
 
-## Q3. How the host's tools appear in the MCP client
+## Q4. How the host's tools appear in the MCP client
 
 Today: Claude Code names an MCP tool `mcp__SERVER__TOOL`, and a server or a tool is named in an allow rule ([REFERENCE.md:89](../../packages/simplex-chat-mcp/REFERENCE.md?plain=1#L89), [:169](../../packages/simplex-chat-mcp/REFERENCE.md?plain=1#L169)); the plugin's tools are `mcp__plugin_simplex_simplex__…` ([REFERENCE.md:500](../../packages/simplex-chat-mcp/REFERENCE.md?plain=1#L500)). Two tools of the plugin, `mcp_tools` and `mcp_call`, are planned for the MCP tools of bots in chats ([agent-protocols.md:599](../../docs/protocol/agent-protocols.md?plain=1#L599)).
 
