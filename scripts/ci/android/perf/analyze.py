@@ -6,6 +6,7 @@
 #                frame with main-thread work), the frames in between, the main thread's states and slices, garbage
 #                collection, CPU time per thread
 #   profile      from an ART method trace: sampled time per thread group, category and method (art_trace.py)
+#   check        the step's last line in checks.txt: pass, fail or pending, and what was checked
 # Usage: analyze.py <pass dir>   (with the perfetto Python package for timing passes)
 
 import json
@@ -41,6 +42,15 @@ def gfxinfo(path):
         m = re.search(pattern, text)
         if m:
             out[key] = int(m.group(1))
+    return out
+
+
+def checks(path):
+    out = {}
+    if os.path.exists(path):
+        for line in open(path):
+            step, status, detail = (line.rstrip("\n").split(" ", 2) + ["", ""])[:3]
+            out[step] = {"status": status, "detail": detail}
     return out
 
 
@@ -208,6 +218,7 @@ def main():
     d = sys.argv[1]
     steps = [s.strip() for s in open(os.path.join(d, "steps.txt")) if s.strip()] if os.path.exists(os.path.join(d, "steps.txt")) else []
     out = {"steps": {}}
+    checked = checks(os.path.join(d, "checks.txt"))
     am = os.path.join(d, "cold_start.am.txt")
     if os.path.exists(am):
         m = re.search(r"TotalTime: (\d+)", open(am).read())
@@ -222,8 +233,10 @@ def main():
                 r["profile"] = art_trace.analyse(art)
         except Exception as e:  # one broken capture leaves the others
             r["error"] = f"{type(e).__name__}: {e}"
+        if step in checked:
+            r["check"] = checked[step]
         out["steps"][step] = r
-        print(step, json.dumps({k: v for k, v in r.get("timing", {}).items() if k in ("first_frame_ms", "settled_ms", "frames", "main_states_ms")}) if "timing" in r else "", r.get("error", ""))
+        print(step, json.dumps({k: v for k, v in r.get("timing", {}).items() if k in ("first_frame_ms", "settled_ms", "frames", "main_states_ms")}) if "timing" in r else "", r.get("error", ""), json.dumps(r.get("check", "")))
     with open(os.path.join(d, "analysis.json"), "w") as f:
         json.dump(out, f, indent=1)
 

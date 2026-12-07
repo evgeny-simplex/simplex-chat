@@ -4,7 +4,8 @@
 # and the servers' and peers' state as they were after the first build's onboarding and the swap of its databases.
 # Per build: "first", timing right after the install, as a user's first day; then the app compiled as Android does
 # overnight (speed-profile, with the baseline profile and the first pass's), "timing" and "profile". With REPEAT=2 the
-# two timing passes of all builds run again, in reverse order, as "first-2" and "timing-2".
+# two timing passes of all builds run again, in reverse order, as "first-2" and "timing-2". With THROTTLE, a percent, the
+# emulator's vCPUs are limited (emulator.sh throttle) once that state is saved, so that only the builds' passes run slowed.
 # Usage: scripts/ci/android/perf/run.sh <seed work dir> <apk dir> <out dir> <build>...   the APKs are <apk dir>/<build>.apk
 
 set -euo pipefail
@@ -71,6 +72,9 @@ backend stop
 "$here/device.sh" snapshot
 tar -C "$work" -cf "$work/state.tar" state
 echo "::endgroup::"
+if [ "${THROTTLE:-0}" != 0 ]; then
+  "$here/emulator.sh" throttle "$THROTTLE"
+fi
 
 for build in "${builds[@]}"; do
   "$here/device.sh" install "$apks/$build.apk"
@@ -89,4 +93,7 @@ if [ "${REPEAT:-1}" -ge 2 ]; then
     adb shell cmd package compile -m speed-profile -f chat.simplex.app
     pass "$build" timing-2 timing
   done
+fi
+if [ "${THROTTLE:-0}" != 0 ]; then
+  "$here/emulator.sh" throttled
 fi
