@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: jobs to run, of ios plans emulator mac-arm64 mac-intel windows linux docker
+        description: jobs to run, of ios plans emulator mac-arm64 mac-intel windows linux packages docker
         type: string
         default: ios plans
+      packages-run:
+        description: run of this workflow whose ghc9142-linux-* artifacts the job packages installs and starts
+        type: string
+        default: ''
       core-run:
         description: run whose artifact ghc9142-ios-core holds the iOS core, used in place of a build
         type: string
@@ -631,6 +635,58 @@ jobs:
             apps/multiplatform/release/main/deb/simplex_${{ matrix.arch }}.deb
             apps/multiplatform/release/main/*imple*.AppImage
             release-libs/*.zip
+          retention-days: 14
+          if-no-files-found: warn
+
+  linux-packages:
+    name: ubuntu-${{ matrix.os }}-${{ matrix.arch }} packages installed and started
+    if: contains(inputs.jobs, 'packages') && inputs.packages-run != ''
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: 22.04
+            arch: x86_64
+            runner: ubuntu-22.04
+          - os: 24.04
+            arch: x86_64
+            runner: ubuntu-24.04
+          - os: 22.04
+            arch: aarch64
+            runner: ubuntu-22.04-arm
+          - os: 24.04
+            arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download the packages
+        uses: actions/download-artifact@v8
+        with:
+          name: ghc9142-linux-${{ matrix.os }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/pkg
+          run-id: ${{ inputs.packages-run }}
+          github-token: ${{ github.token }}
+
+      - name: Install the packages and start them
+        timeout-minutes: 20
+        run: |
+          pkg="$RUNNER_TEMP/pkg"
+          find "$pkg" -type f -name 'simplex*' -printf '%s %p\n'
+          cli=$(find "$pkg" -type f -name simplex-chat-cli)
+          chmod +x "$cli"
+          appimage=$(find "$pkg" -type f -name '*imple*.AppImage')
+          scripts/ci/ghc9142-checks/linux-app.sh "$RUNNER_TEMP/out" "$cli" "$(find "$pkg" -type f -name simplex-chat-cli.deb)" "$(find "$pkg" -type f -name 'simplex_${{ matrix.arch }}.deb')" $appimage
+
+      - name: Upload screenshots and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghc9142-linux-packages-${{ matrix.os }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out
           retention-days: 14
           if-no-files-found: warn
 

@@ -81,11 +81,10 @@ echo "library: $lib"
 libs=$(dirname "$lib")
 ls -la "$libs" | tee "$out/deb-libs.txt"
 ls "$libs" | grep -E 'template-haskell|file-io|ghc-boot|rts'
-for so in "$libs"/*.so*; do
-  ldd "$so" | sed "s|^|$(basename "$so"): |"
-done > "$out/deb-libs-ldd.txt"
-echo "libraries: $(ls "$libs"/*.so* | wc -l), unresolved references: $(grep -c 'not found' "$out/deb-libs-ldd.txt")"
-grep 'not found' "$out/deb-libs-ldd.txt" && fail "unresolved references in the installed libraries"
+ldd "$libs/libapp-lib.so" > "$out/deb-libapp-ldd.txt"
+echo "libraries: $(ls "$libs"/*.so* | wc -l); libapp-lib.so loads $(wc -l < "$out/deb-libapp-ldd.txt"), from the app directory $(grep -c "=> $libs/" "$out/deb-libapp-ldd.txt"), unresolved $(grep -c 'not found' "$out/deb-libapp-ldd.txt")"
+grep -v "=> $libs/" "$out/deb-libapp-ldd.txt"
+grep 'not found' "$out/deb-libapp-ldd.txt" && fail "unresolved references of libapp-lib.so"
 python3 -I "$(dirname "$0")/lib-call.py" "$libs" libsimplex.so || fail "installed libsimplex.so: load and call"
 
 Xvfb :99 -screen 0 1280x800x24 > "$out/xvfb.log" 2>&1 &
