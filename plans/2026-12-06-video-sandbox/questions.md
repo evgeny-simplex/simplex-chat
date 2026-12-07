@@ -1,8 +1,10 @@
 # Video sandbox: open questions
 
-The questions of what users see in steps 6 and 7; the steps before them do not depend on them.
+The questions of what users see in steps 6 and 7; the steps before them do not depend on them. Each was shown to ep on 6 Dec as built as recommended, without an objection; steps 6 and 7 build the recommended option.
 
 ## Q1. Desktop: a system where the helper cannot be restricted (step 6)
+
+Shown to ep on 6 Dec as built as recommended; no objection.
 
 What is open: what a desktop user sees for a video from others when the operating system refuses the restriction of the helper process, such as a Linux kernel without seccomp filters or a policy that forbids AppContainers.
 
@@ -16,6 +18,8 @@ Around it: D3 decodes videos from others in a separate process restricted by the
 
 ## Q2. A sent video that cannot be converted (step 7)
 
+Shown to ep on 6 Dec as built as recommended; no objection.
+
 What is open: what is sent when the conversion to 720p at 2 Mbps fails: HDR video on Android 8 and 9, a codec the device cannot decode, an error of the encoder.
 
 Around it: D10 sends every video at 720p and 2 Mbps without a choice; D9 keeps only picture, sound and rotation.
@@ -26,6 +30,8 @@ Around it: D10 sends every video at 720p and 2 Mbps without a choice; D9 keeps o
 | (b) the video is not sent, and the sender is offered to send it as a file | The sender: a refusal; recipients: the file with its name, location and dates, as D9 states for files |
 
 ## Q3. When a sent video is converted (step 7)
+
+Shown to ep on 6 Dec as built as recommended; no objection.
 
 What is open: when the conversion runs and what the sender sees meanwhile; it takes seconds per minute of video on phones and 11 to 45 seconds per minute on a 2-core desktop.
 
