@@ -36,7 +36,10 @@ xcodebuild build-for-testing -quiet \
 products="$derived/Build/Products/Release-$sdk"
 ls -la "$products" "$products/SimpleX.app/PlugIns"
 mkdir -p "$products/SimpleX.app/MeasurePictures"
-cp "$pictures"/* "$products/SimpleX.app/MeasurePictures/"
+for picture in "$pictures"/*; do
+  cp "$picture" "$products/SimpleX.app/MeasurePictures/"
+  cp "$picture" "$products/SimpleX.app/MeasurePictures/fit-$(basename "$picture")"
+done
 for bundle in SimpleX.app SimpleX.app/PlugIns/SimpleX\ SE.appex ShareMemoryUITests-Runner.app; do
   echo "$bundle:"
   plutil -p "$products/$bundle/Info.plist" | grep -E -A3 '"(CFBundleIdentifier|CFBundleDisplayName|CFBundleExecutable|CFBundleSupportedPlatforms|UIDeviceFamily|UIRequiredDeviceCapabilities|MinimumOSVersion|DTXcode)"'

@@ -19,6 +19,9 @@ private let MAX_DATA_SIZE: Int64 = 14000
 private let MAX_DOWNSAMPLE_SIZE: Int64 = 2000
 
 private func pictureMemoryMB() -> Int32 {
+    #if MEASURE_SHARE_MEMORY
+    MemoryMeasure.shared.record("os_proc_available_memory: \(os_proc_available_memory()) bytes")
+    #endif
     let available = Int64(os_proc_available_memory())
     return available == 0 ? 0 : Int32(clamping: max(1, (available - 16 << 20) >> 20))
 }
@@ -694,7 +697,7 @@ final class MemoryMeasure: @unchecked Sendable {
         let api = chatImageAPI
         chatImageAPI = ChatImageAPI(
             open: { [self] request, info in
-                record("opening \(sourceKind(request.source)) in \(request.maxWidth)x\(request.maxHeight)")
+                record("opening \(sourceKind(request.source)) in \(request.maxWidth)x\(request.maxHeight), budget \(request.memoryMB) MiB")
                 let image = api.open(request, info)
                 record("opened: status \(info.pointee.status), \(info.pointee.width)x\(info.pointee.height), \(info.pointee.frame_count) frames")
                 return image
@@ -704,7 +707,10 @@ final class MemoryMeasure: @unchecked Sendable {
                 record("frame decoded: \(duration)")
                 return duration
             },
-            close: api.close
+            close: { [self] image in
+                api.close(image)
+                record("closed")
+            }
         )
         let resize = chatResizeImage
         chatResizeImage = { [self] data, maxSize, png in

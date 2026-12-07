@@ -3,10 +3,10 @@ import XCTest
 
 final class ShareMemoryTests: XCTestCase {
     private let app = XCUIApplication()
-    private let pictures = ["baseline-48mp.jpg", "progressive-24mp.jpg", "noise-20mb.png", "uncompressed-24mp.tiff"]
+    private let pictures = ["baseline-48mp.jpg", "progressive-24mp.jpg", "noise-20mb.png", "uncompressed-24mp.tiff", "baseline-10mp.jpg", "progressive-12mp.jpg", "progressive-16mp.jpg", "rotated-12mp.jpg"]
     private let started = Date()
     private let shareSeconds: TimeInterval = 150
-    private let testSeconds: TimeInterval = 480
+    private let testSeconds: TimeInterval = 1500
 
     override func setUpWithError() throws {
         continueAfterFailure = true
@@ -17,16 +17,11 @@ final class ShareMemoryTests: XCTestCase {
         report("device", device())
         XCTAssertTrue(app.staticTexts["measure-result"].waitForExistence(timeout: 60))
         share(app.buttons["measure-setup"], "setup")
+        let selected = ProcessInfo.processInfo.environment["MEASURE_PICTURES"].map { $0.split(separator: ",").map(String.init) }
         for picture in pictures {
-            share(app.buttons["measure-\(picture)"], picture)
-        }
-        let fast = share(app.buttons["measure-probe"], "probe")
-        if let reached = probeFootprints(fast).last, reached > 80 {
-            let field = app.textFields["measure-probe-from"]
-            closeShareSheet()
-            field.tap()
-            field.typeText("\(Int(reached) - 40)\n")
-            share(app.buttons["measure-probe"], "probe slowly")
+            for name in [picture, "fit-\(picture)"] where selected?.contains(name) ?? true {
+                share(app.buttons["measure-\(name)"], name)
+            }
         }
     }
 
@@ -155,13 +150,6 @@ final class ShareMemoryTests: XCTestCase {
 
     private func staticTexts(_ element: XCUIElementSnapshot) -> [String] {
         (element.elementType == .staticText ? [element.label] : []) + element.children.flatMap(staticTexts)
-    }
-
-    private func probeFootprints(_ measured: String) -> [Double] {
-        measured.split(separator: "\n").compactMap { line in
-            guard line.hasPrefix("probe "), let range = line.range(of: "footprint ") else { return nil }
-            return Double(line[range.upperBound...].split(separator: " ").first ?? "")
-        }
     }
 
     private func device() -> String {
