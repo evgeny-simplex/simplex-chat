@@ -970,7 +970,8 @@ CREATE TABLE test_chat_schema.files (
     file_digest bytea,
     file_expires_at timestamp with time zone,
     file_max_size bigint,
-    file_badge_status text
+    file_badge_status text,
+    file_media text
 );
 
 

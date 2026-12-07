@@ -99,6 +99,7 @@ This file is generated automatically.
 - [FileError](#fileerror)
 - [FileErrorType](#fileerrortype)
 - [FileInvitation](#fileinvitation)
+- [FileMedia](#filemedia)
 - [FileProhibited](#fileprohibited)
 - [FileProtocol](#fileprotocol)
 - [FileStatus](#filestatus)
@@ -919,6 +920,7 @@ LocalRcv:
 - fileProtocol: [FileProtocol](#fileprotocol)
 - fileExpires: UTCTime?
 - fileProhibited: [FileProhibited](#fileprohibited)?
+- fileMedia: [FileMedia](#filemedia)?
 
 
 ---
@@ -2486,6 +2488,26 @@ NO_FILE:
 - fileInline: [InlineFileMode](#inlinefilemode)?
 - fileDescr: [FileDescr](#filedescr)?
 - fileBadge: [BadgeProof](#badgeproof)?
+
+
+---
+
+## FileMedia
+
+**Discriminated union type**:
+
+Video:
+- type: "video"
+- videoWidth: int
+- videoHeight: int
+- duration: int?
+
+Voice:
+- type: "voice"
+- duration: int?
+
+File:
+- type: "file"
 
 
 ---

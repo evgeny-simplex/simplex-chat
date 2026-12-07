@@ -313,7 +313,8 @@ CREATE TABLE files(
   file_digest BLOB,
   file_expires_at TEXT,
   file_max_size INTEGER,
-  file_badge_status TEXT
+  file_badge_status TEXT,
+  file_media TEXT
 ) STRICT;
 CREATE TABLE snd_files(
   file_id INTEGER NOT NULL REFERENCES files ON DELETE CASCADE,

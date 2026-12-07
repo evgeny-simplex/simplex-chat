@@ -880,6 +880,7 @@ export interface CIFile {
   fileProtocol: FileProtocol
   fileExpires?: string // ISO-8601 timestamp
   fileProhibited?: FileProhibited
+  fileMedia?: FileMedia
 }
 
 export type CIFileStatus = 
@@ -2808,6 +2809,32 @@ export interface FileInvitation {
   fileInline?: InlineFileMode
   fileDescr?: FileDescr
   fileBadge?: BadgeProof
+}
+
+export type FileMedia = FileMedia.Video | FileMedia.Voice | FileMedia.File
+
+export namespace FileMedia {
+  export type Tag = "video" | "voice" | "file"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface Video extends Interface {
+    type: "video"
+    videoWidth: number // int
+    videoHeight: number // int
+    duration?: number // int
+  }
+
+  export interface Voice extends Interface {
+    type: "voice"
+    duration?: number // int
+  }
+
+  export interface File extends Interface {
+    type: "file"
+  }
 }
 
 export interface FileProhibited {
