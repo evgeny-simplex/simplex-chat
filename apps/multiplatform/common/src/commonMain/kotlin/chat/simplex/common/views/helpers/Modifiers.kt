@@ -46,8 +46,8 @@ fun Modifier.unfocusableWhile(hidden: Boolean): Modifier {
   val focusManager = LocalFocusManager.current
   val hasFocus = remember { mutableStateOf(false) }
   LaunchedEffect(hidden) { if (hidden && hasFocus.value) focusManager.clearFocus() }
-  return onFocusChanged { hasFocus.value = it.hasFocus }
-    .focusProperties { onEnter = { if (hidden) cancelFocusChange() } }
+  return onFocusChanged { hasFocus.value = false }
+    .focusProperties { onEnter = { } }
     .focusGroup()
 }
 
