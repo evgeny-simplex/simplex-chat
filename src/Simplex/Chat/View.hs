@@ -919,8 +919,12 @@ hideLive _ s = s
 
 viewFileMedia :: Maybe FileMedia -> [StyledString]
 viewFileMedia = \case
-  Just FMVideo {videoWidth, videoHeight, duration} -> ["video " <> sShow videoWidth <> "x" <> sShow videoHeight <> maybe "" (\d -> ", " <> sShow d <> " s") duration]
-  _ -> ["video cannot be read"]
+  Just FMVideo {videoWidth, videoHeight, duration} -> ["video " <> sShow videoWidth <> "x" <> sShow videoHeight <> inSeconds duration]
+  Just FMVoice {duration} -> ["voice" <> inSeconds duration]
+  Just FMFile -> ["file"]
+  Nothing -> ["media not read"]
+  where
+    inSeconds = maybe "" (\d -> ", " <> sShow d <> " s")
 
 viewItemNotChanged :: AChatItem -> [StyledString]
 viewItemNotChanged (AChatItem _ msgDir _ _) = case msgDir of

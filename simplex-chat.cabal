@@ -772,6 +772,7 @@ test-suite simplex-chat-test
       JSONFixtures
       JSONTests
       MarkdownTests
+      MediaTests
       MemberRelationsTests
       NameResolver
       MessageBatching
@@ -923,6 +924,7 @@ test-suite simplex-chat-test
   build-depends:
       JuicyPixels ==3.3.*
     , JuicyPixels-jpeg-turbo ==0.1.*
+    , JuicyPixels-sandbox ==0.1.*
     , QuickCheck ==2.14.*
     , aeson ==2.2.*
     , ansi-terminal >=0.10 && <0.12

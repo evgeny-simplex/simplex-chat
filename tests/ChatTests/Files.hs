@@ -45,7 +45,7 @@ import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto.BBS (BBSPublicKey, bbsKeyGen)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
 import Simplex.Messaging.Encoding.String
-import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, getFileSize)
+import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, getFileSize, removeFile)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose)
 import System.Timeout (timeout)
@@ -118,8 +118,20 @@ chatFileTests = do
     it "file proof is rejected under another binding, size or expired badge" testFileBadgeProofStatus
   describe "file handles" $ do
     it "should stop closing a file at its time limit" testCloseFileTimeLimit
-  describe "media of received videos" $ do
+  describe "media of videos and voice messages" $ do
     it "read the shape and length of received videos" testReadVideoMedia
+    it "read the media of videos and voice messages in notes" testReadNoteMedia
+
+mediaVideoContent :: String
+mediaVideoContent = "\"type\":\"video\",\"image\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII=\",\"duration\":9"
+
+mediaVoiceContent :: String
+mediaVoiceContent = "\"type\":\"voice\",\"duration\":9"
+
+readMediaOf :: HasCallStack => TestCC -> Int -> String -> IO ()
+readMediaOf cc fileId expected = do
+  cc ##> ("/_read media " <> show fileId)
+  cc <## expected
 
 testReadVideoMedia :: HasCallStack => TestParams -> IO ()
 testReadVideoMedia =
@@ -131,6 +143,9 @@ testReadVideoMedia =
       let offerFile :: Int -> String -> String -> IO ()
           offerFile fileId name content = do
             alice ##> ("/_send @2 json [{\"filePath\": \"" <> name <> "\", \"msgContent\": {\"text\":\"\"," <> content <> "}}]")
+            when (content == mediaVoiceContent) $ do
+              alice <# "@bob voice message (00:09)"
+              bob <# "alice> voice message (00:09)"
             alice <# ("/f @bob " <> name)
             alice <## ("use /fc " <> show fileId <> " to cancel sending")
             bob <#. ("alice> sends file " <> name <> " (")
@@ -146,35 +161,58 @@ testReadVideoMedia =
                    ]
             bob <## ("completed receiving file " <> show fileId <> " (" <> name <> ") from alice")
             when encrypted $ void $ getTermLine bob
-          videoContent = "\"type\":\"video\",\"image\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII=\",\"duration\":9"
-          readMediaOf :: Int -> String -> IO ()
-          readMediaOf fileId expected = do
-            bob ##> ("/_read media " <> show fileId)
-            bob <## expected
-      acceptFile 1 "h264.mp4" videoContent False
+      acceptFile 1 "h264.mp4" mediaVideoContent False
       apiFixture "media/received-video" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chat @2 count=1"]}
-      readMediaOf 1 "video 320x240, 2 s"
-      acceptFile 2 "rotated.mp4" videoContent True
-      readMediaOf 2 "video 240x320, 2 s"
-      acceptFile 3 "vp9.webm" videoContent False
-      readMediaOf 3 "video 320x240, 2 s"
-      acceptFile 4 "h264.mov" videoContent True
-      readMediaOf 4 "video 320x240, 2 s"
-      acceptFile 5 "h264.mkv" videoContent False
-      readMediaOf 5 "video 320x240, 2 s"
-      acceptFile 6 "mpeg4.avi" videoContent False
-      readMediaOf 6 "video cannot be read"
-      acceptFile 7 "voice.m4a" videoContent False
-      readMediaOf 7 "video cannot be read"
+      readMediaOf bob 1 "video 320x240, 2 s"
+      acceptFile 2 "rotated.mp4" mediaVideoContent True
+      readMediaOf bob 2 "video 240x320, 2 s"
+      acceptFile 3 "vp9.webm" mediaVideoContent False
+      readMediaOf bob 3 "video 320x240, 2 s"
+      acceptFile 4 "h264.mov" mediaVideoContent True
+      readMediaOf bob 4 "video 320x240, 2 s"
+      acceptFile 5 "voice.m4a" mediaVoiceContent True
+      readMediaOf bob 5 "voice, 2 s"
+      acceptFile 6 "mpeg4.avi" mediaVideoContent False
+      readMediaOf bob 6 "file"
+      acceptFile 7 "h264.mkv" mediaVideoContent False
+      readMediaOf bob 7 "file"
       acceptFile 8 "vp8.webm" "\"type\":\"file\"" False
-      readMediaOf 8 "bad chat command: not a video"
-      offerFile 9 "h264.mp4" videoContent
-      readMediaOf 9 "file 9 not received"
-      alice ##> "/_read media 1"
-      alice <## "file 1 not received"
+      readMediaOf bob 8 "bad chat command: not a video or a voice message"
+      offerFile 9 "h264.mp4" mediaVideoContent
+      readMediaOf bob 9 "file 9 not received"
+      readMediaOf alice 1 "video 320x240, 2 s"
       withCCTransaction bob (\db -> DB.query_ db "SELECT file_media FROM files WHERE file_media IS NOT NULL ORDER BY file_id")
-        `shouldReturn` [["video 320 240 2" :: String], ["video 240 320 2"], ["video 320 240 2"], ["video 320 240 2"], ["video 320 240 2"], ["unreadable"], ["unreadable"]]
+        `shouldReturn` [["video 320 240 2" :: String], ["video 240 320 2"], ["video 320 240 2"], ["video 320 240 2"], ["voice 2"], ["file"], ["file"]]
       apiFixture "media/read-videos" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_read media 1", "/_read media 2", "/_read media 6"]}
+      withCCTransaction bob (\db -> DB.execute_ db "UPDATE files SET file_media = 'stream 1 2' WHERE file_id = 1")
+      readMediaOf bob 1 "video 320x240, 2 s"
+      removeFile $ tmpFile bob "app_files" </> "vp9.webm"
+      bob ##> "/_read media 3"
+      bob <##. "exception: "
+      withCCTransaction bob (\db -> DB.query_ db "SELECT file_media FROM files WHERE file_id IN (1, 3) ORDER BY file_id")
+        `shouldReturn` [["video 320 240 2" :: String], ["video 320 240 2"]]
+
+testReadNoteMedia :: HasCallStack => TestParams -> IO ()
+testReadNoteMedia ps = withNewTestChat ps "alice" aliceProfile $ \alice -> do
+  createCCNoteFolder alice
+  alice #$> ("/_files_folder ./tests/fixtures/vlc", id, "ok")
+  let note :: Int -> String -> String -> String -> IO ()
+      note fileId name content expected = do
+        alice ##> ("/_create *1 json [{\"filePath\": \"" <> name <> "\", \"msgContent\": {\"text\":\"\"," <> content <> "}}]")
+        when (content == mediaVoiceContent) $ alice <# "* voice message (00:09)"
+        alice <# ("* file " <> show fileId <> " (" <> name <> ")")
+        readMediaOf alice fileId expected
+  note 1 "hevc.mp4" mediaVideoContent "video 320x240, 2 s"
+  note 2 "av1.mp4" mediaVideoContent "video 320x240, 2 s"
+  note 3 "vp8.webm" mediaVideoContent "video 320x240, 2 s"
+  note 4 "voice.m4a" mediaVoiceContent "voice, 2 s"
+  note 5 "h263.3gp" mediaVideoContent "file"
+  note 6 "mpeg1.mpg" mediaVideoContent "file"
+  note 7 "other.flv" mediaVideoContent "file"
+  note 8 "voice.m4a" mediaVideoContent "file"
+  note 9 "h264.mp4" mediaVoiceContent "file"
+  withCCTransaction alice (\db -> DB.query_ db "SELECT file_media FROM files WHERE file_media IS NOT NULL ORDER BY file_id")
+    `shouldReturn` [["video 320 240 2" :: String], ["video 320 240 2"], ["video 320 240 2"], ["voice 2"], ["file"], ["file"], ["file"], ["file"], ["file"]]
 
 runTestMessageWithFile :: HasCallStack => TestParams -> IO ()
 runTestMessageWithFile = testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do
