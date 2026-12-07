@@ -2,6 +2,7 @@ import concurrent.futures
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -17,23 +18,31 @@ print(f"{len(drvs)} derivations, {len(paths)} output paths")
 
 def narinfo(cache, path):
     url = f"{cache}/{path[len('/nix/store/'):].split('-', 1)[0]}.narinfo"
-    for _ in range(4):
+    error = None
+    for attempt in range(8):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=30) as r:
                 return r.status == 200
         except urllib.error.HTTPError as e:
-            if e.code == 404:
+            if e.code in (403, 404):
                 return False
-        except Exception:
-            pass
-    raise RuntimeError(f"no answer for {url}")
+            error = e
+        except Exception as e:
+            error = e
+        time.sleep(2 ** attempt)
+    raise RuntimeError(f"no answer for {url}: {error}")
 
 
 present = {}
-with concurrent.futures.ThreadPoolExecutor(48) as pool:
-    for cache in ["https://cache.nixos.org", "https://cache.zw3rk.com", "https://cache.iog.io"]:
-        for path, ok in zip(paths, pool.map(lambda p: narinfo(cache, p), paths)):
+missing = paths
+for cache, threads in [("https://cache.nixos.org", 32), ("https://cache.zw3rk.com", 4), ("https://cache.iog.io", 4)]:
+    with concurrent.futures.ThreadPoolExecutor(threads) as pool:
+        for path, ok in zip(missing, pool.map(lambda p: narinfo(cache, p), missing)):
             present[(cache, path)] = ok
+    for path in paths:
+        present.setdefault((cache, path), False)
+    missing = [p for p in missing if not present[(cache, p)]]
+    print(f"{cache}: {len(missing)} of {len(paths)} output paths in none of the caches checked so far")
 
 
 def plan(config):
