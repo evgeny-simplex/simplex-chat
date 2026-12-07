@@ -1,9 +1,6 @@
 name: cli-repro-docker-probe
 
 on:
-  push:
-    branches:
-      - ep/cli-repro-docker-probe
   workflow_dispatch:
 
 permissions:

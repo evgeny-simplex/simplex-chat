@@ -1,0 +1,169 @@
+name: lib-repro-before-probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SEED_A: 6f1c2e7a-3b44-4c1d-9a55-0e2d7c9b1a01
+  SEED_B: b3d9a8f0-52c6-4e7b-8d13-7a4f6e2c9d02
+  ref: e79a4ef37f5d1c0beed94e2966d5c93091baec30
+
+jobs:
+  build:
+    name: library master-914, ubuntu-22.04-x86_64, runner ${{ matrix.runner }}, ${{ matrix.fs }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: 1
+            fs: seed A
+          - runner: 2
+            fs: seed B
+    env:
+      w: ${{ github.workspace }}/w
+    steps:
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          uname -mr
+          nproc
+          df -h /
+          root_dev=$(readlink -f /dev/disk/by-label/cloudimg-rootfs || findmnt -n -o SOURCE /)
+          echo "root device: $root_dev"
+          sudo tune2fs -l "$root_dev" | grep -iE 'hash seed|directory hash|filesystem flags' || true
+
+      - name: Checkout probe
+        uses: actions/checkout@v3
+
+      - name: Free disk space
+        run: ./scripts/ci/linux_util_free_space.sh
+
+      - name: Put Docker storage and the build directory on ext4 with the hash seed
+        run: |
+          seed=${{ matrix.fs == 'seed A' && env.SEED_A || env.SEED_B }}
+          size=$(( $(df --output=avail -BG / | tail -1 | tr -dc 0-9) - 6 ))
+          echo "loop file: ${size}G"
+          sudo systemctl stop docker.socket docker containerd
+          sudo truncate -s "${size}G" /repro.img
+          sudo mkfs.ext4 -q -F -E hash_seed="$seed" /repro.img
+          sudo mkdir -p /repro
+          sudo mount -o loop /repro.img /repro
+          sudo tune2fs -l "$(findmnt -n -o SOURCE /repro)" | grep -iE 'hash seed|directory hash|filesystem flags'
+          sudo mkdir -p /repro/docker /repro/containerd /repro/w "$w"
+          sudo mount --bind /repro/docker /var/lib/docker
+          sudo mount --bind /repro/containerd /var/lib/containerd
+          sudo mount --bind /repro/w "$w"
+          sudo chown "$USER" "$w"
+          sudo systemctl start containerd docker
+          for p in /var/lib/docker /var/lib/containerd "$w"; do
+            findmnt -T "$p"
+          done
+
+      - name: Clone project
+        uses: actions/checkout@v3
+        with:
+          repository: evgeny-simplex/simplex-chat
+          ref: ${{ env.ref }}
+          path: w/src
+          submodules: recursive
+
+      - name: Get UID and GID
+        id: ids
+        run: |
+          echo "uid=$(id -u)" >> $GITHUB_OUTPUT
+          echo "gid=$(id -g)" >> $GITHUB_OUTPUT
+
+      - name: Set up Docker Buildx
+        uses: simplex-chat/docker-setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: simplex-chat/docker-build-push-action@v6
+        with:
+          context: w/src
+          load: true
+          file: w/src/Dockerfile.build
+          tags: build/22.04:latest
+          build-args: |
+            TAG=22.04
+            HASH=sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5
+            GHC=9.14.1
+            USER_UID=${{ steps.ids.outputs.uid }}
+            USER_GID=${{ steps.ids.outputs.gid }}
+
+      - name: Start container
+        run: |
+          mkdir -p "$w/cabal" "$RUNNER_TEMP/out"
+          docker run -t -d \
+            --device /dev/fuse \
+            --cap-add SYS_ADMIN \
+            --security-opt apparmor:unconfined \
+            --name builder \
+            -e CABAL_DIR=/home/builder/.cabal \
+            -v "$w/cabal":/home/builder/.cabal \
+            -v /home/runner/work/_temp:/home/runner/work/_temp \
+            -v "$w/src":/project \
+            build/22.04:latest
+          docker exec builder sh -c 'echo "LD_PRELOAD=${LD_PRELOAD:-}"'
+
+      - name: Prepare cabal.project.local
+        working-directory: w/src
+        run: |
+          echo "ignore-project: False"    >> cabal.project.local
+          echo "package direct-sqlcipher" >> cabal.project.local
+          echo "    flags: +openssl"      >> cabal.project.local
+
+      - name: Build library
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          started=$(date +%s)
+          cabal update
+          SKIP_VLC=1 scripts/desktop/build-lib-linux.sh
+          out=/home/runner/work/_temp/out
+          sha256sum dist-newstyle/cache/plan.json > "$out/plan-lib-sha256.txt"
+          cd apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-$(uname -m)
+          find . -type f | sort | xargs sha256sum | tee "$out/libs-sha256.txt"
+          echo "library: $((($(date +%s) - started) / 60)) min"
+
+      - name: Record package databases
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          out=/home/runner/work/_temp/out
+          dbs="$(ghc --print-global-package-db) $(echo /home/builder/.cabal/store/ghc-*/package.db)"
+          for db in $dbs; do
+            echo "$(sha256sum "$db/package.cache" | cut -d' ' -f1) $db"
+          done | tee "$out/package-cache-sha256.txt"
+          echo 22.04-x86_64-library > "$out/config.txt"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: before-${{ matrix.runner }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  compare:
+    name: compare
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: before-*
+          path: ${{ runner.temp }}/results
+
+      - name: Compare
+        working-directory: ${{ runner.temp }}/results
+        run: |
+          for f in libs-sha256.txt package-cache-sha256.txt plan-lib-sha256.txt; do
+            cmp -s "before-1/$f" "before-2/$f" && echo "$f: equal" || echo "$f: differs"
+          done
+          diff before-1/libs-sha256.txt before-2/libs-sha256.txt || :
