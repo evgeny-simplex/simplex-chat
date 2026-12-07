@@ -14,36 +14,64 @@ data Container = MP4 | Matroska
 data Media = Media
   { container :: Container,
     durationMs :: Maybe Word64,
-    video :: Maybe VideoTrack,
-    audio :: Maybe AudioTrack
+    tracks :: [Track]
   }
 
-data VideoTrack = VideoTrack {videoCodec :: ByteString, videoWidth :: Int, videoHeight :: Int, rotation :: Int}
+data Track
+  = VideoTrack Codec VideoShape
+  | AudioTrack Codec
+  | TextTrack Codec
 
-newtype AudioTrack = AudioTrack {audioCodec :: ByteString}
+newtype Codec = Codec ByteString
+
+data VideoShape = VideoShape {videoWidth :: Int, videoHeight :: Int, rotation :: Rotation}
+
+data Rotation = Rotation0 | Rotation90 | Rotation180 | Rotation270
 
 readMedia :: Limits -> Word64 -> (Word64 -> Int -> IO ByteString) -> IO (Either String Media)
 ```
 
 - `readMedia limits size readAt` reads a file of `size` bytes through `readAt offset length`, called at offsets that only increase.
-- `videoCodec` and `audioCodec`: the MP4 sample entry type, `mp4a.<object type in hex>` for mp4a, or the Matroska CodecID: `avc1`, `hvc1`, `vp09`, `mp4a.40`, `V_VP9`, `A_OPUS`.
-- `rotation`: 0, 90, 180 or 270, from the MP4 tkhd matrix; 0 for Matroska.
+- `tracks`: the video, sound and text tracks of the file in its order, at most 32; tracks of other kinds are left out.
+- `Codec`: the MP4 sample entry type; for `mp4a`, `mp4a.<object type in hex>`, followed by `.<audio object type>` for object type 40; the Matroska CodecID. Examples: `avc1`, `hvc1`, `vp09`, `mp4a.40.2`, `mp4a.6B`, `Opus`, `tx3g`, `V_VP9`, `A_OPUS`, `S_TEXT/UTF8`.
+- `Rotation`: the clockwise turn that shows the video upright, from the quarter turn of the MP4 tkhd matrix or the Matroska ProjectionPoseRoll, in the direction that Media3 reads them.
+- A text track: an MP4 trak whose handler is text, sbtl, subt, clcp or subp, a Matroska track of type 17.
+- `durationMs`, `VideoShape`: the values that the file states.
 
 Core, Messages.hs:
 
 ```haskell
 data FileMedia
   = FMVideo {videoWidth :: Int, videoHeight :: Int, duration :: Maybe Int}
-  | FMUnreadable
+  | FMVoice {duration :: Maybe Int}
+  | FMFile
 
 data CIFile (d :: MsgDirection) = CIFile {..., fileMedia :: Maybe FileMedia}
+
+videoFileMedia :: Media -> FileMedia
+voiceFileMedia :: Media -> FileMedia
+storedFileMedia :: Text -> Maybe FileMedia
 ```
 
-- `FMVideo`: the first video track; `videoWidth` and `videoHeight` after rotation, so that 90 and 270 swap them; `duration` in whole seconds, the container's duration divided by 1000.
-- `FMUnreadable`: `readMedia` returned an error or the file has no video track.
-- `fileMedia`: `Nothing` until the core read the file; JSON `{"type": "video", "videoWidth", "videoHeight", "duration"}` and `{"type": "unreadable"}`, omitted when `Nothing`.
+`videoFileMedia` gives `FMVideo` for a file of R4:
 
-Kotlin, ChatModel.kt: `CIFile.fileMedia: FileMedia?`, `sealed class FileMedia` with `Video(videoWidth, videoHeight, duration: Int?)` and `Unreadable`. Swift, ChatTypes.swift: `CIFile.fileMedia: FileMedia?`, `enum FileMedia: Decodable, Equatable` with `video(videoWidth:videoHeight:duration:)` and `unreadable`.
+| Container | Video codecs | Sound codecs |
+|---|---|---|
+| MP4 | avc1<br>avc3<br>hvc1<br>hev1<br>vp08<br>vp09<br>av01 | mp4a.40.2<br>mp4a.40.5<br>mp4a.40.29<br>mp4a.67<br>mp4a.69<br>mp4a.6B<br>.mp3<br>Opus |
+| Matroska | V_MPEG4/ISO/AVC<br>V_MPEGH/ISO/HEVC<br>V_VP8<br>V_VP9<br>V_AV1 | A_AAC<br>A_OPUS<br>A_VORBIS<br>A_MPEG/L3 |
+
+- `FMVideo`: one video track of a listed codec, every sound track of a listed codec, no text track; `videoWidth` and `videoHeight` after the rotation: 90 and 270 swap them; `duration` in whole seconds.
+- `FMVoice`: MP4 with one track, of sound, `mp4a.40.2`, `mp4a.40.5` or `mp4a.40.29`; `duration` in whole seconds.
+- `FMFile`: any other file, and a file that `readMedia` refused.
+- `fileMedia`: `Nothing` until the core read the file; omitted from JSON when `Nothing`.
+
+| JSON | Tagged form | Swift form |
+|---|---|---|
+| `FMVideo` | `{"type": "video", "videoWidth": 320, "videoHeight": 240, "duration": 2}` | `{"video": {"videoWidth": 320, "videoHeight": 240, "duration": 2}}` |
+| `FMVoice` | `{"type": "voice", "duration": 2}` | `{"voice": {"duration": 2}}` |
+| `FMFile` | `{"type": "file"}` | `{"file": {}}` |
+
+Kotlin, ChatModel.kt: `CIFile.fileMedia: FileMedia?`, `sealed class FileMedia` with `Video(videoWidth, videoHeight, duration: Int?)`, `Voice(duration: Int?)` and `File`. Swift, ChatTypes.swift: `CIFile.fileMedia: FileMedia?`, `enum FileMedia: Decodable, Hashable` with `video(videoWidth:videoHeight:duration:)`, `voice(duration:)` and `file`; `CIFile.mediaSize: CGSize?` of `video`.
 
 ## 2. State machines
 
@@ -55,31 +83,38 @@ The reader in the sandbox (guest/media.c), one per instance:
 | MP4 top level | a box header at `position` | moov: request it whole, up to 32 MiB, read it, done; any other box: `position` += its size; end of file: error "no MP4 header" |
 | Matroska header | the EBML header element | DocType matroska or webm, or none: segment search; another: error |
 | segment search | an element | Segment: children, `end` = its end or the end of the file; another: skipped |
-| children | an element | Info or Tracks: request whole, read; Cluster, or both read, or `end`: done when a track was found; others skipped |
+| children | an element | Info or Tracks: request whole, read; Cluster, both read, or `end`: done; others skipped |
 | done or error | | the record of the result or of the message |
 
-Each state that needs bytes beyond its buffer returns a request: from the end of the buffer, or from the needed offset when it lies beyond, of at least 64 KiB and at most the rest of the file. The host feeds the requested bytes; a feed shorter than the request ends the file there.
+In moov, each trak whose handler is vide, soun, or text, sbtl, subt, clcp or subp gives a track for each of its sample entries; in Tracks, each TrackEntry of type 1, 2 or 17 gives a track; a 33rd track is an error. Each state that needs bytes beyond its buffer returns a request: from the end of the buffer, or from the needed offset when it lies beyond, of at least 64 KiB and at most the rest of the file. The host feeds the requested bytes; a feed shorter than the request ends the file there.
 
-A received video in the apps:
+A video item in the apps, any direction:
 
 | State | Shown | Next |
 |---|---|---|
-| not downloaded | sender's picture, shape and length | downloaded, at the end of the download |
-| downloaded, `fileMedia` absent | sender's picture, shape and length | reading, when the item is shown |
-| reading | as above | read, with the response of `/_read media` |
-| read: `FMVideo` | sender's picture cropped to `width` x `height`; length `duration`, none when `Nothing` | |
-| read: `FMUnreadable` | sender's picture, shape and length | |
+| no file on the device | sender's picture, shape and length | file loaded, when the download completes |
+| file loaded, `fileMedia` absent | sender's picture, shape and length | queued, when the item is shown and the file was not requested in this run of the app |
+| queued | as above | reading, when the reads queued before it end |
+| reading | as above | read, with the response of `/_read media`; failed, with an error |
+| failed | as above | |
+| read: `FMVideo` | sender's picture cropped to `videoWidth` x `videoHeight`; length `duration`, none when `Nothing` | playing, on play |
+| read: `FMVoice` or `FMFile` | sender's picture, shape and length; a file from step 3 | |
+| playing | the player, made on play | |
+
+The requested files of each app are a set in memory, per remote host on desktop: a file is requested once in a run of the app, and a failed read is repeated after a restart. Each app reads one file at a time, on its own thread: Kotlin a dispatcher of parallelism 1, iOS a serial queue.
 
 ## 3. Flows
 
 ```mermaid
 sequenceDiagram
   participant A as App
+  participant Q as App's read queue
   participant C as Core
   participant H as Sandbox host
   participant G as Guest reader
-  A->>C: /_read media 7
-  C->>C: received file 7, complete, of a video item
+  A->>Q: file 7, when shown, once in a run
+  Q->>C: /_read media 7
+  C->>C: item of file 7: a video or voice message, file loaded
   C->>H: sandbox_media_open(size)
   H->>G: media(size)
   G-->>H: request 0, 64 KiB
@@ -91,9 +126,9 @@ sequenceDiagram
     G-->>H: next request, or the result
   end
   H-->>C: Media
-  C->>C: files.file_media = FMVideo or FMUnreadable
-  C-->>A: mediaRead with the chat item
-  A->>A: chat item updated in the model
+  C->>C: files.file_media = videoFileMedia or voiceFileMedia of Media, FMFile on a refusal
+  C-->>Q: mediaRead with the chat item
+  Q->>A: chat item updated in the model
 ```
 
 ## 4. Protocol and API
@@ -108,7 +143,7 @@ Exports of guest/media.c, one reader per instance:
 | `buffer() -> u32` | the address where the bytes of the pending request are written, 0 when it cannot be allocated |
 | `feed(written: u32) -> u32` | takes `written` bytes at that address, at most the request's length; returns the step record |
 
-The step record, 116 bytes of little-endian u32 fields and two strings:
+The step record, 1572 bytes of little-endian u32 fields and strings:
 
 | Offset | Field |
 |---|---|
@@ -118,11 +153,8 @@ The step record, 116 bytes of little-endian u32 fields and two strings:
 | 16 | container: 1 MP4, 2 Matroska |
 | 20 | has_duration |
 | 24, 28 | duration in milliseconds, low and high |
-| 32 | has_video |
-| 36, 40, 44 | width, height, rotation |
-| 48 | has_audio |
-| 52 | video codec, 32 bytes, NUL-terminated |
-| 84 | audio codec, 32 bytes, NUL-terminated |
+| 32 | track count, at most 32 |
+| 36 + 48 × i | track i: kind (1 video, 2 audio, 3 text), width, height, rotation, codec of 32 bytes, NUL-terminated |
 
 ### Host
 
@@ -131,19 +163,20 @@ int sandbox_media_open(uint64_t size, const sandbox_limits *limits, sandbox **se
 int sandbox_media_feed(sandbox *session, const uint8_t *data, uint32_t length, uint64_t deadline_ns, sandbox_request *request, sandbox_media *media);
 ```
 
-- A request is accepted when it starts at or after the end of the previous one, ends within the file, and asks at most 32 MiB and 64 KiB; a result when its container is 1 or 2, its duration is at most 2^40 ms and present exactly with has_duration, it has a track, its video sizes are 1 to 65535 with a rotation of 0, 90, 180 or 270, and each codec is printable ASCII, NUL-terminated within 32 bytes, and present exactly with its track; any other record is "invalid sandbox output".
+- A request is accepted when it starts at or after the end of the previous one, ends within the file, and asks at most 32 MiB and 64 KiB; a result when its container is 1 or 2, its duration is at most 2^40 ms and present exactly with has_duration, it has at most 32 tracks, each of kind 1, 2 or 3, a video track has sizes 1 to 65535 and a rotation of 0, 90, 180 or 270, another track has zeros, and each codec is printable ASCII of 1 to 31 bytes; any other record is "invalid sandbox output".
 - Each feed has its deadline and the budget 1 Mi plus 16 per byte fed; the memory limit is the session's.
-- A feed is refused without a pending request or with more bytes than requested.
+- A feed is refused, "invalid argument", without a pending request or with more bytes than requested.
 
 ### Core API
 
 | Command | Response | Errors |
 |---|---|---|
-| `/_read media <fileId>` (`APIReadMedia FileTransferId`) | `mediaRead {user, chatItem}` (`CRMediaRead`) | `fileNotReceived` for a file that is not received and complete; `commandError` for an item that is not a video |
+| `/_read media <fileId>` (`APIReadMedia FileTransferId`) | `mediaRead {user, chatItem}` (`CRMediaRead`) | `commandError` for an item that is neither a video nor a voice message; `fileNotReceived` for a file that is not on the device; `exception` for an error reading the file from disk |
 
-- The core reads the file at its path in the files folder, decrypted with its key and nonce when it has them, with the limits of a read: 64 MiB of memory, 10 s for each part.
-- The result is stored in `files.file_media` and returned in the item; each call reads the file again. An error reading the file from disk is returned as the command's error, and nothing is stored.
-- The terminal view prints `video <width>x<height>, <duration> s`, `video <width>x<height>` without a duration, and `video cannot be read`.
+- The item is any chat item of the file, in any direction, whose file is loaded (`ciFileLoaded`) and has a path.
+- The core reads the file at its path in the files folder, decrypted with its key and nonce when it has them, with the limits of a read: 64 MiB of memory, 10 s for each part. A file whose moov follows its media data is decrypted from its start to the moov.
+- The result is stored in `files.file_media` and returned in the item; each call reads the file again. A refusal of `readMedia` is logged with its message and stored as `FMFile`; an error reading the file from disk is the command's error, and nothing is stored.
+- The terminal view prints `video <width>x<height>, <duration> s`, `voice, <duration> s`, each without the duration when the file states none, and `file`.
 
 ## 5. Database
 
@@ -155,7 +188,7 @@ ALTER TABLE files ADD COLUMN file_media TEXT;
 ALTER TABLE files DROP COLUMN file_media;
 ```
 
-The column holds the string encoding of `FileMedia`, the same in every build: `video <width> <height>`, followed by ` <seconds>` when the duration is known, or `unreadable`. The queries of chat items in Store/Messages.hs select `f.file_media` after `f.file_badge_status`.
+The column holds the string encoding of `FileMedia`, the same in every build: `video <width> <height>`, `voice`, each followed by ` <seconds>` when the duration is known, or `file`. The queries of chat items in Store/Messages.hs select `f.file_media` after `f.file_badge_status`, as text; a value that does not parse is read as `Nothing`, and the file is read again.
 
 ## 6. Changes by module
 
@@ -164,42 +197,90 @@ Step 2:
 | Where | Change |
 |---|---|
 | hs-jpeg-turbo guest/media.c | the reader of section 2, with the exports of section 4 |
-| hs-jpeg-turbo cbits/host.c, sandbox.h | `sandbox_media_open`, `sandbox_media_feed`, the checks of the step record, `sandbox_read_media` for tests |
-| hs-jpeg-turbo src/Codec/Picture/Sandbox.hsc | the types of section 1 and `readMedia` |
+| hs-jpeg-turbo cbits/host.c, sandbox.h | `sandbox_media_open`, `sandbox_media_feed`, the checks of the step record; `sandbox_read_media` for tests, with records read in turn in one session |
+| hs-jpeg-turbo src/Codec/Picture/Sandbox.hsc | the types of section 1 and `readMedia`; `readSandboxMedia` and `feedSandboxMedia` for tests |
 | hs-jpeg-turbo .github/scripts/wasm-generate.sh, cbits/image-wasm.c, image-wasm.h | media.c compiled into the module; the module regenerated |
 | cabal.project, scripts/nix/sha256map.nix | the package commit |
-| Image.hs | `readVideoFile :: CryptoFile -> IO FileMedia` |
-| Messages.hs | `FileMedia`, its JSON and database field, `CIFile.fileMedia` |
+| Image.hs | `readMediaFile :: CryptoFile -> IO (Either String Media)` |
+| Messages.hs | `FileMedia`, its JSON and string encoding, `CIFile.fileMedia`, `videoFileMedia`, `voiceFileMedia`, `storedFileMedia` |
 | Store/Messages.hs, Store/Files.hs | `f.file_media` in the item queries; `setFileMedia` |
 | Store/SQLite/Migrations, Store/Postgres/Migrations, simplex-chat.cabal | the migration |
 | Controller.hs, Library/Commands.hs, View.hs | the command, its response, its view |
 | Library/Internal.hs, Library/Subscriber.hs, Library/Commands.hs | `fileMedia = Nothing` where a file is made |
 | bots/src/API/Docs | `FileMedia` among the types of the API; the command and its response in the lists of undocumented ones, as the apps use them |
-| Kotlin: ChatModel.kt, SimpleXAPI.kt, CIVideoView.kt | the type; `readMedia`, one request of a file at a time, its item updated in the model; the box shape and length from `fileMedia`, the preview cropped to the box; the read when a downloaded received item without it is shown |
-| iOS: ChatTypes.swift, AppAPITypes.swift, SimpleXAPI.swift, CIVideoView.swift, ChatItemView.swift | the same; no length shown when the file states none |
-| docs/guide/send-messages.md | what a received video shows before and after download |
+| Kotlin: ChatModel.kt, SimpleXAPI.kt, CIVideoView.kt | the type; `readMedia`, once per file and remote host in a run, one at a time; its item updated in the model; the box shape and length from `FMVideo`, the preview cropped to the box; the read when a video item with a loaded file and without `fileMedia` is shown |
+| iOS: ChatTypes.swift, AppAPITypes.swift, SimpleXAPI.swift, CIVideoView.swift, ChatItemView.swift | the same; no length shown when the file states none; the player made on play, the sender's picture before it |
+| docs/guide/send-messages.md | what a video shows before and after its file is downloaded |
 
 Steps 3 to 9, at the level of design:
 
 | Step | Where | Design |
 |---|---|---|
-| 3 | Image.hs, Messages.hs, apps | `FileMedia` gains the formats of R4: the core maps the container and codecs of `Media` to playable or not; an item that is not playable, or `FMUnreadable`, renders as a file item (CIFileView) in all apps |
-| 4 | Commands.hs, apps | `/_read media` also reads `MCVoice` items: `FMVoice {duration}` for MP4 with AAC (`mp4a.40`) and no video; the voice view plays only `FMVoice` and shows others as files |
-| 5 | Android VideoPlayer, RecAndPlay; iOS CIVideoView, AudioRecPlay | play waits for `fileMedia`, reading first when it is absent, and starts only for a playable result; Android: androidx.media3 exoplayer with an ExtractorsFactory of Mp4Extractor, FragmentedMp4Extractor and MatroskaExtractor; voice through Media3 as video |
-| 6 | new `apps/multiplatform/helper` (C), cpp/desktop, VideoPlayer.desktop.kt, RecAndPlay.desktop.kt | a helper process per played file, built with FFmpeg's mov and matroska demuxers, the h264, hevc, vp8, vp9, aac, opus, vorbis and mp3 decoders and dav1d; a pipe for requests of file parts, which the app answers from the core's decrypting reader, and for control; frames as RGBA and sound as PCM in shared memory; Linux: `PR_SET_NO_NEW_PRIVS`, a seccomp filter of the calls it needs, Landlock without file access where the kernel has it, rlimits of memory and CPU; macOS: an XPC service in the App Sandbox without entitlements, VideoToolbox when the sandbox allows it, measured in CI; Windows: an AppContainer without capabilities, in a job object with limits of memory, processes and UI; libVLC stays in the app only to record voice and to preview the user's own picked videos |
-| 7 | iOS ImageUtils.swift; Android a Media3 Transformer; desktop the helper | H.264 at 2 Mbps, at most 1280x720 in the video's orientation, never enlarged; AAC 96 kbps; MP4 with moov first; iOS AVAssetReader and AVAssetWriter with a video composition in BT.709; Android Transformer with `Presentation` and the hardware H.264 encoder; desktop libx264 on Linux and Windows and VideoToolbox on macOS in the helper |
-| 8 | the same converters; ComposeView of both apps | no metadata written: AVAssetWriter `metadata = []`, Media3 InAppMp4Muxer with an empty metadata provider, FFmpeg `-map_metadata -1` with bitexact flags; one video and one audio track; rotation kept as the track matrix; the picker of "Choose file" says that files keep their name, location and dates |
-| 9 | AWS Device Farm, after approval | 1-minute 1080p and 4K videos, SDR and HDR, on a low-end and a high-end Android phone and iPhone: conversion time and battery |
+| 3 | apps: CIVideoView, CIFileView | an item of `FMFile` renders as a file item, to save or to open in another app |
+| 4 | apps: CIVoiceView, voice players | the voice view reads voice items as the video view does, plays only `FMVoice`, shows its length, and shows others as files |
+| 5 | Android VideoPlayer, RecAndPlay; iOS CIVideoView, AudioRecPlay, FullScreenMediaView | play waits for `fileMedia`, reading first when it is absent, and starts only for `FMVideo` or `FMVoice`; each player is made from a value only these give; Android: androidx.media3 exoplayer with an ExtractorsFactory of Mp4Extractor, FragmentedMp4Extractor and MatroskaExtractor and a RenderersFactory of video and audio renderers; voice through MediaPlayer, whose container reader runs in the media services; iOS: AVPlayer and AVAudioPlayer without automatic media selection; a CI check of the AVPlayer, AVAudioPlayer, AVAsset and AVPlayerItem call sites of the iOS app, as check-picture-decoders.py checks picture decoders |
+| 6 | new `apps/multiplatform/helper` (C), cpp/desktop, VideoPlayer.desktop.kt, RecAndPlay.desktop.kt, Remote | the helper of the sequence below, one process per played file |
+| 7 | iOS ImageUtils.swift; Android a Media3 Transformer; desktop the helper | H.264 at 2 Mbps, at most 1280x720 in the video's orientation, never enlarged; AAC 96 kbps; MP4 with moov first; iOS AVAssetReader and AVAssetWriter with a video composition in BT.709; Android Transformer with `Presentation` and the hardware H.264 encoder; desktop libx264 on Linux and Windows and VideoToolbox on macOS in the helper; a desktop pick that the helper cannot read is sent as a file; the first frame of a desktop pick from the helper; libVLC then only records voice |
+| 8 | the same converters; ComposeView of both apps | no metadata written: AVAssetWriter `metadata = []`, Media3 InAppMp4Muxer with an empty metadata provider, FFmpeg `-map_metadata -1 -map_metadata:s -1 -map_chapters -1` with bitexact flags; one video and one audio track; rotation kept as the track matrix; the picker of "Choose file" says that files keep their name, location and dates |
+| 9 | the Android emulator and the iOS simulator in GitHub Actions, then AWS Device Farm after approval | 1-minute 1080p and 4K videos, SDR and HDR, on a low-end and a high-end Android phone and iPhone: conversion time and battery; the read of a 1 GB encrypted video whose moov follows its media data |
+
+The desktop helper of step 6:
+
+| Part | Design |
+|---|---|
+| Decoding | FFmpeg's mov and matroska demuxers; the h264, hevc, vp8, vp9, aac, opus, vorbis and mp3 decoders and dav1d; swscale to RGBA; swresample to 48 kHz stereo 16-bit PCM; the mov muxer and libx264 for step 7 |
+| File | the core's reader of a file of a chat item with random access: `open(path, key, nonce)`, `read(handle, offset, length)`, the XSalsa20 keystream started at the block of the offset (a simplexmq function), the Poly1305 tag checked only on whole reads; on a desktop linked to a phone, the copy in remoteHostsFolder with the phone's key and nonce |
+| Pipe | requests of file parts from the helper; play, pause, seek and stop from the app; first the helper's report of each restriction in place |
+| Shared memory | a ring of RGBA frames with their times and a ring of PCM; the app plays the PCM with javax.sound and draws the frame whose time the sound has reached |
+| Linux | `PR_SET_NO_NEW_PRIVS`; user, mount, network and IPC namespaces where the kernel allows them; Landlock without file access where the kernel has it; a seccomp filter of the calls it needs; rlimits of memory and CPU; only the pipe and the memfd inherited |
+| macOS | a helper executable per played file, started with posix_spawn, restricted by `sandbox_init` with a deny-default profile that allows only the services VideoToolbox needs, measured in CI; only the pipe and the shared memory inherited |
+| Windows | an AppContainer without capabilities; win32k system calls disabled; dynamic code and image loads restricted; `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` with only the pipe and the section; access entries of the AppContainer on the helper's files; a job object with limits of memory, processes and UI |
+| Restriction failed | a missing report of a restriction shows the video as a file (Q1) |
+| libVLC | the decoding in VideoPlayer.desktop.kt at the making of a player (`setPreviewAndDuration`, `getBitmapFromVideo`) moves to the helper; libVLC stays to record voice and, until step 7, to preview the user's own picked videos |
+| Limits | the memory and time of the helper measured on each package before they are set (D12) |
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant A as Desktop app
+  participant C as Core
+  participant H as Helper
+  U->>A: play
+  A->>C: open the file of the item
+  A->>H: start, with a pipe and shared memory
+  H-->>A: report of each restriction in place
+  alt a restriction missing
+    A->>U: the video as a file
+  else all in place
+    loop while playing
+      H->>A: request offset, length
+      A->>C: read(handle, offset, length)
+      C-->>A: decrypted bytes
+      A->>H: bytes
+      H->>A: frames and PCM in shared memory
+      A->>U: PCM played, frames drawn at the time of the sound
+    end
+    U->>A: stop
+    A->>H: stop, then the process ends
+  end
+```
 
 ## 7. Tests
 
-CI patterns of the core tests: `/SimpleX chat client/file tests/media of received videos/`, `/Schema dump/`, `/Bot API docs/`, `/Save query plans/`; with PostgreSQL also `/Postgres schema dump/`.
+CI patterns of the core tests: `/SimpleX chat client/file tests/media of videos and voice messages/`, `/File media/`, `/Schema dump/`, `/Bot API docs/`, `/Save query plans/`; with PostgreSQL also `/Postgres schema dump/`.
 
-| Rule | Test |
-|---|---|
-| R1 | package: `unit_mediaModuleOutputChecks` (the host's checks of the step record), `unit_mediaRefusals` (errors, the memory limit, a file shorter than its size); the reader runs only in the sandbox |
-| R2 | package: `unit_mediaMp4`, `unit_mediaMp4HeaderAfterData` (moov after 8 MiB of mdat read with less than 256 KiB requested), `unit_mediaMp4Rotation`, `unit_mediaMp4Duration`, `unit_mediaMp4SampleEntries`, `unit_mediaMatroska`; core: `/files tests/` "read the media of received videos": the fixture videos tests/fixtures/vlc h264.mp4, rotated.mp4, h264.mov, vp9.webm and h264.mkv sent as videos over XFTP, received plain and encrypted, `/_read media` printing their size and length, the stored value read from the database, a PDF sent as a video printing `video cannot be read`, a sent file and an item that is not a video refused; the responses recorded in tests/fixtures/api/media |
-| R2, R3 | Kotlin `VideoMediaTest`, on the recordings: the read applied to the listed item; the box of a received video laid out at the shape of `fileMedia` with its length, at the preview's shape with the sender's length before the read and when unreadable, and without a length when the file states none; a read for a downloaded item without `fileMedia`, none for items with it or not downloaded; one read of a file at a time. iOS `VideoMediaTests`: the same, except the shown length |
+| Rule | Step | Test |
+|---|---|---|
+| R1 | 2 | package: `unit_mediaModuleOutputChecks` (each check of the step record, with an accepted record beside each refused one, two records in one session, a request of 32 MiB and 64 KiB and one byte more in a 1 GiB file), `unit_mediaFeedRefusals` (a feed without a pending request, a feed beyond the request), `unit_mediaRefusals` (errors, the memory limit, a file shorter than its size); core: the read of received and sent files and of notes; Kotlin and iOS: the read of a sent video when shown |
+| R2 | 2 | package: `unit_mediaMp4`, `unit_mediaMp4HeaderAfterData` (moov after 8 MiB of mdat read with less than 256 KiB requested), `unit_mediaMp4Rotation`, `unit_mediaMp4Duration`, `unit_mediaMp4SampleEntries`, `unit_mediaTracks`, `unit_mediaMatroska` (display units, projection); core: `/File media/`, and "read the shape and length of received videos" with tests/fixtures/vlc h264.mp4, rotated.mp4, h264.mov and vp9.webm received plain and encrypted, `/_read media` printing their size and length, the stored values, a stored value that does not parse read again, a deleted file giving an error; the responses recorded in tests/fixtures/api/files, received-video.json and read-media.json |
+| R2, R3 | 2 | Kotlin `VideoMediaTest`, on the recordings: the read applied to the listed item; the box laid out at the shape of `FMVideo` with its length, at the preview's shape with the sender's length before the read and for `FMFile`, without a length when the file states none; a read for a shown video with a loaded file and without `fileMedia`, received or sent, none for items with it or not downloaded; a file read once in a run, also after an error; one file read at a time. iOS `VideoMediaTests`: the same, except the shown length; no player made for a shown downloaded video before play |
+| R4 | 2, 3 | core: `/File media/` with each listed codec in each container, two video tracks, a second sound track of another codec, a text track, MP4 codec names in Matroska; "read the media of videos and voice messages in notes" with hevc.mp4, av1.mp4, vp8.webm played and h263.3gp, mpeg1.mpg, other.flv, mpeg4.avi and h264.mkv (AC-3) as files; step 3: Kotlin and iOS tests that `FMFile` renders as a file item |
+| R5 | 2, 4 | core: `/File media/` (AAC profiles, Opus, MP3, two tracks, video beside the sound, Matroska) and the notes test (voice.m4a as a voice message, h264.mp4 as a voice message, voice.m4a as a video); step 4: the voice view plays only `FMVoice` |
+| R6 | 5 | Kotlin and iOS replay tests that no player is made for an item without `FMVideo` or `FMVoice`; the CI check of the iOS player call sites; Android: an instrumented test in android-emu that Media3 refuses a file of another container |
+| R7 | 6 | per OS in CI, the helper started by the app's code: opening a file, a socket, /dev/dri on Linux and a D3D device on Windows, and a win32k call, each failing; the helper's restriction report; playback of the fixture videos with frames and PCM compared |
+| R8, R9 | 7, 8 | each converter on tests/fixtures/vlc and on files with location, ©xyz, udta, meta, chapters and creation times: the output's size at most 1280x720, its bitrate, and the absence of each metadata item, read back by the core's sandbox and by ffprobe in CI |
+| R10 | 9 | the measurements of step 9, desktop included: conversion time per minute on each desktop package |
+| R11 | 2 | by the types: `Media` holds no pixels, and the helper of step 6 is native code |
 
 ## 8. Order of work
 
@@ -208,4 +289,4 @@ flowchart LR
   S2["2: read after download"] --> S3["3: formats"] --> S4["4: voice"] --> S5["5: phones check first, Media3"] --> S6["6: desktop helper"] --> S7["7: 720p at 2 Mbps"] --> S8["8: picture, sound, rotation"] --> S9["9: measured on phones"]
 ```
 
-Each step is a series of commits on `ep/video-sandbox` of simplex-chat and, where the sandbox changes, of hs-jpeg-turbo: the tests first, shown failing in CI, then the change; each step is reviewed before the next.
+This work lands after the image sandbox (D11). Each step is a series of commits on `ep/video-sandbox` of simplex-chat and, where the sandbox changes, of hs-jpeg-turbo: the tests first, shown failing in CI, then the change; each step is reviewed before the next. The core's mapping of R4 and R5 to `FileMedia` is in step 2; steps 3 and 4 change the apps only.

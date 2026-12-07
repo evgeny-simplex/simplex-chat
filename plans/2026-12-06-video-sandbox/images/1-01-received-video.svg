@@ -3,7 +3,7 @@
   <text x="30" y="30" font-size="15" font-weight="bold" fill="#222">Before download</text>
   <text x="350" y="30" font-size="15" font-weight="bold" fill="#222">After download</text>
   <text x="30" y="50" fill="#555">the sender's picture, shape and length</text>
-  <text x="350" y="50" fill="#555">shape and length read by the core</text>
+  <text x="350" y="50" fill="#555">shape and length that the file states</text>
   <rect x="30" y="70" width="260" height="146" rx="14" fill="#7aa7d9"/>
   <path d="M30 186 L110 130 L170 170 L220 140 L290 190 L290 202 Q290 216 276 216 L44 216 Q30 216 30 202 Z" fill="#4e7fb5"/>
   <circle cx="240" cy="100" r="14" fill="#f2d36b"/>
@@ -24,7 +24,8 @@
   <path d="M445 188 L445 212 L465 200 Z" fill="#fff"/>
   <rect x="390" y="80" width="98" height="22" rx="11" fill="#000" fill-opacity="0.35"/>
   <text x="400" y="96" fill="#fff">0:02  4.2 MB</text>
-  <text x="350" y="354" fill="#555">portrait, 0:02: the video's own;</text>
-  <text x="350" y="372" fill="#555">the sender's picture fills it, cropped</text>
-  <text x="30" y="404" fill="#777">A video whose file states no length shows none until it plays.</text>
+  <text x="350" y="354" fill="#555">portrait, 0:02: what the file states;</text>
+  <text x="350" y="372" fill="#555">the sender's picture fills it, cropped,</text>
+  <text x="350" y="390" fill="#555">until it plays</text>
+  <text x="30" y="404" fill="#777">A video whose file states no length shows none.</text>
 </svg>

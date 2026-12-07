@@ -4,11 +4,11 @@ The user's decisions, each with the words it follows. They were made on 6 Decemb
 
 ## Scope
 
-### D1. What the sandbox does
-- Decision: video playback is not decoded in WebAssembly; WebAssembly is used for previews (first frame, size, duration) and for the parsing of containers.
+### D1. Playback outside WebAssembly
+- Decision: video playback is not decoded in WebAssembly.
 - Date: 2026-12-06
 - Words: on full playback decoded in WebAssembly: "I think it's a bad idea".
-- Shapes: R1, R11
+- Shapes: R11
 
 ### D2. Sent videos
 - Decision: resizing sent videos and removing their metadata are part of this item.
@@ -28,7 +28,7 @@ The user's decisions, each with the words it follows. They were made on 6 Decemb
 - Decision: Android and iOS play with the platform players, and the reading of the file inside the app by the platform players is accepted; Android moves to Media3; the core's sandbox reads each file first and refuses formats outside D6.
 - Date: 2026-12-06
 - Words: option (a): "Accept. Android moves to Media3; the core's sandbox reads each file first and refuses formats outside Q3's list."
-- Shapes: R1, R6
+- Shapes: R1, R4, R6
 
 ### D5 (Q2). Desktop helper without the GPU
 - Decision: no GPU in the desktop helper on Linux and Windows; VideoToolbox on macOS, if the helper may use it; libx264 for sending on Windows and Linux.
@@ -69,3 +69,17 @@ The user's decisions, each with the words it follows. They were made on 6 Decemb
 - Date: 2026-12-06
 - Words: option (b): "Fixed 720p, without a choice."; "720p 2mb is fine, but how will you achieve that?"
 - Shapes: R8
+
+## Order and measurement
+
+### D11. After the image sandbox
+- Decision: this work lands after the image sandbox.
+- Date: 2026-12-06
+- Words: "it's related to image sandbox, so should land first"
+- Shapes: the order of work in 3-spec.md
+
+### D12. Measured before limited, in the emulators first
+- Decision: a limit, such as the memory and time of the desktop helper, is measured on each package before it is set; phones are measured in the simulator and the emulator of GitHub Actions, and on AWS Device Farm only with an approval of each run.
+- Date: 2026-12-06
+- Words: "Measure before limiting."; on AWS Device Farm: "Treat free as paid, it's expensive".
+- Shapes: R7, R10
