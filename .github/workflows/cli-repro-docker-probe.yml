@@ -1,0 +1,222 @@
+name: cli-repro-docker-probe
+
+on:
+  push:
+    branches:
+      - ep/cli-repro-docker-probe
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SEED_A: 6f1c2e7a-3b44-4c1d-9a55-0e2d7c9b1a01
+  SEED_B: b3d9a8f0-52c6-4e7b-8d13-7a4f6e2c9d02
+
+jobs:
+  build:
+    name: CLI ${{ matrix.build }}, runner ${{ matrix.runner }}, ${{ matrix.fs }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: master-914
+            ref: e79a4ef37f5d1c0beed94e2966d5c93091baec30
+            runner: 1
+            fs: seed A
+          - build: master-914
+            ref: e79a4ef37f5d1c0beed94e2966d5c93091baec30
+            runner: 2
+            fs: seed B
+          - build: sorted
+            ref: c99158d638888ec842a2449effda30473e6f49ce
+            runner: 3
+            fs: seed A
+          - build: sorted
+            ref: c99158d638888ec842a2449effda30473e6f49ce
+            runner: 4
+            fs: seed B
+          - build: sorted
+            ref: c99158d638888ec842a2449effda30473e6f49ce
+            runner: 5
+            fs: runner disk
+    env:
+      os: "22.04"
+      hash: sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5
+      w: ${{ github.workspace }}/w
+    steps:
+      - name: Checkout probe
+        uses: actions/checkout@v3
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          uname -r
+          nproc
+          df -h /
+          root_dev=$(readlink -f /dev/disk/by-label/cloudimg-rootfs || findmnt -n -o SOURCE /)
+          echo "root device: $root_dev"
+          sudo tune2fs -l "$root_dev" | grep -iE 'hash seed|directory hash|filesystem flags' || true
+
+      - name: Free disk space
+        run: ./scripts/ci/linux_util_free_space.sh
+
+      - name: Put Docker storage and the build directory on ext4 with the hash seed
+        if: matrix.fs != 'runner disk'
+        run: |
+          seed=${{ matrix.fs == 'seed A' && env.SEED_A || env.SEED_B }}
+          sudo systemctl stop docker.socket docker containerd
+          sudo truncate -s 90G /repro.img
+          sudo mkfs.ext4 -q -F -E hash_seed="$seed" /repro.img
+          sudo mkdir -p /repro
+          sudo mount -o loop /repro.img /repro
+          sudo tune2fs -l "$(findmnt -n -o SOURCE /repro)" | grep -iE 'hash seed|directory hash|filesystem flags'
+          sudo mkdir -p /repro/docker /repro/containerd /repro/w "$w"
+          sudo mount --bind /repro/docker /var/lib/docker
+          sudo mount --bind /repro/containerd /var/lib/containerd
+          sudo mount --bind /repro/w "$w"
+          sudo chown "$USER" "$w"
+          sudo systemctl start containerd docker
+          docker info --format '{{.Driver}} {{.DockerRootDir}}'
+          for p in /var/lib/docker /var/lib/containerd "$w"; do
+            findmnt -T "$p"
+          done
+
+      - name: Use the runner disk
+        if: matrix.fs == 'runner disk'
+        run: mkdir -p "$w"
+
+      - name: Clone project
+        uses: actions/checkout@v3
+        with:
+          repository: evgeny-simplex/simplex-chat
+          ref: ${{ matrix.ref }}
+          path: w/src
+          submodules: recursive
+
+      - name: Get UID and GID
+        id: ids
+        run: |
+          echo "uid=$(id -u)" >> $GITHUB_OUTPUT
+          echo "gid=$(id -g)" >> $GITHUB_OUTPUT
+
+      - name: Set up Docker Buildx
+        uses: simplex-chat/docker-setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: simplex-chat/docker-build-push-action@v6
+        with:
+          context: w/src
+          load: true
+          file: w/src/Dockerfile.build
+          tags: build/${{ env.os }}:latest
+          build-args: |
+            TAG=${{ env.os }}
+            HASH=${{ env.hash }}
+            GHC=9.14.1
+            USER_UID=${{ steps.ids.outputs.uid }}
+            USER_GID=${{ steps.ids.outputs.gid }}
+
+      - name: Start container
+        run: |
+          mkdir -p "$w/cabal"
+          docker run -t -d \
+            --device /dev/fuse \
+            --cap-add SYS_ADMIN \
+            --security-opt apparmor:unconfined \
+            --name builder \
+            -e CABAL_DIR=/home/builder/.cabal \
+            -v "$w/cabal":/home/builder/.cabal \
+            -v /home/runner/work/_temp:/home/runner/work/_temp \
+            -v "$w/src":/project \
+            build/${{ env.os }}:latest
+          if [ -f "$w/src/scripts/sort-dir-listings.sh" ]; then
+            docker exec -u root builder scripts/sort-dir-listings.sh
+            docker exec builder sh -c 'mount | grep -i fuse || :; ghc-pkg --no-user-package-db --global dump | grep "^id:"'
+          fi
+
+      - name: Prepare cabal.project.local
+        working-directory: w/src
+        run: |
+          echo "ignore-project: False"    >> cabal.project.local
+          echo "package direct-sqlcipher" >> cabal.project.local
+          echo "    flags: +openssl"      >> cabal.project.local
+
+      - name: Build CLI
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          started=$(date +%s)
+          scripts/ci/prune-old-builds.sh dist-newstyle
+          cabal update
+          cabal build -j --enable-tests
+          mkdir -p /out
+          for i in simplex-chat simplex-chat-test; do
+            bin=$(find /project/dist-newstyle -name "$i" -type f -executable)
+            chmod +x "$bin"
+            cp "$bin" /out/
+          done
+          [ ! -f /out/simplex-chat ] || strip /out/simplex-chat
+          echo "build: $((($(date +%s) - started) / 60)) min"
+
+      - name: Copy CLI from container
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          docker cp builder:/out/simplex-chat "$RUNNER_TEMP/out/simplex-chat-ubuntu-22_04-x86_64"
+          cd "$RUNNER_TEMP/out"
+          sha256sum simplex-chat-ubuntu-22_04-x86_64 | tee sha256.txt
+
+      - name: Record package databases
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          out=/home/runner/work/_temp/out
+          dbs="$(ghc --print-global-package-db) $(echo /home/builder/.cabal/store/ghc-*/package.db) $(echo /project/dist-newstyle/packagedb/ghc-*)"
+          for db in $dbs; do
+            echo "$(sha256sum "$db/package.cache" | cut -d' ' -f1) $db"
+          done | tee "$out/package-cache-sha256.txt"
+          for db in $dbs; do
+            echo "## $db"
+            ghc-pkg --no-user-package-db --package-db="$db" dump | grep '^id:'
+          done > "$out/cache-order.txt"
+          sha256sum /project/dist-newstyle/cache/plan.json | tee "$out/plan-sha256.txt"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.runner }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  compare:
+    name: compare
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: cli-*
+          path: ${{ runner.temp }}/results
+
+      - name: Compare
+        working-directory: ${{ runner.temp }}/results
+        run: |
+          for d in cli-*; do
+            echo "## $d"
+            cat "$d/sha256.txt"
+            cat "$d/package-cache-sha256.txt"
+            cat "$d/plan-sha256.txt"
+          done
+          for a in cli-*; do
+            for b in cli-*; do
+              if [ "$a" \< "$b" ]; then
+                echo "## $a vs $b"
+                cmp -s "$a/simplex-chat-ubuntu-22_04-x86_64" "$b/simplex-chat-ubuntu-22_04-x86_64" && echo "binary: equal" || echo "binary: differs"
+                cmp -s "$a/cache-order.txt" "$b/cache-order.txt" && echo "cache order: equal" || echo "cache order: differs"
+              fi
+            done
+          done
