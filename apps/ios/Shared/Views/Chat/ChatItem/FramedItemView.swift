@@ -45,18 +45,12 @@ struct FramedItemView: View {
             endButton: endButton,
             lastBlockGap: terminalCardBottomGap(chatItem)
         ) {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                if voiceSpeedShown {
-                    PlaybackSpeedButton(speed: $voicePlaybackSpeed, alignment: .trailing, reserve: AllPlaybackSpeeds())
-                }
-                CIMetaView(
-                    chat: chat,
-                    chatItem: chatItem,
-                    metaColor: theme.colors.secondary,
-                    invertedMaterial: useWhiteMetaColor && !terminal,
-                    statusSpacer: !voiceSpeedShown
-                )
-            }
+            CIMetaView(
+                chat: chat,
+                chatItem: chatItem,
+                metaColor: theme.colors.secondary,
+                invertedMaterial: useWhiteMetaColor && !terminal
+            )
         } content: { inlineMeta in
             ZStack(alignment: metaPlacement.reserved ? Alignment(horizontal: .trailing, vertical: .lastTextBaseline) : .bottomTrailing) {
                 VStack(alignment: .leading, spacing: 0) {
