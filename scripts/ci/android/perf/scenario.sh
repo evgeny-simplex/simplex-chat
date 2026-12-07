@@ -8,6 +8,7 @@
 #   menu         a long press on a message, until its menu shows
 #   send         a tap on Send, with a typed message
 #   burst        100 messages from three members, 5 of them photos, received with the chat open
+#   close_chat   the back key in the group, until the chat list shows
 # Each step is captured on its own: with "timing", a Perfetto trace (perfetto.pbtxt) and the frame statistics of
 # dumpsys gfxinfo; with "profile", an ART method trace sampled every 1 ms. Positions are found with uiautomator
 # before a capture starts and checked after it ends, as accessibility queries make the app do more work.
@@ -220,6 +221,15 @@ wait_s 20
 end burst
 check "$ui" find "burst 100"
 "$ui" shot "$mode-burst" > /dev/null
+
+# close_chat
+sleep 2
+begin close_chat
+adb shell input keyevent KEYCODE_BACK
+wait_s 4
+end close_chat
+check "$ui" find "$big"
+"$ui" shot "$mode-closed" > /dev/null
 
 adb shell dumpsys meminfo "$package" > "$out/meminfo.txt" 2>&1 || true
 adb shell am force-stop "$package"

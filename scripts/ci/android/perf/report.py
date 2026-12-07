@@ -9,7 +9,7 @@ import os
 import sys
 
 out, title, builds = sys.argv[1], sys.argv[2], sys.argv[3:]
-STEPS = ["cold_start", "list_scroll", "open_chat", "chat_scroll", "menu", "send", "burst"]
+STEPS = ["cold_start", "list_scroll", "open_chat", "chat_scroll", "menu", "send", "burst", "close_chat"]
 
 
 def load(build, p):

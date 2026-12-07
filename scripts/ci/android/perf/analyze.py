@@ -18,7 +18,7 @@ import art_trace  # noqa: E402
 
 PACKAGE = "chat.simplex.app"
 BUSY_FRAME_NS = 4_000_000
-TAP_STEPS = {"open_chat", "menu", "send"}
+TAP_STEPS = {"open_chat", "menu", "send", "close_chat"}
 
 
 def gfxinfo(path):
