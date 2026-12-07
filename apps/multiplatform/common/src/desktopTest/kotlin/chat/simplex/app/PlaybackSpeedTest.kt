@@ -34,6 +34,7 @@ import chat.simplex.common.views.chat.item.PreviewVoiceMessage
 import chat.simplex.common.views.chat.item.previewDate
 import org.jetbrains.skia.Bitmap
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -139,6 +140,27 @@ class PlaybackSpeedTest {
     }
   }
 
+  @Test
+  fun diagWidths() {
+    println("DIAG-TIME \"${previewTime()}\" locale ${Locale.getDefault()} tz ${java.util.TimeZone.getDefault().id}")
+    renderScene(width = 400, height = 100) {
+      for (scale in listOf(1f, 1.5f)) {
+        CompositionLocalProvider(LocalDensity provides Density(1f, scale)) {
+          val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+          for (s in listOf("0.85×", "0,85×", "1.4×", "9:05", "09:05", "10:15", "21:45", "9:05 AM", "10:15 AM", "12:59 PM", previewTime())) {
+            println("DIAG-WIDTH $scale \"$s\" ${measurer.measure(s, androidx.compose.ui.text.TextStyle(fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp))).size.width}")
+          }
+        }
+      }
+    }
+    for (width in 402..562 step 8) {
+      println("DIAG-UNDER flat 1.5 $width ${sliderUnderControls(terminal = true, fontScale = 1.5f, width = width)}")
+    }
+    for (width in 402..562 step 8) {
+      println("DIAG-UNDER bubble 1.5 $width ${sliderUnderControls(terminal = false, fontScale = 1.5f, width = width)}")
+    }
+  }
+
   private fun metaColumns(sent: Boolean, playing: Boolean, speed: PlaybackSpeed): List<Int> {
     var metaColor = Color.Unspecified
     val bitmap = Bitmap.makeFromImage(renderScene(width = 402, height = 100) {
@@ -147,8 +169,11 @@ class PlaybackSpeedTest {
         PreviewVoiceMessage(sent = sent, playing = playing, progressMs = if (playing) 8_000 else 0, speed = speed)
       }
     })
-    return (250 until 402).filter { x -> (0 until 100).any { y -> Color(bitmap.getColor(x, y)) == metaColor } }
+    return (250 until 402).filter { x -> (0 until 100).any { y -> inks(Color(bitmap.getColor(x, y)), metaColor) } }
   }
+
+  private fun inks(pixel: Color, ink: Color): Boolean =
+    pixel.alpha > 0.5f && abs(pixel.red - ink.red) < 0.1f && abs(pixel.green - ink.green) < 0.1f && abs(pixel.blue - ink.blue) < 0.1f
 
   private fun <T : Any> flatRow(sent: Boolean, playing: Boolean, speed: PlaybackSpeed, read: ComposeUiTest.() -> T): T {
     var result: T? = null
