@@ -1,6 +1,11 @@
 name: lib-repro-before-probe
 
 on:
+  push:
+    branches:
+      - ep/cli-repro-docker-probe
+    paths:
+      - .github/workflows/lib-repro-before-probe.yml
   workflow_dispatch:
 
 permissions:
