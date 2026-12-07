@@ -591,7 +591,7 @@ class Base64ImagePainterTest {
     try {
       appFilesDir.mkdirs()
       video.writeBytes(ByteArray(100))
-      block(CIFile.getSample(fileName = name, fileSize = 100, filePath = name))
+      block(CIFile.getSample(fileName = name, fileSize = 100, filePath = name).copy(fileMedia = FileMedia.Video(320, 180, 10)))
     } finally {
       video.delete()
     }
