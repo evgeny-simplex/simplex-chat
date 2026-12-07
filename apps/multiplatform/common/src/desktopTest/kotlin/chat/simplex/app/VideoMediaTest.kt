@@ -23,6 +23,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
+import org.junit.BeforeClass
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -182,6 +183,15 @@ class VideoMediaTest {
     waitForIdle()
     runBlocking { ChatController.mediaReadLock.withLock {} }
     assertEquals(listOf(), synchronized(requests) { requests.toList() })
+  }
+
+  companion object {
+    @JvmStatic
+    @BeforeClass
+    fun dropCoreCallsOfEarlierClasses() {
+      val leaked = runCatching { runComposeUiTest {} }.exceptionOrNull()
+      assertTrue(leaked == null || leaked.suppressed.all { it is UnsatisfiedLinkError }, leaked?.stackTraceToString())
+    }
   }
 
   @androidx.compose.runtime.Composable
