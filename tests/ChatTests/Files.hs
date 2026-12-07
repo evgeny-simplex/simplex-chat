@@ -12,6 +12,7 @@ import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, issueTestBa
 import ChatTests.Utils
 import Codec.Picture (PixelYCbCr8 (..), generateImage)
 import Codec.Picture.Jpg (encodeJpegAtQuality)
+import qualified Codec.Picture.Sandbox as Sandbox
 import Control.Concurrent (isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
@@ -121,6 +122,7 @@ chatFileTests = do
   describe "media of videos and voice messages" $ do
     it "read the shape and length of received videos" testReadVideoMedia
     it "read the media of videos and voice messages in notes" testReadNoteMedia
+    it "read the media again after a read that did not finish" testReadMediaAgain
 
 mediaVideoContent :: String
 mediaVideoContent = "\"type\":\"video\",\"image\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII=\",\"duration\":9"
@@ -213,6 +215,19 @@ testReadNoteMedia ps = withNewTestChat ps "alice" aliceProfile $ \alice -> do
   note 9 "h264.mp4" mediaVoiceContent "file"
   withCCTransaction alice (\db -> DB.query_ db "SELECT file_media FROM files WHERE file_media IS NOT NULL ORDER BY file_id")
     `shouldReturn` [["video 320 240 2" :: String], ["video 320 240 2"], ["video 320 240 2"], ["voice 2"], ["file"], ["file"], ["file"], ["file"], ["file"]]
+
+testReadMediaAgain :: HasCallStack => TestParams -> IO ()
+testReadMediaAgain ps = do
+  withNewTestChatCfg ps testCfg {mediaReadLimits = Sandbox.defaultLimits {Sandbox.memoryLimitMB = 0}} "alice" aliceProfile $ \alice -> do
+    createCCNoteFolder alice
+    alice #$> ("/_files_folder ./tests/fixtures/vlc", id, "ok")
+    alice ##> ("/_create *1 json [{\"filePath\": \"h264.mp4\", \"msgContent\": {\"text\":\"\"," <> mediaVideoContent <> "}}]")
+    alice <# "* file 1 (h264.mp4)"
+    readMediaOf alice 1 "file error: media not read: invalid argument"
+    withCCTransaction alice (\db -> DB.query_ db "SELECT file_media FROM files WHERE file_id = 1") `shouldReturn` [[Nothing :: Maybe String]]
+  withTestChat ps "alice" $ \alice -> do
+    alice #$> ("/_files_folder ./tests/fixtures/vlc", id, "ok")
+    readMediaOf alice 1 "video 320x240, 2 s"
 
 runTestMessageWithFile :: HasCallStack => TestParams -> IO ()
 runTestMessageWithFile = testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do

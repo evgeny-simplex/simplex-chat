@@ -19,7 +19,7 @@ mediaTests = do
       videoFileMedia (mp4 [video "avc1" Rotation0, audio codec]) `shouldBe` FMVideo 320 240 (Just 2)
     forM_ ["V_MPEG4/ISO/AVC", "V_MPEGH/ISO/HEVC", "V_VP8", "V_VP9", "V_AV1"] $ \codec ->
       videoFileMedia (mkv [video codec Rotation0]) `shouldBe` FMVideo 320 240 (Just 2)
-    forM_ ["A_AAC", "A_OPUS", "A_VORBIS", "A_MPEG/L3"] $ \codec ->
+    forM_ ["A_AAC.2", "A_AAC.5", "A_AAC.29", "A_OPUS", "A_VORBIS", "A_MPEG/L3"] $ \codec ->
       videoFileMedia (mkv [video "V_VP9" Rotation0, audio codec]) `shouldBe` FMVideo 320 240 (Just 2)
     videoFileMedia (mp4 [audio "mp4a.40.2", video "avc1" Rotation0, audio "Opus"]) `shouldBe` FMVideo 320 240 (Just 2)
   it "swaps the sides of a video turned by a quarter" $ do
@@ -36,6 +36,8 @@ mediaTests = do
     videoFileMedia (mp4 [video "avc1" Rotation0, audio "mp4a.40.2", audio "ac-3"]) `shouldBe` FMFile
     videoFileMedia (mp4 [video "avc1" Rotation0, audio "mp4a.40.42"]) `shouldBe` FMFile
     videoFileMedia (mkv [video "V_VP9" Rotation0, audio "A_AC3"]) `shouldBe` FMFile
+    forM_ ["A_AAC", "A_AAC.1", "A_AAC.42", "A_AAC/MPEG4/LC", "A_MPEG/L2", "mp4a.40.2"] $ \codec ->
+      videoFileMedia (mkv [video "V_VP9" Rotation0, audio codec]) `shouldBe` FMFile
     videoFileMedia (mp4 [video "avc1" Rotation0, video "avc1" Rotation0]) `shouldBe` FMFile
     videoFileMedia (mp4 [video "avc1" Rotation0, video "mp4v" Rotation0]) `shouldBe` FMFile
     videoFileMedia (mp4 [video "avc1" Rotation0, TextTrack (Codec "tx3g")]) `shouldBe` FMFile
@@ -51,6 +53,7 @@ mediaTests = do
     voiceFileMedia (mp4 [audio "mp4a.6B"]) `shouldBe` FMFile
     voiceFileMedia (mp4 [audio "mp4a.40"]) `shouldBe` FMFile
     voiceFileMedia (mkv [audio "A_AAC"]) `shouldBe` FMFile
+    voiceFileMedia (mkv [audio "A_AAC.2"]) `shouldBe` FMFile
     voiceFileMedia (mp4 [audio "mp4a.40.2", audio "mp4a.40.2"]) `shouldBe` FMFile
     voiceFileMedia (mp4 [video "avc1" Rotation0, audio "mp4a.40.2"]) `shouldBe` FMFile
     voiceFileMedia (mp4 [audio "mp4a.40.2", TextTrack (Codec "tx3g")]) `shouldBe` FMFile

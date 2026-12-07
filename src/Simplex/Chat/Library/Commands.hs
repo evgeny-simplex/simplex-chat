@@ -3717,8 +3717,9 @@ processChatCommand cxt nm = \case
     case file of
       Just CIFile {fileStatus, fileSource = Just (CryptoFile filePath cfArgs)} | ciFileLoaded fileStatus -> do
         fsFilePath <- lift $ toFSFilePath filePath
+        limits <- asks (mediaReadLimits . config)
         media <-
-          liftIO (readMediaFile $ CryptoFile fsFilePath cfArgs) >>= \case
+          liftIO (readMediaFile limits $ CryptoFile fsFilePath cfArgs) >>= \case
             Right m -> pure $ toFileMedia m
             Left e -> FMFile <$ logInfo ("file " <> tshow fileId <> " media not read: " <> tshow e)
         CRMediaRead user <$> withFastStore (\db -> liftIO (setFileMedia db user fileId media) >> getChatItemByFileId db cxt user fileId)
