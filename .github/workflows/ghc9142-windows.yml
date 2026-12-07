@@ -69,13 +69,16 @@ jobs:
         shell: msys2 {0}
         run: |
           export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          export PATH="$(pwd)/dist-newstyle/openssl-3.0.15:$PATH"
           bin=$(cygpath -u "$(cabal list-bin simplex-chat --ghc-options=-O0 | tail -n 1)")
+          ldd "$bin"
           "$bin" --help
 
       - name: Supporter badge tests
         shell: msys2 {0}
         run: |
           export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          export PATH="$(pwd)/dist-newstyle/openssl-3.0.15:$PATH"
           bin=$(cygpath -u "$(cabal list-bin simplex-chat-test --ghc-options=-O0 | tail -n 1)")
           mkdir -p tests/tmp
           "$bin" -m "/Supporter badges/" --fail-on=empty
