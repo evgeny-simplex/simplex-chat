@@ -27,7 +27,7 @@ A received video shows the picture and the length that its sender chose, so a gr
 |---|---|---|---|
 | A received video, before download | the sender's picture, shape and length | unchanged | |
 | A video whose file is on the device: received, forwarded or sent | the sender's picture, shape and length; on iOS, for a file stored without encryption or decrypted in this run, the player's first frame and length | the shape and length that the file states, as the core read them; the sender's picture fills that shape, cropped, until the video plays; no length when the file states none | 2 |
-| A video whose file the core could not open, such as a deleted file | the sender's picture, shape and length | unchanged until the app restarts | 2 |
+| A video whose file the core could not open, such as a deleted file, or whose read did not finish, such as when the device lacked memory or the app was suspended | the sender's picture, shape and length | unchanged until the app restarts, then read again | 2 |
 | A video in another format, or one the core cannot read | played where the platform plays it | a file, with its name and size | 3 |
 | A voice message that is not one AAC track in M4A | played where the platform plays it | a file | 4 |
 | Playing a video on Android | ExoPlayer 2.19.1 | Media3, with the MP4 and Matroska readers only | 5 |
@@ -63,7 +63,7 @@ sequenceDiagram
 
 | | Rule |
 |---|---|
-| R1 (U1, U2, U3, U4, U5) | Every video and voice message whose file the app did not make, received, forwarded or picked, is read first in the core's sandbox. It is decoded on Android in the MediaCodec services, on iOS by AVFoundation, as D4 accepts, and on desktop in a helper process that the operating system restricts. |
+| R1 (U1, U2, U3, U4, U5) | Every received or forwarded video and voice message whose file the app did not make is read first in the core's sandbox. It is decoded on Android in the MediaCodec services, on iOS by AVFoundation, as D4 accepts, and on desktop in a helper process that the operating system restricts. A video that the user picks is converted before it is sent (R8): on Android and iOS by the platform in the app process, as picked pictures in formats that the image sandbox does not decode are; on desktop in the helper. |
 | R2 (U1) | After its file is on the device, a video shows the shape and length that the file states, as the core read them; before, the shape and length that its sender wrote. |
 | R3 (U1) | The preview is the sender's picture, cropped to the shape that the core read, until the video plays; no player is made for a video before it plays. |
 | R4 (U2) | Only MP4/MOV and WebM/MKV with one video track of H.264, HEVC, VP8, VP9 or AV1 and sound tracks of AAC, Opus, Vorbis or MP3 play in the chat; any other video, one with a text track, and one the core cannot read, shows as a file. |

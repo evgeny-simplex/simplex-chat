@@ -78,8 +78,8 @@ The user's decisions, each with the words it follows. They were made on 6 Decemb
 - Words: "it's related to image sandbox, so should land first"
 - Shapes: the order of work in 3-spec.md
 
-### D12. Measured before limited, in the emulators first
-- Decision: a limit, such as the memory and time of the desktop helper, is measured on each package before it is set; phones are measured in the simulator and the emulator of GitHub Actions, and on AWS Device Farm only with an approval of each run.
+### D12. Measured before limited; Device Farm treated as paid
+- Decision: a limit, such as the memory and time of the desktop helper, is measured before it is set; AWS Device Farm is treated as paid.
 - Date: 2026-12-04 to 2026-12-06
 - Words: "Measure before limiting."; on AWS Device Farm: "Treat free as paid, it's expensive".
 - Shapes: R7, R10
