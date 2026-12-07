@@ -688,7 +688,14 @@ class NotificationService: UNNotificationServiceExtension {
         }
     }
 
-    private func deliverNotification(_ handler: @escaping (UNNotificationContent) -> Void, _ callInv: RcvCallInvitation?) {
+    private func deliverNotification(_ deliver: @escaping (UNNotificationContent) -> Void, _ callInv: RcvCallInvitation?) {
+        let handler: (UNNotificationContent) -> Void = { content in
+            var note = [CChar](repeating: 0, count: 512)
+            nse_memory_note(&note, Int32(note.count))
+            let noted = (content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
+            noted.subtitle = String(cString: note)
+            deliver(noted)
+        }
         if let serviceNtf = serviceBestAttemptNtf {
             serviceBestAttemptNtf = nil
             contentHandler = nil
