@@ -81,4 +81,4 @@ jobs:
           export PATH="$(pwd)/dist-newstyle/openssl-3.0.15:$PATH"
           bin=$(cygpath -u "$(cabal list-bin simplex-chat-test --ghc-options=-O0 | tail -n 1)")
           mkdir -p tests/tmp
-          "$bin" -m "/Supporter badges/" --fail-on=empty
+          "$bin" -m "Supporter badges" --fail-on=empty
