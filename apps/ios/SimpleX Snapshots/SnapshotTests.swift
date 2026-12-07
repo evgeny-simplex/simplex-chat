@@ -37,7 +37,9 @@ final class SnapshotTests: XCTestCase {
             for scene in previewScenes() where scene.allSizes || size == "large" {
                 let themeName = dark ? "dark" : "light"
                 let file = "\(scene.name)-\(themeName)-\(size).png"
-                let image = try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, commands: commands, in: windowScene)
+                let image = try withRegion(scene.region) {
+                    try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, commands: commands, in: windowScene)
+                }
                 try XCTUnwrap(image.pngData()).write(to: dir.appendingPathComponent(file))
                 index.append([
                     "scene": scene.name,
@@ -291,6 +293,36 @@ final class SnapshotTests: XCTestCase {
                     XCTAssertEqual(try XCTUnwrap(row.speed.first), stoppedMetaStart, accuracy: 1, "received: the speed starts where the time started")
                     XCTAssertEqual(row.text, [], "received: the speed alone")
                 }
+            }
+        }
+    }
+
+    @MainActor
+    func testFlatVoiceSpeedFitsAShortTime() throws {
+        guard (ProcessInfo.processInfo.environment["SNAPSHOT_SIZE"] ?? "large") == "large" else { return }
+        NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let theme = snapshotTheme(false)
+        CurrentColors = theme
+        let appTheme = theme.toAppTheme()
+        let width = Int(windowScene.screen.bounds.width)
+        try withRegion(shortTimeRegion) {
+            XCTAssertEqual(formatTimestampMeta(shortTimeDate), "9:05", "the time of the \(shortTimeRegion) region")
+            let label = (PlaybackSpeed.x0_85.text as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .caption1)]).width
+            for dir in [CIDirection.directRcv, .directSnd] {
+                let rows = try [(VoiceMessagePlaybackState.noPlayback, PlaybackSpeed.x1), (.playing, .x0_85)].map { state, speed in
+                    try flatVoiceRow(renderView(voicePlayback(111, dir, state, speed, terminal: true, itemTs: shortTimeDate), appTheme, in: windowScene))
+                }
+                let stoppedMetaStart = try XCTUnwrap(rows[0].text.first)
+                let speedStart = try XCTUnwrap(rows[1].speed.first)
+                let speedEnd = try XCTUnwrap(rows[1].speed.last)
+                if dir.sent {
+                    XCTAssertEqual(try XCTUnwrap(rows[1].text.first), stoppedMetaStart, accuracy: 1, "sent: the status keeps its place")
+                } else {
+                    XCTAssertEqual(speedStart, stoppedMetaStart, accuracy: 1, "received: the speed starts where the time started")
+                }
+                XCTAssertGreaterThanOrEqual(Double(speedEnd - speedStart + 1), label - 2, "sent \(dir.sent): the speed is complete")
+                XCTAssertLessThan(speedEnd, width - 2, "sent \(dir.sent): the speed ends inside the row")
             }
         }
     }
@@ -737,6 +769,19 @@ private func renderView(_ view: some View, _ theme: AppTheme, in windowScene: UI
     return image
 }
 
+private func withRegion<T>(_ region: String?, _ body: () throws -> T) rethrows -> T {
+    guard let region else { return try body() }
+    let defaults = UserDefaults.standard
+    let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+    defaults.setVolatileDomain(arguments.merging(["AppleLocale": region]) { $1 }, forName: UserDefaults.argumentDomain)
+    NotificationCenter.default.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+    defer {
+        defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        NotificationCenter.default.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+    }
+    return try body()
+}
+
 private func voiceEdges(_ image: UIImage, endAligned: Bool) throws -> [Int] {
     let pixels = try VoicePixels(image)
     let drawn = (0..<pixels.width).filter { x in (0..<pixels.height).contains { pixels.drawn(x, $0) } }
@@ -821,13 +866,15 @@ private struct SnapshotScene {
     var allSizes: Bool
     var device: Bool
     var alert: Bool
+    var region: String?
     var view: AnyView
 
-    init<P: PreviewProvider>(_ preview: P.Type, allSizes: Bool = false, device: Bool = false, alert: Bool = false, fitting: Bool = false) {
+    init<P: PreviewProvider>(_ preview: P.Type, allSizes: Bool = false, device: Bool = false, alert: Bool = false, fitting: Bool = false, region: String? = nil) {
         name = String(describing: preview).replacingOccurrences(of: "_Previews", with: "")
         self.allSizes = allSizes
         self.device = device
         self.alert = alert
+        self.region = region
         view = fitting ? AnyView(preview.previews.fixedSize(horizontal: false, vertical: true)) : AnyView(preview.previews)
     }
 }
@@ -1018,6 +1065,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(VerifyCodeView_Previews.self, device: true),
         SnapshotScene(VersionView_Previews.self),
         SnapshotScene(VoicePlayback_Previews.self, allSizes: true),
+        SnapshotScene(VoicePlaybackShortTime_Previews.self, region: shortTimeRegion),
         SnapshotScene(WhySimpleX_Previews.self),
         SnapshotScene(YourServersView_Previews.self)
     ]
@@ -1300,6 +1348,21 @@ struct TerminalChainAddresses_Previews: PreviewProvider {
     }
 }
 
+private let shortTimeDate = previewDate.addingTimeInterval(-70 * 60)
+
+private let shortTimeRegion = "es_ES"
+
+struct VoicePlaybackShortTime_Previews: PreviewProvider {
+    static var previews: some View {
+        VStack(spacing: 8) {
+            voicePlayback(115, .directRcv, .noPlayback, .x1, terminal: true, itemTs: shortTimeDate)
+            voicePlayback(116, .directRcv, .playing, .x0_85, terminal: true, itemTs: shortTimeDate)
+            voicePlayback(117, .directSnd, .noPlayback, .x1, terminal: true, itemTs: shortTimeDate)
+            voicePlayback(118, .directSnd, .playing, .x0_85, terminal: true, itemTs: shortTimeDate)
+        }
+    }
+}
+
 struct VoicePlayback_Previews: PreviewProvider {
     static var previews: some View {
         VStack(spacing: 8) {
@@ -1321,18 +1384,18 @@ struct VoicePlayback_Previews: PreviewProvider {
     }
 }
 
-private func voiceItem(_ id: Int64, _ dir: CIDirection) -> ChatItem {
+private func voiceItem(_ id: Int64, _ dir: CIDirection, _ itemTs: Date = previewDate) -> ChatItem {
     ChatItem(
         chatDir: dir,
-        meta: CIMeta.getSample(id, previewDate, "", dir.sent ? .sndSent(sndProgress: .complete) : .rcvRead),
+        meta: CIMeta.getSample(id, itemTs, "", dir.sent ? .sndSent(sndProgress: .complete) : .rcvRead),
         content: dir.sent ? .sndMsgContent(msgContent: .voice(text: "", duration: 21)) : .rcvMsgContent(msgContent: .voice(text: "", duration: 21)),
         quotedItem: nil,
         file: CIFile.getSample(fileId: id, fileName: "voice.m4a", fileSize: 20_480, filePath: nil, fileStatus: dir.sent ? .sndComplete : .rcvComplete)
     )
 }
 
-private func voicePlayback(_ id: Int64, _ dir: CIDirection, _ state: VoiceMessagePlaybackState, _ speed: PlaybackSpeed, terminal: Bool = false, smallViewSize: CGFloat? = nil) -> some View {
-    let ci = voiceItem(id, dir)
+private func voicePlayback(_ id: Int64, _ dir: CIDirection, _ state: VoiceMessagePlaybackState, _ speed: PlaybackSpeed, terminal: Bool = false, smallViewSize: CGFloat? = nil, itemTs: Date = previewDate) -> some View {
+    let ci = voiceItem(id, dir, itemTs)
     return CIVoiceView(
         chat: Chat.sampleData,
         chatItem: ci,

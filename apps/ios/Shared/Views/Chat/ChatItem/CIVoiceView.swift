@@ -50,7 +50,7 @@ struct CIVoiceView: View {
                     .frame(alignment: .trailing)
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         if playbackInProgress {
-                            speedButton(.trailing)
+                            speedButton(.trailing, reserve: allSpeeds)
                         }
                         metaView()
                     }
@@ -62,7 +62,7 @@ struct CIVoiceView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
                             metaView(timestampReplaced: true)
                             textSpace.font(.caption)
-                            speedButton(.leading, replaces: chatItem.meta.timestampText)
+                            speedButton(.leading, reserve: chatItem.meta.timestampText)
                         }
                     } else {
                         metaView()
@@ -83,7 +83,7 @@ struct CIVoiceView: View {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 inlineMeta
                                 if playbackInProgress {
-                                    speedButton(.leading)
+                                    speedButton(.leading, reserve: allSpeeds)
                                 }
                             }
                             .padding(.leading, -6)
@@ -113,8 +113,14 @@ struct CIVoiceView: View {
         }
     }
 
-    private func speedButton(_ alignment: Alignment, replaces: Text? = nil) -> some View {
-        PlaybackSpeedButton(speed: $playbackSpeed, alignment: alignment, replaces: replaces)
+    private func speedButton(_ alignment: Alignment, reserve: some View) -> some View {
+        PlaybackSpeedButton(speed: $playbackSpeed, alignment: alignment, reserve: reserve)
+    }
+
+    private var allSpeeds: some View {
+        ZStack {
+            ForEach(PlaybackSpeed.allCases, id: \.self) { Text($0.text) }
+        }
     }
 
     private func player() -> some View {
@@ -246,11 +252,11 @@ struct VoiceMessagePlayerTime: View {
     }
 }
 
-private struct PlaybackSpeedButton: View {
+private struct PlaybackSpeedButton<Reserve: View>: View {
     @EnvironmentObject var theme: AppTheme
     @Binding var speed: PlaybackSpeed
     var alignment: Alignment
-    var replaces: Text?
+    var reserve: Reserve
 
     var body: some View {
         Menu {
@@ -259,16 +265,17 @@ private struct PlaybackSpeedButton: View {
                 speedPicker(PlaybackSpeed.allCases)
             }
         } label: {
-            ZStack(alignment: alignment) {
-                replaces?.hidden()
-                ForEach(PlaybackSpeed.allCases, id: \.self) { Text($0.text).hidden() }
-                Text(speed.text).foregroundColor(theme.colors.primary)
-            }
-            .fixedSize()
-            .font(.caption)
-            .padding(.vertical, 14)
-            .contentShape(Rectangle())
-            .padding(.vertical, -14)
+            reserve
+                .hidden()
+                .fixedSize()
+                .modifier(SpeedTapArea())
+                .overlay(alignment: alignment) {
+                    Text(speed.text)
+                        .foregroundColor(theme.colors.primary)
+                        .fixedSize()
+                        .modifier(SpeedTapArea())
+                }
+                .font(.caption)
         } primaryAction: {
             speed = speed.next
         }
@@ -280,6 +287,15 @@ private struct PlaybackSpeedButton: View {
         Picker(String(), selection: $speed) {
             ForEach(speeds, id: \.self) { Text($0.text).tag($0) }
         }
+    }
+}
+
+private struct SpeedTapArea: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+            .padding(.vertical, -14)
     }
 }
 

@@ -465,7 +465,8 @@ voice                 CIVoiceView: received layout for both directions, 0 above,
                       them (VoiceControlsLayout, iOS 16 and later)
                       while playing or paused mid-way: PlaybackSpeedButton in the meta in place of the time, on its line,
                       after the status, edited mark and timer (CIMetaView timestampReplaced) and one caption space,
-                      at the start of the time's box, as wide as the time or the widest speed (PlaybackSpeedButton replaces)
+                      at the start of the time's box, as wide as the time (PlaybackSpeedButton reserve);
+                      a wider speed extends past the box into the padding after the meta, never truncated
                       FramedCIVoiceView: terminalCardTopGap above, 0 below, player background, no speed
                       VoiceMessagePlayer circle in the quote colour (chatItemFrameContextColor); classic: the bubble colour
 files                 CIFileView: 0 above, icon without top padding; FramedItemView: terminalCardTopGap above

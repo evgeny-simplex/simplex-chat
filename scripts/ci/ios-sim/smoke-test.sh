@@ -262,6 +262,26 @@ voice_speed_checks() {
   sleep 3
   voice_speed_pass flat
   xcrun simctl terminate "$SIM_UDID" "$bundle_id" 2> /dev/null || true
+  xcrun simctl launch "$SIM_UDID" "$bundle_id" -AppleLocale es_ES > /dev/null
+  "$ui" wait Compose 90
+  tap_center '"image notes[^"]*"' || echo "VOICE-SPEED: no group row"
+  sleep 3
+  voice_speed_pass flat-es
+  line=$(element_line '"Playback speed"')
+  if [ -n "$line" ]; then
+    read -r x y w h < <(element_frame "$line")
+    "$ui" long-press $((x + w / 2)) $((y + h / 2))
+    "$ui" tap "More…" || echo "VOICE-SPEED flat-es: no More item"
+    "$ui" tap "0,85×" || echo "VOICE-SPEED flat-es: no 0,85× item"
+    "$ui" shot speed-flat-es-085
+    line=$(element_line '"Playback speed"')
+    read -r x y w h < <(element_frame "$line")
+    before=$(speed_value)
+    "$ui" tap-xy $((x + w + 3)) $((y + h / 2))
+    echo "VOICE-SPEED flat-es: frame $x,$y ${w}x$h, tap 3 pt right of the frame: $before -> $(speed_value)"
+    "$ui" shot speed-flat-es-right-outside
+  fi
+  xcrun simctl terminate "$SIM_UDID" "$bundle_id" 2> /dev/null || true
   xcrun simctl spawn "$SIM_UDID" defaults delete "$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" data)/Library/Preferences/$bundle_id" chatLayout || true
   "$ui" relaunch
 }
