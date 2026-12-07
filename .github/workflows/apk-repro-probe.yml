@@ -1,0 +1,148 @@
+name: apk-repro-probe
+
+on:
+  push:
+    branches:
+      - ep/android-repro-apk-probe
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CORE_RUN: 47770356805
+
+jobs:
+  build:
+    name: APK ${{ matrix.arch }}, build ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, armv7a]
+        variant: [a, b, c]
+        include:
+          - arch: aarch64
+            core: android-core-73c8c32f48f4b39ba63baeb60151f81845f5c4d3783f727379c70597d4e98b08
+          - arch: armv7a
+            core: android-core-armeabi-v7a-73c8c32f48f4b39ba63baeb60151f81845f5c4d3783f727379c70597d4e98b08
+          - variant: b
+            core-suffix: -again
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+          grep -m1 'model name' /proc/cpuinfo
+          cat /sys/devices/virtual/dmi/id/sys_vendor || true
+
+      - name: Free disk space
+        if: matrix.variant != 'c'
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.core }}${{ matrix.core-suffix }}
+          path: ${{ runner.temp }}/core
+          run-id: ${{ env.CORE_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Build APK
+        run: scripts/ci/android/apk-repro-build.sh ${{ matrix.variant }} ${{ matrix.arch }} "$RUNNER_TEMP"/core/*.tar.gz "$RUNNER_TEMP/out"
+
+      - name: Upload APK
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk-${{ matrix.variant }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: warn
+
+  compare:
+    name: compare
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Download APKs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: apk-*
+          path: ${{ runner.temp }}/results
+
+      - name: Install diffoscope
+        continue-on-error: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends diffoscope-minimal
+
+      - name: Install apksigcopier and repro-apk
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          printf '%s\n' \
+            'apksigcopier==1.1.1 --hash=sha256:0834bb7d6f3607bb0994cf8cd2e26b8f0c9d481e13b75872e0fa9cec052e519b' \
+            'repro-apk==0.3.0 --hash=sha256:09091a5e6d725d73ad418aa98ec72d0737452d3ce3803b56dd5c270b887fceb9' \
+            'click==8.5.0 --hash=sha256:255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360' \
+            > "$RUNNER_TEMP/requirements.txt"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/requirements.txt"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Compare
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          python3 scripts/ci/android/apk-repro-compare.py "$RUNNER_TEMP/results" "$RUNNER_TEMP/report/entries" | tee "$RUNNER_TEMP/report/compare.txt"
+
+      - name: Verify as F-Droid and REPRODUCE.md do
+        if: ${{ !cancelled() }}
+        run: |
+          for arch in aarch64 armv7a; do
+            for other in b c; do
+              first=$(ls "$RUNNER_TEMP"/results/apk-a-$arch/simplex-chat-*.apk)
+              second=$(ls "$RUNNER_TEMP"/results/apk-$other-$arch/simplex-chat-*.apk)
+              echo "::group::$arch: a signed, $other with the signature of a"
+              scripts/ci/android/apk-repro-verify.sh "$first" "$second" "$RUNNER_TEMP/verify/$arch-$other" 2>&1 | tee "$RUNNER_TEMP/report/verify-$arch-$other.txt"
+              echo "::endgroup::"
+            done
+          done
+
+      - name: Diffoscope
+        if: ${{ !cancelled() }}
+        run: |
+          for arch in aarch64 armv7a; do
+            for other in b c; do
+              first=$(ls "$RUNNER_TEMP"/results/apk-a-$arch/simplex-chat-*.apk)
+              second=$(ls "$RUNNER_TEMP"/results/apk-$other-$arch/simplex-chat-*.apk)
+              if ! cmp -s "$first" "$second"; then
+                timeout 15m diffoscope --text "$RUNNER_TEMP/report/diffoscope-$arch-a-$other.txt" --max-report-size 20000000 "$first" "$second" || true
+                head -c 20000 "$RUNNER_TEMP/report/diffoscope-$arch-a-$other.txt" || true
+              fi
+            done
+          done
+
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk-repro-report
+          path: ${{ runner.temp }}/report
+          retention-days: 14
+          if-no-files-found: warn
