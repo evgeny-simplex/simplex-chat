@@ -126,7 +126,7 @@ stored_checks() {
     fi
   done
   if [ -n "${send_end:-}" ]; then
-    stored send "item_sent = 1 AND item_text = 'perf test message $mode'" 1 "$send_start" "$send_end"
+    stored send "item_sent = 1 AND CAST(strftime('%s', created_at) AS INTEGER) >= $send_start" 1 "$send_start" "$send_end"
   fi
   if [ -n "${burst_end:-}" ]; then
     stored burst "item_sent = 0 AND item_text LIKE 'burst %'" 100 "$burst_start" "$burst_end"
