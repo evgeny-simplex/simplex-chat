@@ -17,6 +17,7 @@ compress-and-sign-apk.sh level apk_parent_dir sdk_dir store_file store_password 
 fi
 
 cd "$apk_parent_dir"
+{ env | sort; locale; } > compress-env.txt 2>&1
 
 touch remove_this_file remove_this_FILE
 (( $(ls | grep "remove_this" | wc -l)==1 )) && case_insensitive=1 || case_insensitive=0
@@ -75,6 +76,7 @@ for ORIG_NAME in "${ORIG_NAMES[@]}"; do
     "$BIN_DIR"/zipalign -p -f 4 "$ORIG_NAME" "$ORIG_NAME"-2
 
     mv "$ORIG_NAME"{-2,}
+    cp "$ORIG_NAME" "$ORIG_NAME"-zipaligned
 
     "$BIN_DIR"/apksigner sign \
       --ks "$store_file" --ks-key-alias "$key_alias" --ks-pass "pass:$store_password" \
