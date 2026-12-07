@@ -117,13 +117,13 @@ measure() {
   if [ -s "$dir/pid" ]; then
     pid=$(cat "$dir/pid")
     while kill -0 "$run" 2> /dev/null; do
-      for name in $(sed -n 's/^MARK \([a-z]*\) .*/\1/p' "$dir/harness.log"); do
+      for name in $(sed -n 's/^MARK \([a-z0-9]*\) .*/\1/p' "$dir/harness.log"); do
         case " $seen " in
           *" $name "*) ;;
           *)
             seen="$seen $name"
             case "$name" in
-              launched | started | handled | suspended | "handled$notifications" | "suspended$notifications") snapshot "$pid" "$dir" "$name" "$full" ;;
+              launched | started | handled* | suspended*) snapshot "$pid" "$dir" "$name" "$full" ;;
             esac
             ;;
         esac

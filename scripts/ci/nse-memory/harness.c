@@ -29,7 +29,6 @@ static long long now_ms(void) {
 static const char *pages_dir;
 static int dump_data;
 static int notifications = 1;
-static const int cycle_pause_s = 4;
 
 static void write_file(const char *path, const void *bytes, size_t n) {
     FILE *f = fopen(path, "wb");
@@ -332,15 +331,14 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
     suspend_chat(c, &r, 1);
     mark("suspended", pause_s, 0);
     for (int cycle = 2; cycle <= notifications; cycle++) {
-        int pause = cycle < notifications ? cycle_pause_s : pause_s;
         mark_cycle("activating", cycle, 0);
         free(chat_reopen_store(c));
         cmd_(c, "/_app activate restore=off");
         receive_notification(c, &r, req, cycle);
-        mark_cycle("handled", cycle, pause);
+        mark_cycle("handled", cycle, pause_s);
         mark_cycle("suspending", cycle, 0);
         suspend_chat(c, &r, cycle);
-        mark_cycle("suspended", cycle, pause);
+        mark_cycle("suspended", cycle, pause_s);
     }
     r.stop = 1;
     pthread_join(r.thread, NULL);
