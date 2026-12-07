@@ -55,7 +55,7 @@ for opt in -Os -O2; do
   o=$work/obj/$opt
   mkdir -p "$o/runtime"
   for f in runtime/lib/src/*.c; do
-    case $(basename "$f") in lib.c|wasm_store.c) continue ;; esac
+    case $(basename "$f") in lib.c) continue ;; esac
     compile "$opt" "$o/runtime/$(basename "$f" .c).o" "$f" -Iruntime/lib/include -Iruntime/lib/src -D_POSIX_C_SOURCE=200112L -D_DEFAULT_SOURCE
   done
   for g in bash haskell json typescript javascript diff kotlin yaml swift; do

@@ -46,7 +46,7 @@ jobs:
           bash .github/measure/ts-sizes.sh android-${{ matrix.abi }} $bin/${{ matrix.abi }}-clang $bin/llvm-size $bin/llvm-strip so
 
   apple:
-    runs-on: macos-14
+    runs-on: macos-26
     timeout-minutes: 180
     strategy:
       fail-fast: false
