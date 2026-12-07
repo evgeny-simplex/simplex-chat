@@ -136,7 +136,9 @@ for entry in "${abis[@]}"; do
 done
 if [ -n "$hash_seed" ] && [ ${#abis[@]} = 2 ]; then
   for entry in "${abis[@]}"; do
-    unzip -q "$work/nix/core-${entry##*:}.zip" -d "$src/apps/multiplatform/common/src/commonMain/cpp/android/libs/${entry%%:*}"
+    abi_libs=$src/apps/multiplatform/common/src/commonMain/cpp/android/libs/${entry%%:*}
+    mkdir -p "$abi_libs"
+    unzip -q "$work/nix/core-${entry##*:}.zip" -d "$abi_libs"
   done
   printf 'compression.level=5\n' > "$src/apps/multiplatform/local.properties"
   "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$work/release.jks" -storepass release -keypass release -alias key0 \
