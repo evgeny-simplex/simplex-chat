@@ -528,8 +528,8 @@
               "fileSize": 90789,
               "fileSource": {
                 "cryptoArgs": {
-                  "fileKey": "t9XIYrLPm3MD-leSExDBbKi0wlR0hXLXRwJyA5tbqlA=",
-                  "fileNonce": "J4B7wt6Vc1Ul3Hy6-rergUD-RhDa48gF"
+                  "fileKey": "fileKey",
+                  "fileNonce": "fileNonce"
                 },
                 "filePath": "rotated.mp4"
               },
