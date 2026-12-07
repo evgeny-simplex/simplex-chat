@@ -26,7 +26,7 @@ import qualified UnliftIO.Exception as E
 import UnliftIO.IO (IOMode (..), withFile)
 
 week :: NominalDiffTime
-week = 7 * 86400
+week = 7 * 24 * 3600
 
 encryptFile :: FilePath -> FilePath -> CryptoFileArgs -> ExceptT String IO ()
 encryptFile fromPath toPath cfArgs = do
