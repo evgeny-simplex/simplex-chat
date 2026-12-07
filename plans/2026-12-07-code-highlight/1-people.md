@@ -8,7 +8,7 @@ Paths: Kotlin `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/comm
 
 ## 1. Problem
 
-In a Claude Code session group, code in Claude's answers is drawn in one colour on a grey card. Comments, keywords, strings and numbers are drawn alike, unlike in an editor or on GitHub. The owner: "I think I need syntax highlight" (D1).
+In a Claude Code session group, code in Claude's answers is drawn in one colour on a grey card. Comments, keywords, strings and numbers are drawn alike, unlike in an editor or on GitHub. The owner asked for syntax highlighting (D1).
 
 ![Today and after](images/1-01-today-after.svg)
 
