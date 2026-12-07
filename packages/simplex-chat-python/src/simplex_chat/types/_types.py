@@ -611,6 +611,7 @@ class CIFile(TypedDict):
     fileProtocol: "FileProtocol"
     fileExpires: NotRequired[str]  # ISO-8601 timestamp
     fileProhibited: NotRequired["FileProhibited"]
+    fileMedia: NotRequired["FileMedia"]
 
 class CIFileStatus_sndStored(TypedDict):
     type: Literal["sndStored"]
@@ -1990,6 +1991,23 @@ class FileInvitation(TypedDict):
     fileInline: NotRequired["InlineFileMode"]
     fileDescr: NotRequired["FileDescr"]
     fileBadge: NotRequired["BadgeProof"]
+
+class FileMedia_video(TypedDict):
+    type: Literal["video"]
+    videoWidth: int  # int
+    videoHeight: int  # int
+    duration: NotRequired[int]  # int
+
+class FileMedia_voice(TypedDict):
+    type: Literal["voice"]
+    duration: NotRequired[int]  # int
+
+class FileMedia_file(TypedDict):
+    type: Literal["file"]
+
+FileMedia = FileMedia_video | FileMedia_voice | FileMedia_file
+
+FileMedia_Tag = Literal["video", "voice", "file"]
 
 class FileProhibited(TypedDict):
     maxSize: int  # int64
