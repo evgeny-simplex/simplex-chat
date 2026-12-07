@@ -77,7 +77,7 @@ struct CIVoiceView: View {
                 } content: { inlineMeta in
                     VStack (alignment: .leading, spacing: 6) {
                         if #available(iOS 16, *) {
-                            VoiceControlsLayout(hasSlider: showsSlider, keepsSliderLine: terminal, hasMetaGrowth: metaGrows) {
+                            VoiceControlsLayout(hasSlider: showsSlider, keepsSliderLine: true, hasMetaGrowth: metaGrows) {
                                 controls()
                                 if metaGrows {
                                     speedBeforeMeta().hidden()
@@ -104,7 +104,7 @@ struct CIVoiceView: View {
         }
         .padding(.top, terminal ? 0 : 4)
         .padding(.bottom, terminal ? terminalCardBottomGap(chatItem) : 8)
-        .padding(.leading, terminal ? chatItemTextPadding : 0)
+        .padding(.leading, (terminal ? chatItemTextPadding : 0) + (playbackInProgress ? 4 : 0))
     }
 
     private var playbackInProgress: Bool {
@@ -116,7 +116,7 @@ struct CIVoiceView: View {
     }
 
     private var metaGrows: Bool {
-        terminal && !showTimestamp && !playbackInProgress
+        false
     }
 
     @ViewBuilder private func controls() -> some View {
@@ -296,7 +296,6 @@ struct PlaybackSpeedButton<Reserve: View>: View {
                 .overlay(alignment: alignment) {
                     Text(speed.text)
                         .foregroundColor(theme.colors.primary)
-                        .fixedSize()
                         .modifier(SpeedTapArea())
                 }
                 .font(.caption)
