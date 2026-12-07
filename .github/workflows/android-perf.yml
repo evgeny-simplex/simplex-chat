@@ -237,9 +237,6 @@ jobs:
       - name: Boot emulator
         run: |
           scripts/ci/android/perf/emulator.sh start "$RUNNER_TEMP/out" ${{ matrix.ram }} ${{ matrix.cores }}
-          if [ "${{ matrix.throttle }}" != 0 ]; then
-            scripts/ci/android/perf/emulator.sh throttle ${{ matrix.throttle }}
-          fi
           adb shell setprop persist.traced.enable 1
           adb shell pidof traced traced_probes || true
 
@@ -267,6 +264,8 @@ jobs:
         env:
           BUILDS: ${{ needs.plan.outputs.builds }}
           WAIT_SCALE: ${{ matrix.wait_scale }}
+          BURST_WAIT: ${{ matrix.burst_wait }}
+          THROTTLE: ${{ matrix.throttle }}
         run: |
           REPEAT=$(jq -r .repeat scripts/ci/android/perf/config.json) \
             scripts/ci/android/perf/run.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/apk" "$RUNNER_TEMP/out" $(jq -r '.[].name' <<< "$BUILDS")

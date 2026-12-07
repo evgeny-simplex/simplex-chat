@@ -25,6 +25,11 @@ def get(d, *keys):
     return d
 
 
+def unchecked(step_data):
+    status = get(step_data, "check", "status")
+    return None if status in (None, "pass") else status
+
+
 def fmt(v):
     if v is None:
         return "–"
@@ -33,7 +38,14 @@ def fmt(v):
     return str(v)
 
 
-lines = [f"## {title}", ""]
+lines = [f"## {title}", "", "### Checks", "", "A step's numbers count only when its check passed; a failed or pending step shows its check in place of the numbers.", "", "| build | pass | step | check | checked |", "|---|---|---|---|---|"]
+for b in builds:
+    for p in ["first", "timing", "profile", "first-2", "timing-2"]:
+        for step in STEPS:
+            c = get(load(b, p), "steps", step, "check")
+            if c:
+                lines.append(f"| {b} | {p} | {step} | {c['status']} | {c['detail']} |")
+lines.append("")
 for p, label in [("timing", "compiled as after a night (speed-profile)"), ("first", "first run after the install"), ("timing-2", "repeat, compiled"), ("first-2", "repeat, first run")]:
     data = {b: load(b, p) for b in builds}
     if not any(data.values()):
@@ -60,6 +72,9 @@ for p, label in [("timing", "compiled as after a night (speed-profile)"), ("firs
                 if s is None:
                     vals.append("–")
                     continue
+                if unchecked(s):
+                    vals.append(unchecked(s))
+                    continue
                 f = get(s, "timing", "frames") or {}
                 if name.startswith("main thread per frame"):
                     vals.append(" / ".join(fmt(f.get(k)) for k in ("doframe_p50_ms", "doframe_p90_ms", "doframe_max_ms")))
@@ -78,7 +93,7 @@ for p, label in [("timing", "compiled as after a night (speed-profile)"), ("firs
             if step != "cold_start" or not name.startswith("first frame"):
                 lines.append(f"| {step} | {name} | " + " | ".join(vals) + " |")
         if step == "cold_start":
-            vals = [fmt(get(data[b], "am_start_total_ms")) for b in builds]
+            vals = [unchecked(get(data[b], "steps", step)) or fmt(get(data[b], "am_start_total_ms")) for b in builds]
             lines.append(f"| {step} | am start TotalTime, ms | " + " | ".join(vals) + " |")
     lines.append("")
 
@@ -92,6 +107,9 @@ for b in builds:
         prof = get(data, "steps", step, "profile")
         if not prof or "groups" not in prof:
             continue
+        if unchecked(get(data, "steps", step)):
+            lines.append(f"- **{step}**: {unchecked(get(data, 'steps', step))}")
+            continue
         m = prof["groups"].get("main", {})
         w = prof["groups"].get("coroutine workers", {})
         lines.append(f"- **{step}**: main busy {fmt(m.get('busy_ms'))} wall, {fmt(m.get('cpu_ms'))} CPU; phases (wall): {top(m.get('phase_ms', {}), 6)}; work (CPU): {top(m.get('work_cpu_ms', {}), 8)}. Workers {fmt(w.get('cpu_ms'))} CPU: {top(w.get('work_cpu_ms', {}), 6)}; wall in work: {top(w.get('work_ms', {}), 4)}; core calls: {w.get('core_calls', {})}")
@@ -99,7 +117,7 @@ for b in builds:
     lines += [f"#### Top app methods on the main thread, inclusive CPU ms, with their callers: {b}", ""]
     for step in STEPS:
         prof = get(data, "steps", step, "profile")
-        if not prof or "groups" not in prof:
+        if not prof or "groups" not in prof or unchecked(get(data, "steps", step)):
             continue
         m = prof["groups"].get("main", {})
         items = [f"`{n.replace('chat.simplex.common.', '')}` {fmt(v)} (from `{c.replace('chat.simplex.common.', '').split('(')[0]}`)" for n, v, c in m.get("top_app_cpu_ms", [])[:8]]

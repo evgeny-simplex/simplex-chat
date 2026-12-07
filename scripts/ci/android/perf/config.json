@@ -4,8 +4,8 @@
     { "name": "hidden", "ref": "a78fedbb70d6ddeb400f606754c136367d5ca67f", "minify": "off" }
   ],
   "devices": [
-    { "name": "api30-armv7a", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320, "throttle": 0, "wait_scale": 1 },
-    { "name": "api30-armv7a-slow", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320, "throttle": 20, "wait_scale": 4 }
+    { "name": "api30-armv7a", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320, "throttle": 0, "wait_scale": 1, "burst_wait": 60 },
+    { "name": "api30-armv7a-slow", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320, "throttle": 20, "wait_scale": 4, "burst_wait": 90 }
   ],
   "abis": ["armeabi-v7a"],
   "repeat": 1,
