@@ -1,6 +1,7 @@
 package chat.simplex.app
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -100,14 +101,20 @@ class PlaybackSpeedTest {
     assertTrue(flatRowHeight(340, playing = false) > flatRowHeight(1000, playing = false), "340: the stopped row keeps the slider's line")
   }
 
-  private fun flatRowHeight(width: Int, playing: Boolean): Float {
+  @Test
+  fun stoppedBubbleKeepsMastersHeight() {
+    assertEquals(flatRowHeight(1000, playing = false, terminal = false), flatRowHeight(240, playing = false, terminal = false), "bubble at 240")
+    assertEquals(flatRowHeight(1000, playing = false, terminal = false, hasText = true), flatRowHeight(null, playing = false, terminal = false, hasText = true), "framed voice hugging its controls")
+  }
+
+  private fun flatRowHeight(width: Int?, playing: Boolean, terminal: Boolean = true, hasText: Boolean = false): Float {
     var height: Float? = null
     runComposeUiTest {
       setContent {
-        CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f), LocalTerminalLayout provides true) {
+        CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f), LocalTerminalLayout provides terminal) {
           SimpleXTheme {
-            Box(Modifier.width(width.dp).testTag("row")) {
-              PreviewVoiceMessage(sent = false, playing = playing, progressMs = if (playing) 8_000 else 0, speed = X1)
+            Box(Modifier.then(if (width != null) Modifier.width(width.dp) else Modifier.width(IntrinsicSize.Max)).testTag("row")) {
+              PreviewVoiceMessage(sent = false, playing = playing, progressMs = if (playing) 8_000 else 0, speed = X1, hasText = hasText)
             }
           }
         }

@@ -206,7 +206,7 @@ private fun VoiceLayout(
       val sentColor = MaterialTheme.appColors.sentMessage
       val receivedColor = MaterialTheme.appColors.receivedMessage
       val sliderPadding = PaddingValues(horizontal = DEFAULT_PADDING_HALF)
-      VoiceControlsLayout(sliderPadding) {
+      VoiceControlsLayout(sliderPadding, keepsSliderLine = false) {
         Spacer(Modifier.width(6.sp.toDp() * sizeMultiplier))
         VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
         DurationText(text, PaddingValues(start = 12.sp.toDp() * sizeMultiplier))
@@ -236,7 +236,7 @@ private fun VoiceLayout(
       fun VoiceRow(inlineMeta: (@Composable () -> Unit)?) {
         Column(Modifier.messageCard(), horizontalAlignment = Alignment.Start) {
           val sliderPadding = PaddingValues(start = DEFAULT_PADDING_HALF + 3.dp)
-          VoiceControlsLayout(sliderPadding) {
+          VoiceControlsLayout(sliderPadding, keepsSliderLine = LocalTerminalLayout.current && !hasText) {
             VoiceMsgIndicator(file, audioPlaying.value, sent, false, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
             DurationText(text, PaddingValues(start = 12.sp.toDp() * sizeMultiplier))
             Row { Slider(MaterialTheme.colors.background, sliderPadding) }
@@ -273,7 +273,7 @@ private val VOICE_SLIDER_MIN_WIDTH = 44.dp
 private val VOICE_SLIDER_LINE_HEIGHT = 48.sp
 
 @Composable
-private fun VoiceControlsLayout(sliderPadding: PaddingValues, content: @Composable () -> Unit) {
+private fun VoiceControlsLayout(sliderPadding: PaddingValues, keepsSliderLine: Boolean, content: @Composable () -> Unit) {
   Layout(content) { measurables, constraints ->
     val loose = constraints.copy(minWidth = 0, minHeight = 0)
     var controlsWidth = 0
@@ -286,7 +286,7 @@ private fun VoiceControlsLayout(sliderPadding: PaddingValues, content: @Composab
     val slider = measurables.last().measure(if (beside) besideControls else loose)
     val lineHeight = maxOf(controls.maxOf { it.height }, if (beside) slider.height else 0)
     val width = if (beside) controlsWidth + slider.width else max(controlsWidth, slider.width)
-    val sliderLineHeight = max(slider.height, VOICE_SLIDER_LINE_HEIGHT.toDp().roundToPx())
+    val sliderLineHeight = if (keepsSliderLine) max(slider.height, VOICE_SLIDER_LINE_HEIGHT.toDp().roundToPx()) else slider.height
     layout(constraints.constrainWidth(width), constraints.constrainHeight(if (beside) lineHeight else lineHeight + sliderLineHeight)) {
       var x = 0
       controls.forEach {
