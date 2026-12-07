@@ -17,7 +17,7 @@ on:
         type: boolean
         default: true
       stats_rounds:
-        description: Last rounds with the RTS statistics of each garbage collection (-S)
+        description: Last rounds with the RTS statistics (-S) and the event log (-l-ag) of each garbage collection
         type: string
         default: "2"
       labels:

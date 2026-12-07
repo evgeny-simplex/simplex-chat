@@ -98,7 +98,7 @@ measure() {
   [[ " ${DUMP_LABELS:-} " == *" $label "* ]] && dump=1
   harness=$bin/harness-$label/nse-harness
   if ((round > rounds - stats_rounds)); then
-    rts="${rts:-$nse_rts} -S$dir/rts-stats.txt"
+    rts="${rts:-$nse_rts} -S$dir/rts-stats.txt -l-ag -ol$dir/rts.eventlog --eventlog-flush-interval=1"
   fi
   echo "${rts:-haskell_init_nse}" > "$dir/rts.txt"
   run_harness "$harness0" send "$db_b" "round $round $label" "$notifications" > "$dir/send.log" 2>&1 || status="message not sent"
