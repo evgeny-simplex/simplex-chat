@@ -61,7 +61,7 @@ import Data.Word (Word8)
 import Foreign.C.String (CString, withCString)
 import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr (FunPtr, Ptr, nullFunPtr, nullPtr, plusPtr)
-import Foreign.Storable (Storable)
+import Foreign.Storable (Storable, peekByteOff, pokeByteOff)
 import GHC.Float (double2Float, float2Double, int2Double, int2Float)
 import GHC.Float.RealFracMethods (floorDoubleInt)
 import System.IO.Unsafe (unsafePerformIO)
@@ -241,14 +241,16 @@ writeDisplayFrame DisplayImage {displayInfo = ImageInfo {frameWidth}, displayFra
   | pixels == nullPtr || rowBytes < 4 * frameWidth = pure $ Left "invalid frame buffer"
   | otherwise = case displayFrames of
       SessionFrames frames -> Sandbox.nextFrame frames format pixels rowBytes
-      StillFrame frame -> Right 0 <$ writeRows (formatted frame)
+      StillFrame frame -> Right 0 <$ writeRows frame
   where
-    formatted = case format of
-      Sandbox.PremultipliedRGBA -> id
-      Sandbox.PremultipliedBGRA -> pixelMap $ \(PixelRGBA8 r g b a) -> PixelRGBA8 b g r a
     writeRows Image {imageWidth, imageHeight, imageData} =
       VS.unsafeWith imageData $ \source -> forM_ [0 .. imageHeight - 1] $ \y ->
-        copyBytes (pixels `plusPtr` (y * rowBytes)) (source `plusPtr` (y * imageWidth * 4)) (imageWidth * 4)
+        writeRow (pixels `plusPtr` (y * rowBytes)) (source `plusPtr` (y * imageWidth * 4)) imageWidth
+    writeRow :: Ptr Word8 -> Ptr Word8 -> Int -> IO ()
+    writeRow row source width = case format of
+      Sandbox.PremultipliedRGBA -> copyBytes row source (width * 4)
+      Sandbox.PremultipliedBGRA -> forM_ [0, 4 .. width * 4 - 4] $ \i -> forM_ [(0, 2), (1, 1), (2, 0), (3, 3)] $ \(from, to) ->
+        pokeByteOff row (i + to) =<< (peekByteOff source (i + from) :: IO Word8)
 
 closeDisplayImage :: DisplayImage -> IO ()
 closeDisplayImage DisplayImage {displayFrames} = case displayFrames of
@@ -410,6 +412,7 @@ fitImage output format maxSize img profile
     keptProfile = displayP3 <$ guard (profile == CPDisplayP3 && fromIntegral (outputLength $ B.length displayP3) <= maxSize `div` 10)
     fitLargest largest = case format of
       IFJpeg -> do
+        measureStage $ "fit " <> show largest <> " within " <> show maxSize <> " bytes"
         let rgb = convertRGB8 img
             largestRGB = scaleRGB8 rgb largest
             scale size = if size == largest then largestRGB else scaleRGB8 rgb size
@@ -426,6 +429,7 @@ fitSize maxSize firstPixels (lw, lh) encode = search [] $ maybe lw (widthFor . (
   where
     search tried w = do
       r <- encode $ sizeOf w
+      measureStage $ "fit try " <> show (sizeOf w) <> ": " <> show (LB.length r) <> " bytes"
       let tried' = (w, r) : tried
       if fits r && (size r >= minFill * limit || w == lw)
         then pure $ Right (sizeOf w, r)
