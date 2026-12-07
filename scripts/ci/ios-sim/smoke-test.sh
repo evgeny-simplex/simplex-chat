@@ -226,7 +226,8 @@ voice_speed_pass() {
 
 voice_speed_checks() {
   xcrun simctl privacy "$SIM_UDID" grant microphone "$bundle_id" || true
-  "$ui" tap "Don’t Allow" 10 || true
+  "$ui" relaunch
+  "$ui" shot voice-relaunched
   create_group
   "$ui" shot voice-before-recording
   local line x y w h
