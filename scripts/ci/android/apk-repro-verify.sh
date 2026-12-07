@@ -44,3 +44,18 @@ if apksigcopier compare --unsigned "$work/first-signed.apk" "$work/second-aligne
 else
   echo "apksigcopier compare, realigned as REPRODUCE.md: the signature of the first build does not verify on the second build"
 fi
+
+apksigner sign --alignment-preserved --ks "$work/test.jks" --ks-pass pass:testpass --key-pass pass:testpass \
+  --out "$work/first-preserved.apk" "$first"
+repro-apk zipalignment "$work/first-preserved.apk"
+if apksigcopier compare --unsigned "$work/first-preserved.apk" "$second"; then
+  echo "apksigcopier compare, first signed with --alignment-preserved: the signature verifies on the second build"
+else
+  echo "apksigcopier compare, first signed with --alignment-preserved: the signature does not verify on the second build"
+fi
+apksigcopier copy "$work/first-preserved.apk" "$second" "$work/second-preserved.apk"
+if cmp -s "$work/first-preserved.apk" "$work/second-preserved.apk"; then
+  echo "first signed with --alignment-preserved: the second build with its signature is equal to it"
+else
+  echo "first signed with --alignment-preserved: the second build with its signature differs from it"
+fi

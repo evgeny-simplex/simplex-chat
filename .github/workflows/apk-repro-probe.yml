@@ -16,6 +16,7 @@ env:
 jobs:
   build:
     name: APK ${{ matrix.arch }}, build ${{ matrix.variant }}
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -88,6 +89,8 @@ jobs:
         with:
           pattern: apk-*
           path: ${{ runner.temp }}/results
+          run-id: 47862134899
+          github-token: ${{ github.token }}
 
       - name: Install diffoscope
         continue-on-error: true
