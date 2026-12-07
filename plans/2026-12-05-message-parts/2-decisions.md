@@ -94,7 +94,7 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Note: on 2026-12-07 the owner chose the text of D32 with option C of Q22, whose stated consequence was that an update does not show the rest.
 
 ### D32 (Q22). The text for older apps
-- Decision: older apps show, after part 1, "... (long message, upgrade the app)" in small font. Whether each edit sent as splices is followed by an edit for older apps is open in Q22.
+- Decision: older apps show, after part 1, "... (long message, upgrade the app)" in small font. Whether each edit sent as splices is followed by an edit for older apps is open in Q24; the line after a code block, in Q25.
 - Date: 2026-12-07.
 - Place: the decision page, Q22, option C with a text of the owner in place of the text of the option.
 - Shapes: R8; the text for older apps in section 6 of part 1
