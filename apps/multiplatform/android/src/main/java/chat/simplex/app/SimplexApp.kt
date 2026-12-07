@@ -9,6 +9,8 @@ import android.content.pm.ActivityInfo
 import android.os.*
 import android.view.View
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.ComposeFoundationFlags
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
@@ -49,7 +51,9 @@ class SimplexApp: Application(), LifecycleEventObserver {
 
   val chatController: ChatController = ChatController
 
+  @OptIn(ExperimentalFoundationApi::class)
   override fun onCreate() {
+    ComposeFoundationFlags.isPausableCompositionInPrefetchEnabled = false
     super.onCreate()
     AppContextProvider.initialize(this)
     if (ProcessPhoenix.isPhoenixProcess(this)) {
