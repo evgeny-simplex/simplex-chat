@@ -98,7 +98,7 @@ dpkg-query -W zip zipalign apksigner
 EOF
   docker exec -i "$container" sh << EOF
 cd /project/apps/multiplatform
-./gradlew
+./gradlew || ./gradlew
 EOF
   docker exec -i "$container" sh << EOF
 GRADLE_BIN=\$(find \$HOME/.gradle/wrapper/dists -name "gradle" -type f -executable 2>/dev/null | head -1)
@@ -129,7 +129,7 @@ runner_build() {
     dpkg-query -W zip zipalign
     echo "ANDROID_HOME=$ANDROID_HOME"
   } | tee -a "$out/build.txt"
-  (cd apps/multiplatform && ./gradlew)
+  (cd apps/multiplatform && { ./gradlew || ./gradlew; })
   gradle_bin=$(find "$HOME/.gradle/wrapper/dists" -name gradle -type f -executable | head -1)
   export PATH="$HOME/.nix-profile/bin:$(dirname "$gradle_bin"):$PATH"
   export CORE_ZIP_DIR=$verify
@@ -143,7 +143,8 @@ case $variant in
   b)
     seeded_fs
     docker_build
-    findmnt /var/lib/docker /var/lib/containerd | tee -a "$out/build.txt"
+    findmnt -T /var/lib/docker | tee -a "$out/build.txt"
+    findmnt -T /var/lib/containerd | tee -a "$out/build.txt"
     df -h / /seeded | tee -a "$out/build.txt"
     ;;
   c) runner_build ;;
