@@ -15,36 +15,29 @@ env:
 
 jobs:
   build:
-    name: CLI ${{ matrix.build }}, runner ${{ matrix.runner }}, ${{ matrix.fs }}
-    runs-on: ubuntu-22.04
+    name: CLI ${{ matrix.build }}, ubuntu-${{ matrix.os }}, runner ${{ matrix.runner }}, ${{ matrix.fs }}
+    runs-on: ubuntu-${{ matrix.os }}
     timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
         include:
-          - build: master-914
-            ref: e79a4ef37f5d1c0beed94e2966d5c93091baec30
-            runner: 1
-            fs: seed A
-          - build: master-914
-            ref: e79a4ef37f5d1c0beed94e2966d5c93091baec30
-            runner: 2
-            fs: seed B
           - build: sorted
             ref: 86084633bb0eea8d28eb02d787ec402a1b5e06da
-            runner: 3
+            os: "24.04"
+            hash: sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237
+            runner: 6
             fs: seed A
           - build: sorted
             ref: 86084633bb0eea8d28eb02d787ec402a1b5e06da
-            runner: 4
+            os: "24.04"
+            hash: sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237
+            runner: 7
             fs: seed B
-          - build: sorted
-            ref: 86084633bb0eea8d28eb02d787ec402a1b5e06da
-            runner: 5
-            fs: runner disk
     env:
-      os: "22.04"
-      hash: sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5
+      os: ${{ matrix.os }}
+      hash: ${{ matrix.hash }}
+      cli: simplex-chat-ubuntu-${{ matrix.os == '22.04' && '22_04' || '24_04' }}-x86_64
       w: ${{ github.workspace }}/w
     steps:
       - name: Checkout probe
@@ -132,7 +125,7 @@ jobs:
             -v /home/runner/work/_temp:/home/runner/work/_temp \
             -v "$w/src":/project \
             build/${{ env.os }}:latest
-          docker exec builder sh -c 'echo "LD_PRELOAD=$LD_PRELOAD"; ghc-pkg --no-user-package-db --global dump | grep "^id:"'
+          docker exec builder sh -c 'echo "LD_PRELOAD=$LD_PRELOAD"; ghc-pkg --no-user-package-db --global dump | grep "^id:"; ls -f /project | head -20; env -u LD_PRELOAD ls -f /project | head -20'
 
       - name: Prepare cabal.project.local
         working-directory: w/src
@@ -160,9 +153,10 @@ jobs:
       - name: Copy CLI from container
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          docker cp builder:/out/simplex-chat "$RUNNER_TEMP/out/simplex-chat-ubuntu-22_04-x86_64"
+          docker cp builder:/out/simplex-chat "$RUNNER_TEMP/out/$cli"
           cd "$RUNNER_TEMP/out"
-          sha256sum simplex-chat-ubuntu-22_04-x86_64 | tee sha256.txt
+          echo "$cli" > config.txt
+          sha256sum "$cli" | tee sha256.txt
 
       - name: Record package databases
         shell: docker exec -t builder sh -eu {0}
@@ -174,7 +168,7 @@ jobs:
           done | tee "$out/package-cache-sha256.txt"
           for db in $dbs; do
             echo "## $db"
-            ghc-pkg --no-user-package-db --package-db="$db" dump | grep '^id:'
+            ghc-pkg --no-user-package-db --package-db="$db" dump | grep -A1 '^id:'
           done > "$out/cache-order.txt"
           sha256sum /project/dist-newstyle/cache/plan.json | tee "$out/plan-sha256.txt"
 
@@ -191,7 +185,7 @@ jobs:
     name: compare
     needs: build
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - name: Download results
         uses: actions/download-artifact@v8
@@ -210,9 +204,11 @@ jobs:
           done
           for a in cli-*; do
             for b in cli-*; do
-              if [ "$a" \< "$b" ]; then
-                echo "## $a vs $b"
-                cmp -s "$a/simplex-chat-ubuntu-22_04-x86_64" "$b/simplex-chat-ubuntu-22_04-x86_64" && echo "binary: equal" || echo "binary: differs"
+              if [ "$a" \< "$b" ] && cmp -s "$a/config.txt" "$b/config.txt"; then
+                n=$(cat "$a/config.txt")
+                echo "## $a vs $b: $n"
+                cmp -s "$a/$n" "$b/$n" && echo "binary: equal" || echo "binary: differs"
+                cmp -s "$a/package-cache-sha256.txt" "$b/package-cache-sha256.txt" && echo "package caches: equal" || echo "package caches: differ"
                 cmp -s "$a/cache-order.txt" "$b/cache-order.txt" && echo "cache order: equal" || echo "cache order: differs"
               fi
             done
