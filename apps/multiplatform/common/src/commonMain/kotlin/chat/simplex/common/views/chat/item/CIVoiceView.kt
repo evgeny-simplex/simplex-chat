@@ -493,13 +493,14 @@ private fun ProgressIndicator(sizeMultiplier: Float) {
 }
 
 @Composable
-internal fun PreviewVoiceGeometry(playing: Boolean) {
+internal fun PreviewVoiceGeometry(playing: Boolean, sent: Boolean = false) {
   val durationMs = 21_000
   val progressMs = if (playing) 8_000 else 0
-  val ci = ChatItem.getSampleData(1, CIDirection.DirectRcv(), previewDate, "", CIStatus.RcvRead())
-    .copy(content = CIContent.RcvMsgContent(MsgContent.MCVoice("", durationMs / 1000)))
-  val file = CIFile.getSample(fileName = "voice.m4a", filePath = null, fileStatus = CIFileStatus.RcvComplete)
-  Row(Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = terminalCardTop(ci).toDp()), verticalAlignment = Alignment.CenterVertically) {
+  val ci = ChatItem.getSampleData(1, if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv(), previewDate, "", if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead())
+    .copy(content = if (sent) CIContent.SndMsgContent(MsgContent.MCVoice("", durationMs / 1000)) else CIContent.RcvMsgContent(MsgContent.MCVoice("", durationMs / 1000)))
+  val file = CIFile.getSample(fileName = "voice.m4a", filePath = null, fileStatus = if (sent) CIFileStatus.SndComplete else CIFileStatus.RcvComplete)
+  val padding = if (LocalTerminalLayout.current) PaddingValues(start = CHAT_ITEM_TEXT_PADDING, top = terminalCardTop(ci).toDp()) else PaddingValues(top = 4.sp.toDp(), bottom = 6.sp.toDp())
+  Row(Modifier.padding(padding), verticalAlignment = Alignment.CenterVertically) {
     VoiceLayout(
       file,
       ci,
@@ -508,7 +509,7 @@ internal fun PreviewVoiceGeometry(playing: Boolean) {
       progress = remember { mutableStateOf(progressMs) },
       duration = remember { mutableStateOf(durationMs) },
       brokenAudio = false,
-      sent = false,
+      sent = sent,
       hasText = false,
       classicWithText = false,
       timedMessagesTTL = null,
