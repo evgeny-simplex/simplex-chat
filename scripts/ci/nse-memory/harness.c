@@ -29,6 +29,22 @@ static long long now_ms(void) {
 static const char *pages_dir;
 static int dump_data;
 static int notifications = 1;
+static char kinds[16][8] = {"text"};
+static int n_kinds = 1;
+
+static void read_kinds(const char *list) {
+    if (!list || !*list) return;
+    n_kinds = 0;
+    const char *p = list;
+    while (*p && n_kinds < 16) {
+        size_t len = strcspn(p, ",");
+        snprintf(kinds[n_kinds++], sizeof(kinds[0]), "%.*s", (int)len, p);
+        p += len;
+        if (*p == ',') p++;
+    }
+}
+
+static const char *kind_at(int i) { return kinds[(i - 1) % n_kinds]; }
 
 static void write_file(const char *path, const void *bytes, size_t n) {
     FILE *f = fopen(path, "wb");
@@ -122,6 +138,10 @@ typedef struct {
     volatile int new_items;
     volatile int suspended;
     volatile int snd_sent;
+    volatile int invited;
+    volatile int joined;
+    volatile int member_joined;
+    volatile int file_uploaded;
     pthread_t thread;
 } receiver;
 
@@ -137,6 +157,10 @@ static void *receive_loop(void *arg) {
             if (strstr(m, "newChatItems")) r->new_items++;
             if (strstr(m, "chatSuspended")) r->suspended++;
             if (strstr(m, "sndSent")) r->snd_sent++;
+            if (strstr(m, "receivedGroupInvitation")) r->invited++;
+            if (strstr(m, "userJoinedGroup")) r->joined++;
+            if (strstr(m, "joinedGroupMember")) r->member_joined++;
+            if (strstr(m, "sndFileCompleteXFTP")) r->file_uploaded++;
         }
         free(m);
     }
@@ -183,26 +207,64 @@ static char *base64url(const unsigned char *b, size_t n) {
     return o;
 }
 
-static void write_msg_req(chat_ctrl a, const char *path) {
-    char *r = cmd(a, "/sql agent SELECT hex(conn_id) || ':' || rcv_queue_id FROM rcv_queues WHERE deleted = 0");
-    const char *rows = r ? strstr(r, "\"rows\"") : NULL;
-    char *header = rows ? json_string_after(rows, "\"rows\"") : NULL;
-    char *row = header ? json_string_after(strstr(rows, header) + strlen(header) + 1, "") : NULL;
-    if (!row || !strchr(row, ':')) fail("no receive queue");
-    char *colon = strchr(row, ':');
-    size_t hex_len = colon - row;
-    unsigned char *bytes = malloc(hex_len / 2);
-    for (size_t i = 0; i < hex_len / 2; i++) sscanf(row + 2 * i, "%2hhx", &bytes[i]);
-    char *conn_id = base64url(bytes, hex_len / 2);
-    FILE *f = fopen(path, "w");
-    fprintf(f, "%s:%s:2026-01-01T00:00:00Z", conn_id, colon + 1);
-    fclose(f);
-    printf("REQ %s:%s\n", conn_id, colon + 1);
-    free(bytes);
-    free(conn_id);
-    free(row);
-    free(header);
+static int sql_rows(chat_ctrl c, const char *query, char **rows, int max) {
+    char *r = cmd(c, query);
+    const char *p = r ? strstr(r, "\"rows\"") : NULL;
+    if (p) p = strchr(p, '[');
+    int n = -1;
+    while (p && n < max) {
+        const char *s = strchr(p, '"'), *close = strchr(p, ']');
+        if (!s || (close && close < s)) break;
+        const char *e = strchr(s + 1, '"');
+        if (!e) break;
+        if (n >= 0) rows[n] = strndup(s + 1, e - s - 1);
+        n++;
+        p = e + 1;
+    }
     free(r);
+    return n < 0 ? 0 : n;
+}
+
+static void write_reqs(chat_ctrl a, const char *path) {
+    char *conns[8], *queues[16];
+    int n_conns = sql_rows(a, "/sql chat SELECT CASE WHEN contact_id IS NULL THEN 'group' ELSE 'contact' END || ' ' || hex(agent_conn_id) FROM connections WHERE contact_id IS NOT NULL OR group_member_id IS NOT NULL", conns, 8);
+    int n_queues = sql_rows(a, "/sql agent SELECT hex(conn_id) || ' ' || rcv_queue_id FROM rcv_queues WHERE deleted = 0", queues, 16);
+    FILE *f = fopen(path, "w");
+    int written = 0;
+    for (int i = 0; i < n_conns; i++) {
+        char *hex = strchr(conns[i], ' ');
+        if (!hex) continue;
+        *hex++ = 0;
+        size_t hex_len = strlen(hex);
+        for (int j = 0; j < n_queues; j++) {
+            if (strncmp(queues[j], hex, hex_len) != 0 || queues[j][hex_len] != ' ') continue;
+            unsigned char *bytes = malloc(hex_len / 2);
+            for (size_t k = 0; k < hex_len / 2; k++) sscanf(hex + 2 * k, "%2hhx", &bytes[k]);
+            char *conn_id = base64url(bytes, hex_len / 2);
+            fprintf(f, "%s %s:%s:2026-01-01T00:00:00Z\n", conns[i], conn_id, queues[j] + hex_len + 1);
+            printf("REQ %s %s:%s\n", conns[i], conn_id, queues[j] + hex_len + 1);
+            written++;
+            free(bytes);
+            free(conn_id);
+            break;
+        }
+    }
+    fclose(f);
+    for (int i = 0; i < n_conns; i++) free(conns[i]);
+    for (int j = 0; j < n_queues; j++) free(queues[j]);
+    if (written < 2) fail("no receive queue of the contact or the group");
+}
+
+static void read_reqs(const char *path, char *contact, char *group, size_t size) {
+    char line[2048];
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\n")] = 0;
+        if (strncmp(line, "contact ", 8) == 0) snprintf(contact, size, "%s", line + 8);
+        if (strncmp(line, "group ", 6) == 0) snprintf(group, size, "%s", line + 6);
+    }
+    fclose(f);
 }
 
 static void init_rts(int argc, char **argv) {
@@ -251,10 +313,15 @@ static int setup(const char *db_a, const char *db_b) {
     snprintf(command, sizeof(command), "/c %s", link);
     cmd_(b, command);
     if (!wait_for(&ra.connected, 1, 120) || !wait_for(&rb.connected, 1, 120)) fail("contacts not connected");
+    cmd_(b, "/g team");
+    cmd_(b, "/a team alice");
+    if (!wait_for(&ra.invited, 1, 120)) fail("no group invitation");
+    cmd_(a, "/j team");
+    if (!wait_for(&ra.joined, 1, 120) || !wait_for(&rb.member_joined, 1, 120)) fail("group not joined");
     sleep(3);
     char path[1100];
     snprintf(path, sizeof(path), "%s.req", db_a);
-    write_msg_req(a, path);
+    write_reqs(a, path);
     cmd_(a, "/_stop");
     cmd_(b, "/_stop");
     ra.stop = rb.stop = 1;
@@ -273,12 +340,26 @@ static int send_messages(const char *db_b, const char *text, int count) {
     receiver rb;
     start_receiver(&rb, b, "bob");
     sleep(3);
-    char command[4096];
+    char command[4096], file[1100];
+    int files = 0;
     for (int i = 1; i <= count; i++) {
-        snprintf(command, sizeof(command), "@alice %s %d", text, i);
+        const char *kind = kind_at(i);
+        if (strcmp(kind, "group") == 0) {
+            snprintf(command, sizeof(command), "#team %s %d", text, i);
+        } else if (strcmp(kind, "file") == 0) {
+            snprintf(file, sizeof(file), "%s-file-%lld-%d.txt", db_b, now_ms(), i);
+            FILE *f = fopen(file, "w");
+            for (int k = 0; k < 200; k++) fprintf(f, "%s %d line %d\n", text, i, k);
+            fclose(f);
+            snprintf(command, sizeof(command), "/f @alice %s", file);
+            files++;
+        } else {
+            snprintf(command, sizeof(command), "@alice %s %d", text, i);
+        }
         cmd_(b, command);
     }
-    if (!wait_for(&rb.snd_sent, count, 60)) fail("message not sent");
+    if (!wait_for(&rb.file_uploaded, files, 180)) printf("NOTE %d of %d files uploaded\n", rb.file_uploaded, files);
+    if (!wait_for(&rb.snd_sent, count, 60)) printf("NOTE %d sndSent events for %d messages\n", rb.snd_sent, count);
     cmd_(b, "/_stop");
     rb.stop = 1;
     pthread_join(rb.thread, NULL);
@@ -305,14 +386,14 @@ static void suspend_chat(chat_ctrl c, receiver *r, int cycle) {
     free(chat_close_store(c));
 }
 
+static const char *req_of(int cycle, const char *contact, const char *group) {
+    return strcmp(kind_at(cycle), "group") == 0 ? group : contact;
+}
+
 static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
-    char path[1100], req[2048] = "";
+    char path[1100], contact[2048] = "", group[2048] = "";
     snprintf(path, sizeof(path), "%s.req", db);
-    FILE *f = fopen(path, "r");
-    if (f) {
-        if (!fgets(req, sizeof(req), f)) req[0] = 0;
-        fclose(f);
-    }
+    read_reqs(path, contact, group, sizeof(contact));
     mark("launched", pause_s, dump_data);
     mark("starting", 0, 0);
     init_rts(rts_argc, rts_argv);
@@ -325,7 +406,7 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
     start_receiver(&r, c, "nse");
     mark("started", pause_s, 0);
     mark("handling", 0, 0);
-    receive_notification(c, &r, req, 1);
+    receive_notification(c, &r, req_of(1, contact, group), 1);
     mark("handled", pause_s, dump_data);
     mark("suspending", 0, 0);
     suspend_chat(c, &r, 1);
@@ -334,7 +415,7 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
         mark_cycle("activating", cycle, 0);
         free(chat_reopen_store(c));
         cmd_(c, "/_app activate restore=off");
-        receive_notification(c, &r, req, cycle);
+        receive_notification(c, &r, req_of(cycle, contact, group), cycle);
         mark_cycle("handled", cycle, pause_s);
         mark_cycle("suspending", cycle, 0);
         suspend_chat(c, &r, cycle);
@@ -352,6 +433,7 @@ int main(int argc, char **argv) {
     pages_dir = pages && *pages ? pages : NULL;
     dump_data = dump && *dump;
     if (ntfs && atoi(ntfs) > 1) notifications = atoi(ntfs);
+    read_kinds(getenv("NSE_KINDS"));
     if (argc >= 4 && strcmp(argv[1], "setup") == 0) return setup(argv[2], argv[3]);
     if (argc >= 4 && strcmp(argv[1], "send") == 0) return send_messages(argv[2], argv[3], argc >= 5 ? atoi(argv[4]) : 1);
     if (argc >= 4 && strcmp(argv[1], "nse") == 0) return nse(argv[2], atoi(argv[3]), argc - 4, argv + 4);

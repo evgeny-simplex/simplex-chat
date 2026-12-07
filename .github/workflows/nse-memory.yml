@@ -48,6 +48,18 @@ on:
         description: Measure the master-914 app of ios-sim run 47425445852
         type: boolean
         default: false
+      keep_cafs:
+        description: Build the core of CORE_KC with its compiler, measure it with and without --keep-cafs
+        type: boolean
+        default: false
+      keep_cafs_tests:
+        description: Build the core tests with the compiler of CORE_KC and run them with --keep-cafs
+        type: boolean
+        default: false
+      keep_cafs_labels:
+        description: Labels of the keep-cafs measurement, as labels
+        type: string
+        default: "mac963=mac963;mac914=mac914;mackc0=mackc0;mackc=mackc;mackcpin=mackcpin"
 
 permissions:
   contents: read
@@ -57,6 +69,8 @@ env:
   CORE_963: 01a92ed5845169d7eaf354b6b5b19078152b5366
   CORE_914: e79a4ef37f5d1c0beed94e2966d5c93091baec30
   CORE_9142_RUN: "47657098157"
+  CORE_KC: c058d9745a4fc95570b7e42126253c8d7cc5b86f
+  NSE_RTS_KC: "-A256k -H512k -F0.5 -Fd0.3 -c --keep-cafs"
   CACHES: |
     substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
     trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
@@ -70,6 +84,8 @@ jobs:
     outputs:
       run963: ${{ steps.c963.outputs.run-id }}
       run914: ${{ steps.c914.outputs.run-id }}
+      runkc: ${{ steps.ckc.outputs.run-id }}
+      runkcghc: ${{ steps.gkc.outputs.run-id }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -85,6 +101,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/ios-sim/earlier-run.sh "nse-core-ghc914-$CORE_914"
+
+      - name: Core with --keep-cafs
+        id: ckc
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/ios-sim/earlier-run.sh "nse-core-kc-$CORE_KC"
+
+      - name: Compiler with --keep-cafs
+        id: gkc
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/ios-sim/earlier-run.sh "nse-kc-ghc-$CORE_KC"
 
   core-963:
     name: GHC 9.6.3 iOS core, as released
@@ -439,5 +467,234 @@ jobs:
           path: |
             ${{ runner.temp }}/nse-memory
             ${{ runner.temp }}/apps/*/binary
+          retention-days: 14
+          if-no-files-found: warn
+
+  compiler-kc:
+    name: GHC 9.14.1 for darwin with --keep-cafs
+    needs: find
+    if: (inputs.keep_cafs || inputs.keep_cafs_tests) && needs.find.outputs.runkcghc == ''
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CORE_KC }}
+          path: core-src
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Build compiler and check the option
+        run: scripts/ci/nse-memory/compiler.sh core-src "$RUNNER_TEMP/ghc-export"
+
+      - name: Upload compiler
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-kc-ghc-${{ env.CORE_KC }}
+          path: ${{ runner.temp }}/ghc-export
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  core-kc:
+    name: iOS core with --keep-cafs
+    needs: [find, compiler-kc]
+    if: ${{ !cancelled() && inputs.keep_cafs && needs.find.outputs.runkc == '' && needs.compiler-kc.result != 'failure' }}
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CORE_KC }}
+          path: core-src
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Download compiler
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-kc-ghc-${{ env.CORE_KC }}
+          path: ${{ runner.temp }}/ghc-export
+          run-id: ${{ needs.find.outputs.runkcghc || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Build core library
+        run: scripts/ci/nse-memory/build-core.sh core-src "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/ghc-export"
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-core-kc-${{ env.CORE_KC }}
+          path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  tests-kc:
+    name: Core tests with --keep-cafs
+    needs: [find, compiler-kc]
+    if: ${{ !cancelled() && inputs.keep_cafs_tests && needs.compiler-kc.result != 'failure' }}
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CORE_KC }}
+          path: core-src
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Download compiler
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-kc-ghc-${{ env.CORE_KC }}
+          path: ${{ runner.temp }}/ghc-export
+          run-id: ${{ needs.find.outputs.runkcghc || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Build and run tests
+        run: scripts/ci/nse-memory/tests.sh core-src "$RUNNER_TEMP/ghc-export" "$RUNNER_TEMP/tests"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-kc-tests
+          path: ${{ runner.temp }}/tests
+          retention-days: 14
+          if-no-files-found: warn
+
+  measure-kc:
+    name: NSE footprint with --keep-cafs, ${{ matrix.name }}
+    needs: [find, core-kc]
+    if: ${{ !cancelled() && inputs.keep_cafs && needs.core-kc.result != 'failure' }}
+    runs-on: macos-26
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: one notification
+            id: one
+            notifications: "1"
+            kinds: text
+            rounds: "10"
+          - name: five notifications
+            id: five
+            notifications: "5"
+            kinds: text,group,file,text,group
+            rounds: "8"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CORE_KC }}
+          path: core-src
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize hw.pagesize
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download GHC 9.6.3 core
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-ghc963-${{ env.CORE_963 }}
+          path: ${{ runner.temp }}/cores/ghc963
+          run-id: ${{ needs.find.outputs.run963 }}
+          github-token: ${{ github.token }}
+
+      - name: Download GHC 9.14.1 core
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-ghc914-${{ env.CORE_914 }}
+          path: ${{ runner.temp }}/cores/ghc914
+          run-id: ${{ needs.find.outputs.run914 }}
+          github-token: ${{ github.token }}
+
+      - name: Download core with --keep-cafs
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-kc-${{ env.CORE_KC }}
+          path: ${{ runner.temp }}/cores/kc
+          run-id: ${{ needs.find.outputs.runkc || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Build macOS harnesses
+        run: |
+          scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac963"
+          scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914"
+          scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackc0"
+          export HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c" NSE_RTS="$NSE_RTS_KC"
+          scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackc"
+          scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackcpin" pinned
+
+      - name: Measure
+        env:
+          APPS_DIR: ${{ runner.temp }}/apps
+          STATS_ROUNDS: ${{ inputs.stats_rounds }}
+          NSE_NOTIFICATIONS: ${{ matrix.notifications }}
+          NSE_KINDS: ${{ matrix.kinds }}
+          LABELS: ${{ inputs.keep_cafs_labels }}
+          ROUNDS: ${{ matrix.rounds }}
+        run: |
+          IFS=';' read -r -a labels <<< "$LABELS"
+          scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" "$ROUNDS" "${labels[@]}"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-memory-kc-${{ matrix.id }}
+          path: |
+            ${{ runner.temp }}/nse-memory
+            ${{ runner.temp }}/apps/*/libsimplexcore.dylib
           retention-days: 14
           if-no-files-found: warn

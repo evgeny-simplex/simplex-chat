@@ -53,7 +53,7 @@ run_harness() {
   if [ -f "$(dirname "$harness")/native" ]; then
     "$harness" "$@"
   else
-    SIMCTL_CHILD_NSE_PAGES="${NSE_PAGES:-}" SIMCTL_CHILD_NSE_DUMP="${NSE_DUMP:-}" SIMCTL_CHILD_NSE_NOTIFICATIONS="$notifications" xcrun simctl spawn "$SIM_UDID" "$harness" "$@"
+    SIMCTL_CHILD_NSE_PAGES="${NSE_PAGES:-}" SIMCTL_CHILD_NSE_DUMP="${NSE_DUMP:-}" SIMCTL_CHILD_NSE_NOTIFICATIONS="$notifications" SIMCTL_CHILD_NSE_KINDS="${NSE_KINDS:-}" xcrun simctl spawn "$SIM_UDID" "$harness" "$@"
   fi
 }
 
@@ -98,6 +98,7 @@ measure() {
   [[ " ${DUMP_LABELS:-} " == *" $label "* ]] && dump=1
   harness=$bin/harness-$label/nse-harness
   if ((round > rounds - stats_rounds)); then
+    [ -f "$app/nse-rts" ] && [ -z "$rts" ] && rts=$(cat "$app/nse-rts")
     rts="${rts:-$nse_rts} -S$dir/rts-stats.txt -l-ag -ol$dir/rts.eventlog --eventlog-flush-interval=1"
   fi
   echo "${rts:-haskell_init_nse}" > "$dir/rts.txt"

@@ -13,7 +13,8 @@ unzip -o -q "$core" -d "$out/lib"
 chmod u+w "$out"/lib/*.a
 python3 "$here/sim-platform.py" mac "$out"/lib/*.a
 ghc_lib=$(ls "$out"/lib/libHSsimplex-chat-*-ghc*.a)
-sources=("$repo/apps/ios/SimpleXChat/hs_init.c")
+sources=("${HS_INIT:-$repo/apps/ios/SimpleXChat/hs_init.c}")
+if [ -n "${NSE_RTS:-}" ]; then echo "$NSE_RTS" > "$out/nse-rts"; fi
 order=
 if [[ "$variants" == *" static "* ]]; then
   python3 "$here/static-evac.py" "$ghc_lib"
