@@ -174,7 +174,7 @@ testReadVideoMedia =
       alice <## "file 1 not received"
       withCCTransaction bob (\db -> DB.query_ db "SELECT file_media FROM files WHERE file_media IS NOT NULL ORDER BY file_id")
         `shouldReturn` [["video 320 240 2" :: String], ["video 240 320 2"], ["video 320 240 2"], ["video 320 240 2"], ["video 320 240 2"], ["unreadable"], ["unreadable"]]
-      apiFixture "media/read-videos" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_read media 1", "/_read media 6"]}
+      apiFixture "media/read-videos" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_read media 1", "/_read media 2", "/_read media 6"]}
 
 runTestMessageWithFile :: HasCallStack => TestParams -> IO ()
 runTestMessageWithFile = testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do
