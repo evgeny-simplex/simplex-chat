@@ -1,6 +1,10 @@
 package chat.simplex.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.Color
+import org.jetbrains.skia.EncodedImageFormat
+import java.io.File
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -57,6 +61,23 @@ class GeometryDiagTest {
       }
     }
     fail("DIAG " + lines.joinToString(" | "))
+  }
+
+  @Test
+  fun diagRenders() {
+    for ((themed, width) in listOf(true to 380, true to 402, false to 402)) {
+      for (playing in listOf(false, true)) {
+        val image = renderScene(width = width, height = 200) {
+          CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f), LocalTerminalLayout provides true) {
+            Box(Modifier.width(width.dp).background(Color.White)) {
+              if (themed) SimpleXTheme { Voice(playing) } else Voice(playing)
+            }
+          }
+        }
+        File("build/snapshots").mkdirs()
+        File("build/snapshots", "diag-${if (themed) "themed" else "unthemed"}-font-150-width-$width-${if (playing) "playing" else "stopped"}.png").writeBytes(image.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+      }
+    }
   }
 
   @Composable
