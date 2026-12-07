@@ -8,7 +8,7 @@ Paths: core `src/Simplex/Chat/`, Kotlin `apps/multiplatform/common/src/commonMai
 
 ## 1. Problem
 
-The apps do not support long messages, so a long text is sent as a file instead (D10). The owner, 2026-12-05: "I keep hitting the same productivity block. Something fails, I need to save it to agents, get the message too large, go open the file, save there, save, attach the file, send. Not fun at all."
+The apps do not support long messages, so a long text is sent as a file instead (D10). The owner meets this whenever a failure leaves a long log for Claude: the message is refused as too large, so the log is saved to a file, and the file is attached and sent.
 
 A chat message is limited to 15,602 bytes of encoded JSON, about 15 KB of text (`Protocol.hs:999-1000`), and the core refuses a longer text (`Store/Messages.hs:248-249`): Android and desktop show "Message is too large!" (`model/SimpleXAPI.kt:1284-1294`), iOS shows "Error sending message" with an internal error name (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`). A reply contains the whole quoted text, so a reply to a message near the limit is refused as well (`Library/Internal.hs:374-400`). Claude's long answers are posted as several messages (`hub.ts:890, 1592-1609`).
 
