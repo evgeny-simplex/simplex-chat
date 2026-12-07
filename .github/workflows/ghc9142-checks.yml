@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: jobs to run, of ios plans emulator mac-arm64 mac-intel windows docker
+        description: jobs to run, of ios plans emulator mac-arm64 mac-intel windows linux docker
         type: string
         default: ios plans
       core-run:
@@ -425,7 +425,7 @@ jobs:
         shell: bash
         run: |
           python --version
-          python -I scripts/ci/ghc9142-checks/windows-dll.py apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64
+          python -I scripts/ci/ghc9142-checks/lib-call.py apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64 libsimplex.dll
 
       - name: Build the app
         shell: msys2 {0}
@@ -452,6 +452,185 @@ jobs:
             libsimplex.dll
             libsimplex.lib
             apps/multiplatform/release/main/msi/*.msi
+          retention-days: 14
+          if-no-files-found: warn
+
+  linux:
+    name: ubuntu-${{ matrix.os }}-${{ matrix.arch }} CLI, library and desktop packages
+    if: contains(inputs.jobs, 'linux')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: 22.04
+            arch: x86_64
+            runner: ubuntu-22.04
+            hash: 'sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5'
+            libs: true
+          - os: 24.04
+            arch: x86_64
+            runner: ubuntu-24.04
+            hash: 'sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237'
+            libs: false
+          - os: 22.04
+            arch: aarch64
+            runner: ubuntu-22.04-arm
+            hash: 'sha256:6a62a4157b8775eaf4959cb629e757d32d39d1f4c8ac1b0ddc2510b555cf72f3'
+            libs: true
+          - os: 24.04
+            arch: aarch64
+            runner: ubuntu-24.04-arm
+            hash: 'sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab'
+            libs: false
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Get UID and GID
+        id: ids
+        run: |
+          echo "uid=$(id -u)" >> "$GITHUB_OUTPUT"
+          echo "gid=$(id -g)" >> "$GITHUB_OUTPUT"
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Set up Docker Buildx
+        uses: simplex-chat/docker-setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: simplex-chat/docker-build-push-action@v6
+        with:
+          context: .
+          load: true
+          file: Dockerfile.build
+          tags: build/${{ matrix.os }}:latest
+          build-args: |
+            TAG=${{ matrix.os }}
+            HASH=${{ matrix.hash }}
+            GHC=9.14.2
+            USER_UID=${{ steps.ids.outputs.uid }}
+            USER_GID=${{ steps.ids.outputs.gid }}
+
+      - name: Start container
+        run: |
+          mkdir -p ~/.cabal
+          docker run -t -d \
+            --device /dev/fuse \
+            --cap-add SYS_ADMIN \
+            --security-opt apparmor:unconfined \
+            --name builder \
+            -e CABAL_DIR=/home/builder/.cabal \
+            -v ~/.cabal:/home/builder/.cabal \
+            -v /home/runner/work/_temp:/home/runner/work/_temp \
+            -v ${{ github.workspace }}:/project \
+            build/${{ matrix.os }}:latest
+          docker exec builder ghc --version
+
+      - name: Prepare cabal.project.local
+        run: |
+          echo "ignore-project: False"    >> cabal.project.local
+          echo "package direct-sqlcipher" >> cabal.project.local
+          echo "    flags: +openssl"      >> cabal.project.local
+
+      - name: Build CLI, as build.yml on a release tag
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          scripts/ci/prune-old-builds.sh dist-newstyle
+          cabal update
+          cabal build -j --enable-tests
+          mkdir -p /out
+          for i in simplex-chat simplex-chat-test; do
+            bin=$(find /project/dist-newstyle -name "$i" -type f -executable)
+            chmod +x "$bin"
+            cp "$bin" /out/
+          done
+          strip /out/simplex-chat
+
+      - name: Build library, as build.yml on a release tag
+        if: matrix.libs
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          scripts/ci/prune-old-builds.sh dist-lib
+          mkdir -p dist-lib
+          rm -rf dist-lib/src
+          ln -s ../dist-newstyle/src dist-lib/src
+          DIST_DIR=dist-lib SKIP_VLC=1 scripts/desktop/build-lib-linux.sh
+          name=simplex-chat-libs-linux-${{ matrix.arch }}
+          mkdir -p release-libs/$name/libs
+          find apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-${{ matrix.arch }} -maxdepth 1 -type f -exec cp {} release-libs/$name/libs/ \;
+          (cd release-libs/$name && zip -r ../$name.zip libs)
+
+      - name: Build CLI deb
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          version=$(sed -n 's/^version: *//p' simplex-chat.cabal)
+          ./scripts/desktop/build-cli-deb.sh "${version%.*}"
+
+      - name: Copy CLI and tests from container
+        id: copy
+        run: |
+          docker cp builder:/out/simplex-chat-test .
+          docker cp builder:/out/simplex-chat ./simplex-chat-cli
+          docker cp builder:/out/deb-build/simplex-chat.deb ./simplex-chat-cli.deb
+
+      - name: Build Desktop
+        id: desktop
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          export ASSETS_DIR='../../assets'
+          scripts/desktop/make-deb-linux.sh
+
+      - name: Build AppImage
+        id: appimage
+        if: matrix.os == '22.04'
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          export ASSETS_DIR='../../assets'
+          scripts/desktop/make-appimage-linux.sh
+
+      - name: Packages
+        run: |
+          ls -la simplex-chat-cli simplex-chat-cli.deb apps/multiplatform/release/main/deb/ release-libs || true
+          ls -la apps/multiplatform/release/main/*imple*.AppImage || true
+          sha256sum simplex-chat-cli simplex-chat-cli.deb apps/multiplatform/release/main/deb/simplex_${{ matrix.arch }}.deb release-libs/*.zip apps/multiplatform/release/main/*imple*.AppImage || true
+
+      - name: Load the release library and call it
+        if: matrix.libs
+        run: python3 -I scripts/ci/ghc9142-checks/lib-call.py release-libs/simplex-chat-libs-linux-${{ matrix.arch }}/libs libsimplex.so
+
+      - name: Run tests of the core library API and of badges
+        if: ${{ !cancelled() && steps.copy.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          TESTS: |
+            /Mobile API Tests/
+            /Supporter badges/
+        run: |
+          mkdir -p tests/tmp
+          scripts/ci/run-tests.sh timeout 30m ./simplex-chat-test
+
+      - name: Install the packages and start them
+        if: ${{ !cancelled() && steps.desktop.outcome == 'success' && steps.appimage.outcome != 'failure' }}
+        timeout-minutes: 20
+        run: scripts/ci/ghc9142-checks/linux-app.sh "$RUNNER_TEMP/out" ./simplex-chat-cli ./simplex-chat-cli.deb "$PWD/apps/multiplatform/release/main/deb/simplex_${{ matrix.arch }}.deb" ${{ matrix.os == '22.04' && format('{0}/apps/multiplatform/release/main/SimpleX_Chat-{1}.AppImage', github.workspace, matrix.arch) || '' }}
+
+      - name: Upload the packages, screenshots and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghc9142-linux-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/out
+            simplex-chat-cli
+            simplex-chat-cli.deb
+            apps/multiplatform/release/main/deb/simplex_${{ matrix.arch }}.deb
+            apps/multiplatform/release/main/*imple*.AppImage
+            release-libs/*.zip
           retention-days: 14
           if-no-files-found: warn
 

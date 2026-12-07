@@ -4,8 +4,9 @@ import sys
 import tempfile
 
 libs = os.path.abspath(sys.argv[1])
-os.add_dll_directory(libs)
-lib = ctypes.CDLL(os.path.join(libs, "libsimplex.dll"))
+if hasattr(os, "add_dll_directory"):
+    os.add_dll_directory(libs)
+lib = ctypes.CDLL(os.path.join(libs, sys.argv[2]))
 
 args = [b"simplex", b"+RTS", b"-A64m", b"-H64m"]
 argv = (ctypes.c_char_p * (len(args) + 1))(*args, None)
