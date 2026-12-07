@@ -3708,13 +3708,20 @@ processChatCommand cxt nm = \case
         _ -> do
           fileStatus <- withFastStore $ \db -> getFileTransferProgress db user fileId
           pure $ CRFileTransferStatus user fileStatus
-  APIReadMedia fileId -> withUser $ \user ->
-    withFastStore (\db -> getChatItemByFileId db cxt user fileId) >>= \case
-      AChatItem _ SMDRcv _ ChatItem {content = CIRcvMsgContent MCVideo {}, file = Just CIFile {fileStatus = CIFSRcvComplete, fileSource = Just (CryptoFile filePath cfArgs)}} -> do
+  APIReadMedia fileId -> withUser $ \user -> do
+    AChatItem _ _ _ ChatItem {content, file} <- withFastStore $ \db -> getChatItemByFileId db cxt user fileId
+    toFileMedia <- case ciMsgContent content of
+      Just MCVideo {} -> pure videoFileMedia
+      Just MCVoice {} -> pure voiceFileMedia
+      _ -> throwCmdError "not a video or a voice message"
+    case file of
+      Just CIFile {fileStatus, fileSource = Just (CryptoFile filePath cfArgs)} | ciFileLoaded fileStatus -> do
         fsFilePath <- lift $ toFSFilePath filePath
-        media <- either (const FMFile) videoFileMedia <$> liftIO (readMediaFile $ CryptoFile fsFilePath cfArgs)
+        media <-
+          liftIO (readMediaFile $ CryptoFile fsFilePath cfArgs) >>= \case
+            Right m -> pure $ toFileMedia m
+            Left e -> FMFile <$ logInfo ("file " <> tshow fileId <> " media not read: " <> tshow e)
         CRMediaRead user <$> withFastStore (\db -> liftIO (setFileMedia db user fileId media) >> getChatItemByFileId db cxt user fileId)
-      AChatItem _ SMDRcv _ ChatItem {file = Just CIFile {fileStatus = CIFSRcvComplete}} -> throwCmdError "not a video"
       _ -> throwChatError $ CEFileNotReceived fileId
   ShowProfile -> withUser $ \user@User {profile} -> pure $ CRUserProfile user (fromLocalProfile profile)
   AddBadge cred -> withUser $ \user -> addUserBadge user cred >> ok user
