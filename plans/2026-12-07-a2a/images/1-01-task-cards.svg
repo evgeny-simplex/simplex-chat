@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="734" viewBox="0 0 820 734" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<defs>
+<symbol id="person" viewBox="0 0 34 34"><circle cx="17" cy="17" r="17" fill="#cdd3da"/><circle cx="17" cy="13" r="5.6" fill="#fff"/><path d="M6.4 28.4 C8.4 23.4 12.3 20.8 17 20.8 C21.7 20.8 25.6 23.4 27.6 28.4 C24.8 31.1 21.1 32.6 17 32.6 C12.9 32.6 9.2 31.1 6.4 28.4 Z" fill="#fff"/></symbol>
+<symbol id="agent" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#fff"/><circle cx="17" cy="10.3" r="3.6" fill="#cdd3da"/><circle cx="9.4" cy="21.6" r="3.6" fill="#cdd3da"/><circle cx="24.6" cy="21.6" r="3.6" fill="#cdd3da"/></symbol>
+</defs>
+<rect width="820" height="734" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">A. A task tool: the card shows the task</text>
+<rect x="0" y="40" width="390" height="660" fill="#e8f5ff"/>
+<rect x="0" y="40" width="390" height="52" fill="#e6eff5"/>
+<line x1="0" y1="92" x2="390" y2="92" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<path d="M22 57 L14 66 L22 75" fill="none" stroke="#0088ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="138" cy="66" r="15" fill="#cdd3da"/>
+<circle cx="134" cy="63" r="3.6" fill="#fff"/><path d="M127.5 74 C127.5 70 130.3 68 134 68 C137.7 68 140.5 70 140.5 74 Z" fill="#fff"/>
+<circle cx="142.5" cy="62.4" r="3" fill="#fff" fill-opacity="0.85"/>
+<text x="160" y="72" font-size="17" font-weight="600" fill="#000">1 · my-project</text>
+<use href="#person" x="10" y="102.3" width="30" height="30"/>
+<text x="50" y="122.6" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.8" y="122.6" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50" y="146.0" font-size="17" fill="#000" xml:space="preserve"><tspan>Ask Acme for the price of two anvils</tspan></text>
+<text x="50" y="169.4" font-size="17" fill="#000" xml:space="preserve"><tspan>delivered to Lisbon, and order them if</tspan></text>
+<text x="50" y="192.8" font-size="17" fill="#000" xml:space="preserve"><tspan>it is under €500.</tspan></text>
+<text x="378" y="192.8" font-size="12" fill="#8b8786" text-anchor="end">10:01</text>
+<use href="#agent" x="10" y="209.5" width="30" height="30"/>
+<text x="50" y="229.8" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="121.7" y="229.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50" y="253.2" font-size="17" fill="#000" xml:space="preserve"><tspan>I gave bot Ask Acme a task, in a</tspan></text>
+<text x="50" y="276.6" font-size="17" fill="#000" xml:space="preserve"><tspan>one-time request:</tspan></text>
+<text x="50" y="300.0" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4">Price of two anvils delivered to</tspan></text>
+<text x="50" y="323.4" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4">Lisbon</tspan></text>
+<text x="50" y="346.8" font-size="17" fill="#000" xml:space="preserve"><tspan>Approved by alice.</tspan></text>
+<text x="378" y="346.8" font-size="12" fill="#8b8786" text-anchor="end">✎ 10:02</text>
+<use href="#person" x="10" y="363.6" width="30" height="30"/>
+<text x="50" y="383.9" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.8" y="383.9" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50" y="407.3" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4" fill="#0088ff">/approve 5</tspan></text>
+<text x="378" y="407.3" font-size="12" fill="#8b8786" text-anchor="end">10:02</text>
+<use href="#agent" x="10" y="424.0" width="30" height="30"/>
+<text x="50" y="444.3" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="121.7" y="444.3" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50" y="467.7" font-size="17" fill="#000" xml:space="preserve"><tspan>Ask Acme answered: €480, delivered</tspan></text>
+<text x="50" y="491.1" font-size="17" fill="#000" xml:space="preserve"><tspan>within 5 days. I am ordering two.</tspan></text>
+<text x="378" y="491.1" font-size="12" fill="#8b8786" text-anchor="end">10:03</text>
+<use href="#agent" x="10" y="507.8" width="30" height="30"/>
+<text x="50" y="528.1" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="121.7" y="528.1" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50" y="551.5" font-size="17" fill="#000" xml:space="preserve"><tspan>I want to give bot Ask Acme a task,</tspan></text>
+<text x="50" y="574.9" font-size="17" fill="#000" xml:space="preserve"><tspan>where I am incognito:</tspan></text>
+<text x="50" y="598.3" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4">Order two anvils, delivered to</tspan></text>
+<text x="50" y="621.7" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4">Lisbon</tspan></text>
+<text x="50" y="645.1" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4" fill="#0088ff">/approve @4 6</tspan><tspan>, </tspan><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4" fill="#0088ff">/approve @4 all</tspan></text>
+<text x="50" y="668.5" font-size="17" fill="#000" xml:space="preserve"><tspan>or </tspan><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4" fill="#0088ff">/reject @4 6</tspan></text>
+<text x="378" y="668.5" font-size="12" fill="#8b8786" text-anchor="end">10:03</text>
+<text x="442" y="26" font-size="16" font-weight="600" fill="#000">B. No change: the card shows A2A's JSON</text>
+<rect x="430" y="40" width="390" height="660" fill="#e8f5ff"/>
+<rect x="430" y="40" width="390" height="52" fill="#e6eff5"/>
+<line x1="430" y1="92" x2="820" y2="92" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<path d="M452 57 L444 66 L452 75" fill="none" stroke="#0088ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="568" cy="66" r="15" fill="#cdd3da"/>
+<circle cx="564" cy="63" r="3.6" fill="#fff"/><path d="M557.5 74 C557.5 70 560.3 68 564 68 C567.7 68 570.5 70 570.5 74 Z" fill="#fff"/>
+<circle cx="572.5" cy="62.4" r="3" fill="#fff" fill-opacity="0.85"/>
+<text x="590" y="72" font-size="17" font-weight="600" fill="#000">1 · my-project</text>
+<use href="#person" x="440" y="102.3" width="30" height="30"/>
+<text x="480" y="122.6" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="532.8" y="122.6" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="480" y="146.0" font-size="17" fill="#000" xml:space="preserve"><tspan>Ask Acme for the price of two anvils</tspan></text>
+<text x="480" y="169.4" font-size="17" fill="#000" xml:space="preserve"><tspan>delivered to Lisbon, and order them if</tspan></text>
+<text x="480" y="192.8" font-size="17" fill="#000" xml:space="preserve"><tspan>it is under €500.</tspan></text>
+<text x="808" y="192.8" font-size="12" fill="#8b8786" text-anchor="end">10:01</text>
+<use href="#agent" x="440" y="209.5" width="30" height="30"/>
+<text x="480" y="229.8" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="551.7" y="229.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="480" y="253.2" font-size="17" fill="#000" xml:space="preserve"><tspan>I want to send a message to bot Ask</tspan></text>
+<text x="480" y="276.6" font-size="17" fill="#000" xml:space="preserve"><tspan>Acme, where I am incognito:</tspan></text>
+<text x="480" y="300.0" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4">/_call a2a {"jsonrpc": "2.0", "id</tspan></text>
+<text x="480" y="323.4" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4">": 1, "method": "SendMessage", "a</tspan></text>
+<text x="480" y="346.8" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4">2a-service-parameters": {"A2A-Ver</tspan></text>
+<text x="480" y="370.2" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4">sion": "1.0"}, "params": {"messag</tspan></text>
+<text x="480" y="393.6" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4">e": {"messageId": "m-1", "role": </tspan></text>
+<text x="480" y="417.0" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4">"ROLE_USER", "parts": [{"text": "</tspan></text>
+<text x="480" y="440.4" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4">Order two anvils, delivered to Li</tspan></text>
+<text x="480" y="463.8" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4">sbon"}]}}}</tspan></text>
+<text x="480" y="487.2" font-size="17" fill="#000" xml:space="preserve"><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4" fill="#0088ff">/approve @4 6</tspan><tspan>, </tspan><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4" fill="#0088ff">/approve @4 all</tspan></text>
+<text x="480" y="510.6" font-size="17" fill="#000" xml:space="preserve"><tspan>or </tspan><tspan font-family="'DejaVu Sans Mono', Menlo, 'JetBrains Mono', monospace" font-size="15.6" letter-spacing="-0.4" fill="#0088ff">/reject @4 6</tspan></text>
+<text x="808" y="510.6" font-size="12" fill="#8b8786" text-anchor="end">10:03</text>
+<text x="410.0" y="724" font-size="13" font-style="italic" fill="#6e7781" text-anchor="middle">Illustrations: the texts of the cards are decided after the answers.</text>
+</svg>
