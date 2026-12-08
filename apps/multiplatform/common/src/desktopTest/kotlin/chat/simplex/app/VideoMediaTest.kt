@@ -56,6 +56,7 @@ class VideoMediaTest {
       withContext(Dispatchers.Main) {}
     }
     core.restore()
+    ChatModel.chatId.value = null
     ChatModel.chatsContext.chats.value.clear()
     ChatModel.chatsContext.chatItems.value.clear()
     ChatModel.currentUser.value = null
@@ -73,6 +74,31 @@ class VideoMediaTest {
     val listed = ChatModel.chatsContext.chats.value.single().chatItems.single()
     assertEquals(item.id, listed.id)
     assertEquals(FileMedia.Video(320, 240, 2), listed.file?.fileMedia)
+  }
+
+  @Test
+  fun readOfAnItemNotLoadedInTheOpenChatAddsNothing() = runBlocking {
+    val (chat, item) = receivedVideo()
+    val later = item.copy(meta = item.meta.copy(itemId = item.id + 100))
+    openChat(chat, later)
+    assertNotNull(ChatController.readMedia(null, assertNotNull(item.file).fileId)).join()
+    withContext(Dispatchers.Main) {}
+    assertEquals(listOf(later.id), ChatModel.chatsContext.chatItems.value.map { it.id })
+    assertEquals(listOf(later.id), ChatModel.chatsContext.chats.value.single().chatItems.map { it.id })
+  }
+
+  @Test
+  fun readChangesOnlyTheMediaOfTheLoadedItem() = runBlocking {
+    val (chat, item) = receivedVideo()
+    val edited = item.copy(meta = item.meta.copy(itemEdited = true))
+    openChat(chat, edited)
+    assertNotNull(ChatController.readMedia(null, assertNotNull(item.file).fileId)).join()
+    withContext(Dispatchers.Main) {}
+    for (shown in listOf(ChatModel.chatsContext.chatItems.value.single(), ChatModel.chatsContext.chats.value.single().chatItems.single())) {
+      assertEquals(item.id, shown.id)
+      assertTrue(shown.meta.itemEdited)
+      assertEquals(FileMedia.Video(320, 240, 2), shown.file?.fileMedia)
+    }
   }
 
   @Test
@@ -209,6 +235,12 @@ class VideoMediaTest {
     runCatching { waitUntil(timeoutMillis = 5_000) { placed["video"]?.let { abs(it.height.toFloat() / it.width - ratio) < 0.02f } == true } }
     val video = assertNotNull(placed["video"])
     assertEquals(ratio, video.height.toFloat() / video.width, 0.02f)
+  }
+
+  private suspend fun openChat(chat: Chat, loaded: ChatItem) = withContext(Dispatchers.Main) {
+    ChatModel.chatsContext.addChat(chat.copy(chatItems = listOf(loaded)))
+    ChatModel.chatId.value = chat.id
+    ChatModel.chatsContext.chatItems.value.add(loaded)
   }
 
   private fun receivedVideo(): Pair<Chat, ChatItem> {

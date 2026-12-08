@@ -1,12 +1,15 @@
 import XCTest
 import SwiftUI
 import UIKit
+import UserNotifications
 @testable import SimpleX
 @testable import SimpleXChat
 
 final class VideoMediaTests: RecordedAPITestCase {
+    private let ntfManager = NtfManager.shared
     private let sentLock = NSLock()
     private var sent: [String] = []
+    private var notified: [String] = []
     private var windows: [UIWindow] = []
     private let preview = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
         UIColor.red.setFill()
@@ -29,6 +32,9 @@ final class VideoMediaTests: RecordedAPITestCase {
         mediaReader.sync {}
         try await Task.sleep(nanoseconds: 100_000_000)
         mediaReads = []
+        ChatModel.shared.im.reversedChatItems = []
+        NtfManager.shared = ntfManager
+        UNUserNotificationCenter.current().delegate = ntfManager
         VideoPlayerView.players = [:]
         try? FileManager.default.removeItem(at: getAppFilePath("h264.mp4"))
         try await super.tearDown()
@@ -53,6 +59,38 @@ final class VideoMediaTests: RecordedAPITestCase {
         try recorded("files/read-media")
         await readMedia(fileId: 1)
         XCTAssertEqual(ChatModel.shared.getChat("@2")?.chatItems.last?.file?.fileMedia, .video(videoWidth: 320, videoHeight: 240, duration: 2))
+    }
+
+    @MainActor
+    func testReadOfAnItemNotLoadedInTheOpenChatAddsNothing() async throws {
+        try recorded("files/received-video")
+        let chat = try XCTUnwrap(receivedChat())
+        var later = try XCTUnwrap(chat.chatItems.last)
+        later.meta.itemId += 100
+        openChat(chat, later)
+        try recorded("files/read-media")
+        await readMedia(fileId: 1)
+        XCTAssertEqual(ChatModel.shared.im.reversedChatItems.map(\.id), [later.id])
+        XCTAssertEqual(ChatModel.shared.getChat("@2")?.chatItems.map(\.id), [later.id])
+        XCTAssertEqual(notified, [])
+    }
+
+    @MainActor
+    func testReadChangesOnlyTheMediaOfTheLoadedItem() async throws {
+        try recorded("files/received-video")
+        let chat = try XCTUnwrap(receivedChat())
+        var edited = try XCTUnwrap(chat.chatItems.last)
+        edited.meta.itemEdited = true
+        openChat(chat, edited)
+        try recorded("files/read-media")
+        await readMedia(fileId: 1)
+        for shown in [ChatModel.shared.im.reversedChatItems.first, ChatModel.shared.getChat("@2")?.chatItems.last] {
+            let item = try XCTUnwrap(shown)
+            XCTAssertEqual(item.id, edited.id)
+            XCTAssertTrue(item.meta.itemEdited)
+            XCTAssertEqual(item.file?.fileMedia, .video(videoWidth: 320, videoHeight: 240, duration: 2))
+        }
+        XCTAssertEqual(notified, [])
     }
 
     @MainActor
@@ -159,6 +197,14 @@ final class VideoMediaTests: RecordedAPITestCase {
         let r: ChatResponse2 = try recordedResult("/_read media \(fileId)")
         if case let .mediaRead(_, aChatItem) = r { return aChatItem.chatItem }
         return nil
+    }
+
+    @MainActor
+    private func openChat(_ chat: ChatData, _ loaded: ChatItem) {
+        NtfManager.shared = RecordingNtfManager { [unowned self] in self.notified.append($0) }
+        ChatModel.shared.addChat(Chat(chatInfo: chat.chatInfo, chatItems: [loaded]))
+        ChatModel.shared.chatId = chat.chatInfo.id
+        ChatModel.shared.im.reversedChatItems = [loaded]
     }
 
     private func receivedChat() throws -> ChatData? {
