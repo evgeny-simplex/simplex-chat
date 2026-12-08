@@ -1,0 +1,257 @@
+name: upstream-914
+
+on:
+  push:
+    branches:
+      - ep/upstream-914-checks
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: jobs to run, of hn-eval hn-patches hn-darwin bytestring-c bytestring-armv7 hs-zstd
+        type: string
+        default: hn-eval hn-patches hn-darwin bytestring-c bytestring-armv7 hs-zstd
+      runner:
+        description: macOS arm64 runner label
+        type: string
+        default: macos-15
+
+permissions:
+  contents: read
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+    max-jobs = auto
+    cores = 0
+  HN_MASTER: github:ican-group/haskell.nix/ce7a4a41c2e03fdd49524d01aee71b59dff76c28
+  HN_PLATFORM: github:evgeny-simplex/haskell.nix/e6ed2bc1c7752743026bc3a9f08d3106e005a64f
+  HN_INIT_ARRAY: github:evgeny-simplex/haskell.nix/2199485f6bf7174a346c690dc7aef5e799029f1c
+  HN_BYTESTRING: github:evgeny-simplex/haskell.nix/30388dfddd0e45494f9d88c590827796d352abdd
+  HN_ISERV: github:evgeny-simplex/haskell.nix/7991873cc279ce0f5592ac90e352b6dc550b6589
+  HN_ADDRESS_SPACE: github:evgeny-simplex/haskell.nix/7e93af48fe3099690330f62cd3f355f145a69c5d
+  HN_LINK_ORDER: github:evgeny-simplex/haskell.nix/01f93da2c6089cefa1bb0616ba94ab78ae7cfe06
+  BYTESTRING_REV: 8e320b4aae8a84d994f43150f7213efa9f4455c9
+  HS_ZSTD_REV: 48843d992175065a65f8d58b7b5d1e206abb7cb6
+
+jobs:
+  hn-eval:
+    name: haskell.nix, derivations, x86_64-linux
+    if: github.event_name == 'push' || contains(inputs.jobs, 'hn-eval')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Derivations
+        run: >-
+          scripts/ci/upstream-914/eval.sh x86_64-linux "$RUNNER_TEMP/out/eval"
+          master="$HN_MASTER" platform="$HN_PLATFORM" init-array="$HN_INIT_ARRAY" bytestring="$HN_BYTESTRING"
+          iserv="$HN_ISERV" address-space="$HN_ADDRESS_SPACE" link-order="$HN_LINK_ORDER"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hn-eval-x86_64-linux
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  hn-patches:
+    name: haskell.nix, Android patches and platform strings
+    if: github.event_name == 'push' || contains(inputs.jobs, 'hn-patches')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Platform strings and patched sources
+        run: >-
+          scripts/ci/upstream-914/patches.sh x86_64-linux "$RUNNER_TEMP/out/patches"
+          master="$HN_MASTER" platform="$HN_PLATFORM" bytestring="$HN_BYTESTRING"
+          iserv="$HN_ISERV" link-order="$HN_LINK_ORDER"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hn-patches
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  hn-darwin:
+    name: haskell.nix, derivations, ${{ matrix.system }}
+    if: github.event_name == 'push' || contains(inputs.jobs, 'hn-darwin')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: aarch64-darwin
+            runner: arm64
+          - system: x86_64-darwin
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner == 'arm64' && (inputs.runner || 'macos-15') || matrix.runner }}
+    timeout-minutes: 240
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Derivations
+        run: >-
+          scripts/ci/upstream-914/eval.sh ${{ matrix.system }} "$RUNNER_TEMP/out/eval"
+          master="$HN_MASTER" address-space="$HN_ADDRESS_SPACE" platform="$HN_PLATFORM" link-order="$HN_LINK_ORDER"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hn-eval-${{ matrix.system }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  bytestring-c:
+    name: bytestring, is-valid-utf8.c for 32-bit ARM
+    if: github.event_name == 'push' || contains(inputs.jobs, 'bytestring-c')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout bytestring
+        uses: actions/checkout@v6
+        with:
+          repository: haskell/bytestring
+          ref: ${{ env.BYTESTRING_REV }}
+          path: bytestring
+
+      - name: Install compilers and qemu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang gcc-arm-linux-gnueabihf libc6-dev-armhf-cross binutils-arm-linux-gnueabihf qemu-user
+
+      - name: Compile and run
+        run: scripts/ci/upstream-914/bytestring-c.sh bytestring "$RUNNER_TEMP/out/bytestring-c"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bytestring-c
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  bytestring-armv7:
+    name: bytestring tests, armv7 emulated, ${{ matrix.version }}, ${{ matrix.cc }}
+    if: github.event_name == 'push' || contains(inputs.jobs, 'bytestring-armv7')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: master
+            cc: gcc
+          - version: master
+            cc: clang
+          - version: fixed
+            cc: clang
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout bytestring
+        uses: actions/checkout@v6
+        with:
+          repository: haskell/bytestring
+          ref: ${{ env.BYTESTRING_REV }}
+          path: bytestring
+
+      - name: Regression test
+        run: patch -d bytestring -p1 < scripts/ci/upstream-914/bytestring-test.patch
+
+      - name: Fix
+        if: matrix.version == 'fixed'
+        run: patch -d bytestring -p1 < scripts/ci/upstream-914/bytestring-fix.patch
+
+      - name: Build and run the tests
+        uses: uraimo/run-on-arch-action@v3
+        timeout-minutes: 170
+        with:
+          arch: armv7
+          distro: ubuntu_rolling
+          githubToken: ${{ github.token }}
+          install: |
+            apt-get update -y
+            apt-get install -y ghc libghc-tasty-quickcheck-dev libghc-syb-dev clang
+          run: |
+            cd bytestring
+            ghc --version
+            ${{ matrix.cc }} --version
+            ghc --make -pgmc ${{ matrix.cc }} -fPIC -XHaskell2010 -XBangPatterns -XDeriveDataTypeable -XDeriveGeneric -XDeriveLift -XFlexibleContexts -XFlexibleInstances -XLambdaCase -XMagicHash -XMultiWayIf -XNamedFieldPuns -XPatternSynonyms -XRankNTypes -XScopedTypeVariables -XStandaloneDeriving -XTupleSections -XTypeApplications -XTypeOperators -XUnboxedTuples -optP-Wall -optP-Werror=undef -DPURE_HASKELL=0 -DBYTESTRING_PLUGIN_TESTS=0 -Iinclude -itests:tests/builder -o Main cbits/*.c tests/Main.hs +RTS -s
+            ./Main -p '/UTF-8 validation/' +RTS -s
+
+  hs-zstd:
+    name: hs-zstd, exported C symbols
+    if: github.event_name == 'push' || contains(inputs.jobs, 'hs-zstd')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout hs-zstd
+        uses: actions/checkout@v6
+        with:
+          repository: luispedro/hs-zstd
+          ref: ${{ env.HS_ZSTD_REV }}
+          path: hs-zstd
+          submodules: true
+
+      - name: Install GHC
+        uses: haskell-actions/setup@v2
+        with:
+          ghc-version: '9.12'
+          cabal-version: latest
+
+      - name: Build, exports and tests
+        run: scripts/ci/upstream-914/hs-zstd.sh hs-zstd "$RUNNER_TEMP/out/hs-zstd"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hs-zstd
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
