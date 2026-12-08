@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.views.usersettings.SetDeliveryReceiptsView
 import chat.simplex.common.model.*
@@ -357,7 +358,7 @@ fun AndroidScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
     }
     Box(Modifier
       .then(if (hasCutout) Modifier.clip(RectangleShape) else Modifier)
-      .graphicsLayer { translationX = maxWidth.toPx() - minOf(offset.value.dp, maxWidth).toPx() }
+      .offset { IntOffset(maxWidth.roundToPx() - minOf(offset.value.dp, maxWidth).roundToPx(), 0) }
     ) Box2@{
       currentChatId.value?.let {
         ChatView(chatsCtx = chatModel.chatsContext, currentChatId, onComposed = onComposed)
