@@ -1011,10 +1011,14 @@ object ChatController {
         chatModel.addTerminalItem(TerminalItem.cmd(rhId, cmd.obfuscated))
         Log.d(TAG, "sendCmd: ${cmd.cmdType}")
       }
+      val getChats = cmd is CC.ApiGetChats
+      if (getChats) Log.w("startmeasure", "core apiGetChats start")
       val rStr = if (rhId == null) chatSendCmdRetry(ctrl, c, retryNum) else chatSendRemoteCmdRetry(ctrl, rhId.toInt(), c, retryNum)
+      if (getChats) Log.w("startmeasure", "core apiGetChats end chars=${rStr.length}")
       // coroutine was cancelled already, no need to process response (helps with apiListMembers - very heavy query in large groups)
       interruptIfCancelled()
       val r = json.decodeFromString<API>(rStr)
+      if (getChats) Log.w("startmeasure", "apiGetChats decoded")
       if (log) {
         Log.d(TAG, "sendCmd response type ${r.responseType}")
         if (r is API.Result && ((r.res is CR.Response && !r.res.type.startsWith("call")) || r.res is CR.Invalid)) {
