@@ -1,0 +1,57 @@
+name: vacuum-probe
+
+on:
+  push:
+    branches:
+      - ep/vacuum-probe
+  workflow_dispatch:
+    inputs:
+      scale:
+        description: Share of 1,000,000 chat items
+        default: "1.0"
+      runs:
+        description: Warm runs per read and state
+        default: "15"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: Fetch schema and migration
+        run: |
+          mkdir -p "$RUNNER_TEMP/src"
+          curl -fsSL -o "$RUNNER_TEMP/src/chat_schema.sql" https://raw.githubusercontent.com/simplex-chat/simplex-chat/c98fb47cbcd0c2236b914c57f6ba6e0c8fc4fb6b/src/Simplex/Chat/Store/SQLite/Migrations/chat_schema.sql
+          curl -fsSL -o "$RUNNER_TEMP/src/migration.hs" https://raw.githubusercontent.com/evgeny-simplex/simplex-chat/57e484890a2eea464ee642a552a29c9aa531a999/src/Simplex/Chat/Store/SQLite/Migrations/M20261124_chat_list_indexes.hs
+          sha256sum "$RUNNER_TEMP/src/"*
+          df -h /
+          free -m
+
+      - name: Probe
+        env:
+          SCALE: ${{ inputs.scale || '0.02' }}
+          RUNS: ${{ inputs.runs || '3' }}
+        run: >-
+          /usr/bin/python3 scripts/vacuum-probe/probe.py
+          --schema "$RUNNER_TEMP/src/chat_schema.sql"
+          --migration "$RUNNER_TEMP/src/migration.hs"
+          --catalog scripts/pg-probe-chatlist/catalog.json
+          --scale "$SCALE"
+          --runs "$RUNS"
+          --work "$RUNNER_TEMP/work"
+          --out "$RUNNER_TEMP/results"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vacuum-probe-results
+          path: ${{ runner.temp }}/results
