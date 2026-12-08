@@ -238,7 +238,9 @@ private suspend fun pqExchange(ctrl: ChatCtrl) {
     }
     cmd("/network socks=off smp-proxy=never")
     val (alice, bob) = users
+    cmd("/user ${alice.first}")
     val link = cmd("/_connect ${alice.second}").getValue("connLinkInvitation").jsonObject.getValue("connFullLink").jsonPrimitive.content
+    cmd("/user ${bob.first}")
     cmd("/_connect ${bob.second} $link")
     val contacts = users.associateWith { (name, _) ->
       poll("ready contact of $name", 300) {
