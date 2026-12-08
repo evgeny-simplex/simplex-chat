@@ -36,7 +36,7 @@ import Codec.Picture (Image (..), Pixel (..), PixelRGBA8 (..), generateImage, pi
 import qualified Codec.Picture.STBIR as STBIR
 import qualified Codec.Picture.Sandbox as Sandbox
 import Control.Exception (evaluate, finally)
-import Control.Monad (forM, forM_, guard, (<=<))
+import Control.Monad (forM, forM_, guard, unless, when, (<=<))
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Data.ByteString (ByteString)
