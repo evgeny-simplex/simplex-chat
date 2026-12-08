@@ -963,6 +963,7 @@ private fun ErrorSettingsView() {
 
 private var lazyListState = 0 to 0
 private var noticesShown = false
+private var startRowsMarked = false
 
 enum class ScrollDirection {
   Up, Down, Idle
@@ -1175,6 +1176,21 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   if (chats.isEmpty() && chatModel.chats.value.isNotEmpty()) {
     Box(Modifier.fillMaxSize().imePadding().padding(horizontal = DEFAULT_PADDING), contentAlignment = Alignment.Center) {
       NoChatsView(searchText = searchText)
+    }
+  }
+  if (chats.isNotEmpty()) {
+    LaunchedEffect(Unit) {
+      withFrameNanos {}
+      if (!startRowsMarked) {
+        startRowsMarked = true
+        Log.w("startmeasure", "rows drawn chats=${chats.size}")
+        withLongRunningApi {
+          delay(60_000)
+          val ctrl = chatModel.controller.getChatCtrl() ?: return@withLongRunningApi
+          filesDir.resolve("sql-slow.json").writeText(chatSendCmdRetry(ctrl, "/sql slow", 0))
+          Log.w("startmeasure", "sql slow written")
+        }
+      }
     }
   }
   if (oneHandUI.value) {
