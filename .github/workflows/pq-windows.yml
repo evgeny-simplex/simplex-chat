@@ -1,0 +1,67 @@
+name: pq-windows
+
+on:
+  push:
+    branches:
+      - ep/sntrup761-libntruprime-armv7a
+    paths:
+      - cabal.project
+      - .github/workflows/pq-windows.yml
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: windows-latest, desktop library, GHC 9.6.3
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+        with:
+          submodules: recursive
+
+      - name: Prepare build
+        uses: ./.github/actions/prepare-build
+        with:
+          java_ver: 17
+          ghc_ver: 9.6.3
+          github_ref: ${{ github.ref }}
+
+      - name: Configure pagefile
+        uses: simplex-chat/configure-pagefile-action@v1.4
+        with:
+          minimum-size: 16GB
+          maximum-size: 16GB
+          disk-root: "C:"
+
+      - name: Setup MSYS2
+        uses: simplex-chat/setup-msys2@v2
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            perl
+            make
+            zip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+
+      - name: Build the desktop library
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          SKIP_VLC=1 scripts/desktop/build-lib-windows.sh
+          ls -la libsimplex.dll
+
+      - name: Show the checkout of a link of the libntruprime release
+        shell: msys2 {0}
+        run: |
+          dir=$(ls -d dist-newstyle/src/simplexmq-*/cbits/libntruprime-20260717/crypto_kem/sntrup761/factored)
+          ls -la "$dir"
+          git -C "$dir" config --get core.symlinks || true
+          head -c 200 "$dir/kem.c"
+          echo
