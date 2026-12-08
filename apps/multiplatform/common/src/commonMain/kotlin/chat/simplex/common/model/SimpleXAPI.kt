@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.trace
 import chat.simplex.common.model.ChatController.getNetCfg
 import chat.simplex.common.model.ChatController.setNetCfg
 import chat.simplex.common.model.ChatModel.changingActiveUserMutex
@@ -3138,7 +3139,7 @@ object ChatController {
             chatModel.chatsContext.updateChatInfo(rhId, r.chatInfo)
           }
         }
-      is CR.NewChatItems -> withBGApi {
+      is CR.NewChatItems -> { r.chatItems.forEach { trace("burstmeasure arrived ${it.chatItem.id}") {} }; withBGApi {
         r.chatItems.forEach { chatItem ->
           val cInfo = chatItem.chatInfo
           val cItem = chatItem.chatItem
@@ -3167,7 +3168,7 @@ object ChatController {
           }
           ntfManager.notifyMessageReceived(rhId, r.user, cInfo, cItem)
         }
-      }
+      } }
       is CR.ChatItemsStatusesUpdated ->
         r.chatItems.forEach { chatItem ->
           val cInfo = chatItem.chatInfo
