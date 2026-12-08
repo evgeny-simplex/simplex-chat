@@ -18,9 +18,7 @@ jobs:
       matrix:
         include:
           - arch: aarch64
-            mode: extra
-          - arch: armv7a
-            mode: plan
+            mode: full
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -40,7 +38,7 @@ jobs:
         run: scripts/ci/linux_util_free_space.sh
 
       - name: Probe
-        timeout-minutes: 335
+        timeout-minutes: 350
         run: scripts/ci/android/nocache-probe.sh ${{ matrix.arch }} ${{ matrix.mode }} "$RUNNER_TEMP/out"
 
       - name: Upload results

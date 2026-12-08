@@ -16,6 +16,29 @@ sudo chown "$USER" /nix
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 curl --proto '=https' --tlsv1.2 -sSf -o "$tmp/install" "https://releases.nixos.org/nix/$nix_ver/install"
 echo "$nix_hash  $tmp/install" | sha256sum -c
+
+if [ "$mode" = full ]; then
+  printf 'sandbox = true\nmax-jobs = auto\nexperimental-features = nix-command flakes' > "$tmp/nix.conf"
+  export NIX_CONF_DIR="$tmp/"
+  sh "$tmp/install" --no-daemon
+  . "$HOME/.nix-profile/etc/profile.d/nix.sh"
+  nix --version
+  nix show-config | grep -E '^(substituters|trusted-public-keys|extra-substituters) '
+  df -h /
+  started=$SECONDS
+  set +e
+  nix build -L --out-link "$tmp/result" ".#hydraJobs.x86_64-linux.$arch-android:lib:simplex-chat" 2>&1 |
+    python3 "$probe/nocache-times.py" "$out/build-$arch.log"
+  status=${PIPESTATUS[0]}
+  set -e
+  echo "built in $(((SECONDS - started) / 60)) min, nix exit status $status"
+  df -h /
+  [ "$status" = 0 ]
+  unzip -p "$tmp"/result/pkg-*.zip libsimplex.so | sha256sum | tee "$out/libsimplex-$arch.sha256"
+  echo "with cache.zw3rk.com (android-emu run 47717555590): aarch64 ae7699cc9f8ef14a2ae95a39c128313208d84e3afb49fd941855ca02a03c7d52, armv7a 26c0ac33a508d87e1dd4698c2cd7d0b51eba2d69610be5a0b322f10ade8e6e85"
+  exit 0
+fi
+
 mkdir -p ~/.config/nix
 cat > ~/.config/nix/nix.conf << EOF
 sandbox = true
