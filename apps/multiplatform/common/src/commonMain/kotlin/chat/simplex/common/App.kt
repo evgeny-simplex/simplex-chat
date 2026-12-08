@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.views.usersettings.SetDeliveryReceiptsView
 import chat.simplex.common.model.*
@@ -323,11 +324,11 @@ fun AndroidScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
         // clipping only for devices with cutout currently visible on sides. It prevents showing chat list with open chat view
         // In order cases it's not needed to use clip
         .then(if (hasCutout) Modifier.clip(RectangleShape) else Modifier)
-        .graphicsLayer {
+        .offset {
           // minOf thing is needed for devices with holes in screen while the user on ChatView rotates his phone from portrait to landscape
           // because in this case (at least in emulator) maxWidth changes in two steps: big first, smaller on next frame.
           // But offset is remembered already, so this is a better way than dropping a value of offset
-          translationX = -minOf(offset.value.dp, maxWidth).toPx()
+          IntOffset(-minOf(offset.value.dp, maxWidth).roundToPx(), 0)
         }
     ) {
       StartPartOfScreen(userPickerState)
