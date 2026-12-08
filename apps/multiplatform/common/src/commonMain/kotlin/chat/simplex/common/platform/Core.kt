@@ -232,11 +232,11 @@ private suspend fun pqExchange(ctrl: ChatCtrl) {
   try {
     val users = listOf("alice", "bob").map { name ->
       val userId = cmd("/create user $name").getValue("user").jsonObject.getValue("userId").jsonPrimitive.int
+      if (name == "alice") cmd("/_start")
       cmd("/smp $smp")
       name to userId
     }
     cmd("/network socks=off smp-proxy=never")
-    cmd("/_start")
     val (alice, bob) = users
     val link = cmd("/_connect ${alice.second}").getValue("connLinkInvitation").jsonObject.getValue("connFullLink").jsonPrimitive.content
     cmd("/_connect ${bob.second} $link")
