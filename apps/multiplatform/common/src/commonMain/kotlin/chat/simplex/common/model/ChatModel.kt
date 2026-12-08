@@ -787,6 +787,25 @@ object ChatModel {
       return true
     }
 
+    fun updateFileMedia(rhId: Long?, cInfo: ChatInfo, cItem: ChatItem) {
+      val fileMedia = cItem.file?.fileMedia ?: return
+      fun withMedia(item: ChatItem) = item.copy(file = item.file?.copy(fileMedia = fileMedia))
+      if (cInfo.groupChatScope() == null) {
+        val i = getChatIndex(rhId, cInfo.id)
+        val pItem = if (i >= 0) chats[i].chatItems.lastOrNull() else null
+        if (pItem != null && pItem.id == cItem.id) {
+          chats[i] = chats[i].copy(chatItems = arrayListOf(withMedia(pItem)))
+        }
+      }
+      if (chatItemBelongsToScope(cInfo, cItem)) {
+        val items = chatItems.value
+        val itemIndex = items.indexOfFirst { it.id == cItem.id }
+        if (itemIndex >= 0) {
+          items[itemIndex] = withMedia(items[itemIndex])
+        }
+      }
+    }
+
     suspend fun updateChatItem(cInfo: ChatInfo, cItem: ChatItem, status: CIStatus? = null, atIndex: Int? = null) {
       withContext(Dispatchers.Main) {
         if (chatItemBelongsToScope(cInfo, cItem)) {
