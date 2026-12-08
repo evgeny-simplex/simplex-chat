@@ -74,7 +74,7 @@ sequenceDiagram
 | R9 (U7) | A sent video keeps only its picture, sound and rotation; a file is sent byte for byte, and the file picker says that files keep their name, location and dates. |
 | R10 (U8) | The time and battery of conversion, and the time of reading a large encrypted video, are measured on low-end and high-end phones before release. |
 | R11 (U1, U4, U5) | Video playback is never decoded in WebAssembly; the sandbox reads containers. |
-| R12 (U6, U7) | The preview of a sent video is the picture taken from it, made by the image preview encoder unchanged; for the same picture its bytes equal those of the current release. The conversion of R8 is assessed by eye against the original (D13). |
+| R12 (U6, U7) | The preview of a sent video is the picture taken from it, made by the image preview encoder of the image sandbox unchanged. The conversion of R8 is assessed by eye against the original (D13). |
 
 ## 6. System design
 
