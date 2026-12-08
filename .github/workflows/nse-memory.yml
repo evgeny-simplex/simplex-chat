@@ -60,6 +60,10 @@ on:
         description: Build the x86_64 compiler of CORE_KC and the core tests with it on an Intel runner, and run them with --keep-cafs
         type: boolean
         default: false
+      core_ref:
+        description: Commit whose core the keep-cafs jobs build with the compiler of KC_GHC, in place of CORE_KC; with it, no measurement runs
+        type: string
+        default: ""
       keep_cafs_labels:
         description: Labels of the keep-cafs measurement, as labels
         type: string
@@ -73,7 +77,8 @@ env:
   CORE_963: 01a92ed5845169d7eaf354b6b5b19078152b5366
   CORE_914: e79a4ef37f5d1c0beed94e2966d5c93091baec30
   CORE_9142_RUN: "47657098157"
-  CORE_KC: c058d9745a4fc95570b7e42126253c8d7cc5b86f
+  CORE_KC: ${{ inputs.core_ref || 'c058d9745a4fc95570b7e42126253c8d7cc5b86f' }}
+  KC_GHC: c058d9745a4fc95570b7e42126253c8d7cc5b86f
   NSE_RTS_KC: "-A256k -H512k -F0.5 -Fd0.3 -c --keep-cafs"
   CACHES: |
     substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
@@ -116,7 +121,7 @@ jobs:
         id: gkc
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/ci/ios-sim/earlier-run.sh "nse-kc-ghc-$CORE_KC"
+        run: scripts/ci/ios-sim/earlier-run.sh "nse-kc-ghc-$KC_GHC"
 
   core-963:
     name: GHC 9.6.3 iOS core, as released
@@ -512,7 +517,7 @@ jobs:
       - name: Upload compiler
         uses: actions/upload-artifact@v7
         with:
-          name: nse-kc-ghc-${{ env.CORE_KC }}
+          name: nse-kc-ghc-${{ env.KC_GHC }}
           path: ${{ runner.temp }}/ghc-export
           compression-level: 0
           retention-days: 14
@@ -546,7 +551,7 @@ jobs:
       - name: Download compiler
         uses: actions/download-artifact@v8
         with:
-          name: nse-kc-ghc-${{ env.CORE_KC }}
+          name: nse-kc-ghc-${{ env.KC_GHC }}
           path: ${{ runner.temp }}/ghc-export
           run-id: ${{ needs.find.outputs.runkcghc || github.run_id }}
           github-token: ${{ github.token }}
@@ -591,7 +596,7 @@ jobs:
       - name: Download compiler
         uses: actions/download-artifact@v8
         with:
-          name: nse-kc-ghc-${{ env.CORE_KC }}
+          name: nse-kc-ghc-${{ env.KC_GHC }}
           path: ${{ runner.temp }}/ghc-export
           run-id: ${{ needs.find.outputs.runkcghc || github.run_id }}
           github-token: ${{ github.token }}
@@ -645,7 +650,7 @@ jobs:
       - name: Upload compiler
         uses: actions/upload-artifact@v7
         with:
-          name: nse-kc-ghc-x86_64-${{ env.CORE_KC }}
+          name: nse-kc-ghc-x86_64-${{ env.KC_GHC }}
           path: ${{ runner.temp }}/ghc-export
           compression-level: 0
           retention-days: 14
@@ -678,7 +683,7 @@ jobs:
       - name: Download compiler
         uses: actions/download-artifact@v8
         with:
-          name: nse-kc-ghc-x86_64-${{ env.CORE_KC }}
+          name: nse-kc-ghc-x86_64-${{ env.KC_GHC }}
           path: ${{ runner.temp }}/ghc-export
 
       - name: Build and run tests
@@ -696,7 +701,7 @@ jobs:
   measure-kc:
     name: NSE footprint with --keep-cafs, ${{ matrix.name }}
     needs: [find, core-kc]
-    if: ${{ !cancelled() && inputs.keep_cafs && (needs.core-kc.result == 'success' || needs.find.outputs.runkc != '') }}
+    if: ${{ !cancelled() && inputs.keep_cafs && inputs.core_ref == '' && (needs.core-kc.result == 'success' || needs.find.outputs.runkc != '') }}
     runs-on: macos-26
     timeout-minutes: 300
     strategy:
