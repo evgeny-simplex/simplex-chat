@@ -1,6 +1,6 @@
 # Video sandbox: decisions
 
-The user's decisions, each with the words it follows. They were made on 6 December 2026, in the SimpleX group of the session and on the page of questions of this item; a choice on that page is quoted as the option chosen.
+The user's decisions, each with the words it follows. They were made from 4 to 7 December 2026, in the SimpleX group of the session and on the page of questions of this item; a choice on that page is quoted as the option chosen.
 
 ## Scope
 
@@ -83,3 +83,9 @@ The user's decisions, each with the words it follows. They were made on 6 Decemb
 - Date: 2026-12-04 to 2026-12-06
 - Words: "Measure before limiting."; on AWS Device Farm: "Treat free as paid, it's expensive".
 - Shapes: R7, R10
+
+### D13. Video previews and the assessment of sent videos
+- Decision: a video's preview is made by the image preview encoder unchanged; the conversion of sent videos is assessed by eye, as no encoder baseline exists.
+- Date: 2026-12-07
+- Words: "Video previews are just previews. If correct image is chosen, and preview encoder is correct - which was the most challenging part as previews are small - video previews will automatically be correct too. Video encoding today is not too optimized - it's platform encoder on iOS and no encoder on android, so we have no baseline to compare with, with just need to visually assess the degradation."
+- Shapes: R8, R12
