@@ -59,6 +59,11 @@ for p, label in [("timing", "compiled as after a night (speed-profile)"), ("firs
         ("main thread per frame (doFrame) p50 / p90 / max, ms", None),
         ("doFrames over 16.7 / 100 / 700 ms", None),
         ("RenderThread per frame (DrawFrame, software GPU) p50 / p90 / max, ms", None),
+        ("frame, doFrame start to DrawFrame end, p50 / p90 / max, ms", None),
+        ("frames over 16.7 / 100 / 700 ms, doFrame start to DrawFrame end", None),
+        ("gfxinfo janky frames of frames; p90 / p99, ms", None),
+        ("message arrival to its row's first frame end p50 / p90 / max, ms", None),
+        ("rows shown of messages arrived", None),
         ("main thread running, ms", ("timing", "main_states_ms", "running")),
         ("main thread runnable (waits for a CPU), ms", ("timing", "main_states_ms", "runnable")),
         ("GC collections / ms; main thread waits, ms", None),
@@ -82,6 +87,19 @@ for p, label in [("timing", "compiled as after a night (speed-profile)"), ("firs
                     vals.append(" / ".join(fmt(f.get(k)) for k in ("doframe_over_16ms", "doframe_over_100ms", "doframe_over_700ms")))
                 elif name.startswith("RenderThread per frame"):
                     vals.append(" / ".join(fmt(f.get(k)) for k in ("draw_p50_ms", "draw_p90_ms", "draw_max_ms")))
+                elif name.startswith("frame, doFrame start"):
+                    vals.append(" / ".join(fmt(f.get(k)) for k in ("total_p50_ms", "total_p90_ms", "total_max_ms")))
+                elif name.startswith("frames over"):
+                    vals.append(" / ".join(fmt(f.get(k)) for k in ("over_16ms", "over_100ms", "over_700ms")))
+                elif name.startswith("gfxinfo"):
+                    g = get(s, "gfxinfo") or {}
+                    vals.append(f"{fmt(g.get('janky'))} of {fmt(g.get('frames'))}; {fmt(g.get('p90_ms'))} / {fmt(g.get('p99_ms'))}")
+                elif name.startswith("message arrival"):
+                    r = get(s, "timing", "rows") or {}
+                    vals.append(" / ".join(fmt(r.get(k)) for k in ("p50_ms", "p90_ms", "max_ms")))
+                elif name.startswith("rows shown"):
+                    r = get(s, "timing", "rows") or {}
+                    vals.append(f"{fmt(r.get('shown'))} of {fmt(r.get('messages'))}")
                 elif name.startswith("GC"):
                     g = get(s, "timing", "gc") or {}
                     vals.append(f"{fmt(g.get('count'))} / {fmt(g.get('ms'))}; {fmt(g.get('main_wait_ms'))}")
@@ -90,7 +108,7 @@ for p, label in [("timing", "compiled as after a night (speed-profile)"), ("firs
                     vals.append(" / ".join(fmt(c.get(k)) for k in ("main", "RenderThread", "coroutine workers", "core threads", "GC daemon", "JIT")))
                 else:
                     vals.append(fmt(get(s, *path)))
-            if step != "cold_start" or not name.startswith("first frame"):
+            if (step != "cold_start" or not name.startswith("first frame")) and (step == "burst" or not name.startswith(("message arrival", "rows shown"))):
                 lines.append(f"| {step} | {name} | " + " | ".join(vals) + " |")
         if step == "cold_start":
             vals = [unchecked(get(data[b], "steps", step)) or fmt(get(data[b], "am_start_total_ms")) for b in builds]

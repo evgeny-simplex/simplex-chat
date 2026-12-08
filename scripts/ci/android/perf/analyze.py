@@ -191,6 +191,26 @@ def timing(path, step):
         names[f"{name} ({tid})"] = ns
     cpu_groups = {k: round(v / 1e6, 1) for k, v in sorted(groups.items(), key=lambda kv: -kv[1])}
     top_threads = [[k, round(v / 1e6, 1)] for k, v in sorted(names.items(), key=lambda kv: -kv[1])[:15]]
+
+    rows = None
+    marks = q(f"select s.ts, s.name from slice s join thread_track t on s.track_id = t.id join thread th using(utid) where th.upid = {upid} and s.name like 'burstmeasure %' order by s.ts")
+    if marks:
+        arrived, drawn = {}, {}
+        for m in marks:
+            _, kind, item = m.name.split(" ", 2)
+            if kind == "arrived":
+                arrived.setdefault(item, m.ts)
+            elif kind == "drawn":
+                drawn.setdefault(item, []).append(m.ts)
+        shown = []
+        for item, t in arrived.items():
+            d = next((x for x in drawn.get(item, []) if x >= t), None)
+            if d is None:
+                continue
+            f = next((r for r in draws if r.ts >= d), None)
+            shown.append(((f.ts + f.dur) if f else d) - t)
+        shown_ms = [x / 1e6 for x in shown]
+        rows = {"messages": len(arrived), "shown": len(shown), "p50_ms": pct(shown_ms, 50), "p90_ms": pct(shown_ms, 90), "max_ms": round(max(shown_ms), 1) if shown_ms else None}
     tp.close()
     ms = lambda t: round((t - window[0]) / 1e6, 1) if t is not None else None
     return {
@@ -211,6 +231,7 @@ def timing(path, step):
         "gc": gc,
         "cpu_ms": cpu_groups,
         "top_threads_cpu_ms": top_threads,
+        "rows": rows,
     }
 
 
