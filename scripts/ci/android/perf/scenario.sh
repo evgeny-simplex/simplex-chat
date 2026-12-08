@@ -278,3 +278,26 @@ burst_end=$(device_time)
 end burst
 record burst pending "the 100 messages in the database"
 "$ui" shot "$mode-burst" > /dev/null
+
+# slide: the chat panel's opening animation at 50 times its duration, shot at its start, middle and end
+if [ "$mode" = timing ]; then
+  adb shell input keyevent KEYCODE_BACK
+  sleep 3
+  if read -r x y < <(pos "$big"); then
+    adb shell settings put global animator_duration_scale 50
+    sleep 1
+    adb exec-out screencap -p > "$UI_OUT/slide-00s.png"
+    adb shell input tap "$x" "$y"
+    sleep 1
+    adb exec-out screencap -p > "$UI_OUT/slide-01s.png"
+    sleep 4
+    adb exec-out screencap -p > "$UI_OUT/slide-05s.png"
+    sleep 4
+    adb exec-out screencap -p > "$UI_OUT/slide-09s.png"
+    sleep 4
+    adb exec-out screencap -p > "$UI_OUT/slide-13s.png"
+    sleep 10
+    adb exec-out screencap -p > "$UI_OUT/slide-23s.png"
+    adb shell settings put global animator_duration_scale 1
+  fi
+fi
