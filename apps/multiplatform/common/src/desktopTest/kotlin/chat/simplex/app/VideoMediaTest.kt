@@ -1,6 +1,7 @@
 package chat.simplex.app
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
@@ -11,10 +12,16 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.*
+import chat.simplex.common.platform.appFilesDir
 import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.simplexWindowState
+import chat.simplex.common.ui.theme.SimpleXTheme
+import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIVideoView
+import chat.simplex.common.views.chat.item.FramedItemView
+import chat.simplex.common.views.chat.item.LocalTerminalLayout
 import chat.simplex.common.views.chat.providerForGallery
+import chat.simplex.common.views.chatlist.ChatPreviewView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
@@ -23,7 +30,10 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
+import org.jetbrains.skia.Bitmap
 import org.junit.BeforeClass
+import java.io.File
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -141,6 +151,30 @@ class VideoMediaTest {
   }
 
   @Test
+  fun videoReadAsAFileShowsAsAFileItem() {
+    for (terminal in listOf(false, true)) {
+      assertTrue(renderedItem(readItem(6), terminal).contentEquals(renderedItem(fileMessage(readItem(6)), terminal)), "terminal $terminal")
+      assertFalse(renderedItem(readItem(1), terminal).contentEquals(renderedItem(fileMessage(readItem(1)), terminal)), "terminal $terminal")
+    }
+  }
+
+  @Test
+  fun videoReadAsAFileShowsAsAFileInTheChatList() {
+    val (chat, _) = receivedVideo()
+    assertTrue(renderedRow(chat, readItem(6)).contentEquals(renderedRow(chat, fileMessage(readItem(6)))))
+    assertFalse(renderedRow(chat, readItem(1)).contentEquals(renderedRow(chat, fileMessage(readItem(1)))))
+  }
+
+  @Test
+  fun videoReadAsAFileIsLeftOutOfTheGallery() {
+    withLoadedFiles(listOf(readItem(1), readItem(6))) { items ->
+      val gallery = providerForGallery(items, items.first().id) {}
+      assertIs<ProviderMedia.Video>(gallery.getMedia(gallery.initialIndex))
+      assertNull(gallery.getMedia(gallery.initialIndex + 1))
+    }
+  }
+
+  @Test
   fun mediaOfAFileIsReadOnceInARun() = runBlocking {
     chatSendCmdRetry = { _, cmd, _ ->
       synchronized(requests) { requests += cmd }
@@ -224,6 +258,39 @@ class VideoMediaTest {
   private fun VideoItem(chat: Chat, item: ChatItem) {
     val content = item.content.msgContent as MsgContent.MCVideo
     CIVideoView(content.image, content.duration, item.file, { providerForGallery(chat.chatItems, item.id) {} }, mutableStateOf(false), receiveFile = {})
+  }
+
+  private fun renderedItem(item: ChatItem, terminal: Boolean): ByteArray =
+    rendered(402, 800) {
+      CompositionLocalProvider(LocalTerminalLayout provides terminal) {
+        FramedItemView(
+          ChatModel.ChatsContext(secondaryContextFilter = null), Chat.sampleData, item, imageProvider = { error("not opened") },
+          linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = mutableStateOf(false), showTimestamp = true,
+          tailVisible = true, receiveFile = {}, scrollToItemId = mutableStateOf(null)
+        )
+      }
+    }
+
+  private fun renderedRow(chat: Chat, item: ChatItem): ByteArray =
+    rendered(402, 150) {
+      ChatPreviewView(chat.copy(chatItems = listOf(item)), true, null, null, "", disabled = false, linkMode = SimplexLinkMode.DESCRIPTION, inProgress = false, progressByTimeout = false, {})
+    }
+
+  private fun rendered(width: Int, height: Int, content: @androidx.compose.runtime.Composable () -> Unit): ByteArray =
+    assertNotNull(Bitmap.makeFromImage(renderScene(width = width, height = height) { SimpleXTheme { content() } }).readPixels())
+
+  private fun fileMessage(item: ChatItem): ChatItem =
+    item.copy(content = CIContent.RcvMsgContent(MsgContent.MCFile(item.content.text)))
+
+  private fun withLoadedFiles(items: List<ChatItem>, block: (List<ChatItem>) -> Unit) {
+    val files = items.map { File(appFilesDir, "video-media-test-${UUID.randomUUID()}-${assertNotNull(it.file).fileName}") }
+    try {
+      appFilesDir.mkdirs()
+      items.zip(files) { item, file -> file.writeBytes(ByteArray(assertNotNull(item.file).fileSize.toInt())) }
+      block(items.zip(files) { item, file -> item.copy(file = item.file?.copy(fileSource = CryptoFile(file.name, null))) })
+    } finally {
+      files.forEach { it.delete() }
+    }
   }
 
   private fun ComposeUiTest.assertShown(placed: Map<String, Placed>, ratio: Float, duration: String) {
