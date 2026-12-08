@@ -218,7 +218,7 @@ data ForwardConfirmation                                                 -- :128
 data ChatErrorType
   = ...
   | CEMsgPartsRelays {relays :: [ContactName]}                           -- channel relays below msgPartsVersion
-  | CEMsgPartsContact {contact :: ContactName}                           -- a contact below msgPartsVersion (D38)
+  | CEMsgPartsContact {contact :: ContactName}                           -- a contact below msgPartsVersion: with Q32 A only (3.3)
 ```
 
 ### 1.5. Sending, `Library/Internal.hs`
@@ -262,7 +262,7 @@ data class ChatItemVersion(..., val textFolded: Boolean? = null)                
 @Serializable @SerialName("partsOnWay") data class PartsOnWay(val itemsCount: Int) : ForwardConfirmation()       // :2780
 @Serializable @SerialName("partsSkipped") data class PartsSkipped(val itemsCount: Int) : ForwardConfirmation()
 @Serializable @SerialName("msgPartsRelays") class MsgPartsRelays(val relays: List<String>): ChatErrorType()
-@Serializable @SerialName("msgPartsContact") class MsgPartsContact(val contact: String): ChatErrorType()
+@Serializable @SerialName("msgPartsContact") class MsgPartsContact(val contact: String): ChatErrorType()   // with Q32 A only
 // the item with the text of its whole copy: content, meta.itemText, formattedText, markdownBlocks; textFolded cleared
 fun ChatItem.withWholeText(whole: ChatItem): ChatItem
 ```
@@ -275,7 +275,7 @@ public struct CIMsgParts: Decodable, Hashable { public var count: Int; public va
 public struct SkippedPart: Decodable, Hashable { public var part: Int; public var at: Int }
 public struct ChatItemVersion { ...; public var textFolded: Bool? }        // :6861
 enum ForwardConfirmation { ...; case partsOnWay(itemsCount: Int); case partsSkipped(itemsCount: Int) }   // AppAPITypes.swift:1683
-public enum ChatErrorType { ...; case msgPartsRelays(relays: [String]); case msgPartsContact(contact: String) }
+public enum ChatErrorType { ...; case msgPartsRelays(relays: [String]); case msgPartsContact(contact: String) }   // the second with Q32 A only
 extension ChatItem { public func withWholeText(_ whole: ChatItem) -> ChatItem }
 ```
 
@@ -736,7 +736,16 @@ flowchart TD
   N -->|"yes"| H["the head and parts 2..n: version 0 for a new item, 1 for an edit"]
 ```
 
-An item without a parts state is at version 0, so its first edit with parts states version 1. In a channel, a new item with parts and an edit by `x.msg.edit` or with parts are refused with `CEMsgPartsRelays` while a relay is below `msgPartsVersion` (R9). In a direct chat, they are refused with `CEMsgPartsContact` when no connection of the contact has `msgPartsVersion` in its peer's range, as the link notice checks a contact's version (`Library/Commands.hs:1426`) (R7, D38).
+An item without a parts state is at version 0, so its first edit with parts states version 1. In a channel, a new item with parts and an edit by `x.msg.edit` or with parts are refused with `CEMsgPartsRelays` while a relay is below `msgPartsVersion` (R9). A direct chat with a contact whose app is older is pending Q32, so the design has one branch point for it, which each answer fills without other changes: in `sendContactContentMessages` (`Library/Commands.hs:5063`) and in `APIUpdateChatItem` for a contact, when the text needs more than one message and no connection of the contact has `msgPartsVersion` in its peer's range, as the link notice checks a contact's version (`:1426`):
+
+```
+Q32 A   refused with CEMsgPartsContact, the contact's name: the alert of R7
+Q32 B   the text sent as several items of one message each, cut by splitText with the room of an ordinary message,
+        without parts or versions; an edit of one of them is an edit of that item, as now
+Q32 C   no branch: the head and the parts, as to any recipient (D6); the contact's app shows part 1 and the small line
+```
+
+Until the answer, the plan is C, D6's behaviour.
 
 ### 3.4. The fold in the apps
 
@@ -1173,7 +1182,7 @@ Messages.hs                CIMeta.msgParts, CIMsgParts, SkippedPart, CIMeta.text
 Messages/Batch.hs          unchanged: MsgBatch keeps its SndMessage list
 Markdown.hs                FoldLimits, foldMarkdown (2.7, 4.8)
 Controller.hs              sendMsgParts, foldSettings, APISetSendMsgParts, APISetFoldSettings, APIGetChatItem, APIGetChatItemVersion,
-                           CRChatItem, CRChatItemVersion, FCPartsOnWay, FCPartsSkipped, CEMsgPartsRelays, CEMsgPartsContact;
+                           CRChatItem, CRChatItemVersion, FCPartsOnWay, FCPartsSkipped, CEMsgPartsRelays, CEMsgPartsContact (Q32 A);
                            foldChatResponse, foldChatEvent; allowRemoteCommand (:750) for APISetFoldSettings
 Mobile.hs                  chatSendRemoteCmdRetry (:393-394) and chatRecvMsg (:396-402) fold with foldSettings (4.8)
 src/Simplex/Chat.hs        sendMsgParts <- newTVarIO False, foldSettings <- newTVarIO Nothing (:216)
@@ -1184,14 +1193,14 @@ Library/Internal.hs        section 2.3; batchMsgFlags in batchSendConnMessagesB 
 Library/Commands.hs        section 2.5; APISetSendMsgParts (:674, parser :6922); APISetFoldSettings, APIGetChatItem and
                            APIGetChatItemVersion beside APIGetChatItemInfo (:756, parser :6951); APIUpdateChatItem (:824) for direct
                            and group items, local items unchanged; APIPlanForwardChatItems (:1080), section 4.7; the relay version
-                           check in sendGroupContentMessages_ (:5134) and APIUpdateChatItem; the contact's version check in
-                           sendContactContentMessages (:5063) and APIUpdateChatItem (3.3)
+                           check in sendGroupContentMessages_ (:5134) and APIUpdateChatItem; the branch point for a contact whose
+                           app is older in sendContactContentMessages (:5063) and APIUpdateChatItem, filled by Q32 (3.3)
 Library/Subscriber.hs      section 2.4; dispatch of XMsgPart and XMsgEdit in direct processEvent (:596), group processEvent
                            (:1093) and processForwardedMsg (:4153); heads in newContentMessage (:1980), newGroupContentMessage
                            (:2282), messageUpdate (:2127), groupMessageUpdate (:2373); contentChanged for both events (:1147)
 View.hs                    while parts are on their way, updates are not shown, as live updates (:875), and the head's text
                            ends with " (part 1 of 5)"; a lost part: skippedPartSign at its place (SkippedPart.at); a skipped edit:
-                           " (edit skipped)"; " (signed)" for a complete text (section 4.6); CEMsgPartsContact
+                           " (edit skipped)"; " (signed)" for a complete text (section 4.6); CEMsgPartsContact (Q32 A)
 ```
 
 Apps:
@@ -1199,7 +1208,7 @@ Apps:
 ```
 Kotlin model               CIMsgParts, SkippedPart, CIMeta.msgParts, textFolded, partsOnWay, partsComplete, partsLost, isFolded,
                            ChatItemVersion.textFolded, ChatItem.withWholeText, ForwardConfirmation.PartsOnWay/PartsSkipped,
-                           ChatErrorType.MsgPartsRelays/MsgPartsContact, Format.Modal.Message, CC.ApiSetSendMsgParts
+                           ChatErrorType.MsgPartsRelays, MsgPartsContact (Q32 A), Format.Modal.Message, CC.ApiSetSendMsgParts
                            ("/_send_parts"), CC.ApiSetFoldSettings, CC.ApiGetChatItem, CC.ApiGetChatItemVersion, CR.ChatItem,
                            CR.ChatItemVersion; messageSigned (:3769-3773) also requires meta.partsComplete (section 4.6)
 Kotlin TextItemView        dots when meta.isLive or meta.partsOnWay (:244, :279, :290, :310, :479): animated while meta.recent,
@@ -1218,8 +1227,8 @@ Kotlin ChatView            forward alerts for the new confirmations (:3766-3833)
 Kotlin TextSelection       getSelectedCopiedText and SelectionHandler with wholeItems (4.8)
 Kotlin ChatItemInfoView    folded versions with Read more; Copy and Share load them whole (4.8)
 Kotlin NtfManager          the notification text cut to 1,000 characters (:48)
-Kotlin SimpleXAPI          the alerts of CEMsgPartsRelays and CEMsgPartsContact beside "Message is too large!" of sending
-                           (:1284-1294) and of apiUpdateChatItem (:1360-1374), for the refusals of R7 and R9 (texts: D38);
+Kotlin SimpleXAPI          the alert of CEMsgPartsRelays, and of CEMsgPartsContact with Q32 A, beside "Message is too large!" of
+                           sending (:1284-1294) and of apiUpdateChatItem (:1360-1374), for the refusals of R9 and R7 (texts: D38);
                            apiSetFoldSettings, apiGetChatItem, apiGetChatItemVersion
 Kotlin Core, Appearance    /_fold at the start (Core.kt:154) and when the app's layout changes (Appearance.kt:955, SimpleXAPI.kt:9027)
 Kotlin DeveloperView       a SettingsPreferenceItem with ic_article, "Send long messages in parts" (D38), in "Developer options",
@@ -1229,15 +1238,15 @@ Kotlin resources           ic_open_in_full.svg; strings below
 iOS                        the same in ChatTypes.swift, MsgContentView.swift (:15-25, :53-105, messageText), CIMetaView.swift
                            (:138-140, :172), FramedItemView.swift (:147), ChatView.swift (:1566-1628 and 4.8), ChatItemInfoView.swift,
                            Notifications.swift (:77), SimpleXAPI.swift (:587-601, :2393), AppearanceSettings.swift (:42),
-                           AppSettings.swift (:71), the relay and contact alerts also where an edit fails (ComposeView.swift:1694-1697),
+                           AppSettings.swift (:71), the relay alert, and the contact alert with Q32 A, also where an edit fails (ComposeView.swift:1694-1697),
                            messageSigned (ChatTypes.swift:4235-4240), DeveloperView.swift (:56-70: a settingsRow with "doc.text"
                            after "Confirm database upgrades"); the effective value of the toggle is also kept in a group default,
                            which the share extension sends at its start (SimpleX SE/ShareModel.swift:198, beside /_files_encrypt)
 strings                    "Edit skipped", "An edit of this message didn't arrive. Its text may be out of date.",
                            "%d message(s) are still being received. Forward the received text?",
                            "A part of %d message(s) was lost. Forward the received text?", "Forward now", "Wait",
-                           "Long message not sent", "Relay %@ of this channel uses an older version.", "%@ uses an older version.",
-                           "Send long messages in parts", "Full screen"; the lost part's alert: Q30
+                           "Long message not sent", "Relay %@ of this channel uses an older version.", "Send long messages in parts",
+                           "Full screen"; "%@ uses an older version." with Q32 A; the lost part's alert: Q30
 ```
 
 Plugin and bot libraries:
@@ -1287,8 +1296,9 @@ R4   Direct.hs      an edit of one word: one x.msg.edit; a 20 KB paste: x.msg.up
 R5   Direct.hs      a reply to a 40 KB item: the quote is 1,000 characters
 R6   Groups.hs      forwarding a long item: sent in parts; with the toggle off: refused
 R7   Direct.hs      a text over 8 parts, and a long text with the toggle off: SELargeMsg; with the toggle off, a text within
-                    the signature's room of the limit: sent as one message, as today; a long text and an edit by splices to a
-                    contact whose core is at the previous version: CEMsgPartsContact with its name
+                    the signature's room of the limit: sent as one message, as today; a long text to a contact whose core is
+                    at the previous version, by the answer to Q32: A CEMsgPartsContact with its name, also for an edit by
+                    splices; B several items of one message; C the head and the parts, the contact shows part 1
 R8   ProtocolTests  the encoded head (above); Direct.hs: the sender's head in its messages table ends with the line
 R9   ChatRelays.hs  two relays: a long post received whole; a relay at the previous version: CEMsgPartsRelays with its name,
                     for the post and for an edit by splices

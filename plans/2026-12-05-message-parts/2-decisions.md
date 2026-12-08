@@ -95,7 +95,7 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Date: 2026-12-05.
 - Place: item 35366.
 - Shapes: P2, P4, R1, R7, R16, R19
-- Note: sending in parts is on for everyone one version after the first release (D34). In direct chats and channels, the recipient's version is checked (D38).
+- Note: sending in parts is on for everyone one version after the first release (D34). What a long text to a contact whose app is older does is asked again: Q32, pending.
 
 ### D19 (Q6). Who turns on sending in parts
 - Decision: sending in parts is a core setting, off by default, changed by an API command; the apps change it with the toggle under developer tools, and the terminal app can use the command. The Claude Code plugin does not send in parts in this release and keeps splitting long answers into several messages, because a plugin that depends on sending in parts could not be released while it is off for users. The plugin still holds incomplete received items (D11).
@@ -104,17 +104,18 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Shapes: P4, R6, R12, R16, the order of work
 
 ### D6 (Q2). Parts to all recipients
-- Decision: in groups without relays, parts are sent to every member, whatever the version of the member's app; older apps show part 1. In direct chats and channels, the recipient's version is checked (D38).
-- Date: 2026-12-05; changed on 2026-12-08 by D38.
+- Decision: parts are sent to every recipient, whatever the version of the recipient's app; older apps show part 1.
+- Date: 2026-12-05.
 - Place: item 35366.
-- Shapes: R8, R9
+- Shapes: R8
+- Note: in channels and groups through relays, a post is refused while a relay is older (D9). Direct chats: Q32, pending; until it is answered, this decision applies to them.
 
-### D38 (Q26). The new texts, splitting and version checks
-- Decision: the texts of Q26 option A: the alert "Long message not sent", "Relay <name> of this channel uses an older version.", with OK; the developer toggle "Send long messages in parts"; in the terminal app, " (part 1 of 5)" while parts are on their way, "[part 3 skipped]" in place of a lost part and " (edit skipped)" after a text whose edit was lost. Long texts are split into parts automatically, and the recipient's version is checked in direct chats, as for the relays of a channel.
+### D38 (Q26). The new texts
+- Decision: the texts of Q26 option A: the alert "Long message not sent", "Relay <name> of this channel uses an older version.", with OK; the developer toggle "Send long messages in parts"; in the terminal app, " (part 1 of 5)" while parts are on their way, "[part 3 skipped]" in place of a lost part and " (edit skipped)" after a text whose edit was lost.
 - Date: 2026-12-08.
 - Place: the decision page, Q26, option A, with a note.
-- Shapes: R7, R8, R9, R16, the terminal app
-- Note: the alert in direct chats follows the relay's: "Long message not sent", "<name> uses an older version." (R7); the page asks to confirm it with the other changes to part 1.
+- Shapes: R9, R16, the terminal app
+- Note: the note on Q26 also speaks of splitting automatically and of checking the recipient's version in direct chats and channels. What it asks for direct chats is asked of the owner in the session group: Q32, pending.
 
 ### D18. What older apps show
 - Decision: older apps lose parts 2 to n. Part 1 contains a short text that older apps show and new clients remove, as the link in the text of a chat card.
