@@ -568,7 +568,6 @@ fun deleteChatDatabaseFilesAndState() {
   agentExported.delete()
   filesDir.deleteRecursively()
   filesDir.mkdir()
-  clearImageCaches()
   remoteHostsDir.deleteRecursively()
   tmpDir.deleteRecursively()
   getMigrationTempFilesDirectory().deleteRecursively()
