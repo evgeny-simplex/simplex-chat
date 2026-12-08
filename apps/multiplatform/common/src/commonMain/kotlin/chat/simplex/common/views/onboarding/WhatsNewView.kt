@@ -31,6 +31,7 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,7 +122,7 @@ fun ModalData.WhatsNewView(updatedConditions: Boolean = false, viaSettings: Bool
             append(generalGetString(descrId))
             if (learnMoreLink != null) {
               append(if (learnMoreLine == null) " " else "\n")
-              withLink(LinkAnnotation.Url(learnMoreLink) { uriHandler.openExternalLink(learnMoreLink) }) {
+              withLink(LinkAnnotation.Url(learnMoreLink, TextLinkStyles()) { uriHandler.openExternalLink(learnMoreLink) }) {
                 withStyle(SpanStyle(color = MaterialTheme.colors.primary)) {
                   append(generalGetString(learnMoreLine ?: MR.strings.whats_new_learn_more))
                 }
@@ -1262,7 +1263,7 @@ fun GetStakeView(showFirstImage: Boolean, inCenterOfWindow: Boolean = false, clo
       buildAnnotatedString {
         append(getStakeSlides[0].text)
         // only the link is clickable, the rest of the paragraph is not
-        withLink(LinkAnnotation.Url(WEFUNDER_URL) { uriHandler.openUriCatching(WEFUNDER_URL) }) {
+        withLink(LinkAnnotation.Url(WEFUNDER_URL, TextLinkStyles()) { uriHandler.openUriCatching(WEFUNDER_URL) }) {
           withStyle(SpanStyle(color = MaterialTheme.colors.primary, fontWeight = FontWeight.Bold)) {
             append(" Learn more and invest on Wefunder.")
           }

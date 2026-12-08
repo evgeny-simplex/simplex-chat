@@ -7,24 +7,23 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.chatParseMarkdown
@@ -1004,7 +1003,7 @@ class ModerationTest : RecordedApiTest() {
     assertEquals(1, cleanups)
     showLinkNoticeAlert(LinkNoticeTarget.Group, expiresAt = null, cleanup = { cleanups++ })
     waitForIdle()
-    onAllNodes(isRoot()).onLast().performKeyInput { pressKey(Key.Escape) }
+    onAllNodes(isRoot()).onFirst().performMouseInput { click(Offset(1f, 1f)) }
     waitUntil(timeoutMillis = 5_000) { cleanups == 2 }
     assertEquals(4, LinkNoticeTarget.entries.size)
   }
