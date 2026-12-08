@@ -64,6 +64,8 @@ for p, label in [("timing", "compiled as after a night (speed-profile)"), ("firs
         ("gfxinfo janky frames of frames; p90 / p99, ms", None),
         ("message arrival to its row's first frame end p50 / p90 / max, ms", None),
         ("rows shown of messages arrived", None),
+        ("lazy prefetch on the main thread in frames / between frames, ms", None),
+        ("frames started late by prefetch after their vsync / its time, ms", None),
         ("main thread running, ms", ("timing", "main_states_ms", "running")),
         ("main thread runnable (waits for a CPU), ms", ("timing", "main_states_ms", "runnable")),
         ("GC collections / ms; main thread waits, ms", None),
@@ -100,6 +102,12 @@ for p, label in [("timing", "compiled as after a night (speed-profile)"), ("firs
                 elif name.startswith("rows shown"):
                     r = get(s, "timing", "rows") or {}
                     vals.append(f"{fmt(r.get('shown'))} of {fmt(r.get('messages'))}")
+                elif name.startswith("lazy prefetch"):
+                    r = get(s, "timing", "prefetch") or {}
+                    vals.append(f"{fmt(r.get('in_frame_ms'))} / {fmt(r.get('between_frames_ms'))}")
+                elif name.startswith("frames started late"):
+                    r = get(s, "timing", "prefetch") or {}
+                    vals.append(f"{fmt(r.get('frames_delayed'))} / {fmt(r.get('delay_ms'))}")
                 elif name.startswith("GC"):
                     g = get(s, "timing", "gc") or {}
                     vals.append(f"{fmt(g.get('count'))} / {fmt(g.get('ms'))}; {fmt(g.get('main_wait_ms'))}")

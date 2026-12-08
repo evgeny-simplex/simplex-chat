@@ -167,6 +167,43 @@ def timing(path, step):
     top_self = sorted(((k, round(v / 1e6, 1)) for k, v in self_ms.items()), key=lambda kv: -kv[1])[:25]
     top_total = sorted(((k, round(v / 1e6, 1)) for k, v in total_by_name.items()), key=lambda kv: -kv[1])[:40]
 
+    def outer_prefetch():
+        found = []
+        for s in main_slices:
+            if not s.name.startswith("compose:lazy:prefetch") or clip(s.ts, s.dur) <= 0:
+                continue
+            up, p = [], s
+            while p.parent_id in by_id:
+                p = by_id[p.parent_id]
+                up.append(p.name)
+            if not any(n.startswith("compose:lazy:prefetch") for n in up):
+                found.append((s, any(n.startswith("Choreographer#doFrame") for n in up)))
+        return found
+
+    prefetch = {"in_frame_ms": 0.0, "between_frames_ms": 0.0, "frames_delayed": None, "delay_ms": None}
+    between = []
+    for s, in_frame in outer_prefetch():
+        prefetch["in_frame_ms" if in_frame else "between_frames_ms"] += clip(s.ts, s.dur) / 1e6
+        if not in_frame:
+            between.append(s)
+    try:
+        vsyncs = [r.ts for r in q("select c.ts from counter c join track t on c.track_id = t.id where t.name = 'VSYNC-app' order by c.ts")]
+    except Exception:
+        vsyncs = []
+    if vsyncs:
+        prefetch["frames_delayed"], prefetch["delay_ms"] = 0, 0.0
+        prev_end = window[0]
+        for d in doframe_in:
+            v = next((t for t in vsyncs if prev_end < t <= d.ts), None)
+            prev_end = d.ts + d.dur
+            if v is None:
+                continue
+            delay = sum(max(0, min(s.ts + s.dur, d.ts) - max(s.ts, v)) for s in between)
+            if delay > 0:
+                prefetch["frames_delayed"] += 1
+                prefetch["delay_ms"] += delay / 1e6
+    prefetch = {k: round(v, 1) if isinstance(v, float) else v for k, v in prefetch.items()}
+
     gc = {"count": 0, "ms": 0.0, "main_wait_ms": 0.0}
     for r in q(f"select s.ts, s.dur, s.name, t.utid from slice s join thread_track t on s.track_id = t.id join thread th using(utid) where th.upid = {upid} and (s.name like '%GC%' or s.name like '%concurrent copying%' or s.name like '%WaitForGcToComplete%')"):
         c = clip(r.ts, r.dur) / 1e6
@@ -232,6 +269,7 @@ def timing(path, step):
         "cpu_ms": cpu_groups,
         "top_threads_cpu_ms": top_threads,
         "rows": rows,
+        "prefetch": prefetch,
     }
 
 
