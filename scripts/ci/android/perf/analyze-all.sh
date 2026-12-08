@@ -25,6 +25,7 @@ for dir in "$out"/*/*/; do
 done
 "$venv/bin/python" "$here/report.py" "$out" "$title" "$@" > "$out/report.md"
 "$venv/bin/python" "$here/rt-slices.py" "$out" "$@" >> "$out/report.md" || echo "::error::rt-slices.py failed"
+"$venv/bin/python" "$here/images.py" "$out" "$@" >> "$out/report.md" || echo "::error::images.py failed"
 cat "$out/report.md"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
