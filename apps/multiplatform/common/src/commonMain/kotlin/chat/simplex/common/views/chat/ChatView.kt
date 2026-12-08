@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.layout.LazyLayoutPrefetchState
+import androidx.compose.foundation.lazy.layout.NestedPrefetchScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.runtime.*
@@ -54,6 +56,51 @@ import kotlinx.datetime.*
 import java.io.File
 import java.net.URI
 import kotlin.math.*
+
+private class ChatPrefetchStrategy : LazyListPrefetchStrategy {
+  private var indexToPrefetch = -1
+  private var currentPrefetchHandle: LazyLayoutPrefetchState.PrefetchHandle? = null
+  private var wasScrollingForward = false
+
+  override fun LazyListPrefetchScope.onScroll(delta: Float, layoutInfo: LazyListLayoutInfo) {
+    if (layoutInfo.visibleItemsInfo.isEmpty()) return
+    val scrollingForward = delta < 0
+    val index = layoutInfo.prefetchIndex(scrollingForward)
+    if (index !in 0 until layoutInfo.totalItemsCount) return
+    if (index != indexToPrefetch) {
+      if (wasScrollingForward != scrollingForward) resetPrefetch()
+      wasScrollingForward = scrollingForward
+      indexToPrefetch = index
+      currentPrefetchHandle = schedulePrefetch(index)
+    }
+    val urgent = if (scrollingForward) {
+      val lastItem = layoutInfo.visibleItemsInfo.last()
+      lastItem.offset + lastItem.size + layoutInfo.mainAxisItemSpacing - layoutInfo.viewportEndOffset < -delta
+    } else {
+      layoutInfo.viewportStartOffset - layoutInfo.visibleItemsInfo.first().offset < delta
+    }
+    if (urgent) currentPrefetchHandle?.markAsUrgent()
+  }
+
+  override fun LazyListPrefetchScope.onVisibleItemsUpdated(layoutInfo: LazyListLayoutInfo) {
+    if (indexToPrefetch != -1 && layoutInfo.visibleItemsInfo.isNotEmpty() && indexToPrefetch != layoutInfo.prefetchIndex(wasScrollingForward)) {
+      resetPrefetch()
+    }
+  }
+
+  override fun NestedPrefetchScope.onNestedPrefetch(firstVisibleItemIndex: Int) {
+    repeat(2) { schedulePrecomposition(firstVisibleItemIndex + it) }
+  }
+
+  private fun resetPrefetch() {
+    indexToPrefetch = -1
+    currentPrefetchHandle?.cancel()
+    currentPrefetchHandle = null
+  }
+
+  private fun LazyListLayoutInfo.prefetchIndex(scrollingForward: Boolean): Int =
+    if (scrollingForward) visibleItemsInfo.last().index + 1 else visibleItemsInfo.first().index - 1
+}
 
 @Stable
 data class ItemSeparation(val timestamp: Boolean, val largeGap: Boolean, val date: Instant?)
@@ -1880,9 +1927,9 @@ fun BoxScope.ChatItemsList(
       reportsListState = null
       reportsState
     } else if (index <= 0 || !searchValueIsEmpty.value) {
-      LazyListState(0, 0)
+      LazyListState(0, 0, ChatPrefetchStrategy())
     } else {
-      LazyListState(index + 1, -maxHeightForList.value)
+      LazyListState(index + 1, -maxHeightForList.value, ChatPrefetchStrategy())
     }
   })
   SaveReportsStateOnDispose(chatsCtx, listState)
