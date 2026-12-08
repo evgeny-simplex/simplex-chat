@@ -255,7 +255,7 @@ getGroupCIPartsOnWay :: DB.Connection -> User -> GroupInfo -> Maybe GroupMember 
 
 `setMsgPartsState` writes `msg_parts` and `msg_parts_on_way` in one statement, so that the two columns agree. The item queries (`:2750`, `:3169`, `:3282`) read `msg_parts` in `ChatItemModeRow` (`:2314`); the row conversions build `CIMeta.msgParts` with `msgPartsView` and the formatted text with `markSkippedParts`.
 
-A sign inside a code block is a segment of that block. Both apps draw the segments of a code block with the style of their formats (Kotlin `views/chat/item/MarkdownBlocks.kt:134-137`, `views/chat/item/TextItemView.kt:339-350`; iOS `Shared/Views/Chat/ChatItem/MsgContentView.swift:600-603, 962-965`), so such a sign is drawn red italic in the code font; Q28 asks whether it is.
+A sign inside a code block is a segment of that block. Both apps draw the segments of a code block with the style of their formats (Kotlin `views/chat/item/MarkdownBlocks.kt:134-137`, `views/chat/item/TextItemView.kt:339-350`; iOS `Shared/Views/Chat/ChatItem/MsgContentView.swift:600-603, 962-965`), so such a sign is drawn as other lost-part signs, red italic, in the code font (R14), without code specific to code blocks.
 
 ### 2.3. `Library/Internal.hs`
 
