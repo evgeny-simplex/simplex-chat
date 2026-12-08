@@ -11,8 +11,9 @@
 # Each step is captured on its own: with "timing", a Perfetto trace (perfetto.pbtxt) and the frame statistics of
 # dumpsys gfxinfo; with "profile", an ART method trace sampled every 1 ms. Positions are found with uiautomator
 # before a capture starts and checked after it ends, as accessibility queries make the app do more work.
-# A step's numbers count only when its check in checks.txt passed: the screen after cold_start, open_chat and menu,
-# where a failure ends the pass; for send and burst, the app's database after the app stops, where the sent message
+# A step's numbers count only when its check in checks.txt passed: the screen after cold_start and open_chat, where a
+# failure ends the pass, and after menu, where a failure leaves the pass going on, with Wait tapped on a dialog that says
+# the app isn't responding; for send and burst, the app's database after the app stops, where the sent message
 # and the 100 messages must have been stored before the step's capture ended.
 # Usage: scripts/ci/android/perf/scenario.sh <timing|profile> <out dir> <state .json> <peers port>
 # WAIT_SCALE multiplies the waits, for a slowed emulator, among them BURST_WAIT, the wait after the burst is sent (20 s).
@@ -239,10 +240,22 @@ if [ -n "$target" ]; then
   adb shell input swipe "$x" "$y" "$x" "$y" 1000
   wait_s 4
   end menu
-  check menu "$ui" find "Reply"
+  if "$ui" find "Reply" > /dev/null 2>&1; then
+    record menu pass "find Reply"
+  else
+    record menu fail "find Reply$("$ui" find "isn't responding" > /dev/null 2>&1 && echo ": SimpleX isn't responding")"
+    "$ui" shot "$mode-menu-failed" > /dev/null || true
+    if wait_pos=$(pos "Wait"); then
+      read -r x y <<< "$wait_pos"
+      adb shell input tap "$x" "$y"
+      sleep 2
+    fi
+  fi
   "$ui" shot "$mode-menu" > /dev/null
-  adb shell input keyevent KEYCODE_BACK
-  sleep 2
+  if "$ui" find "Reply" > /dev/null 2>&1; then
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
+  fi
 else
   log "FAIL no message text to press in the middle of the screen"
 fi
