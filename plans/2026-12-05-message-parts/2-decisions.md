@@ -67,6 +67,7 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Date: 2026-12-05.
 - Place: item 35366.
 - Shapes: P2, P4, R1, R7, R16, R19
+- Note: sending in parts is on for everyone one version after the first release (D34).
 
 ### D19 (Q6). Who turns on sending in parts
 - Decision: sending in parts is a core setting, off by default, changed by an API command; the apps change it with the toggle under developer tools, and the terminal app can use the command. The Claude Code plugin does not send in parts in this release and keeps splitting long answers into several messages, because a plugin that depends on sending in parts could not be released while it is off for users. The plugin still holds incomplete received items (D11).
@@ -94,11 +95,23 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Note: on 2026-12-07 the owner chose the text of D32 with option C of Q22, whose stated consequence was that an update does not show the rest.
 
 ### D32 (Q22). The text for older apps
-- Decision: older apps show, after part 1, "... (long message, upgrade the app)" in small font. Whether each edit sent as splices is followed by an edit for older apps is open in Q24; the line after a code block, in Q25.
+- Decision: older apps show, after part 1, "... (long message, upgrade the app)" in small font. Edits for older apps: D34; the line after a code block: D35.
 - Date: 2026-12-07.
 - Place: the decision page, Q22, option C with a text of the owner in place of the text of the option.
 - Shapes: R8; the text for older apps in section 6 of part 1
 - Note: small font is the small-text markdown of the apps since 6.5.0 (part 1, section 6).
+
+### D34 (Q24). No edits for older apps
+- Decision: an edit sent as splices is not followed by an edit for older apps; older apps keep the beginning they show until an edit with the whole text. Sending long texts is on only with developer tools in the first release and on for everyone one version later, so older apps need nothing beyond the beginning of a long text.
+- Date: 2026-12-07.
+- Place: the decision page, Q24, option A, without D.
+- Shapes: P4, R8, the order of work
+
+### D35 (Q25). A code block is closed before the line for older apps
+- Decision: when part 1 ends inside an open code block, the sender's core adds a line that closes the block before the line for older apps; new cores remove both. Apps 7.1 then draw the line small; apps before 7.1 show the closing line.
+- Date: 2026-12-07.
+- Place: the decision page, Q25, option A.
+- Shapes: R8; the text for older apps in section 6 of part 1
 
 ### D7 (Q3). No file offer
 - Decision: a text over 8 parts is refused by the core as today, with today's alerts.

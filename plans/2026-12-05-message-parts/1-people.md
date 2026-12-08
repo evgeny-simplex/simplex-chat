@@ -1,8 +1,6 @@
 # Long texts as one message
 
-Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md). Material for part 3: the earlier plans [2026-10-13-message-parts.md](../2026-10-13-message-parts.md) and [2026-10-13-message-read-more.md](../2026-10-13-message-read-more.md).
-
-A rule with a question in its source column is a proposal until that question is answered: it states the recommended option.
+Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md). Open questions: [questions.md](questions.md).
 
 Paths: core `src/Simplex/Chat/`, Kotlin `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, iOS `apps/ios/`, plugin `packages/simplex-chat-mcp/src/`.
 
@@ -23,7 +21,7 @@ A chat message is limited to 15,602 bytes of encoded JSON, about 15 KB of text (
 | U6 | A channel owner with a long post, signed or not | Subscribers see one post, verified when it is signed |
 | U7 | A recipient whose app is older | Sees part 1, about 15 KB, and "... (long message, upgrade the app)" in small font |
 | U8 | The owner, reading Claude's long answer | Sees several messages, as now; one message in a later plugin release |
-| U9 | A tester, before sending in parts is on for everyone | Turns it on with developer tools and a further toggle in the apps, or with a command in the terminal app |
+| U9 | A tester, in the release before sending in parts is on for everyone | Turns it on with developer tools and a further toggle in the apps, or with a command in the terminal app |
 | U10 | A recipient of a long message that is not complete yet | Sees the received text, dots while parts are on their way, and a red line in place of a part that was lost (D29) |
 | U11 | A bot author | Gets a long message once none of its parts is on its way |
 | U12 | Anyone in a chat that receives very long messages | Scrolls past them: each is folded to its beginning and is shown whole in place on a tap |
@@ -42,7 +40,7 @@ U3, a text sent as a file with one tap, is not built (D7, D17).
 | Chat | Every message drawn whole | A long message folded to its beginning, with "Read more", which shows it whole in place (D15, D21, D33). Dots while parts are on their way, a red line in place of a lost part, and a red pencil in the time line for a lost edit (D20, D24, D28, D29, D31) |
 | Forward | Messages with files not yet received: an alert to forward them without files | A message whose parts are on their way: an alert to wait or to forward the received text now (D23); a message with a lost part: an alert to forward the received text (D30) |
 | Copy | The text of the message | The received text, with "[part 3 skipped]" in place of a lost part (D30) |
-| Older apps | — | Part 1 and "... (long message, upgrade the app)" in small font; edits sent as splices are not shown (D18, D32; edits: Q24; after a code block: Q25) |
+| Older apps | — | Part 1 and "... (long message, upgrade the app)" in small font, after a line that closes a code block left open by part 1; edits sent as splices are not shown (D18, D32, D34, D35) |
 | Notification | One per message | One per long message, for its first part, with the beginning of the text (D11) |
 | Claude Code sessions | Prompts of up to 15 KB; long answers in several messages | Prompts of up to 120 KB, passed once complete (D11); long answers still in several messages, until a later plugin release (D19) |
 | Bots, the terminal app and the API | — | A long message is created from its first part and updated as its parts are received; the item includes the number of parts, the parts skipped and a skipped edit (D11, D12, D24, D28) |
@@ -133,8 +131,8 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 
 ```mermaid
 flowchart LR
-  S1["Core, apps with Read more, and the plugin's receiving: parts always received; sent with developer tools and a toggle, or a command in the terminal app"] -.-> S2["Later plugin release, once sending in parts is on for users: Claude's long answers as one message"]
-  S1 -.-> S3["Later, to explore: sending decided by recipients' versions"]
+  S1["Core, apps with Read more, and the plugin's receiving: parts always received; sent with developer tools and a toggle, or a command in the terminal app"] -.-> S2["One version later: sending in parts on for everyone (D34)"]
+  S2 -.-> S3["Plugin release: Claude's long answers as one message"]
 ```
 
 ## 5. Principles and rules
@@ -143,7 +141,7 @@ flowchart LR
 |---|---|---|
 | P1 | A long text is one message, sent as text: one bubble, one notification, one item for Claude and bots. | D1, D10, D17 |
 | P2 | The protocol and the core contain the change; the apps change for the developer toggle, the signs of a long message (a field of the item and a span kind of its formatted text), its forward alert and "Read more". | D2, D5, D15, D20, D23, D28 |
-| P4 | Receiving parts is always on; sending in parts is off unless it is turned on, with developer tools and a further toggle in the apps or with a command in the terminal app, for a staged rollout. | D5, D19 |
+| P4 | Receiving parts is always on; in the first release, sending in parts is off unless it is turned on, with developer tools and a further toggle in the apps or with a command in the terminal app; one version later it is on for everyone. | D5, D19, D34 |
 | P5 | An item includes the number of its parts and is incomplete while parts are on their way; clients that need the whole text wait until none is on its way. | D11, D12, D30 |
 | P6 | A long message keeps the features of a message: signing, partial edits, replies and forwards. | D13, D14, D27 |
 
@@ -157,7 +155,7 @@ flowchart LR
 | R6 (U5) | A forwarded long message is sent whole, in parts; with sending in parts off, it is refused, as a long new text is (R7). | P1, D19 |
 | R20 (U5) | Forwarding a message whose parts are on their way, alone or with others, shows an alert modelled on today's alert for files not received yet (Kotlin `views/chat/ChatView.kt:3743-3810`, iOS `Shared/Views/Chat/ChatView.swift:1571-1633`), whose buttons are "Cancel" and "Forward" ("Forward messages" on iOS). Its title is today's "Forward 1 message(s)?"; its text "1 message(s) are still being received. Forward the received text?" and its buttons "Forward now", which sends the received text, and "Wait" are new in both apps. Forwarding a message with a lost part shows the alert with today's title and buttons and the new text "A part of 1 message(s) was lost. Forward the received text?"; the forwarded text has "[part 3 skipped]" in place of the lost part. The core reports both as new kinds of forward confirmation (`Controller.hs:1285-1290`). | D23, D30 |
 | R7 | A text of more than 8 parts, or of more than one part while sending in parts is off, is refused with today's alerts. | D5, D7 |
-| R8 (U7) | Parts are sent to every recipient. The head contains, after part 1, the line "... (long message, upgrade the app)" in small font; older apps show part 1 and that line and lose parts 2 to n; the new core removes the line. Edits sent as splices are not shown by older apps; an edit with the whole text updates part 1 there. | D6, D18, D32; edits: Q24; after a code block: Q25 |
+| R8 (U7) | Parts are sent to every recipient. The head contains, after part 1, the line "... (long message, upgrade the app)" in small font, and before it a line that closes a code block when part 1 ends inside one; older apps show part 1 and these lines and lose parts 2 to n; the new core removes them. Edits sent as splices are not shown by older apps, and no other edit is sent for them; an edit with the whole text updates part 1 there. | D6, D18, D32, D34, D35 |
 | R9 (U6) | In channels and groups through relays, parts are used only when every relay has the new version; otherwise the post is refused with the relay's name. Relays, and admins in groups without relays, forward the head, each part and each edit when it is received. A member who receives a message through an admin with an older app sees what older apps show (R8). | D6, D9, D11 |
 | R10 (U6) | A long message is signed where messages are signed now: in groups with "Sign messages", in signed channel posts and in group texts with a payment address. In a signed message, the head and each edit state the digest of the whole resulting text, which the signature covers; parts are not signed. The item is shown as verified when its text is complete and has that digest; while parts are on their way, and after a part is lost, it shows no signature mark. | D13 |
 | R11 | A live message can be updated beyond one part, in the same way as an edit. | D9 |
@@ -215,24 +213,24 @@ In groups without relays, admins forward a member's messages to the members not 
 
 A relay forwards the head, each part and each edit when it is received, with the context of the item, as it forwards parts of file descriptions now (`Library/Subscriber.hs:2030-2052`). History for new members contains the current text of each long message as a head and its parts: up to 8 messages for one item, so up to 800 messages for the 100 items of history (`Library/Internal.hs:1424, 1432`). A new member's queue holds 128 messages (simplexmq `Server/Env/STM.hs:264-265`), so after 16 long messages the rest of the history waits until the member receives, as a sender's agent retries sending to a full queue (simplexmq `Agent.hs:2662-2673`). A signed message is sent in history with its last signed message in its original bytes, as now (`Store/Messages.hs:2828-2838`, `Library/Internal.hs:1551-1555`). When that is a head, it is sent with the parts of the current text. When it is an edit, it follows a head and parts of the current text, re-encoded as unsigned messages are now, and the recipient's core verifies the text by the digest signed in the edit, without applying the edit again (section 7).
 
-The text for older apps follows chat cards. A card's text ends with a newline and the link; the sender's app adds them (`views/chat/ComposeView.kt:923-927`, `Shared/Views/Chat/ComposeMessage/ComposeView.swift:1720`); an older core reads the unknown content type with its text (`Protocol.hs:959-961`), so older apps show the link; newer apps remove the link from the end of the text when they draw it (`views/chat/item/TextItemView.kt:839-856`, `Shared/Views/Chat/ChatItem/MsgContentView.swift:1211-1217`). The head's text is part 1, a newline and the line `!- ... (long message, upgrade the app)!` (D32); the recipient's core removes that line from a head with more than one part when it joins the parts.
+The text for older apps follows chat cards. A card's text ends with a newline and the link; the sender's app adds them (`views/chat/ComposeView.kt:923-927`, `Shared/Views/Chat/ComposeMessage/ComposeView.swift:1720`); an older core reads the unknown content type with its text (`Protocol.hs:959-961`), so older apps show the link; newer apps remove the link from the end of the text when they draw it (`views/chat/item/TextItemView.kt:839-856`, `Shared/Views/Chat/ChatItem/MsgContentView.swift:1211-1217`). The head's text is part 1, a newline and the line `!- ... (long message, upgrade the app)!` (D32); when part 1 ends inside an open code block, a line that closes the block precedes it (D35). The recipient's core removes these lines from a head with more than one part when it joins the parts.
 
 The line is in the small-text markdown of SimpleX Chat, `!- text!` (`Markdown.hs:60, 446-451, 1007`), which the Claude Code plugin uses for its notes (plugin `hub.ts:1645-1647`). The receiving core parses it into the item's formatted text (`Messages.hs:670-671`), and the apps draw it small and grey: Android and desktop at 14 sp in the secondary colour (Kotlin `model/ChatModel.kt:5520`, `ui/theme/Type.kt:35-39`), iOS in the footnote style in the secondary label colour (`Shared/Views/Chat/ChatItem/MsgContentView.swift:676-679`), the terminal app faint (`Styled.hs:78`). It was added in https://github.com/simplex-chat/simplex-chat/pull/6697, first released in v6.5.0-beta.6 on 2026-03-30 and in v6.5.0 on 2026-04-30. Older apps show the line as follows (mockup 1-04):
 
 | Apps | The line |
 |---|---|
 | 6.5.0 to 7.0 | Small and grey: each line of a text is parsed on its own (v7.0.4 `Markdown.hs:148-163`). |
-| 7.1 | Small and grey, unless part 1 ends inside a code block: the block then runs to the end of the text (v7.1.0 `Markdown.hs:642-651`; block markdown since v7.1.0, https://github.com/simplex-chat/simplex-chat/pull/7734), and the line is shown as code, with its marks. A log pasted in a code block and longer than part 1 is such a case (Q25). |
+| 7.1 | Small and grey. A code block that is not closed runs to the end of the text (v7.1.0 `Markdown.hs:642-651`; block markdown since v7.1.0, https://github.com/simplex-chat/simplex-chat/pull/7734), so when part 1 ends inside one, as a log pasted in a code block and longer than part 1 does, the sender closes the block before the line (D35); 6.5.0 to 7.0 show the closing line as text. |
 | Before 6.5.0 | As text, with its marks: "!- ... (long message, upgrade the app)!", because their parser reads `!` only before a colour (v6.4.11 `Markdown.hs:222-223`). |
 
 | Choice | Taken | Other options and their cost |
 |---|---|---|
 | How a long text is sent | As text parts, each one chat message (D1, D17) | One large SMP message: the SMP block is 16 KB (simplexmq `Transport.hs:155-156`), so every server and client would be changed. Files and inline files are not used (D17). |
-| Rollout | Sending behind developer tools and a toggle; receiving always on (D5) | Sending decided by the recipients' versions: members split by version; to explore later (D5). |
+| Rollout | Sending behind developer tools and a toggle in the first release, on for everyone one version later; receiving always on (D5, D34) | Sending decided by the recipients' versions: members split by version (D5). |
 | Order of the messages | The head first, then parts 2 to n, sent and received in order; a lost part stays lost (D11, D24) | In any order, placed by a digest of each part (the previous design): digests in the head, a store of parts received before their head. Parts first, the head last: the core keeps parts without an item, relays hold them until the head, and on iOS the notification extension reads parts before the head. |
 | Identity of parts | The version of the text and the number of the part | A digest of each part, listed in the head: up to 7 digests, about 300 bytes of part 1's room. |
 | Signing (D13) | In a signed message, the head and each edit state the digest of the whole resulting text, and the signature covers it, so the unsigned parts are covered by it, as an unsigned roster is covered by its signed header (`Protocol.hs:383-399`). One signed message is stored with the item and sent in history, as now. | Every part signed: the signed bytes of each part stored with the item and sent in history, and the item verified only when every part is. |
-| Text for older apps | Part 1, a newline and the line in small-text markdown, removed by the recipient's core (D18, D32) | Removed by the apps when they draw it, as the card's link: every app, bot and the plugin would remove it, and the API text would contain it. |
+| Text for older apps | Part 1, a newline, a line that closes an open code block, and the line in small-text markdown, removed by the recipient's core (D18, D32, D35) | Removed by the apps when they draw it, as the card's link: every app, bot and the plugin would remove it, and the API text would contain it. |
 | Where parts are joined | The recipient's core | Each app, plugin and bot: the same work in every client. |
 | Notification | On the head only | On every part: up to 8 notifications for one message. |
 | Limit | 8 parts (D3); history of up to 800 messages for 100 items | 32 parts, about 500 KB: the queue of an offline recipient, 128 messages (simplexmq `Server/Env/STM.hs:264-265`), is filled by 4 such messages. |
@@ -327,7 +325,7 @@ Example 3, a channel with relays R1 and R2; R1 loses version 1:
 
 ```haskell
 -- The head of a text of more than one part is x.msg.new, or x.msg.update for an edit with the whole text:
--- content.text is part 1, a newline and the text for older apps, "!- ... (long message, upgrade the app)!".
+-- content.text is part 1, a newline, a closing line when part 1 ends inside a code block, and the text for older apps, "!- ... (long message, upgrade the app)!".
 data MsgParts = MsgParts {count :: Int, version :: Int, digest :: Maybe TextDigest} -- digest: in a signed head
 data MsgContainer = MsgContainer {content, mentions, file, ttl, live, scope, asGroup, priority, quote, parent, forward, forwardLink, parts :: Maybe MsgParts}
 XMsgUpdate :: {msgId, content, mentions, ttl, live, scope, asGroup, priority, asNew, parts :: Maybe MsgParts} -> ChatMsgEvent 'Json
