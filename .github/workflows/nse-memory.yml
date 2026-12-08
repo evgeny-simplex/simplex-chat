@@ -600,7 +600,7 @@ jobs:
         run: scripts/ci/nse-memory/tests.sh core-src "$RUNNER_TEMP/ghc-export" "$RUNNER_TEMP/tests"
 
       - name: Upload results
-        if: ${{ !cancelled() }}
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: nse-kc-tests
@@ -685,7 +685,7 @@ jobs:
         run: scripts/ci/nse-memory/tests.sh core-src "$RUNNER_TEMP/ghc-export" "$RUNNER_TEMP/tests"
 
       - name: Upload results
-        if: ${{ !cancelled() }}
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: nse-kc-tests-x86_64

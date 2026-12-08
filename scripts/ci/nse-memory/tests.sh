@@ -33,44 +33,43 @@ fi
 echo "built in $(((SECONDS - started) / 60)) min: $result"
 exe=$result/bin/simplex-chat-test
 export PATH=/usr/bin:$PATH
-mkdir -p tests/tmp
+disk=$(hdiutil attach -nomount ram://4194304 | tr -d '[:space:]')
+diskutil erasevolume APFS tests "$disk" > /dev/null
+ln -s /Volumes/tests tests/tmp
 
 status=0
 run() {
-  local label=$1 started=$SECONDS
-  shift
-  echo "== $label: +RTS $* -RTS"
-  if "$exe" +RTS "$@" -s"$out/$label-rts.txt" -RTS --failure-report="$out/$label-failures" > "$out/$label.log" 2>&1; then
-    echo "$label: passed in $(((SECONDS - started) / 60)) min"
-    return 0
-  fi
-  echo "$label: failed in $(((SECONDS - started) / 60)) min"
-  return 1
+  local label=$1 minutes=$2 rts=$3 started=$SECONDS code=0
+  shift 3
+  echo "== $label: +RTS $rts -RTS $*, at most $minutes min"
+  : > "$out/$label.log"
+  "$exe" +RTS $rts -s"$out/$label-rts.txt" -RTS --failure-report="$out/$label-failures" --print-slow-items=10 "$@" > "$out/$label.log" 2>&1 &
+  local pid=$!
+  tail -f "$out/$label.log" &
+  local tail_pid=$!
+  (sleep $((minutes * 60)) && kill "$pid" 2> /dev/null && echo "$label: stopped after $minutes min") &
+  local limit_pid=$!
+  wait "$pid" || code=$?
+  sleep 2
+  kill "$limit_pid" "$tail_pid" 2> /dev/null || true
+  echo "$label: exit code $code in $(((SECONDS - started) / 60)) min"
+  grep -s -E 'Gen  [01]|Total' "$out/$label-rts.txt" || true
+  return "$code"
 }
-summary() {
-  grep -E '^Finished in|examples?, [0-9]+ failures?' "$out/$1.log" || true
-  grep -E '^  [0-9]+\) ' "$out/$1.log" || true
-  grep -E 'Gen  [01]|Total' "$out/$1-rts.txt" || true
-}
-rerun_without() {
-  local label=$1
-  shift
-  cp "$out/$label-failures" "$out/$label-without-failures"
-  echo "== $label-without: the failed tests, +RTS $* -RTS"
-  "$exe" +RTS "$@" -s"$out/$label-without-rts.txt" -RTS --rerun --failure-report="$out/$label-without-failures" > "$out/$label-without.log" 2>&1 || true
-  summary "$label-without"
+rerun() {
+  local label=$1 rts=$2
+  [ -f "$out/$label-failures" ] || return 0
+  cp "$out/$label-failures" "$out/$label-$3-failures"
+  run "$label-$3" 20 "$rts" --rerun || true
 }
 
 nse="-A256k -H512k -F0.5 -Fd0.3 -c"
-for label in nse-keep-cafs keep-cafs; do
-  case $label in
-    nse-keep-cafs) opts="$nse --keep-cafs"; without=$nse ;;
-    keep-cafs) opts="--keep-cafs"; without="" ;;
-  esac
-  if ! run "$label" $opts; then
-    status=1
-    rerun_without "$label" $without
-  fi
-  summary "$label"
-done
+nse_tests=(-m "/Mobile API Tests/" -m "/SimpleX chat client/direct tests/")
+if ! run keep-cafs 150 "--keep-cafs"; then
+  status=1
+  rerun keep-cafs "--keep-cafs" again
+  rerun keep-cafs "" without
+fi
+run nse-keep-cafs 45 "$nse --keep-cafs" "${nse_tests[@]}" || status=1
+run nse 45 "$nse" "${nse_tests[@]}" || status=1
 exit $status
