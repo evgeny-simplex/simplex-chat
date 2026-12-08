@@ -880,6 +880,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(CIInvalidJSONView_Previews.self, allSizes: true),
         SnapshotScene(CIMemberCreatedContactView_Previews.self, allSizes: true),
         SnapshotScene(CIMetaView_Previews.self, allSizes: true),
+        SnapshotScene(CIVideoView_Previews.self),
         SnapshotScene(CIVoiceView_Previews.self, allSizes: true),
         SnapshotScene(ClassicAvatars_Previews.self, allSizes: true),
         SnapshotScene(ClassicChainAddresses_Previews.self, allSizes: true),

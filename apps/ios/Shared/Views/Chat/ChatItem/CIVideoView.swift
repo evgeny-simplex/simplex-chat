@@ -570,3 +570,32 @@ struct CIVideoView: View {
         timeObserver = nil
     }
 }
+
+struct CIVideoView_Previews: PreviewProvider {
+    static var previews: some View {
+        let preview = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 225)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 200, height: 225))
+            UIColor.systemOrange.setFill()
+            context.fill(CGRect(x: 200, y: 0, width: 200, height: 225))
+        }
+        let sent = CIFile.getSample(fileName: "video.mp4", fileSize: 90789, filePath: nil, fileStatus: .rcvInvitation)
+        var read = CIFile.getSample(fileId: 2, fileName: "video.mp4", fileSize: 90789, filePath: "video.mp4")
+        read.fileMedia = .video(videoWidth: 240, videoHeight: 320, duration: 2)
+        return VStack(alignment: .leading) {
+            videoView(1, sent, preview)
+            videoView(2, read, preview)
+        }
+    }
+
+    private static func videoView(_ id: Int64, _ file: CIFile, _ preview: UIImage) -> some View {
+        let item = ChatItem(
+            chatDir: .directRcv,
+            meta: CIMeta.getSample(id, previewDate, "", .rcvRead),
+            content: .rcvMsgContent(msgContent: .video(text: "", image: "", duration: 9)),
+            quotedItem: nil,
+            file: file
+        )
+        return CIVideoView(chatItem: item, preview: preview, duration: 9, maxWidth: 300, videoWidth: nil, showFullscreenPlayer: .constant(false))
+    }
+}
