@@ -94,6 +94,10 @@ Parts on their way:
 
 ![Parts on their way](images/1-05-parts-arriving.svg)
 
+A lost part, with the alert of option A of Q30:
+
+![A lost part](images/1-20-part-lost.svg)
+
 A lost edit:
 
 ![A lost edit](images/1-07-edit-skipped.svg)

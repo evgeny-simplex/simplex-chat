@@ -32,5 +32,5 @@
 <g fill="none" stroke="#0088FF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M 693.96 191.5 L 704.96 202.5"/><path d="M 693.96 196.12 L 693.96 191.5 L 698.58 191.5"/><path d="M 700.34 202.5 L 704.96 202.5 L 704.96 197.88"/></g>
 </g>
 <text x="838" y="226" font-size="11" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777" text-anchor="end">lines 11 to 16 of 26 in the bubble</text>
-<text x="20" y="260" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A message of one line of 907 characters, wrapped in the bubble, folded to its first 16 lines; the cut falls inside the line, so "…" ends the 16th line (D5).</text><text x="20" y="278" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
+<text x="20" y="260" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A message of one line of 907 characters, wrapped in the bubble, folded to its first 16 lines; the cut falls inside the line, so "…" ends the 16th line (D42).</text><text x="20" y="278" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
 </svg>

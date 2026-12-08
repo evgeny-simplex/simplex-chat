@@ -1,6 +1,6 @@
 # Long messages: open questions
 
-Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Answered, in [2-decisions.md](2-decisions.md): Q1 to Q11; Q20, which grouped Q12, Q15 and Q19 (D29); Q21, which grouped Q14 and Q17 (D30); Q16 (D31); Q22 (D32); Q24 (D34); Q25 (D35); Q26 (D38); Q29 (D39). Q27, the confirmation of part 1 and the types, is asked again on the page as the premises of each change. Open: Q30, which D39 leaves open.
+Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Answered, in [2-decisions.md](2-decisions.md): Q1 to Q11; Q20, which grouped Q12, Q15 and Q19 (D29); Q21, which grouped Q14 and Q17 (D30); Q16 (D31); Q22 (D32); Q24 (D34); Q25 (D35); Q26 (D38); Q29 (D39). Q27, the confirmation of part 1 and the types, is asked again as Q31, the premises of each change. Open: Q30, which D39 leaves open, and Q31.
 
 The questions of the Read more plan (D36) keep their numbers, named "Read more Q1" and so on. Answered: its Q1 (D40), Q3 (D42), Q5 (D44), Q6 (D45), and Q8, the confirmation of its part 1 and types, by the note that D37 records. Its Q2 was replaced by its Q6, and its Q4 by its Q5. Withdrawn: its Q7, as tablets run the phone apps and use their line of 32 characters, and its Q9, as D6 of `plans/2026-12-06-ui-jump-live-bell/2-decisions.md` decides it.
 
@@ -14,5 +14,27 @@ Decided: a lost part is shown by a warning icon in the message's meta, and a tap
 |---|---|
 | A. The alert "Part lost", "A part of this message didn't arrive. The text has a gap where it was."; Copy and Forward get the received text; Claude gets it with a note after it, "(a part of this message was lost)"; bots get the received text and the numbers of the lost parts. | The text is the same everywhere; Claude knows the text is incomplete. |
 | B. The same alert; Copy, Forward, Claude and bots get "[part 3 skipped]" in place of the lost part, as D30 set before. | Copies show where the gap is; the copied text differs from the text shown. |
+
+Recommendation: A.
+
+![A lost part](images/1-20-part-lost.svg)
+
+## Q31. The premises of the changes since part 1 was approved
+
+Q27, the list of these changes, is asked again as their premises: what changes for people, and why, one line each.
+
+1. The app gets only the part of a long message that it shows; Read more, full screen, Copy, Share and Edit load the rest, so a chat never loads up to 120 KB for each long message (D37; R30).
+2. Item info shows each version of a long message folded, with Read more, for the same reason (D37; R29).
+3. A lost part shows a warning icon beside the time, and a tap explains it; the text has no line for it (D39; R14).
+4. A long message to a contact on an older app is not sent: the alert "Long message not sent", "<name> uses an older version." names the contact, as for an older channel relay, so the contact never gets a cut message (D38; R7).
+5. Very long lines of code count as several lines, so that a folded message stays about one screen (D37; R15).
+6. Until all its parts arrive, nothing in a long message is shown as signed: no verified mark, and a payment address marked "not signed", so a partial text never passes for the signed one (R10).
+7. A mention in any part of a long message notifies, as in a short message (R3).
+8. When two members connect after an admin relayed a long message between them, its parts also come directly, so it completes; a message that was deleted or removed never comes back (R21; part 1, section 6).
+
+| Option | What follows |
+|---|---|
+| A. Confirm these premises. | The types of the core and both apps are shown, then the code: one pull request, sending behind the developer toggle. |
+| B. Change them, with a note on which and how. | The plan is changed and shown again before the types. |
 
 Recommendation: A.
