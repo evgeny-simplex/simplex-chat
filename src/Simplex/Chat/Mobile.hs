@@ -355,7 +355,7 @@ chatMigrateInitKey chatDbOpts keepKey confirm backgroundMode queueSize = runExce
   agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey []) migrationConfig `closeOnError` [chatStore]
   ExceptT (initialize chatStore ChatDatabase {chatStore, agentStore}) `closeOnError` [chatStore, agentStore]
   where
-    a `closeOnError` stores = a `catchAllErrors` \e -> liftIO (mapM_ closeDBStore stores) >> throwError e
+    a `closeOnError` _ = a `catchAllErrors` throwError
     opts = mobileChatOpts (removeDbKey chatDbOpts) (fromIntegral queueSize)
     initialize st db = do
       user_ <- liftIO $ getActiveUser_ st
