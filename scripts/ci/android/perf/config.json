@@ -1,7 +1,9 @@
 {
   "builds": [
     { "name": "master", "ref": "f4cc4ddcf6fdb34073325da37ec45de3cd8b9675", "minify": "off" },
-    { "name": "pr8331", "ref": "dca569b3cf0a8332f68949fb975c82fe26fdde02", "minify": "off" }
+    { "name": "master-d57f", "ref": "8232cb9bceb53708371010349111753a9f852aa8", "minify": "off" },
+    { "name": "tmpdir-app", "ref": "d931f7fde82dd7e7b339522832958e86f4e0f3aa", "minify": "off" },
+    { "name": "pr2135", "ref": "d9531c42bc1da5c56a2519ea49d77339c33eb471", "minify": "off" }
   ],
   "devices": [
     { "name": "api30-armv7a", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320, "throttle": 0, "wait_scale": 1, "burst_wait": 60 }
