@@ -511,8 +511,9 @@ updateChatItemSignedMsg :: DB.Connection -> ChatItemId -> Maybe SignedMsg -> May
 -- new: the messages of a new text, the head first: one message as now, or the head and its parts
 newTextEvents :: PartsSending -> TextVersion -> MsgContainer -> CM (NonEmpty (ChatMsgEvent 'Json), Maybe MsgPartsState)
 
--- new: the messages of an edit of a sent item: x.msg.update as now, x.msg.edit, or the head of the whole text and its parts
-editTextEvents :: PartsSending -> Maybe LongText -> MsgEditFields -> CM (NonEmpty (ChatMsgEvent 'Json), Maybe MsgPartsState)
+-- new: the messages of an edit of a sent item: x.msg.update as now, x.msg.edit, or the head of the whole text and its parts;
+-- the Bool: the edit must carry the whole text
+editTextEvents :: PartsSending -> Bool -> Maybe LongText -> MsgEditFields -> CM (NonEmpty (ChatMsgEvent 'Json), Maybe MsgPartsState)
 
 -- new: the results of one call, grouped by item as the events were
 groupByItem :: NonEmpty (NonEmpty a) -> [Either ChatError SndMessage] -> [NonEmpty (Either ChatError SndMessage)]
@@ -535,7 +536,8 @@ maxQuotedTextLength :: Int                                                      
 ```
 
 - `newTextEvents sending v mc`: when `XMsgNew mc` fits one message by today's check, `encodeChatMessage maxEncodedMsgLength` (`Store/Messages.hs:248-249`), without the room of `fits` for a signature, the result is that message, so that a text sent today is sent as today. That message has `parts = MsgParts {version = v, split = Nothing}` when `v > 0`, with the state of a versioned text, and no `parts` and no state for `v == 0`. Otherwise, with `partsOn` and at most `maxMsgParts` parts, the head and its parts with a new `PartsId`; otherwise `ChatErrorStore SELargeMsg` (part 1, R7).
-- `editTextEvents sending lt_ fields`: parts are on when `partsOn` or `lt_` is present (R19). Without `lt_`, a text that fits one message by today's check is `XMsgUpdate` as now. With `lt_`, `textSplices (text lt) (text of fields)` is sent as `x.msg.edit` with the next version when its message passes `fits` and its inserted text is shorter than the new text; otherwise the whole text with the next version, as in `newTextEvents`. When `signed`, every message of the result is signed, the parts too (D49).
+- `editTextEvents sending whole lt_ fields`: parts are on when `partsOn` or `lt_` is present (R19). Without `lt_`, a text that fits one message by today's check is `XMsgUpdate` as now. With `lt_`, `textSplices (text lt) (text of fields)` is sent as `x.msg.edit` with the next version when its message passes `fits`, its inserted text is shorter than the new text, `whole` is False, and, when `signed`, the edits by splices since the last whole text are fewer than its parts (`version - partsVersion < count`); otherwise the whole text with the next version, as in `newTextEvents`. When `signed`, every message of the result is signed, the parts too (D49).
+- `APIUpdateChatItem` passes `whole` True for a signed edit of an unsigned item (`reuseSign` False and `hasChainAddress`, `Library/Commands.hs:876-878`), so that recipients get a signed head and verify the text, as a signed `x.msg.update` makes an item signed today (`:883`, `Library/Subscriber.hs:2464`); and for the last update of a signed live message (`live` off, `itemLive` on). With the count of edits, this bounds the stored rows of a signed item (section 4.6) to its parts and as many edits.
 - `groupByItem` takes one result for each event, in order; an item with fewer results than events gets the internal error that names this requirement, as the callers log a length mismatch now (`Library/Commands.hs:5082`).
 - `batchMsgFlags flags msgs` is `flags` with `notification = False` when every message of the batch is `x.msg.part`. It is applied to each batch in `batchSendConnMessagesB` (`:2531`) and in `prepareMsgReqs` of `sendGroupSignedMessages_` (`:2856`), so that parts are sent without notification, also when they are sent as pending messages (`sendPendingGroupMessages`, `:2972-2977`).
 - `sendGroupSignedMessages_` (`:2811`): for a member of `MSAForwarded`, the `x.msg.part` messages of the call are also stored as pending messages of that member, and not listed in `GroupSndResult.pending`, so that its status stays "forwarded" (section 4.3). Heads are not stored: a part creates no item, so a pending part never brings back an item that the member deleted or a moderator removed.
@@ -564,6 +566,15 @@ A part without text marks its part lost, in a direct chat as in a group: its sen
 ### 2.5. `Library/Commands.hs`
 
 Signatures are unchanged. `sendContactContentMessages` (`:5063`) and `sendGroupContentMessages_` (`:5134`) make each item's messages by `newTextEvents`, send the messages of all items in one call of `sendDirectContactMessages` or `sendGroupMessages`, and group the results by `groupByItem`. `APIUpdateChatItem` (`:824`) builds `MsgEditFields` where it builds `XMsgUpdate` now (`:839`, `:875`) and sends the events of `editTextEvents` in one call: `sendDirectContactMessages` for a contact, `sendGroupMessageFlags` with its flags for a group (`:877-878`). The update links the head's message with the item, as now, and each part's message by `insertChatItemMessage_` (`Store/Messages.hs:2639`), and writes the returned state by `setCIPartsState`.
+
+The author's own signed messages are kept for history as a recipient's are (section 4.6), from `SndMessage.signedMsg_` (`Messages.hs:1225-1230`):
+
+```
+a new item                 the head by createNewChatItem_, as now (Store/Messages.hs:626-631); each part by addChatItemSignedMsg
+an edit, x.msg.edit        addChatItemSignedMsg; not updateChatItemSignedMsg (:884), which would replace the head with the edit
+an edit, the whole text    updateChatItemSignedMsg with the head, as now (:884), which deletes the rows; each part by addChatItemSignedMsg
+an edit, one message       updateChatItemSignedMsg, as now
+```
 
 The commands of the fold, beside `APIGetChatItemInfo` (`:756-774`), whose `getAChatItem` (`Store/Messages.hs:3414`) and list of versions they use:
 
@@ -725,7 +736,7 @@ D30 applies     = author known && message scope == item scope && msgRoute (forwa
 ```mermaid
 flowchart TD
   T["Text of a new item or of an edit"] --> C{"Item with a parts state?"}
-  C -->|"yes"| S{"Splices fit one message and are shorter than the new text?"}
+  C -->|"yes"| S{"Splices fit one message, are shorter than the new text, and the whole text is not required (2.3)?"}
   S -->|"yes"| ED["x.msg.edit, version + 1"]
   S -->|"no"| W{"Fits one message, by today's check?"}
   W -->|"yes"| V1["x.msg.update with parts {version + 1}"]
@@ -881,7 +892,7 @@ sequenceDiagram
   participant R as Recipient's Subscriber.hs
   A->>C: new text of an item with a parts state
   C->>I: the item's text and state, MsgEditFields
-  alt splices fit one message and are shorter than the text
+  alt splices fit one message, are shorter than the text, and the whole text is not required (2.3)
     I-->>C: x.msg.edit version + 1, signed when the head is
     C->>R: one message
     R->>R: applyEdit with the message's route
@@ -932,7 +943,9 @@ A new member verifies the head, each part and each edit of a signed item on its 
 
 - Each message of a signed sending is signed on its own (D49): the head, each part and each edit, by `signableContent` (section 1.1) and `PartsSending.signed` (section 1.5). The recipient verifies each when it arrives, as any signed message: one whose signature fails is rejected before it is handled (`Library/Subscriber.hs:4186-4188`).
 - A part with text is placed on a verified head only when it is verified (section 2.4), so every received part of a verified item is verified. The item's verified mark, the head's, therefore holds for its received text while parts are on their way and after a part is lost; the apps, the terminal app and `messageSigned` are unchanged.
-- The head is stored as now: `msg_signed` verified (`Store/Messages.hs:578`), its signed bytes in `item_msg_body`. Each placed part and each applied edit by splices is added by `addChatItemSignedMsg`, for history (section 4.5). An edit with the whole text stores its head by `updateChatItemSignedMsg`, which deletes the rows of the previous text, and its parts are added.
+- The head is stored as now: `msg_signed` verified (`Store/Messages.hs:578`), its signed bytes in `item_msg_body`. Each placed part and each applied edit by splices is added by `addChatItemSignedMsg`, for history (section 4.5), at the recipient and at the author, whose own items are in the history an admin sends (section 2.5). An edit with the whole text stores its head by `updateChatItemSignedMsg`, which deletes the rows of the previous text, and its parts are added.
+- The rows of a signed item are bounded at the sender: splices only while the edits since the whole text are fewer than the parts, and the whole text at the end of a live message (section 2.3). So an item has at most its parts and as many edits as rows, and history sends at most twice its parts and its head.
+- A signed edit of an unsigned item carries the whole text (section 2.3), so its head is signed and verified, and the item becomes signed at the sender and at the recipients, as a signed `x.msg.update` makes it today.
 - Every message of a long text leaves room for a signature, signed or not (section 4.1), so signing does not change the split.
 
 ### 4.7. Forwarding
@@ -1152,7 +1165,7 @@ The alert (D48, D50), as today's alerts with a contact's name: Kotlin `AlertMana
 
 - Kotlin: a `CompletableDeferred<Boolean>` completed by Send, by Cancel and by `onDismissRequest` (`AlertManager.kt:107-126`), so that a tap outside the alert or Back acts as Cancel. `apiSendMessages`, `apiForwardChatItems` and the compose view's `send` (`views/chat/ComposeView.kt:628-658`) return `SendResult` (section 1.6); their callers are `ComposeView.kt:779, 1013` and `views/chat/item/FramedItemView.kt:539`. After Cancel the compose box keeps the composed message, as after a failed send (`ComposeView.kt:1020-1045`), without an error alert. A media series sends each attachment by its own call, with the text on the last (`:1002-1023`), so only the last call can be refused, and Cancel restores the last attachment with the text, as `constructFailedMessage` does (`:808-818`). The voice recording stays after Cancel, and a failed send removes it as today: the recording is copied to the file of the message, not moved (`:970`), and kept when it is encrypted (`:966`); after the result it is deleted on `Sent` and `Failed`, when today it is already gone, and kept on `Cancelled`; `send` removes the file of the message after `Failed` and `Cancelled` (`:656`).
 - iOS: `processSendMessageCmd` (`Shared/Model/SimpleXAPI.swift:565-604`) awaits a `CheckedContinuation` resumed by the alert's Send and Cancel actions, as `cancelAlertAction` has no handler (`Shared/Views/Helpers/ShareSheet.swift:142`), and `apiSendMessages` and `apiForwardChatItems` return `SendResult` (section 1.6). On `.cancelled`, `sendMessageAsync` sets `inProgress` false and skips `clearState` (`Shared/Views/Chat/ComposeMessage/ComposeView.swift:1641-1649`), so the composed message stays; `send` removes the copies of images and files it made for the send (`:1810-1814`), which are saved again from the preview at the next send. The voice recording stays after Cancel, and a failed send removes it as today. An encrypted recording: `voiceCryptoFile` keeps the recording when it makes the encrypted copy (`:1735`); the recording is removed after `.sent` and `.failed` and kept after `.cancelled`, and `send` removes the copy after `.failed` and `.cancelled`. A plain recording is itself the file of the message (`:1729`): `send` removes it after `.failed`, as today, and keeps it after `.cancelled`.
-- The iOS share extension sends with `split=on` and shows no alert, as it closes after sending; it waits for the first item, which has the file (`SimpleX SE/ShareModel.swift:149-168`).
+- The iOS share extension shows the same alert. Its alert has the buttons that the share view gives it by the model's state (`SimpleX SE/ShareView.swift:70-81`), as `alertRequiresPassword` gives Ok and Cancel, since `ErrorAlert` keeps no buttons of its own (`SimpleXChat/ErrorAlert.swift:23-30`). On `CEMsgPartsContact`, `send` (`SimpleX SE/ShareModel.swift:142-177`) sets that state and the alert: Send repeats the send with `split=on` through the extension's `apiSendMessages` (`SimpleX SE/ShareAPI.swift:57-84`), and Cancel returns to the share view with the shared content and the comment, `bottomBar = .sendButton`. After Send it waits for the first item, which has the file (`:157-168`).
 
 ## 5. Protocol and API
 
@@ -1311,7 +1324,8 @@ iOS                        the same in ChatTypes.swift, MsgContentView.swift (:1
                            after "Confirm database upgrades"); the effective value of the toggle is also kept in a group default,
                            which the share extension sends at its start (SimpleX SE/ShareModel.swift:198, beside /_files_encrypt),
                            with /_fold 24 16 32; both are new cases of SEChatCommand (SimpleX SE/ShareAPI.swift:118); the
-                           extension's apiSendMessages (ShareAPI.swift:57-84) sends with split=on
+                           alert of D50 in the extension, ShareView.swift (:70-81) and ShareModel.swift (:142-177), and
+                           apiSendMessages with split (ShareAPI.swift:57-84)
 strings                    "Edit skipped", "An edit of this message didn't arrive. Its text may be out of date.",
                            "%d message(s) are still being received. Forward the received text?",
                            "A part of %d message(s) was lost. Forward the received text?", "Forward now", "Wait",
@@ -1387,7 +1401,12 @@ R10  Groups.hs      a signed group: the head and each part signed; the item veri
                     their way and with a lost part; an unsigned part with text for the signed head, sent through the agent:
                     not placed, the bad-signature item; a signed edit by splices: applied, the item verified
      ChatRelays.hs  a signed post with parts and a signed edit by splices: history for a new member sends the head, the
-                    parts and the edit in their original bytes, and the new member's item is verified, with the edited text
+                    parts and the edit in their original bytes, and the new member's item is verified, with the edited text;
+                    the same after the rows of messages are deleted by deleteOldMessages
+     Groups.hs      a group without relays: the admin's own signed long item, then its edit by splices, in a new member's
+                    history: whole and verified; an unsigned long item edited to add a payment address: the whole text is
+                    sent, signed, and the recipient's item is verified; a signed live message of 3 parts updated 20 times:
+                    at most 3 parts and 3 edits stored, the last update the whole text, and history within them
 R11  Direct.hs      a live message grown over two parts
 R12  plugin         sending unchanged: its existing tests of long answers in several messages
 R13  (API)          recorded responses for the app tests, below

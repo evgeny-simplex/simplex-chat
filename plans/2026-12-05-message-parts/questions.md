@@ -28,9 +28,9 @@ Beside the time it is too close to the expand icon (D39). A tap shows "Message p
 
 | Option | What follows |
 |---|---|
-| A. At the gap in the text. | Shows where text is missing; hidden while the gap is below the fold. |
 | B. Top corner of the bubble. | Always in view; far from the gap. |
+| A. At the gap in the text. | Shows where; but the gap is always below the fold, so it shows only after Read more. |
 
-Recommendation: A.
+Recommendation: B.
 
 ![The place of the lost-part warning](images/1-22-lost-place.svg)
