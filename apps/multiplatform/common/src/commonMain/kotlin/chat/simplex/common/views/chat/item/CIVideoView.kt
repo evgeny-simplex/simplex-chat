@@ -1,5 +1,6 @@
 package chat.simplex.common.views.chat.item
 
+import androidx.compose.desktop.ui.tooling.preview.Preview
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CornerSize
@@ -23,6 +24,7 @@ import chat.simplex.common.model.*
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.platform.*
 import chat.simplex.common.views.chat.chatViewScrollState
+import chat.simplex.common.views.chat.providerForGallery
 import dev.icerock.moko.resources.StringResource
 import java.io.File
 import java.net.URI
@@ -618,4 +620,17 @@ private fun receiveFileIfValidSize(file: CIFile, smallView: Boolean, receiveFile
 private fun videoViewFullWidth(windowWidth: Dp): Dp {
   val approximatePadding = 100.dp
   return minOf(DEFAULT_MAX_IMAGE_WIDTH, windowWidth - approximatePadding)
+}
+
+@Preview
+@Composable
+fun PreviewCIVideoView() {
+  val image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAASCAIAAAC1qksFAAAAJElEQVR42mMw2HCcJPR/KgNJiGHUglELRi0YtWDUglEL6GEBAPA7oo6sD5eXAAAAAElFTkSuQmCC"
+  val sent = CIFile.getSample(fileName = "video.mp4", fileSize = 90789, filePath = null, fileStatus = CIFileStatus.RcvInvitation)
+  val read = CIFile.getSample(fileId = 2, fileName = "video.mp4", fileSize = 90789, filePath = "video.mp4").copy(fileMedia = FileMedia.Video(240, 320, 2))
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    for (file in listOf(sent, read)) {
+      CIVideoView(image, 9, file, { providerForGallery(listOf(), file.fileId) {} }, remember { mutableStateOf(false) }, receiveFile = {})
+    }
+  }
 }
