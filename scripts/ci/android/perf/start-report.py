@@ -9,7 +9,8 @@ import sys
 # From each start of start.sh: the time from the launch (ActivityTaskManager's START line) to each startmeasure
 # marker, the phases between them, and the slowest statements of /sql slow (over 5 ms, as the app's core records them).
 
-LINE = re.compile(r"^(\d\d-\d\d \d\d:\d\d:\d\d\.\d\d\d)\s+\d+\s+\d+\s+\w\s+(\S[^:]*?)\s*: (.*)$")
+LINE = re.compile(r"^(\d\d-\d\d \d\d:\d\d:\d\d\.\d\d\d)\s+(\d+)\s+\d+\s+\w\s+(\S[^:]*?)\s*: (.*)$")
+START_PROC = re.compile(r"^Start proc (\d+):chat\.simplex\.app/")
 MARKERS = [
     "db open start",
     "db open end",
@@ -45,17 +46,20 @@ def stamp(s):
     return datetime.datetime.strptime("2026-" + s, "%Y-%m-%d %H:%M:%S.%f")
 
 
+# Only the markers of the process started for the launch: logcat can still hold lines of the process before it.
 def times(path):
-    launch, marks, notes = None, {}, []
+    launch, proc, marks, notes = None, None, {}, []
     with open(path, errors="replace") as f:
         for line in f:
             m = LINE.match(line)
             if not m:
                 continue
-            t, tag, msg = stamp(m.group(1)), m.group(2), m.group(3)
+            t, pid, tag, msg = stamp(m.group(1)), m.group(2), m.group(3), m.group(4)
             if launch is None and tag == "ActivityTaskManager" and msg.startswith("START u0") and "chat.simplex.app" in msg:
                 launch = t
-            elif tag == "startmeasure":
+            elif launch is not None and proc is None and tag == "ActivityManager" and START_PROC.match(msg):
+                proc = START_PROC.match(msg).group(1)
+            elif tag == "startmeasure" and launch is not None and pid == proc:
                 for name in MARKERS:
                     if msg.startswith(name) and name not in marks:
                         marks[name] = t

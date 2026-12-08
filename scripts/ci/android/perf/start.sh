@@ -22,10 +22,14 @@ package=chat.simplex.app
 data=/data/data/$package
 
 wait_marker() {
-  local text=$1 secs=$2 deadline=$((SECONDS + $2))
-  until adb logcat -d -s startmeasure:W | grep -F "$text" > /dev/null; do
-    if adb logcat -d -s startmeasure:W | grep -F "ok=false" > /dev/null; then
+  local text=$1 secs=$2 pid=$3 deadline=$((SECONDS + $2))
+  until adb logcat -d --pid="$pid" -s startmeasure:W | grep -F "$text" > /dev/null; do
+    if adb logcat -d --pid="$pid" -s startmeasure:W | grep -F "ok=false" > /dev/null; then
       echo "::error::the database did not open"
+      return 1
+    fi
+    if ! adb shell "[ -d /proc/$pid ]"; then
+      echo "::error::the app's process $pid ended"
       return 1
     fi
     if [ "$SECONDS" -ge "$deadline" ]; then
@@ -47,14 +51,21 @@ collect() {
 }
 
 start() {
-  local dir=$1 secs=$2 status=0
+  local dir=$1 secs=$2 status=0 pid
   mkdir -p "$dir"
   adb shell am force-stop "$package"
   adb shell "sync && echo 3 > /proc/sys/vm/drop_caches"
   sleep 2
   adb logcat -c
   "$here/device.sh" launch | tee "$dir/am.txt"
-  wait_marker "sql slow written" "$secs" || status=$?
+  pid=$(adb shell pidof "$package" | tr -d '\r' | awk '{ print $1 }')
+  echo "pid $pid" | tee "$dir/pid.txt"
+  if [ -n "$pid" ]; then
+    wait_marker "sql slow written" "$secs" "$pid" || status=$?
+  else
+    echo "::error::the app has no process after the launch"
+    status=1
+  fi
   collect "$dir"
   adb shell am force-stop "$package"
   return "$status"
