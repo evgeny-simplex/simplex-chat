@@ -167,8 +167,8 @@ class VideoMediaTest {
       response
     }
     val first = assertNotNull(ChatController.readMedia(null, 1))
-    val second = assertNotNull(ChatController.readMedia(null, 2))
     assertTrue(started.await(5, TimeUnit.SECONDS))
+    val second = assertNotNull(ChatController.readMedia(null, 2))
     Thread.sleep(200)
     assertEquals(listOf("/_read media 1"), synchronized(requests) { requests.toList() })
     release.countDown()
