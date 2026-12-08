@@ -2,7 +2,7 @@
 
 Part 3 of the plan, for the agents who implement and review it. Part 1: [1-people.md](1-people.md); decisions: [2-decisions.md](2-decisions.md); open questions: [questions.md](questions.md).
 
-Paths: core `src/Simplex/Chat/` (`src/Simplex/Chat.hs` is named in full), Kotlin `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, iOS `apps/ios/`, plugin `packages/simplex-chat-mcp/src/`. Lines are of commit c0a67e8c1, the base of this branch.
+Paths: core `src/Simplex/Chat/` (`src/Simplex/Chat.hs` is named in full), Kotlin `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, iOS `apps/ios/`, plugin `packages/simplex-chat-mcp/src/`. Lines are of commit c0a67e8c1, the base of this branch, except where master is named. Master has changed the apps since (#8483, 943c15535: the layout as a type), and the Read more plan, which ships first, changes them too, so the branch merges master before the app changes, and their lines are read again there.
 
 ## 1. Types
 
@@ -296,8 +296,10 @@ placePart:          placing parts 2 .. n of a sending in order after newLongText
                     placePart of a part with another partsId, or with k < next, == Nothing
                     placePart pid k Nothing marks parts next .. k lost and adds no text
 skipPartsOnWay:     idempotent; partsOnWay of the result == Nothing
-historyParts:       placing the parts of historyParts lt after newLongText of its head gives lt,
-                    for every lt made of received parts: complete, with lost parts, or with parts on their way
+historyParts:       placing the parts of historyParts lt after newLongText of its head gives lt with editSkipped False,
+                    for every lt made of received parts: complete, with lost parts, or with parts on their way;
+                    an edit that the relay missed is found by the new member from a later edit, as part 1 states for any
+                    recipient (section 7)
 markSkippedParts:   the concatenated texts of the segments are unchanged
                     each sign is one segment with format PartSkipped, whose text is exactly skippedPartSign p;
                     the line breaks added around it are in the segments before and after it
@@ -321,7 +323,7 @@ setCIPartsState :: DB.Connection -> User -> ChatItem c d -> MsgPartsState -> UTC
 
 - `setCIPartsState` writes `msg_parts` and `msg_parts_id` (`partsOnWay`) in one statement, so that the two columns agree, and sets `updated_at` and `CIMeta.updatedAt` to the time given, so that the apps animate the dots for 10 seconds after each part (`meta.recent`, Kotlin `model/ChatModel.kt:4205`, iOS `SimpleXChat/ChatTypes.swift:4563`). It returns the item with `CIMeta.msgParts = msgPartsView` and its formatted text marked by `markSkippedParts`, so that `CEvtChatItemUpdated` and `CEvtNewChatItems` contain both.
 - The item queries (`:2750`, `:3169`, `:3282`) read `msg_parts` in `ChatItemModeRow` (`:2314`); `toDirectChatItem` (`:2339`) and `toGroupChatItem` (`:2402`) build `CIMeta.msgParts` and mark the formatted text after parsing it (`:2367`, `:2463`).
-- `getGroupCIIdByPartsId` takes the part's sender, so that a member who states another member's `partsId` in a head of its own does not take that member's parts. It finds, among the items with parts on their way, the item with the `partsId` of the sender: for a member, the member's own item (`group_member_id`), and, when the member is an owner, also an item received as the channel (`group_member_id IS NULL`); for no member, a part forwarded as the channel, an item received as the channel. A part of a post made as the channel is forwarded as the channel, signed or not, as it is not signed (`Store/Delivery.hs:162`). Owners may post as the channel, so a `partsId` that two owners state is not checked further.
+- `getGroupCIIdByPartsId` takes the part's sender, so that a member who states another member's `partsId` in a head of its own does not take that member's parts. It finds, among the items with parts on their way, the item with the `partsId` of the sender: for a member, the member's own item (`group_member_id`), and, when the member is an owner, also an item received as the channel (`group_member_id IS NULL`); for no member, a part forwarded as the channel, an item received as the channel. A part of a post made as the channel is forwarded as the channel, signed or not, as it is not signed (`Store/Delivery.hs:162`). The items of the channel are the posts of all owners, so a part of the channel is placed on the first item of the channel, by `chat_item_id`, with its `partsId`. Items marked deleted are not found (part 1, section 7).
 - `getGroupCIIdsPartsOnWay` returns the author's items with parts on their way in one chat scope (`group_scope_tag`, `group_scope_group_member_id`): the author's own items, and the items received as the channel whose signed head the author signed (`item_signed_by_group_member_id`, written for items of the main scope, `Store/Messages.hs:626-631, 652-655`). A list, as one author can have one such item on each route (section 3.2). A post made as the channel without a signature has no known author, so D30 does not apply to it (R21).
 - Item creation is unchanged: the state is written by `setCIPartsState` after the item is created, the only writer of `msg_parts`.
 
@@ -360,15 +362,15 @@ maxQuotedTextLength :: Int                                                      
 - `editTextEvents sending lt_ fields`: parts are on when `partsOn` or `lt_` is present (R19). Without `lt_`, a text that fits one message by today's check is `XMsgUpdate` as now. With `lt_`, `textSplices (text lt) (text of fields)` is sent as `x.msg.edit` with the next version when its message passes `fits` and its inserted text is shorter than the new text; otherwise the whole text with the next version, as in `newTextEvents`. A signed edit states `textDigest` of the new text.
 - `groupByItem` takes one result for each event, in order; an item with fewer results than events gets the internal error that names this requirement, as the callers log a length mismatch now (`Library/Commands.hs:5082`).
 - `batchMsgFlags flags msgs` is `flags` with `notification = False` when every message of the batch is `x.msg.part`. It is applied to each batch in `batchSendConnMessagesB` (`:2531`) and in `prepareMsgReqs` of `sendGroupSignedMessages_` (`:2856`), so that parts are sent without notification, also when they are sent as pending messages (`sendPendingGroupMessages`, `:2972-2977`).
-- `sendGroupSignedMessages_` (`:2811`): for a member of `MSAForwarded`, when the call has an `x.msg.part`, all messages of the call, the heads included, are also stored as pending messages of that member, and not listed in `GroupSndResult.pending`, so that its status stays "forwarded" (section 4.3).
+- `sendGroupSignedMessages_` (`:2811`): for a member of `MSAForwarded`, the `x.msg.part` messages of the call are also stored as pending messages of that member, and not listed in `GroupSndResult.pending`, so that its status stays "forwarded" (section 4.3). Heads are not stored: a part creates no item, so a pending part never brings back an item that the member deleted or a moderator removed.
 - `sendGroupMessageFlags` returns the result of each event. `APIUpdateChatItem` fails when the head of the edit fails, as an edit fails now; otherwise the item is updated, and the errors of parts are reported by `CEvtChatErrors`, as for a new item (section 4.1).
 
 ### 2.4. `Library/Subscriber.hs`
 
 ```haskell
 -- new, beside messageFileDescription (:2021) and groupMessageFileDescription (:2030)
-messagePart :: Contact -> PartsId -> Int -> Text -> RcvMessage -> CM ()
-groupMessagePart :: GroupInfo -> Maybe GroupMember -> PartsId -> Int -> Text -> RcvMessage -> CM (Maybe DeliveryTaskContext)
+messagePart :: Contact -> PartsId -> Int -> Maybe Text -> RcvMessage -> CM ()
+groupMessagePart :: GroupInfo -> Maybe GroupMember -> PartsId -> Int -> Maybe Text -> RcvMessage -> CM (Maybe DeliveryTaskContext)
 
 -- new, beside messageUpdate (:2127) and groupMessageUpdate (:2373), with their parameters and version, splices and digest for content
 messageEdit :: Contact -> SharedMsgId -> TextVersion -> [Splice] -> Maybe FD.FileDigest -> RcvMessage -> MsgMeta -> Maybe Int -> Maybe Bool -> MsgPriority -> CM ()
@@ -378,6 +380,8 @@ groupMessageEdit :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> TextVersion
 skipDirectPartsOnWay :: Contact -> Maybe SharedMsgId -> CM ()
 skipGroupPartsOnWay :: GroupInfo -> GroupMember -> Maybe GroupChatScopeInfo -> Maybe SharedMsgId -> RcvMessage -> CM ()
 ```
+
+A part without text marks its part lost, in a direct chat as in a group: its sender is the author, a relay or an admin, each of whom can also leave the part out.
 
 `skipGroupPartsOnWay` takes a known author: it is called for the events that state their chat scope, `x.msg.new`, `x.msg.update`, `x.msg.edit`, `x.msg.del` and `x.msg.react`, when the author is known (R21).
 
@@ -590,7 +594,7 @@ sequenceDiagram
 ```
 
 - Item updates by parts are made by `updateDirectChatItem'` and `updateGroupChatItem` (`Store/Messages.hs:2600`, `:2811`), not edited and with the part's message linked, followed by `setCIPartsState`; they emit `CEvtChatItemUpdated` (`Subscriber.hs:2168`, `:2473`) without a new notification, and are not versions in `chat_item_versions`.
-- Mentions (G2): a head of more than one part states the mentions of the whole text, so its item is created with `rcvCIMentions` of all the names it states, and its `userMention` follows today's rules (`Library/Internal.hs:3116-3124`), with one notification for the head (R3). When no part is on its way, because the last part is placed or the parts are marked lost, the mentions are resolved again with the received text by `getRcvCIMentions`, and `updateGroupCIMentions` and `updateGroupCIUserMention` (`Store/Messages.hs:2865`, `:2881`) remove a name that the text does not contain. Until then, a name that the head states counts for the head's notification, as R3 requires one notification, for the head: a name that the whole text does not contain also notifies, as the core cannot check it before the text is complete.
+- Mentions (G2): a head of more than one part states the mentions of the whole text, so its item is created with `rcvCIMentions` of all the names it states, and its `userMention` follows today's rules (`Library/Internal.hs:3116-3124`), with one notification for the head (R3). When no part is on its way, because the last part is placed or the parts are marked lost, the mentions are resolved again with the received text by `getRcvCIMentions`, and `updateGroupCIMentions` and `updateGroupCIUserMention` (`Store/Messages.hs:2865`, `:2881`) remove a name that the text does not contain. The head's notification counts the names that the head states, up to `maxRcvMentions`, 5 (`Library/Internal.hs:121-122, 338-357`), as a text with that many mentions counts them today; the item keeps the mentions that its received text contains.
 - A part is placed when the item of its sender and its `partsId` is in the chat (`getGroupCIIdByPartsId`, section 2.2): the same member for a member's item, and no member or an owner for an item of the channel, as `groupMessageUpdate` checks (`Library/Subscriber.hs:2429-2434`).
 
 ### 4.3. Channels and groups through admins
@@ -612,7 +616,9 @@ sequenceDiagram
 ```
 
 - `groupMessagePart` returns `infoToDeliveryContext` of the item's scope, as `groupMessageFileDescription` does (`:2050`); a relay forwards a part when it is placed. `groupMessageEdit` returns the context whenever the item is found and the sender may edit it, so that relays forward each edit (R9), except `EOBadEdit`: an edit whose splices do not give its signed digest is not forwarded, as a message whose signature fails gets no delivery task today (`Library/Subscriber.hs:1068, 4186-4188`).
-- An admin of a group without relays forwards parts and edits as it forwards `x.msg.update` (`memberSendAction`, `Library/Internal.hs:2903`). An admin stops forwarding an author's messages to a member once the two connect (`xGrpMemCon`, `Library/Subscriber.hs:3824-3829`; delivery jobs select `MRIntroduced` members, `:4576`), so parts still waiting at the admin are not forwarded then. The author's core also stores the head and the parts as pending messages of each member it leaves to the admin (section 2.3), and sends them, in order, when the member's connection is ready (`Library/Subscriber.hs:900`), so that the parts are not received before their head. A message received both ways is a duplicate, discarded by `createNewRcvMessage` (`Store/Messages.hs:315-325`); as for any message received both ways today, the member then sends `x.grp.mem.con` to the admin (`Library/Internal.hs:3005-3013, 3030-3038`) and its core reports an error that only the terminal app's tests show (`View.hs:2976-2978`). The cost: a long message is sent twice to a member not yet connected to its author, up to 8 duplicates when the admin forwarded all of it.
+- An admin of a group without relays forwards parts and edits as it forwards `x.msg.update` (`memberSendAction`, `Library/Internal.hs:2903`). An admin stops forwarding an author's messages to a member once the two connect (`xGrpMemCon`, `Library/Subscriber.hs:3824-3829`; delivery jobs select `MRIntroduced` members, `:4576`), so parts still waiting at the admin are not forwarded then. The author's core also stores the parts as pending messages of each member it leaves to the admin (section 2.3), and sends them when the member's connection is ready (`Library/Subscriber.hs:900`). A part received both ways is a duplicate, discarded by `createNewRcvMessage` (`Store/Messages.hs:315-325`); as for any message received both ways today, the member then sends `x.grp.mem.con` to the admin (`Library/Internal.hs:3005-3013, 3030-3038`) and its core reports an error that only the terminal app's tests show (`View.hs:2976-2978`). The cost: the parts of a long message are sent twice to a member not yet connected to its author, up to 7 duplicates, without notification.
+- Heads are not stored as pending. Deleting an item deletes its message rows (`deleteChatItemMessages_`, `Store/Messages.hs:2679-2691`), when the member deletes it, a moderator removes it fully, or it expires, so a second copy of its head would not be a duplicate and would create the item again; a part creates no item. So a removed long message is never received again.
+- Parts are placed only after their head. When the admin forwards the head shortly before the members connect, the pending parts can arrive before it and are not placed; the parts that the admin forwarded before the connection follow the head and are placed. Parts that neither route delivers stay on their way, as the author's later messages come on the members' own connection (R21).
 - In channels, relays forward the author's own messages, so every relay forwards the same parts of the same sending; a subscriber keeps the first copy of each (`Library/Internal.hs:3026-3029`).
 
 ### 4.4. Edits
@@ -657,7 +663,7 @@ An `x.msg.edit` for an item without a parts state is `EOSkipped` of a new state 
 
 ```
 an unsigned item:
-  historyParts lt == Just h, and the re-encoded head fits
+  historyParts lt == Just h, and the re-encoded head fits (otherwise: below)
                               -> the head re-encoded with part1 h <> olderAppsText (part1 h) and parts {version, split h},
                                  and an x.msg.part for each part of h: its text, or Nothing for a lost part
   otherwise                   -> newTextEvents with partsOn and the item's version: a new PartsId
@@ -672,7 +678,7 @@ parts                            -> ChatMessage senderVRange Nothing, as file de
 
 - A part is placed only on the head of its sender and `partsId`, so the parts of two relays' new splits are never joined; the received parts are the same in every relay.
 - A lost part is sent without text, so a new member shows it as lost in the same place, also after the last received part; parts still on their way at the relay are not sent, and the author's parts that the relay forwards later are placed on the same head, with the author's `partsId`.
-- The re-encoded head fits when `encodeChatMessage maxEncodedMsgLength` encodes it (`Protocol.hs:1056`): it contains part 1 of the author's head, which left room for a signature, while the relay's quote, file invitation and version range can differ. When it does not fit, the item is split again by `newTextEvents`, whose `fits` measures the relay's own head, so `batchElements` (`:1432-1433`) never drops a head and keeps its parts.
+- The re-encoded head fits when `encodeChatMessage maxEncodedMsgLength` encodes it (`Protocol.hs:1056`): it contains part 1 of the author's head, which left room for a signature, while the relay's quote, file invitation and version range can differ. When it does not fit and the item is complete, the item is split again by `newTextEvents`, whose `fits` measures the relay's own head, so `batchElements` (`:1432-1433`) never drops a head and keeps its parts. When it does not fit and the item has lost parts or parts on their way, the item is not sent in history, and is reported as an oversized history message is today (`:1432-1433`), as a new split would show the signs as text and the item as complete.
 
 ### 4.6. Signatures
 
@@ -879,7 +885,9 @@ R20  Groups.hs      forward plan of an item with parts on their way: FCPartsOnWa
 R21  Direct.hs      part 3 not sent: part 4 shows part 3 lost; part 3 sent later is not placed;
                     a message of the author after the head shows the rest lost
      Groups.hs      a group through an admin: a message on the members' own connection does not mark the parts lost;
-                    the pending head and parts complete the item when the members connect, also when the head was not forwarded
+                    the pending parts complete the item when the members connect;
+                    a long message forwarded by the admin and fully removed by a moderator at the member: when the members
+                    connect, the pending parts do not create it again, and it is not shown
      Groups.hs      a member's head with another member's partsId, sent through the agent: the other member's parts are placed
                     on that member's item only
      ChatRelays.hs  an unsigned post as the channel between another owner's head and parts: no part lost;
@@ -887,7 +895,7 @@ R21  Direct.hs      part 3 not sent: part 4 shows part 3 lost; part 3 sent later
                     a support-scope message of the author: no part lost
      ChatRelays.hs  history for a new member: a complete item, an item with a lost part (lost there too), an item whose last part
                     is lost (lost there too), an item edited by splices, a signed item edited by splices (verified), and a head
-                    that does not fit when re-encoded (split again); two relays: one text
+                    that does not fit when re-encoded (complete: split again; with a lost part: not sent); two relays: one text
 R22  (laws)         MessagePartsTests
 R23  Direct.hs      an edit not sent: the next edit is skipped; an edit with the whole text clears it; ChatRelays.hs: Example 3 of part 1
 ```
@@ -903,4 +911,4 @@ flowchart LR
   NEXT -.-> PLUG["Plugin release: Claude's long answers as one message (R12)"]
 ```
 
-The pull request is built in commits by module, each tested in CI with the tests of section 8. The second pull request is separate because it can be merged only one version after the first release.
+The pull request is built in commits by module, each tested in CI with the tests of section 8; master, with the Read more plan, is merged before the app commits. The second pull request is separate because it can be merged only one version after the first release.
