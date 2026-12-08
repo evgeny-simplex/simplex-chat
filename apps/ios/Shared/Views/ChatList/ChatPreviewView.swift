@@ -67,7 +67,7 @@ struct ChatPreviewView: View {
                             }
                             let mcIsVoice = switch mc { case .voice: true; default: false }
                             if !mcIsVoice || !showContentPreview || mc?.text != "" || chatModel.draftChatId == chat.id {
-                                let hasFilePreview = if case .file = mc { true } else { false }
+                                let hasFilePreview = if case .file = mc { true } else { mc?.isVideo == true && ci?.file?.fileMedia == .file }
                                 chatMessagePreview(cItem, hasFilePreview)
                             } else {
                                 Spacer()
@@ -437,7 +437,7 @@ struct ChatPreviewView: View {
                     CIImageView(chatItem: ci, preview: preview, maxWidth: dynamicMediaSize, smallView: true, showFullScreenImage: $showFullscreenGallery)
                 }
             }
-        case let .video(_,image, duration):
+        case let .video(_,image, duration) where ci.file?.fileMedia != .file:
             smallContentPreview(size: dynamicMediaSize) {
                 Base64Image(image) { preview in
                     CIVideoView(chatItem: ci, preview: preview, duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)
@@ -447,7 +447,7 @@ struct ChatPreviewView: View {
             smallContentPreviewVoice(size: dynamicMediaSize) {
                 CIVoiceView(chat: chat, chatItem: ci, recordingFile: ci.file, duration: duration, allowMenu: Binding.constant(true), smallViewSize: dynamicMediaSize)
             }
-        case .file:
+        case .file, .video:
             smallContentPreviewFile(size: dynamicMediaSize) {
                 CIFileView(chat: chat, file: ci.file, meta: ci.meta, smallViewSize: dynamicMediaSize)
             }

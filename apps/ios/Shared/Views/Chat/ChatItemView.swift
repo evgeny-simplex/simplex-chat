@@ -97,7 +97,7 @@ struct ChatItemView: View {
             .flatMap {
                 switch $0 {
                 case let .image(_, image): image
-                case let .video(_, image, _): image
+                case let .video(_, image, _) where chatItem.file?.fileMedia != .file: image
                 default: nil
                 }
             }

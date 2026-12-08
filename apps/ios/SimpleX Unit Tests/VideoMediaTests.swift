@@ -137,7 +137,6 @@ final class VideoMediaTests: RecordedAPITestCase {
         XCTAssertEqual(ratio(received), 1, accuracy: 0.01)
         XCTAssertEqual(try ratio(XCTUnwrap(readItem(1))), 0.75, accuracy: 0.01)
         XCTAssertEqual(try ratio(XCTUnwrap(readItem(2))), 4.0 / 3.0, accuracy: 0.01)
-        XCTAssertEqual(try ratio(XCTUnwrap(readItem(6))), 1, accuracy: 0.01)
     }
 
     @MainActor

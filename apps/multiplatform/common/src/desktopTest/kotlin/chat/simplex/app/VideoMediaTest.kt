@@ -143,14 +143,6 @@ class VideoMediaTest {
   }
 
   @Test
-  fun videoShownAsAFileKeepsTheSenderShapeAndLength() = runComposeUiTest {
-    val (chat, _) = receivedVideo()
-    val placed = mutableMapOf<String, Placed>()
-    setContent { Box(Modifier.record(placed, "video")) { VideoItem(chat, readItem(6)) } }
-    assertShown(placed, 1f, "00:09")
-  }
-
-  @Test
   fun videoReadAsAFileShowsAsAFileItem() {
     for (terminal in listOf(false, true)) {
       assertTrue(renderedItem(readItem(6), terminal).contentEquals(renderedItem(fileMessage(readItem(6)), terminal)), "terminal $terminal")

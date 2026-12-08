@@ -17,7 +17,7 @@ struct ChatItemClipped: ViewModifier {
     @AppStorage(DEFAULT_CHAT_ITEM_ROUNDNESS) private var roundness = defaultChatItemRoundness
     @AppStorage(DEFAULT_CHAT_ITEM_TAIL) private var tailEnabled = true
     @Environment(\.terminalLayout) private var terminal
-    private let chatItem: (content: CIContent, chatDir: CIDirection)?
+    private let chatItem: (content: CIContent, chatDir: CIDirection, fileMedia: FileMedia?)?
     private let tailVisible: Bool
 
     init() {
@@ -26,7 +26,7 @@ struct ChatItemClipped: ViewModifier {
     }
 
     init(_ ci: ChatItem, tailVisible: Bool) {
-        self.chatItem = (ci.content, ci.chatDir)
+        self.chatItem = (ci.content, ci.chatDir, ci.file?.fileMedia)
         self.tailVisible = tailVisible
     }
     
@@ -40,7 +40,7 @@ struct ChatItemClipped: ViewModifier {
                     .rcvIntegrityError,
                     .rcvMsgError,
                     .invalidJSON:
-                let tail = if let mc = ci.content.msgContent, mc.isImageOrVideo && mc.text.isEmpty {
+                let tail = if let mc = ci.content.msgContent, mc.isImageOrVideo && mc.text.isEmpty && ci.fileMedia != .file {
                     false
                 } else {
                     tailVisible

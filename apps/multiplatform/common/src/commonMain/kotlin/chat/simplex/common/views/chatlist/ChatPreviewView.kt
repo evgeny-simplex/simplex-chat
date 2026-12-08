@@ -319,6 +319,15 @@ fun ChatPreviewView(
     // Media in the chat list has no menu, so a menu opened from it must close at once, or the media stays revealed.
     val noMenu = remember { mutableStateOf(false) }
     LaunchedEffect(noMenu.value) { noMenu.value = false }
+    @Composable
+    fun filePreview(item: ChatItem) {
+      SmallContentPreviewFile {
+        CIFileView(item.file, item.meta, cInfo.timedMessagesTTL, showViaProxy = false, showTimestamp = true, showMenu = remember { mutableStateOf(false) }, smallView = true) {
+          val user = chatModel.currentUser.value ?: return@CIFileView
+          withBGApi { chatModel.controller.receiveFile(chat.remoteHostId, user, it) }
+        }
+      }
+    }
     when (mc) {
       is MsgContent.MCLink -> SmallContentPreview {
         val image = rememberBase64ImagePainter(mc.preview.image)
@@ -339,7 +348,7 @@ fun ChatPreviewView(
           withBGApi { chatModel.controller.receiveFile(chat.remoteHostId, user, it) }
         }
       }
-      is MsgContent.MCVideo -> SmallContentPreview {
+      is MsgContent.MCVideo -> if (ci.file?.fileMedia is FileMedia.File) filePreview(ci) else SmallContentPreview {
         CIVideoView(image = mc.image, mc.duration, file = ci.file, provider, noMenu, smallView = true) {
           val user = chatModel.currentUser.value ?: return@CIVideoView
           withBGApi { chatModel.controller.receiveFile(chat.remoteHostId, user, it) }
@@ -351,12 +360,7 @@ fun ChatPreviewView(
           withBGApi { chatModel.controller.receiveFile(chat.remoteHostId, user, it) }
         }
       }
-      is MsgContent.MCFile -> SmallContentPreviewFile {
-        CIFileView(ci.file, ci.meta, cInfo.timedMessagesTTL, showViaProxy = false, showTimestamp = true, showMenu = remember { mutableStateOf(false) }, smallView = true) {
-          val user = chatModel.currentUser.value ?: return@CIFileView
-          withBGApi { chatModel.controller.receiveFile(chat.remoteHostId, user, it) }
-        }
-      }
+      is MsgContent.MCFile -> filePreview(ci)
       is MsgContent.MCChat -> SmallContentPreview(borderColor = if (mc.chatLink.image != null) MaterialTheme.colors.onSurface.copy(alpha = 0.12f) else Color.Transparent) {
         Box(
           Modifier.fillMaxSize().clickable { withBGApi { planAndConnect(chat.remoteHostId, mc.chatLink.connLinkStr, linkOwnerSig = mc.ownerSig, close = null) } },
@@ -434,7 +438,7 @@ fun ChatPreviewView(
               key(ci.id) { chatItemContentPreview(chat, ci) }
             }
             if (mc !is MsgContent.MCVoice || !showContentPreview || mc.text.isNotEmpty() || chatModelDraftChatId == chat.id) {
-              Box(Modifier.offset(x = if (mc is MsgContent.MCFile && ci.meta.itemDeleted == null) -15.sp.toDp() else 0.dp)) {
+              Box(Modifier.offset(x = if ((mc is MsgContent.MCFile || mc is MsgContent.MCVideo && ci.file?.fileMedia is FileMedia.File) && ci.meta.itemDeleted == null) -15.sp.toDp() else 0.dp)) {
                 chatPreviewText()
               }
             }

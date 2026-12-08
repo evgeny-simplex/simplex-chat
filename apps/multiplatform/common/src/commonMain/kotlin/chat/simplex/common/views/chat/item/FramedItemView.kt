@@ -243,7 +243,7 @@ fun FramedItemView(
     }
   }
 
-  val captionlessMedia = (ci.content.msgContent is MsgContent.MCImage || ci.content.msgContent is MsgContent.MCVideo) &&
+  val captionlessMedia = (ci.content.msgContent is MsgContent.MCImage || ci.content.msgContent is MsgContent.MCVideo && ci.file?.fileMedia !is FileMedia.File) &&
       !ci.meta.isLive && ci.content.text.isEmpty()
   val transparentBackground = captionlessMedia && ci.quotedItem == null && ci.meta.itemForwarded == null
 
@@ -395,6 +395,8 @@ fun FramedItemView(
                   }
                 }
               }
+            } else if (ci.content.msgContent is MsgContent.MCVideo && ci.file?.fileMedia is FileMedia.File) {
+              ciFileView(ci, ci.content.text)
             } else {
               when (val mc = ci.content.msgContent) {
                 is MsgContent.MCImage -> {

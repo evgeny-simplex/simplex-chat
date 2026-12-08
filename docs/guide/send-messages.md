@@ -60,6 +60,11 @@ is downloaded. Then it shows the shape and length that the file states, read
 from the file, with the sender's preview cropped to that shape until it plays;
 a video whose file states no length shows none.
 
+A video is played in the chat when its file is MP4, MOV, WebM or MKV with one
+video track of H.264, HEVC, VP8, VP9 or AV1, sound in AAC, Opus, Vorbis or MP3,
+and no subtitles. Any other video is shown as a file, with its name and size, to
+save or to open in another app.
+
 Files can be up to 1 GB, or larger with a [supporter
 badge](./supporter-badges.md).
 

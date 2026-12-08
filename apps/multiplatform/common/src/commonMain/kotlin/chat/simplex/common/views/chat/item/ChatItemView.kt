@@ -1356,7 +1356,7 @@ fun shapeStyleWithTail(chatItem: ChatItem? = null, tailEnabled: Boolean, tailVis
         is MsgContent.MCImage,
         is MsgContent.MCVideo,
         is MsgContent.MCVoice -> {
-          if (content.text.isEmpty()) {
+          if (content.text.isEmpty() && chatItem.file?.fileMedia !is FileMedia.File) {
             false
           } else {
             tailVisible

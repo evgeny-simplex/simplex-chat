@@ -197,7 +197,7 @@ struct FramedItemView: View {
                 } else {
                     ciMsgContentView(chatItem)
                 }
-            case let .video(text, _, duration):
+            case let .video(text, _, duration) where chatItem.file?.fileMedia != .file:
                 CIVideoView(chatItem: chatItem, preview: preview, duration: duration, maxWidth: maxWidth, videoWidth: videoWidth, showFullscreenPlayer: $showFullscreenGallery)
                 .overlay(DetermineWidth())
                 .if(terminal) { terminalBlock($0) }
@@ -219,7 +219,7 @@ struct FramedItemView: View {
                 if text != "" {
                     ciMsgContentView(chatItem)
                 }
-            case let .file(text):
+            case let .file(text), let .video(text, _, _):
                 ciFileView(chatItem, text)
             case let .report(text, reason):
                 ciMsgContentView(chatItem, txtPrefix: reason.attrString)
@@ -487,7 +487,7 @@ struct FramedItemView: View {
 
     private var captionlessMedia: Bool {
         switch chatItem.content.msgContent {
-        case let .image(text, _), let .video(text, _, _): !chatItem.meta.isLive && text.isEmpty
+        case let .image(text, _), let .video(text, _, _) where chatItem.file?.fileMedia != .file: !chatItem.meta.isLive && text.isEmpty
         default: false
         }
     }
@@ -495,7 +495,7 @@ struct FramedItemView: View {
     private var metaPlacement: (reserved: Bool, gapBelowBlock: Bool) {
         switch chatItem.content.msgContent {
         case let .voice(text, _): (text != "", text == "")
-        case let .file(text), let .unknown(_, text): (true, chatItem.file != nil && text == "" && !chatItem.meta.isLive)
+        case let .file(text), let .unknown(_, text), let .video(text, _, _) where chatItem.file?.fileMedia == .file: (true, chatItem.file != nil && text == "" && !chatItem.meta.isLive)
         case let .chat(text, chatLink, _): text != chatLink.connLinkStr ? (true, false) : (false, true)
         default: (!captionlessMedia, captionlessMedia)
         }
@@ -519,7 +519,7 @@ func isRightToLeft(_ s: String) -> Bool {
 func onlyImageOrVideo(_ ci: ChatItem) -> Bool {
     if case let .image(text, _) = ci.content.msgContent {
         return ci.meta.itemDeleted == nil && !ci.meta.isLive && ci.quotedItem == nil && ci.meta.itemForwarded == nil && text == ""
-    } else if case let .video(text, _, _) = ci.content.msgContent {
+    } else if case let .video(text, _, _) = ci.content.msgContent, ci.file?.fileMedia != .file {
         return ci.meta.itemDeleted == nil && !ci.meta.isLive && ci.quotedItem == nil && ci.meta.itemForwarded == nil && text == ""
     }
     return false
