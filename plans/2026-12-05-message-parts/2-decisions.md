@@ -251,7 +251,7 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Date: 2026-12-06.
 - Place: item 36387.
 - Shapes: P8, R15, R24, R26, R27
-- Note: D2 of the Read more plan records the same decision. Since D37, the app tells the core the width it works to, and the core folds.
+- Note: D2 of the Read more plan records the same decision. Since D37, the app tells the core the width it works to, and the core folds. The chat list gets each chat's last message folded as in the classic layout, and the compose context the message as the chat has it, folded: they draw the same lines as before, and the 1,000 characters remain the limit of quotes and notifications (R27).
 
 ### D33. No viewer: Read more shows the message in place
 - Decision: there is no viewer. A tap on "Read more" shows the whole message in place in the chat; D40 to D45 set its details. The dots that this plan showed in the viewer are shown in the message after "Read more" (D29).
