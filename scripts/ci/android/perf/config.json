@@ -1,8 +1,8 @@
 {
   "builds": [
     { "name": "master", "ref": "943c15535831d175a26d95f89f11c2a5b713f49d", "minify": "off" },
-    { "name": "image-cache", "ref": "18d729c966f4aed3560a64bb28d51b1f5b1f54ee", "minify": "off" },
-    { "name": "image-cache-e", "ref": "f2cd2cd49eb13b1efb98bbd185987f2a0f7f6ab1", "minify": "off" }
+    { "name": "image-cache-e", "ref": "22f34bb891c3edf5f675eb0a98c3e553baefe1ba", "minify": "off" },
+    { "name": "image-cache-cap", "ref": "67fcc8fd2601f9c768d60f9044970a6882397fc1", "minify": "off" }
   ],
   "devices": [
     { "name": "api30-armv7a", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320, "throttle": 0, "wait_scale": 1, "burst_wait": 60 }

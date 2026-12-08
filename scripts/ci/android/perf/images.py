@@ -20,7 +20,7 @@ CALLERS = [
 ]
 COLUMNS = [c for c, _ in CALLERS] + ["other", "getLoadedImage"]
 PASSES = ["first", "timing", "profile", "first-2", "timing-2"]
-MEMORY = ["Native Heap", "Dalvik Heap", "Other mmap", "Unknown", "TOTAL"]
+MEMORY = ["Native Heap", "Dalvik Heap", "Other mmap", "Unknown", "TOTAL", "Java Heap", "Code", "Graphics"]
 
 
 def decodes(path):
@@ -79,10 +79,21 @@ def memory(path):
     found = {}
     with open(path, errors="replace") as f:
         for line in f:
-            m = re.match(r"^\s*(" + "|".join(MEMORY) + r")\s+(\d+)", line)
+            m = re.match(r"^\s*(" + "|".join(MEMORY) + r"):?\s+(\d+)", line)
             if m and m.group(1) not in found:
                 found[m.group(1)] = int(m.group(2))
     return found
+
+
+# the last "cachemeasure" line of the pass: Coil's memory cache and the bytes cache, used of maximum, MB
+def caches(path):
+    last = None
+    with open(path, errors="replace") as f:
+        for line in f:
+            m = re.search(r"cachemeasure: coil (\d+) of (\d+) bytes (\d+) of (\d+)", line)
+            if m:
+                last = [int(g) / 1048576 for g in m.groups()]
+    return f"{last[0]:.1f} of {last[1]:.1f} | {last[2]:.1f} of {last[3]:.1f}" if last else "- | -"
 
 
 def main():
@@ -101,16 +112,18 @@ def main():
             print(f"| {build} | " + " | ".join(cell(totals, c) for c in COLUMNS) + " |")
         print()
     print("## Memory after the last step of each pass (images.py)\n")
-    print("`dumpsys meminfo`, Pss Total, MB.\n")
-    print("| build | pass | " + " | ".join(MEMORY) + " |")
-    print("|---|---|" + "---|" * len(MEMORY))
+    print("`dumpsys meminfo`, Pss Total, MB; Java Heap, Code and Graphics from its App Summary. The caches: the last `cachemeasure` line of the pass's logcat, used of maximum, MB.\n")
+    print("| build | pass | " + " | ".join(MEMORY) + " | Coil cache | bytes cache |")
+    print("|---|---|" + "---|" * (len(MEMORY) + 2))
     for build in builds:
         for p in PASSES:
             path = os.path.join(out, build, p, "meminfo.txt")
             if not os.path.exists(path):
                 continue
             found = memory(path)
-            print(f"| {build} | {p} | " + " | ".join(f"{found[k] / 1024:.1f}" if k in found else "-" for k in MEMORY) + " |")
+            log = os.path.join(out, build, p, "logcat.txt")
+            cache = caches(log) if os.path.exists(log) else "- | -"
+            print(f"| {build} | {p} | " + " | ".join(f"{found[k] / 1024:.1f}" if k in found else "-" for k in MEMORY) + f" | {cache} |")
 
 
 main()
