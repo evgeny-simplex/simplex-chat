@@ -95,6 +95,7 @@ jobs:
       run914: ${{ steps.c914.outputs.run-id }}
       runkc: ${{ steps.ckc.outputs.run-id }}
       runkcghc: ${{ steps.gkc.outputs.run-id }}
+      runkcghcx: ${{ steps.gkcx.outputs.run-id }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -122,6 +123,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/ios-sim/earlier-run.sh "nse-kc-ghc-$KC_GHC"
+
+      - name: x86_64 compiler with --keep-cafs
+        id: gkcx
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/ios-sim/earlier-run.sh "nse-kc-ghc-x86_64-$KC_GHC"
 
   core-963:
     name: GHC 9.6.3 iOS core, as released
@@ -615,7 +622,8 @@ jobs:
 
   compiler-kc-intel:
     name: GHC 9.14.1 for x86_64 darwin with --keep-cafs
-    if: inputs.keep_cafs_tests_intel
+    needs: find
+    if: inputs.keep_cafs_tests_intel && needs.find.outputs.runkcghcx == ''
     runs-on: macos-15-intel
     timeout-minutes: 360
     steps:
@@ -658,7 +666,8 @@ jobs:
 
   tests-kc-intel:
     name: Core tests with --keep-cafs, x86_64
-    needs: compiler-kc-intel
+    needs: [find, compiler-kc-intel]
+    if: ${{ !cancelled() && inputs.keep_cafs_tests_intel && (needs.compiler-kc-intel.result == 'success' || needs.find.outputs.runkcghcx != '') }}
     runs-on: macos-15-intel
     timeout-minutes: 360
     steps:
@@ -685,6 +694,8 @@ jobs:
         with:
           name: nse-kc-ghc-x86_64-${{ env.KC_GHC }}
           path: ${{ runner.temp }}/ghc-export
+          run-id: ${{ needs.find.outputs.runkcghcx || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Build and run tests
         run: scripts/ci/nse-memory/tests.sh core-src "$RUNNER_TEMP/ghc-export" "$RUNNER_TEMP/tests"
