@@ -297,6 +297,7 @@ jobs:
           path: |
             ${{ runner.temp }}/out/report.md
             ${{ runner.temp }}/out/*/*/analysis.json
+            ${{ runner.temp }}/out/*/*/meminfo.txt
           retention-days: 30
           if-no-files-found: warn
 

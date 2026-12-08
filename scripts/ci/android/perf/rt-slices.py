@@ -7,7 +7,8 @@ from perfetto.trace_processor import TraceProcessor
 
 # Usage: rt-slices.py <out dir> <build>...
 # For the burst and chat_scroll of each timing pass: the app's main thread and RenderThread slices by name
-# (digits as N), their running time, and the slices with "pload" in their name on any thread of the app.
+# (digits as N), their running time, the slices with "pload" in their name on any thread of the app, and BitmapFactory's
+# decodeBitmap slices.
 
 PACKAGE = "chat.simplex.app"
 PASSES = ["timing", "timing-2", "first", "first-2"]
@@ -48,6 +49,13 @@ def analyze(path):
         a[0] += 1
         a[1] += s.dur
     result["uploads"] = uploads
+    decodes = defaultdict(lambda: [0, 0])
+    for s in q(f"select t.utid, s.dur from slice s join thread_track t on s.track_id = t.id where t.utid in ({utids}) and s.name = 'decodeBitmap'"):
+        thread = "main" if s.utid == main else "other threads"
+        for key in ((thread, "all"), (thread, "10+ ms")) if s.dur >= 10_000_000 else ((thread, "all"),):
+            decodes[key][0] += 1
+            decodes[key][1] += s.dur
+    result["decodes"] = decodes
     tp.close()
     return result
 
@@ -59,7 +67,7 @@ def ms(ns):
 def main():
     out, builds = sys.argv[1], sys.argv[2:]
     print("\n## RenderThread and main thread slices (rt-slices.py)\n")
-    print("Per timing pass: thread running ms; top slices by total duration as name count/total ms; slices named *pload* on any app thread.\n")
+    print("Per timing pass: thread running ms; top slices by total duration as name count/total ms; slices named *pload* on any app thread; BitmapFactory's decodeBitmap slices on the main thread and the other app threads, all and those of 10 ms or more.\n")
     for step in STEPS:
         print(f"### {step}\n")
         for build in builds:
@@ -80,6 +88,8 @@ def main():
                     print(f"- {build} {p} {label}: running {ms(running)}; {items}")
                 up = sorted(r["uploads"].items(), key=lambda kv: -kv[1][1])
                 print(f"- {build} {p} uploads: " + ("; ".join(f"{n} {c}/{ms(d)}" for n, (c, d) in up) or "none"))
+                dec = sorted(r["decodes"].items())
+                print(f"- {build} {p} decodeBitmap: " + ("; ".join(f"{t} {k} {c}/{ms(d)}" for (t, k), (c, d) in dec) or "none"))
             print()
 
 
