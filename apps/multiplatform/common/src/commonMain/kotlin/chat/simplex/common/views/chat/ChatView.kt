@@ -8,9 +8,12 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.layout.LazyLayoutPrefetchState
+import androidx.compose.foundation.lazy.layout.NestedPrefetchScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
@@ -1764,6 +1767,63 @@ private fun ContactVerifiedShield() {
 /** Saves current scroll position when group reports are open and user opens [ChatItemInfoView], for example, and goes back */
 private var reportsListState: LazyListState? = null
 
+private val chatItemsListStateSaver = listSaver<LazyListState, Int>(
+  save = { listOf(it.firstVisibleItemIndex, it.firstVisibleItemScrollOffset) },
+  restore = { LazyListState(it[0], it[1], ScrollPrefetchStrategy()) }
+)
+
+internal class ScrollPrefetchStrategy : LazyListPrefetchStrategy {
+  private var indexToPrefetch = -1
+  private var currentPrefetchHandle: LazyLayoutPrefetchState.PrefetchHandle? = null
+  private var wasScrollingForward = false
+
+  override fun LazyListPrefetchScope.onScroll(delta: Float, layoutInfo: LazyListLayoutInfo) {
+    if (layoutInfo.visibleItemsInfo.isNotEmpty()) {
+      val scrollingForward = delta < 0
+      val indexToPrefetch = layoutInfo.calculateIndexToPrefetch(scrollingForward)
+      if (indexToPrefetch in 0 until layoutInfo.totalItemsCount) {
+        if (indexToPrefetch != this@ScrollPrefetchStrategy.indexToPrefetch) {
+          if (wasScrollingForward != scrollingForward) {
+            resetPrefetchState()
+          }
+          wasScrollingForward = scrollingForward
+          this@ScrollPrefetchStrategy.indexToPrefetch = indexToPrefetch
+          currentPrefetchHandle = schedulePrefetch(indexToPrefetch)
+        }
+        if (scrollingForward) {
+          val lastItem = layoutInfo.visibleItemsInfo.last()
+          val distanceToPrefetchItem = lastItem.offset + lastItem.size + layoutInfo.mainAxisItemSpacing - layoutInfo.viewportEndOffset
+          if (distanceToPrefetchItem < -delta) {
+            currentPrefetchHandle?.markAsUrgent()
+          }
+        } else {
+          val distanceToPrefetchItem = layoutInfo.viewportStartOffset - layoutInfo.visibleItemsInfo.first().offset
+          if (distanceToPrefetchItem < delta) {
+            currentPrefetchHandle?.markAsUrgent()
+          }
+        }
+      }
+    }
+  }
+
+  override fun LazyListPrefetchScope.onVisibleItemsUpdated(layoutInfo: LazyListLayoutInfo) {
+    if (indexToPrefetch != -1 && layoutInfo.visibleItemsInfo.isNotEmpty() && indexToPrefetch != layoutInfo.calculateIndexToPrefetch(wasScrollingForward)) {
+      resetPrefetchState()
+    }
+  }
+
+  override fun NestedPrefetchScope.onNestedPrefetch(firstVisibleItemIndex: Int) {}
+
+  private fun resetPrefetchState() {
+    indexToPrefetch = -1
+    currentPrefetchHandle?.cancel()
+    currentPrefetchHandle = null
+  }
+
+  private fun LazyListLayoutInfo.calculateIndexToPrefetch(scrollingForward: Boolean): Int =
+    if (scrollingForward) visibleItemsInfo.last().index + 1 else visibleItemsInfo.first().index - 1
+}
+
 @Composable
 fun BoxScope.ChatItemsList(
   chatsCtx: ChatModel.ChatsContext,
@@ -1857,7 +1917,7 @@ fun BoxScope.ChatItemsList(
   }
   val highlightedItems = remember { mutableStateOf(setOf<Long>()) }
   val hoveredItemId = remember { mutableStateOf(null as Long?) }
-  val listState = rememberUpdatedState(rememberSaveable(chatInfo.id, searchValueIsEmpty.value, resetListState.value, saver = LazyListState.Saver) {
+  val listState = rememberUpdatedState(rememberSaveable(chatInfo.id, searchValueIsEmpty.value, resetListState.value, saver = chatItemsListStateSaver) {
     val openAroundItemId = chatModel.openAroundItemId.value
     val index = mergedItems.value.indexInParentItems[openAroundItemId] ?: run {
       // scroll to first unread after last viewed item (items reversed: 0 = newest)
@@ -1880,9 +1940,9 @@ fun BoxScope.ChatItemsList(
       reportsListState = null
       reportsState
     } else if (index <= 0 || !searchValueIsEmpty.value) {
-      LazyListState(0, 0)
+      LazyListState(0, 0, ScrollPrefetchStrategy())
     } else {
-      LazyListState(index + 1, -maxHeightForList.value)
+      LazyListState(index + 1, -maxHeightForList.value, ScrollPrefetchStrategy())
     }
   })
   SaveReportsStateOnDispose(chatsCtx, listState)
