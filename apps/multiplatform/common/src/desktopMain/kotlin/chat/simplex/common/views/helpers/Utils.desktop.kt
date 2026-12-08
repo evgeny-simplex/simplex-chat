@@ -130,7 +130,6 @@ private val loadedImageCache = Collections.synchronizedMap(object : LinkedHashMa
 })
 
 actual fun clearImageCaches() {
-  loadedImageCache.clear()
 }
 
 actual suspend fun getLoadedImage(file: CIFile?): Pair<ImageBitmap, ByteArray>? {
