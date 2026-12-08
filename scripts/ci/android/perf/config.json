@@ -1,11 +1,10 @@
 {
   "builds": [
-    { "name": "master", "ref": "943c15535831d175a26d95f89f11c2a5b713f49d", "minify": "off" },
-    { "name": "compose-1.10", "ref": "afd0f4ee5f91691950b6e352d02b2b5c144d8540", "minify": "off" }
+    { "name": "compose-1.10", "ref": "afd0f4ee5f91691950b6e352d02b2b5c144d8540", "minify": "off" },
+    { "name": "slide-offset", "ref": "8a098dda53e327eae0afa5075122cafc323d1a18", "minify": "off" }
   ],
   "devices": [
-    { "name": "api30-armv7a", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320, "throttle": 0, "wait_scale": 1, "burst_wait": 60 },
-    { "name": "api30-armv7a-slow", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320, "throttle": 20, "wait_scale": 4, "burst_wait": 90 }
+    { "name": "api30-armv7a", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320, "throttle": 0, "wait_scale": 1, "burst_wait": 60 }
   ],
   "abis": ["armeabi-v7a"],
   "repeat": 2,
