@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="804" viewBox="0 0 868 804">
+<rect width="868" height="804" fill="#ffffff"/>
+<text x="20" y="60" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Android and desktop app</text>
+<text x="20" y="34" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">A. Red italic, as other lost parts</text>
+<clipPath id="c11000"><rect x="20" y="70" width="402" height="300" rx="8"/></clipPath>
+<g clip-path="url(#c11000)">
+<rect x="32" y="10" width="314" height="420" fill="#F5F5F6"/>
+<rect x="46" y="10" width="286" height="420" fill="#ECECEE"/>
+<clipPath id="k11000"><rect x="46" y="10" width="286" height="420"/></clipPath>
+<g clip-path="url(#k11000)">
+<text x="58" y="82" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 921 - relay forwards edits</text>
+<text x="58" y="101.8" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 922 - relay keeps the order</text>
+<text x="58" y="121.6" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 923 - relay resends on restart</text>
+<text x="58" y="141.4" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 924 - relay drops duplicates</text>
+<text x="58" y="161.2" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 925 - relay limits the queue</text>
+<text x="58" y="181" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 926 - relay closes idle links</text>
+<text x="58" y="200.8" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 927 - group link opens the chat</text>
+<text x="58" y="220.6" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 928 - member sees the history</text>
+<text x="58" y="240.4" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 929 - admin forwards the parts</text>
+<text x="58" y="260.2" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 930 - parts are appended</text>
+<text x="58" y="280" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#FF0000" font-style="italic">[part 3 skipped]</text>
+<text x="58" y="299.8" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1397 - file goes after its head</text>
+<text x="58" y="319.6" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1398 - live message is folded</text>
+<text x="58" y="339.4" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1399 - quote has the beginning</text>
+<text x="58" y="359.2" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1400 - forward sends all parts</text>
+<text x="58" y="379" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1401 - relay forwards edits</text>
+</g>
+</g>
+<rect x="20" y="70" width="402" height="300" rx="8" fill="none" stroke="#D6D9E0"/>
+<text x="446" y="34" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">B. As code text</text>
+<clipPath id="c11001"><rect x="446" y="70" width="402" height="300" rx="8"/></clipPath>
+<g clip-path="url(#c11001)">
+<rect x="458" y="10" width="314" height="420" fill="#F5F5F6"/>
+<rect x="472" y="10" width="286" height="420" fill="#ECECEE"/>
+<clipPath id="k11001"><rect x="472" y="10" width="286" height="420"/></clipPath>
+<g clip-path="url(#k11001)">
+<text x="484" y="82" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 921 - relay forwards edits</text>
+<text x="484" y="101.8" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 922 - relay keeps the order</text>
+<text x="484" y="121.6" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 923 - relay resends on restart</text>
+<text x="484" y="141.4" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 924 - relay drops duplicates</text>
+<text x="484" y="161.2" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 925 - relay limits the queue</text>
+<text x="484" y="181" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 926 - relay closes idle links</text>
+<text x="484" y="200.8" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 927 - group link opens the chat</text>
+<text x="484" y="220.6" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 928 - member sees the history</text>
+<text x="484" y="240.4" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 929 - admin forwards the parts</text>
+<text x="484" y="260.2" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 930 - parts are appended</text>
+<text x="484" y="280" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">[part 3 skipped]</text>
+<text x="484" y="299.8" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1397 - file goes after its head</text>
+<text x="484" y="319.6" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1398 - live message is folded</text>
+<text x="484" y="339.4" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1399 - quote has the beginning</text>
+<text x="484" y="359.2" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1400 - forward sends all parts</text>
+<text x="484" y="379" font-size="14" font-family="'Droid Sans Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1401 - relay forwards edits</text>
+</g>
+</g>
+<rect x="446" y="70" width="402" height="300" rx="8" fill="none" stroke="#D6D9E0"/>
+<text x="20" y="404" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">iOS app</text>
+<clipPath id="c11010"><rect x="20" y="414" width="402" height="300" rx="8"/></clipPath>
+<g clip-path="url(#c11010)">
+<rect x="36" y="354" width="310.8" height="420" fill="#F5F5F6"/>
+<rect x="48" y="354" width="286.8" height="420" fill="#ECECEE"/>
+<clipPath id="k11010"><rect x="48" y="354" width="286.8" height="420"/></clipPath>
+<g clip-path="url(#k11010)">
+<text x="60" y="426" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 921 - relay forwards edits</text>
+<text x="60" y="445.8" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 922 - relay keeps the order</text>
+<text x="60" y="465.6" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 923 - relay resends on restart</text>
+<text x="60" y="485.4" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 924 - relay drops duplicates</text>
+<text x="60" y="505.2" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 925 - relay limits the queue</text>
+<text x="60" y="525" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 926 - relay closes idle links</text>
+<text x="60" y="544.8" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 927 - group link opens the chat</text>
+<text x="60" y="564.6" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 928 - member sees the history</text>
+<text x="60" y="584.4" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 929 - admin forwards the parts</text>
+<text x="60" y="604.2" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 930 - parts are appended</text>
+<text x="60" y="624" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#FF3B30" font-style="italic">[part 3 skipped]</text>
+<text x="60" y="643.8" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1397 - file goes after its head</text>
+<text x="60" y="663.6" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1398 - live message is folded</text>
+<text x="60" y="683.4" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1399 - quote has the beginning</text>
+<text x="60" y="703.2" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1400 - forward sends all parts</text>
+<text x="60" y="723" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1401 - relay forwards edits</text>
+</g>
+</g>
+<rect x="20" y="414" width="402" height="300" rx="8" fill="none" stroke="#D6D9E0"/>
+<clipPath id="c11011"><rect x="446" y="414" width="402" height="300" rx="8"/></clipPath>
+<g clip-path="url(#c11011)">
+<rect x="462" y="354" width="310.8" height="420" fill="#F5F5F6"/>
+<rect x="474" y="354" width="286.8" height="420" fill="#ECECEE"/>
+<clipPath id="k11011"><rect x="474" y="354" width="286.8" height="420"/></clipPath>
+<g clip-path="url(#k11011)">
+<text x="486" y="426" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 921 - relay forwards edits</text>
+<text x="486" y="445.8" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 922 - relay keeps the order</text>
+<text x="486" y="465.6" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 923 - relay resends on restart</text>
+<text x="486" y="485.4" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 924 - relay drops duplicates</text>
+<text x="486" y="505.2" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 925 - relay limits the queue</text>
+<text x="486" y="525" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 926 - relay closes idle links</text>
+<text x="486" y="544.8" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 927 - group link opens the chat</text>
+<text x="486" y="564.6" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 928 - member sees the history</text>
+<text x="486" y="584.4" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 929 - admin forwards the parts</text>
+<text x="486" y="604.2" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 930 - parts are appended</text>
+<text x="486" y="624" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">[part 3 skipped]</text>
+<text x="486" y="643.8" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1397 - file goes after its head</text>
+<text x="486" y="663.6" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1398 - live message is folded</text>
+<text x="486" y="683.4" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1399 - quote has the beginning</text>
+<text x="486" y="703.2" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1400 - forward sends all parts</text>
+<text x="486" y="723" font-size="14.875" font-family="'SF Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace" fill="#000000">ok 1401 - relay forwards edits</text>
+</g>
+</g>
+<rect x="446" y="414" width="402" height="300" rx="8" fill="none" stroke="#D6D9E0"/>
+<text x="20" y="744" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Q28: a log in a code block, longer than one part, whose part 3 was lost; after "Read more", where part 3 was.</text><text x="20" y="764" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Today the apps draw a formatted span in a code block with its own style (MarkdownBlocks.kt:134-137; MsgContentView.swift:962-965).</text><text x="20" y="784" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; code at 0.875 of the text size, as in the apps; iOS with a substitute for SF Mono.</text>
+</svg>
