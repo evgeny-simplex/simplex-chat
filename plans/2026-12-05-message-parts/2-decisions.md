@@ -2,6 +2,20 @@
 
 The owner's decisions. Place: an item of the SimpleX group of the Claude Code session, or a question on the decision page of this plan.
 
+## One feature
+
+### D36. Long messages and Read more are one feature
+- Decision: long messages and Read more are one feature, with one plan, one pull request and one agent. The decisions of the Read more plan become decisions of this plan.
+- Date: 2026-12-08.
+- Place: the SimpleX group of the session, and the decision page of this plan, a note on Q26.
+- Shapes: the whole plan
+
+### D37. The core decides what a long message shows
+- Decision: the core decides what the apps show of a long message. The app tells the core the screen width it works to, and the core sends only the part of a long message that is shown; "Read more" and the full-screen view are API calls that return the whole text. Item info folds long texts too. The reason: otherwise up to 120 KB would be loaded for every long message on the screen.
+- Date: 2026-12-08.
+- Place: the decision page of Read more, a note on Q8.
+- Shapes: P2, R13, R15, the API
+
 ## The solution
 
 ### D1. The documented solution
@@ -67,7 +81,7 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Date: 2026-12-05.
 - Place: item 35366.
 - Shapes: P2, P4, R1, R7, R16, R19
-- Note: sending in parts is on for everyone one version after the first release (D34).
+- Note: sending in parts is on for everyone one version after the first release (D34). In direct chats and channels, the recipient's version is checked (D38).
 
 ### D19 (Q6). Who turns on sending in parts
 - Decision: sending in parts is a core setting, off by default, changed by an API command; the apps change it with the toggle under developer tools, and the terminal app can use the command. The Claude Code plugin does not send in parts in this release and keeps splitting long answers into several messages, because a plugin that depends on sending in parts could not be released while it is off for users. The plugin still holds incomplete received items (D11).
@@ -76,10 +90,16 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Shapes: P4, R6, R12, R16, the order of work
 
 ### D6 (Q2). Parts to all recipients
-- Decision: parts are sent to every recipient, whatever the version of the recipient's app; older apps show part 1.
-- Date: 2026-12-05.
+- Decision: in groups without relays, parts are sent to every member, whatever the version of the member's app; older apps show part 1. In direct chats and channels, the recipient's version is checked (D38).
+- Date: 2026-12-05; changed on 2026-12-08 by D38.
 - Place: item 35366.
-- Shapes: R8
+- Shapes: R8, R9
+
+### D38 (Q26). The new texts, splitting and version checks
+- Decision: the texts of Q26 option A: the alert "Long message not sent", "Relay <name> of this channel uses an older version.", with OK; the developer toggle "Send long messages in parts"; in the terminal app, " (part 1 of 5)" while parts are on their way, "[part 3 skipped]" in place of a lost part and " (edit skipped)" after a text whose edit was lost. Long texts are split into parts automatically, and the recipient's version is checked in direct chats, as for the relays of a channel.
+- Date: 2026-12-08.
+- Place: the decision page, Q26, option A, with a note.
+- Shapes: R7, R8, R9, R16, the terminal app
 
 ### D18. What older apps show
 - Decision: older apps lose parts 2 to n. Part 1 contains a short text that older apps show and new clients remove, as the link in the text of a chat card.
@@ -159,7 +179,7 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Shapes: R18
 
 ### D8 (Q4). App changes
-- Decision: replaced. The iOS notification extension is not changed, because it reads the head first (D11); "Read more" is built (D15); parts on their way are shown in the message itself (D20); a lost part is shown (D29); a lost edit is shown (D28, D31); the item's API field is the number of parts, the number received, the parts skipped and a skipped edit (D12, D24, D28).
+- Decision: replaced. The iOS notification extension is not changed, because it reads the head first (D11); "Read more" is built (D15); parts on their way are shown in the message itself (D20); a lost part is shown (D39); a lost edit is shown (D28, D31); the item's API field is the number of parts, the number received, the parts skipped and a skipped edit (D12, D24, D28).
 - Date: 2026-12-05.
 - Place: item 35366.
 - Shapes: R13
@@ -169,13 +189,20 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Date: 2026-12-06.
 - Place: item 36387.
 - Shapes: P2, R13, R14, R21
-- Note: the earlier decision that an item whose parts are never received stays incomplete is replaced by D24: a lost part is missing forever, and D29 shows it. A message of the same author between parts shows the parts not received as lost (D30).
+- Note: the earlier decision that an item whose parts are never received stays incomplete is replaced by D24: a lost part is missing forever, and D39 shows it. A message of the same author between parts shows the parts not received as lost (D30).
 
-### D29 (Q20). How parts on their way and a lost part look
-- Decision: while parts are on their way, dots follow the received text: animated while parts arrive; after 10 seconds without a part, the dots stay, still. A lost part is a red italic "part 3 skipped" on a line of its own, in its place. In the chat, a folded message shows both after "Read more"; after "Read more", the message shows each in its place (D33).
-- Date: 2026-12-07.
+### D29 (Q20). How parts on their way look
+- Decision: while parts are on their way, dots follow the received text: animated while parts arrive; after 10 seconds without a part, the dots stay, still. A lost part: D39.
+- Date: 2026-12-07; the look of a lost part replaced on 2026-12-08 by D39.
 - Place: the decision page, Q20, option A.
 - Shapes: R14, R21, section 7
+
+### D39 (Q29). A lost part: a warning icon
+- Decision: a lost part is an edge case: the message shows a warning icon in its meta, and a tap on it shows an alert; the text of the message has no lines for lost parts. None of the options of Q29 is taken.
+- Date: 2026-12-08.
+- Place: the decision page, Q29, a note.
+- Shapes: R14, R21, section 7
+- Note: it replaces the red line in place of a lost part of D29, and with it Q29, where the time of a folded message goes when such a line follows "Read more".
 
 ### D23 (Q11). Forwarding an incomplete message
 - Decision: forwarding an incomplete message works as forwarding a message whose file is not received yet: an alert offers to wait until it is received or to forward now; "forward now" sends the received text. An incomplete message is not prohibited from forwarding, so that a message with a part that never arrives can still be forwarded.
@@ -184,8 +211,8 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Shapes: P2, R20
 
 ### D30 (Q21). When a part is shown as lost, and what copies get
-- Decision: a part is shown as lost as soon as its author sends anything after it. Copy, Forward, Claude and bots get "[part 3 skipped]" in its place. Forwarding a message with a lost part asks "A part of 1 message(s) was lost. Forward the received text?"
-- Date: 2026-12-07.
+- Decision: a part is shown as lost as soon as its author sends anything after it. Forwarding a message with a lost part asks "A part of 1 message(s) was lost. Forward the received text?" What Copy, Forward, Claude and bots get in place of a lost part: Q30, as the text has no lines for lost parts (D39).
+- Date: 2026-12-07; changed on 2026-12-08 by D39, which replaced "[part 3 skipped]" in place of a lost part.
 - Place: the decision page, Q21, option A.
 - Shapes: P5, R17, R20, R21, sections 6 and 7
 
@@ -202,7 +229,7 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Shapes: R15
 
 ### D33. No viewer: Read more shows the message in place
-- Decision: there is no viewer. A tap on "Read more" shows the whole message in place in the chat; the Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, decides its details. The signs that this plan showed in the viewer are shown in place in the message after "Read more" (D29).
+- Decision: there is no viewer. A tap on "Read more" shows the whole message in place in the chat; the decisions of Read more, now in this plan (D36), set its details. The dots that this plan showed in the viewer are shown in the message after "Read more" (D29).
 - Date: 2026-12-07.
 - Place: the decision page, a note on Q20.
 - Shapes: R14, R15
