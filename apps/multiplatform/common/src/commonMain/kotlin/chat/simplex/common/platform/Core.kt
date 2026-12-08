@@ -93,6 +93,7 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
     }
     val dbKey = useKey ?: DatabaseUtils.useDatabaseKey()
     val confirm = confirmMigrations ?: if (appPreferences.developerTools.get() && appPreferences.confirmDBUpgrades.get()) MigrationConfirmation.Error else MigrationConfirmation.YesUp
+    Log.w("startmeasure", "db open start")
     var migrated: Array<Any> = if (databaseBackend == "postgres") {
       chatMigrateInit("simplex_v1", "postgresql://simplex@/simplex_v1", MigrationConfirmation.Error.value)
     } else {
@@ -118,6 +119,7 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
         json.decodeFromString<DBMigrationResult>(migrated[0] as String)
       }.getOrElse { DBMigrationResult.Unknown(migrated[0] as String) }
     }
+    Log.w("startmeasure", "db open end migrated=$rerunMigration ok=${res is DBMigrationResult.OK}")
     val ctrl = if (res is DBMigrationResult.OK) {
       migrated[1] as Long
     } else null
