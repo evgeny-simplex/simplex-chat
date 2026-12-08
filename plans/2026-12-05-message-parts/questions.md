@@ -6,7 +6,7 @@ The questions of the Read more plan (D36) keep their numbers, named "Read more Q
 
 ## Q31. What changes for people
 
-1. The app loads only the shown 16 lines; Read more, full screen, Copy and Edit load the rest (D37, D46; R15, R24, R30).
+1. The app loads only the shown lines, at most 16; Read more, full screen, Copy and Edit load the rest (D37, D46; R15, R24, R30).
 2. Item info folds too (D37; R29).
 3. Very long lines and links count as several lines, so they fold too (R15).
 4. After Read more the screen stays put; the rest appears below (R25).
