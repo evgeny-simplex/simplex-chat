@@ -6,7 +6,7 @@ log_path = sys.argv[1]
 start = time.time()
 first = {}
 last = {}
-with open(log_path, "w") as log:
+with open(log_path, "w", errors="replace") as log:
     for line in sys.stdin:
         now = time.time() - start
         log.write(f"{now:9.1f} {line}")

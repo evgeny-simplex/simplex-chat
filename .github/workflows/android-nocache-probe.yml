@@ -9,16 +9,12 @@ permissions:
   contents: read
 
 jobs:
-  probe:
-    name: ${{ matrix.arch }} ${{ matrix.mode }}
+  stage1:
+    name: armv7a, stage 1
     runs-on: ubuntu-24.04
     timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: aarch64
-            mode: full
+    outputs:
+      stopped: ${{ steps.probe.outputs.stopped }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -38,14 +34,74 @@ jobs:
         run: scripts/ci/linux_util_free_space.sh
 
       - name: Probe
+        id: probe
         timeout-minutes: 350
-        run: scripts/ci/android/nocache-probe.sh ${{ matrix.arch }} ${{ matrix.mode }} "$RUNNER_TEMP/out"
+        env:
+          LIMIT: 290m
+          CACHE_OUT: ${{ runner.temp }}/cache
+        run: scripts/ci/android/nocache-probe.sh armv7a full "$RUNNER_TEMP/out"
 
       - name: Upload results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: nocache-${{ matrix.arch }}-${{ matrix.mode }}
+          name: nocache-armv7a-stage1
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload paths built
+        if: ${{ steps.probe.outputs.stopped == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nocache-armv7a-cache
+          path: ${{ runner.temp }}/cache
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  stage2:
+    name: armv7a, stage 2
+    needs: stage1
+    if: ${{ needs.stage1.outputs.stopped == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+          grep -m1 'model name' /proc/cpuinfo
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Download paths built in stage 1
+        uses: actions/download-artifact@v8
+        with:
+          name: nocache-armv7a-cache
+          path: ${{ runner.temp }}/cache
+
+      - name: Probe
+        id: probe
+        timeout-minutes: 350
+        env:
+          CACHE_IN: ${{ runner.temp }}/cache
+        run: scripts/ci/android/nocache-probe.sh armv7a full "$RUNNER_TEMP/out"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nocache-armv7a-stage2
           path: ${{ runner.temp }}/out
           retention-days: 14
           if-no-files-found: warn
