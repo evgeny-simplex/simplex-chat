@@ -349,9 +349,16 @@ enum class ModalViewId { ..., FULL_MESSAGE }
 
 // model/SimpleXAPI.kt
 suspend fun apiSetFoldLimits(maxLines: Int, shownLines: Int, lineChars: Int)
-// with Q33 A only: a parameter added last, also to CC.ApiSendMessages and CC.ApiForwardChatItems
-suspend fun apiSendMessages(..., split: Boolean = false): List<AChatItem>?
-suspend fun apiForwardChatItems(..., split: Boolean = false): List<ChatItem>?
+// with Q33 A only: split added last to CC.ApiSendMessages and CC.ApiForwardChatItems, and the result of the two functions
+sealed class SendResult<out T> {
+  class Sent<T>(val items: List<T>): SendResult<T>()
+  object Cancelled: SendResult<Nothing>()
+  object Failed: SendResult<Nothing>()
+}
+suspend fun apiSendMessages(..., split: Boolean = false): SendResult<AChatItem>
+suspend fun apiForwardChatItems(..., split: Boolean = false): SendResult<ChatItem>
+// views/chat/ComposeView.kt: the compose view's send (:628), for the voice recording after Cancel (4.9)
+suspend fun send(...): SendResult<ChatItem>
 suspend fun apiGetChatItem(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, itemId: Long): ChatItem?
 suspend fun apiGetChatItemVersion(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, itemId: Long, versionId: Long): ChatItemVersion?
 ```
@@ -1168,8 +1175,8 @@ The alert (D48, Q33), as today's alerts with a contact's name: Kotlin `AlertMana
 
 With A, `apiSendMessages` and `apiForwardChatItems` wait for the choice: Send repeats the command with `split=on` and returns its items; Cancel returns a cancellation, distinct from a failure, which shows no error alert:
 
-- Kotlin: a `CompletableDeferred<Boolean>` completed by Send, by Cancel and by `onDismissRequest` (`AlertManager.kt:107-126`), so that a tap outside the alert or Back acts as Cancel. Cancel returns null, and the compose box keeps the text, as after a failed send (`views/chat/ComposeView.kt:1020-1045`). A media series sends each attachment by its own call, with the text on the last (`:1002-1023`), so only the last call can be refused, and Cancel restores the last attachment with the text, as `constructFailedMessage` does (`:808-818`). A voice recording is lost after Cancel, as after a failed send today: `send` removes the prepared file (`:656`), which is the recording moved (`:970`) or its encrypted copy, the recording deleted (`:966`).
-- iOS: `processSendMessageCmd` (`Shared/Model/SimpleXAPI.swift:565-604`) awaits a `CheckedContinuation` resumed by the alert's Send and Cancel actions, as `cancelAlertAction` has no handler (`Shared/Views/Helpers/ShareSheet.swift:142`), and `apiSendMessages` and `apiForwardChatItems` return `SendResult` (section 1.6). On `.cancelled`, `sendMessageAsync` sets `inProgress` false and skips `clearState` (`Shared/Views/Chat/ComposeMessage/ComposeView.swift:1641-1649`), so the text and the attachments stay; `send` removes the files it made for the send (`:1810-1814`), and images and files are saved again from the preview at the next send. The voice recording stays: `voiceCryptoFile` removes the recording after the send of its encrypted copy succeeds, not when the copy is made (`:1735`), and after Cancel `send` keeps a plain recording, which is itself the file of the message (`:1729`).
+- Kotlin: a `CompletableDeferred<Boolean>` completed by Send, by Cancel and by `onDismissRequest` (`AlertManager.kt:107-126`), so that a tap outside the alert or Back acts as Cancel. `apiSendMessages`, `apiForwardChatItems` and the compose view's `send` (`views/chat/ComposeView.kt:628-658`) return `SendResult` (section 1.6); their callers are `ComposeView.kt:779, 1013` and `views/chat/item/FramedItemView.kt:539`. After Cancel the compose box keeps the composed message, as after a failed send (`ComposeView.kt:1020-1045`), without an error alert. A media series sends each attachment by its own call, with the text on the last (`:1002-1023`), so only the last call can be refused, and Cancel restores the last attachment with the text, as `constructFailedMessage` does (`:808-818`). The voice recording stays after Cancel, and a failed send removes it as today: the recording is copied to the file of the message, not moved (`:970`), and kept when it is encrypted (`:966`); after the result it is deleted on `Sent` and `Failed`, when today it is already gone, and kept on `Cancelled`; `send` removes the file of the message after `Failed` and `Cancelled` (`:656`).
+- iOS: `processSendMessageCmd` (`Shared/Model/SimpleXAPI.swift:565-604`) awaits a `CheckedContinuation` resumed by the alert's Send and Cancel actions, as `cancelAlertAction` has no handler (`Shared/Views/Helpers/ShareSheet.swift:142`), and `apiSendMessages` and `apiForwardChatItems` return `SendResult` (section 1.6). On `.cancelled`, `sendMessageAsync` sets `inProgress` false and skips `clearState` (`Shared/Views/Chat/ComposeMessage/ComposeView.swift:1641-1649`), so the composed message stays; `send` removes the copies of images and files it made for the send (`:1810-1814`), which are saved again from the preview at the next send. The voice recording stays after Cancel, and a failed send removes it as today. An encrypted recording: `voiceCryptoFile` keeps the recording when it makes the encrypted copy (`:1735`); the recording is removed after `.sent` and `.failed` and kept after `.cancelled`, and `send` removes the copy after `.failed` and `.cancelled`. A plain recording is itself the file of the message (`:1729`): `send` removes it after `.failed`, as today, and keeps it after `.cancelled`.
 - The iOS share extension sends with `split=on` and shows no alert, as it closes after sending; it waits for the first item, which has the file (`SimpleX SE/ShareModel.swift:149-168`).
 
 With B, the app shows the notice when a send to a contact returns more items than the messages it sent.
@@ -1294,15 +1301,16 @@ Kotlin CIMetaView          a red ic_edit when meta.msgParts?.editSkipped, in pla
 Kotlin ChatItemView        tap on an item with editSkipped: alert "Edit skipped" (as sigMissingInfo, :136-144); Share, Copy and
                            Edit of a folded item load it whole (:432-474)
 Kotlin ComposeView         editPrevMessage (:1214-1220), the desktop's up arrow, loads the whole copy of a folded item; the signing
-                           notice of a forward also reads meta.textFolded?.chainAddress (:150) (4.8)
+                           notice of a forward also reads meta.textFolded?.chainAddress (:150) (4.8); with Q33 A, send returns
+                           SendResult, and the voice recording is copied and deleted after Sent or Failed (:628-658, :952-984, 4.9)
 Kotlin ChatView            forward alerts for the new confirmations (:3766-3833), section 4.7; extendedItems, wholeItems, Read more,
                            keepTopOfRow (4.8)
 Kotlin TextSelection       getSelectedCopiedText and SelectionHandler with wholeItems (4.8)
 Kotlin ChatItemInfoView    folded versions with Read more; Copy and Share load them whole (4.8)
 Kotlin NtfManager          the notification text cut to 1,000 characters (:48)
 Kotlin SimpleXAPI          the alert of CEMsgPartsRelays beside "Message is too large!" of sending (:1284-1294) and of
-                           apiUpdateChatItem (:1360-1374), for the refusal of R9 (texts: D38); the alert of Q33 for a contact
-                           (4.8); apiSetFoldLimits, apiGetChatItem, apiGetChatItemVersion
+                           apiUpdateChatItem (:1360-1374), for the refusal of R9 (texts: D38); the alert of Q33 for a contact,
+                           with A SendResult (4.9); apiSetFoldLimits, apiGetChatItem, apiGetChatItemVersion
 Kotlin Core                /_fold at the start (Core.kt:154)
 Kotlin DeveloperView       a SettingsPreferenceItem with ic_article, "Send long messages in parts" (D38), in "Developer options",
                            after "Show slow API calls" (:62); Core.kt:154 and each change of the toggle or of developer tools
@@ -1454,7 +1462,7 @@ Apps, on these recordings and on the core's other recorded responses (`docs/CONT
 | R28 | `fullMessage` on the recorded items: the live message after its update, `Text` of the update; marked deleted after opening, `MarkedDeleted`; marked deleted at opening, `Text`; removed, `Closed`. With `runComposeUiTest`: a tap 20 dp from the icon's centre, over the text's last line, opens `FULL_MESSAGE`; the view draws the recorded whole item; `getSelectedCopiedText` of a folded item inside a selection ends at "…" | `ReadMoreTests`: `fullMessage`, the same four cases; a snapshot of `FullMessageView` with a hidden secret |
 | R29 | `ChatItemInfoView` of the recorded item info: both versions folded with "Read more"; the recorded whole version drawn after it | the same, and a snapshot |
 | R14, D39 | the recorded item with parts on their way: dots, animated and still; the item with a lost part: the warning icon, and the alert on a tap 20 dp left of its centre, while a tap on the expand icon beside it opens `FULL_MESSAGE`; editSkipped on an item never edited: the red pencil and its alert; a long signed item not complete: no verified mark; the two forward alerts | the same, and snapshots |
-| R7, D48 | on the recorded responses of "parts/older-contact": with Q33 A, the alert with 3 and the contact's name in bold on `CEMsgPartsContact`; Send repeats the command with `split=on` and the 3 items are added; Cancel, and a dismissal of the alert, keep the text in the compose box without an error alert; with Q33 B, the notice after the 3 items of one composed message | the same, the name without bold; Cancel returns `.cancelled`, and the compose state and the voice recording stay; a snapshot of the alert |
+| R7, D48 | on the recorded responses of "parts/older-contact": with Q33 A, the alert with 3 and the contact's name in bold on `CEMsgPartsContact`; Send repeats the command with `split=on` and the 3 items are added; Cancel, and a dismissal of the alert, return `Cancelled` and keep the composed message in the compose box without an error alert; a voice message with a long caption: after Cancel the recording exists and plays, after a failed send it is removed, as today; with Q33 B, the notice after the 3 items of one composed message | the same, the name without bold: `.cancelled`, the compose state and the recording, plain and encrypted, stay; a snapshot of the alert |
 | R30 | `ComposeState.signedForChainAddress` with `ForwardingItems` of the recorded folded message whose payment address is below the fold: true; of the recorded folded message without one: false; with a recording `apiGetChatItem`: Copy, Share and the menu's Edit of the recorded folded item get the recorded whole text; `editPrevMessage` puts the whole text into the compose state; `/_fold 24 16 32` is sent at the start (80 on desktop), also when the app's layout is the terminal one | `signedForChainAddress` of the same two forwards: true and false; the same for Copy, Share and Edit, and the start |
 
 Two iOS cases have no automated test: a tap on the expand icon of a failed message opens only the full-screen view, and a tap on the warning icon of a lost part, beside the expand icon, shows only the alert of D47. The routing of a touch between SwiftUI gestures needs a touch, which the unit-test target that CI runs cannot deliver (`scripts/ci/README.md:101`); the plan routes them by the place of the targets (section 4.8), which holds no state to test. They are cases of the device test plan of the pull request, run by the Claude job of the ios-sim workflow when the owner asks for it (`scripts/ci/ios-sim/README.md:3`).
