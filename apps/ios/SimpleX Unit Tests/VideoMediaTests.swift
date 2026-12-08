@@ -143,7 +143,9 @@ final class VideoMediaTests: RecordedAPITestCase {
     @MainActor
     func testDownloadedVideoWithoutMediaIsReadWhenShown() async throws {
         try recorded("files/received-video")
-        let item = try XCTUnwrap(receivedChat()?.chatItems.last)
+        let chat = try XCTUnwrap(receivedChat())
+        let item = try XCTUnwrap(chat.chatItems.last)
+        ChatModel.shared.addChat(Chat(chat))
         try recordedSent("files/read-media")
         try show(item)
         try await waitFor { self.sentCommands().contains("/_read media 1") }
