@@ -2,7 +2,7 @@ package chat.simplex.app
 
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.layout.LazyLayoutPrefetchState
-import chat.simplex.common.views.chat.ScrollPrefetchStrategy
+import chat.simplex.common.views.chat.chatItemsListState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -12,8 +12,11 @@ class ScrollPrefetchStrategyTest {
   @Test
   fun newItemSchedulesNoPrefetchUntilTheNextScroll() {
     assertEquals(listOf("scroll", "prefetch 10", "new item", "prefetch 11", "scroll"), prefetches(LazyListPrefetchStrategy()))
-    assertEquals(listOf("scroll", "prefetch 10", "new item", "scroll", "prefetch 11"), prefetches(ScrollPrefetchStrategy()))
+    assertEquals(listOf("scroll", "prefetch 10", "new item", "scroll", "prefetch 11"), prefetches(chatItemsListState(0, 0).prefetchStrategy()))
   }
+
+  private fun LazyListState.prefetchStrategy(): LazyListPrefetchStrategy =
+    LazyListState::class.java.getDeclaredField("prefetchStrategy").also { it.isAccessible = true }.get(this) as LazyListPrefetchStrategy
 
   private fun prefetches(strategy: LazyListPrefetchStrategy): List<String> {
     val log = mutableListOf<String>()

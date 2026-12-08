@@ -1767,12 +1767,14 @@ private fun ContactVerifiedShield() {
 /** Saves current scroll position when group reports are open and user opens [ChatItemInfoView], for example, and goes back */
 private var reportsListState: LazyListState? = null
 
+internal fun chatItemsListState(index: Int, offset: Int) = LazyListState(index, offset, ScrollPrefetchStrategy())
+
 private val chatItemsListStateSaver = listSaver<LazyListState, Int>(
   save = { listOf(it.firstVisibleItemIndex, it.firstVisibleItemScrollOffset) },
-  restore = { LazyListState(it[0], it[1], ScrollPrefetchStrategy()) }
+  restore = { chatItemsListState(it[0], it[1]) }
 )
 
-internal class ScrollPrefetchStrategy : LazyListPrefetchStrategy {
+private class ScrollPrefetchStrategy : LazyListPrefetchStrategy {
   private var indexToPrefetch = -1
   private var currentPrefetchHandle: LazyLayoutPrefetchState.PrefetchHandle? = null
   private var wasScrollingForward = false
@@ -1940,9 +1942,9 @@ fun BoxScope.ChatItemsList(
       reportsListState = null
       reportsState
     } else if (index <= 0 || !searchValueIsEmpty.value) {
-      LazyListState(0, 0, ScrollPrefetchStrategy())
+      chatItemsListState(0, 0)
     } else {
-      LazyListState(index + 1, -maxHeightForList.value, ScrollPrefetchStrategy())
+      chatItemsListState(index + 1, -maxHeightForList.value)
     }
   })
   SaveReportsStateOnDispose(chatsCtx, listState)
