@@ -23,7 +23,7 @@ Recommendation: A.
 
 Q27 of this plan and Q8 of the Read more plan, the lists of these changes, are asked again as their premises: what changes for people, and why, one line each, grouped.
 
-1. The app gets only the part of a long message that the chat shows: in the classic layout, about one screen; in the terminal layout of Claude Code sessions, a message of up to 500 lines whole and the first 400 lines of a longer one. Read more, full screen, Copy, Share and Edit load the whole message. So in the classic layout a chat no longer loads up to 120 KB for each long message; in the terminal layout, a log of long code lines can still load whole (D37; R15, R24, R30).
+1. In every layout, the app gets only the part of a long message that the chat shows, its first 16 lines, and loads the whole message for Read more, full screen, Copy, Share and Edit, so a chat no longer loads up to 120 KB for each long message (D37, D46; R15, R24, R30).
 2. Item info shows each version of a long message folded, with Read more, for the same reason (D37; R29).
 3. Lines are counted as drawn: a link as its text, and a line of code or a table row as one line. New: a line of code or a table row longer than 4 lines of the screen counts as several, because otherwise a message of a few very long code lines would not be folded and would load whole (R15).
 4. After "Read more", what is on the screen stays where it is and the rest appears below it; on iOS, "Read more" in a message that failed to send also shows its error alert, as a link in it does now (R25; section 3).

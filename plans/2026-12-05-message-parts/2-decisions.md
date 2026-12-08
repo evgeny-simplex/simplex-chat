@@ -29,6 +29,7 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Place: the decision page of the Read more plan, a note on its Q8.
 - Shapes: P2, P9, R13, R15, R29, R30, the API
 - Note: it replaces the statement of the Read more plan that its change is in the apps only and that item info shows every version whole.
+- Note: since D46, the app also tells the core over how many lines a message is folded and how many it shows, and the core folds every chat with these numbers.
 
 ## The solution
 
@@ -251,8 +252,8 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Decision: a message over 24 lines is folded to its first 16 lines; a line counts as 32 characters on phones and 80 on desktop. In the terminal layout, a message over 500 lines is folded to its first 400. Chat previews, quotes, the compose context and notifications use the first 1,000 characters of a message. A live message is folded while it is updated. The numbers are adjusted after a trial. These are the thresholds of Q9 option A; the viewer of that option is replaced by D33.
 - Date: 2026-12-06.
 - Place: item 36387.
-- Shapes: P8, R15, R24, R26, R27
-- Note: D2 of the Read more plan records the same decision. Since D37, the app tells the core the width it works to, and the core folds. The chat list and the compose context get the message as the chat has it, folded: they draw the same lines as before, and the 1,000 characters remain the limit of quotes and notifications (R27).
+- Shapes: P8, R15, R26, R27
+- Note: D2 of the Read more plan records the same decision. Since D37 and D46, the app tells the core the numbers of the fold, the same for every layout, and the core folds; the terminal layout folds over 24 lines to 16, and its 500 and 400 lines are replaced (D46). The chat list and the compose context get the message as the chat has it, folded: they draw the same lines as before, and the 1,000 characters remain the limit of quotes and notifications (R27).
 
 ### D33. No viewer: Read more shows the message in place
 - Decision: there is no viewer. A tap on "Read more" shows the whole message in place in the chat; D40 to D45 set its details. The dots that this plan showed in the viewer are shown in the message after "Read more" (D29).
@@ -300,6 +301,13 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Date: 2026-12-07.
 - Place: the decision page of the Read more plan, Q6, option A.
 - Shapes: R28
+
+### D46. The app sets the numbers of the fold
+- Decision: the app tells the core the numbers of the fold: over how many lines a message is folded, how many lines it shows, and the line width. The numbers change with the app, without a change of the core. The app sends the same numbers for every chat and every layout: 24 and 16 lines, and 32 characters on phones or 80 on desktop. The terminal layout folds as the classic one; it no longer loads messages of up to 500 lines whole.
+- Date: 2026-12-08.
+- Place: the SimpleX group of the session, on line 1 of Q31.
+- Shapes: P8, R15, R24, R30, the API
+- Note: it replaces the terminal layout's numbers of D21, 500 and 400 lines, and the core's choice of numbers by the layout of each chat.
 
 ## Claude Code plugin
 

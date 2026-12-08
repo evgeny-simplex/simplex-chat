@@ -31,7 +31,7 @@ The apps draw every message whole. On a phone, a message of 15,000 characters is
 | U12 | Anyone in a chat with long messages, such as logs or answers | Skims them: at most about one screen of each is shown |
 | U13 | A recipient who missed an edit of a long message | Sees the last text received, marked as out of date, until an edit with the whole text is received (D31) |
 | U14 | Anyone who wants all of a folded message | Taps "Read more" and reads it whole in the chat; copies it with Copy in the message menu |
-| U15 | The owner, in a Claude Code session, shown in the terminal layout | Reads answers of up to 500 lines whole; a longer answer is folded at 400 lines |
+| U15 | The owner, in a Claude Code session, shown in the terminal layout | Sees a long answer folded as in the classic layout, and reads it whole with "Read more" or full screen |
 | U16 | Anyone in a chat with a live message | The message is folded while it is updated |
 | U17 | Anyone who meets a long message in the chat list, a reply, the compose box or a notification | Sees its beginning, as now |
 | U18 | Anyone with a large message, or one in Markdown | Taps the expand icon beside the time and reads it on a screen of its own; copies it with Copy there |
@@ -49,7 +49,7 @@ U3, a text sent as a file with one tap, is not built (D7, D17).
 | Compose, sending in parts on | A text over about 15 KB is refused | Up to about 120 KB is sent as one message; a longer text is refused as today (D7). A long text in a channel with an older relay is refused with an alert that names the relay (D9, D38); to a contact whose app is older: Q32, pending |
 | Compose, sending in parts off | As above | As today (D5) |
 | Chat, classic layout | Every message drawn whole (Kotlin `views/chat/item/FramedItemView.kt:488-532`, iOS `Shared/Views/Chat/ChatItem/FramedItemView.swift:422-458`) | Over 24 lines: the first 16 lines, "…" when the cut falls inside a line, "Read more" on a line of its own with the time, and the expand icon beside the time; the app gets only this part from the core (D15, D21, D37, D40, D42, D44) |
-| Chat, terminal layout | As above; Claude Code session groups are created with this layout (`hub.ts:1778`) | Over 500 lines: the first 400 lines, with the mark, "Read more" and the icon as above (D21, D40, D42, D44) |
+| Chat, terminal layout | As above; Claude Code session groups are created with this layout (`hub.ts:1778`) | As in the classic layout (D46) |
 | Live message | Drawn whole while it is updated | Folded while it is updated (D21) |
 | "Read more" | Messages are never folded. "Read more" is drawn only after a profile description; a tap on it shows the whole description on a screen of its own, without Copy (Kotlin `views/chat/ChatInfoView.kt:780-815`, `views/chat/item/TextItemView.kt:75-96`; iOS `Shared/Views/Chat/ChatItem/MsgContentView.swift:428-482, 513-549`) | The whole message in place in the chat, with the expand icon beside the time, until the chat is opened again (D41, D44) |
 | The expand icon | None. A Markdown file is shown on a screen of its own, with a copy button in its bar; on desktop over the chat (Kotlin `views/chat/item/MarkdownFileView.kt:85-111, 163-194`; iOS `Shared/Views/Chat/ChatItem/MarkdownFileView.swift:199-249`) | The whole message on a screen of its own, with Copy; on desktop over the chat (D43, D44, D45) |
@@ -64,7 +64,7 @@ U3, a text sent as a file with one tap, is not built (D7, D17).
 | Older apps | — | Part 1 and "... (long message, upgrade the app)" in small font, after a line that closes a code block left open by part 1; edits sent as splices are not shown (D6, D18, D32, D34, D35) |
 | Notification | One per message | One per long message, for its first part, with the beginning of the text (D11) |
 | Claude Code sessions | Prompts of up to 15 KB; long answers in several messages | Prompts of up to 120 KB, passed once complete (D11); long answers still in several messages, until a later plugin release (D19) |
-| Bots, the terminal app and the API | — | A long message is created from its first part and updated as its parts are received; the item includes the number of parts, the parts lost and a lost edit (D11, D12, D24, D28). The core folds long messages only for an app that tells it its line width, so bots, the plugin and the terminal app get whole texts (D37) |
+| Bots, the terminal app and the API | — | A long message is created from its first part and updated as its parts are received; the item includes the number of parts, the parts lost and a lost edit (D11, D12, D24, D28). The core folds long messages only for an app that tells it the numbers of the fold, so bots, the plugin and the terminal app get whole texts (D37) |
 
 A received message of a CI log, folded, at the real size of a phone:
 
@@ -172,9 +172,9 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  M["A message in the chat"] --> L{"Over 24 lines; in the terminal layout over 500"}
+  M["A message in the chat, in any layout"] --> L{"Over 24 lines"}
   L -->|"no"| W["Drawn whole"]
-  L -->|"yes"| F["The first 16 lines, in the terminal layout 400; '…' when the cut falls inside a line; Read more; the expand icon beside the time"]
+  L -->|"yes"| F["The first 16 lines; '…' when the cut falls inside a line; Read more; the expand icon beside the time"]
   F -->|"Read more"| E["The whole message in place; the expand icon beside the time"]
   E -->|"the chat is opened again"| F
   F -->|"expand icon"| V["Full-screen view: the whole message, Copy"]
@@ -202,7 +202,7 @@ flowchart LR
 | P5 | An item includes the number of its parts and is incomplete while parts are on their way; clients that need the whole text wait until none is on its way. | D11, D12, D30 |
 | P6 | A long message keeps the features of a message: signing, partial edits, replies and forwards. | D13, D14, D27 |
 | P7 | Long messages are folded in the chat, against abuse; the whole message is one tap away, in place or full screen. | D15, D21, D41, D43 |
-| P8 | The numbers of the fold are tuned in use. | D21 |
+| P8 | The numbers of the fold are tuned in use; the app tells them to the core, so they change without a change of the core. | D21, D46 |
 | P9 | An app loads only the part of a long message that it shows; the whole text is loaded when a person asks for it. | D37 |
 
 | | Rule | Source |
@@ -220,23 +220,23 @@ flowchart LR
 | R10 (U6) | A long message is signed where messages are signed now: in groups with "Sign messages", in signed channel posts and in group texts with a payment address. In a signed message, the head and each edit state the digest of the whole resulting text, which the signature covers; parts are not signed. The item is shown as verified when its text is complete and has that digest; while parts are on their way, and after a part is lost, it shows no signature mark, and nothing in it is shown as signed: a payment address in it has today's "not signed" note. A complete text without that digest is shown as a message whose signature fails today: "message rejected: bad signature" in place of the message. | D13 |
 | R11 | A live message can be updated beyond one part, in the same way as an edit. | D9 |
 | R12 (U8) | In this release, the Claude Code plugin does not send in parts: Claude's long answers are split into several messages, as now, because a plugin that depends on sending in parts could not be released while it is off for users. In a later plugin release, a long answer is one message when the owner's app supports parts. | D4, D9, D19 |
-| R13 (U1, U11) | The API types change by one field of an item, with the number of its parts, the number received, the parts lost and a lost edit; by the fold of a long item's text, for an app that tells the core its line width; and by a command that returns the whole text of an item. | D2, D12, D24, D28, D37, D39 |
+| R13 (U1, U11) | The API types change by one field of an item, with the number of its parts, the number received, the parts lost and a lost edit; by the fold of a long item's text, for an app that tells the core the numbers of the fold; and by a command that returns the whole text of an item. | D2, D12, D24, D28, D37, D39 |
 | R14 (U10) | An incomplete item is shown from part 1. While parts are on their way, dots follow its text: animated while parts are received, and still when none was received for 10 seconds, a new look (today the dots of a live message disappear after 10 seconds). A folded message shows the dots after "Read more", on its line. A lost part is shown by a warning icon beside the time, and a tap on the icon shows an alert (Q30); the text has no sign of it. | D20, D24, D29, D33, D39 |
 | R21 | Parts are received in order: when a later part, an edit or another message of the same author in the same chat scope is received, the parts not received before it are shown as lost. A post made as the channel without a signature has no author, so it does not show the parts of another post as lost. An edit or another message that comes on the members' own connection, while the head came through an admin, does not show them as lost; the author's core also sends the parts to such a member directly when the two connect, and a deleted or removed message is not received again (section 6). A part is placed only with the head of the same author it was sent with, and not when it is received after its place was shown as lost; its copy through another relay is discarded as a duplicate. Parts can be received with messages of other members between them. | D20, D24, D30 |
 | R22 | Every part is valid UTF-8 text on its own: parts are cut between characters, never inside one. | D25 |
 | R23 (U13) | An edit is applied only to the version it was made from, and only when that version is complete; an edit of an earlier version is ignored. Otherwise the text stays at the last version applied, the time line shows a red pencil without text, and a tap on the message shows the alert "Edit skipped": "An edit of this message didn't arrive. Its text may be out of date."; the red pencil and the alert are removed when an edit with the whole text is received. | D28, D31 |
-| R15 (U12) | In the classic layout, a message over 24 lines is shown as its first 16 lines. Lines are counted as drawn: text wraps at the line width the app works to, 32 characters on phones and 80 on desktop, a link counts as the text drawn for it, and a line of a code block or a table row is drawn unwrapped and counts as one, or, when it is longer than 4 lines, as one for each 4 lines of its characters, so that a folded message stays small. When the cut falls inside a line, the 16th line ends with "…". Below it, on a line of its own, in the style of links: "Read more", with the time on that line and a diagonal expand icon beside the time. | D15, D21, D37, D40, D42, D44 |
+| R15 (U12) | A message over 24 lines is shown as its first 16 lines. Lines are counted as drawn: text wraps at the line width the app works to, 32 characters on phones and 80 on desktop, a link counts as the text drawn for it, and a line of a code block or a table row is drawn unwrapped and counts as one, or, when it is longer than 4 lines, as one for each 4 lines of its characters, so that a folded message stays small. When the cut falls inside a line, the 16th line ends with "…". Below it, on a line of its own, in the style of links: "Read more", with the time on that line and a diagonal expand icon beside the time. | D15, D21, D37, D40, D42, D44 |
 | R16 (U9) | Sending in parts is a core setting, off by default, changed by an API command. The apps turn it on when developer tools and the toggle under them, "Send long messages in parts", are both on, also in the iOS share extension; the terminal app and bots can change it with the command; the Claude Code plugin does not change it in this release. | D5, D19, D38 |
 | R17 (U1, U11) | The Claude Code plugin and the bot libraries for Node.js and Python pass a long message on once none of its parts is on its way; what they get for a lost part: Q30. The plugin does it from the release in which it uses a core with parts. | D11, D30 |
 | R18 | An attachment can be only in part 1, and it is not editable, as now. | D16 |
 | R19 | Relays and admins forward parts and edits and send them in history to new members whatever the toggle; an item that already has parts is edited as R4 states whatever the toggle. | D5 |
-| R24 (U15) | In the terminal layout, a message over 500 lines is shown as its first 400 lines, with the mark, "Read more" and the icon as in R15. | D21, D40, D42, D44 |
+| R24 (U15) | The terminal layout folds as the classic one (R15): the app tells the core the same numbers for every layout. | D40, D42, D44, D46 |
 | R25 (U14) | After a tap on "Read more", the whole message is shown in place in the chat: the part on the screen stays where it is, and the rest appears below it. The expand icon stays beside its time. The message stays whole until the chat is opened again. | D41, D44 |
 | R26 (U16) | A live message is folded while it is updated. | D21 |
 | R27 (U17) | Chat previews, quotes, the compose context and notifications show the beginning of a message, as now. A quote and the text of a notification contain at most its first 1,000 characters; the chat list and the compose context get the message as the chat has it, folded. | D21, D37 |
 | R28 (U18) | After a tap on the expand icon, the whole message is shown on a screen of its own, drawn as in the chat, with Copy: on Android full screen, on iOS a sheet, on desktop over the chat. | D43, D44, D45 |
 | R29 (U20) | Item info shows each version of a long message folded as in the chat, with "Read more", which shows that version whole in place; Copy and Share of a version get its whole text. | D37 |
-| R30 (U12) | The app gets from the core only the part of a long message that it shows, in chats, items and events; "Read more", the expand icon, Copy, Share and Edit get the whole text from the core when they are tapped. The core folds for the line width that the app tells it and for the layout of each chat; a client that tells no width, as bots, the plugin and the terminal app, gets whole texts. | D37 |
+| R30 (U12) | The app gets from the core only the part of a long message that it shows, in chats, items and events; "Read more", the expand icon, Copy, Share and Edit get the whole text from the core when they are tapped. The core folds every chat with the numbers that the app tells it: over how many lines a message is folded, how many it shows, and the line width; a client that tells none, as bots, the plugin and the terminal app, gets whole texts. | D37, D46 |
 
 ## 6. System design
 
@@ -248,7 +248,7 @@ flowchart LR
   SC -->|"the head, then parts 2 to n; edits"| N["SMP servers; relays in channels; admins in groups without relays"]
   N --> RC
   subgraph R["Recipient's device"]
-    RC["Core: creates the item from the head, removes the text for older apps, appends the parts in order, applies an edit to its version; folds a long text for the app's line width"] --> RA["App: draws the shown part with Read more, and loads the whole text on a tap; signs of parts on their way and of what was lost"]
+    RC["Core: creates the item from the head, removes the text for older apps, appends the parts in order, applies an edit to its version; folds a long text with the app's numbers"] --> RA["App: draws the shown part with Read more, and loads the whole text on a tap; signs of parts on their way and of what was lost"]
     RC --> RB["Claude Code plugin, bots: get whole texts; wait while parts are on their way"]
   end
   SC -.->|"refused: too large, or a relay of the channel is older"| SA
@@ -261,11 +261,11 @@ sequenceDiagram
   participant A as App
   participant C as Core
   participant B as Bot, plugin, terminal app
-  A->>C: the line width it works to
-  C->>A: chats, items and events: each long text folded to its shown part, for the layout of its chat
+  A->>C: the numbers of the fold: 24 and 16 lines, the line width
+  C->>A: chats, items and events: each long text folded to its shown part
   A->>C: Read more, the expand icon, Copy, Share, Edit: the whole text of one item
   C->>A: the whole text
-  C->>B: whole texts, as no width was told
+  C->>B: whole texts, as no numbers were told
 ```
 
 A long item at the recipient's core and at a relay:
@@ -316,7 +316,7 @@ The line is in the small-text markdown of SimpleX Chat, `!- text!` (`Markdown.hs
 | Signing (D13) | In a signed message, the head and each edit state the digest of the whole resulting text, and the signature covers it, so the unsigned parts are covered by it, as an unsigned roster is covered by its signed header (`Protocol.hs:383-399`). One signed message is stored with the item and sent in history, as now. | Every part signed: the signed bytes of each part stored with the item and sent in history, and the item verified only when every part is. |
 | Text for older apps | Part 1, a newline, a line that closes an open code block, and the line in small-text markdown, removed by the recipient's core (D18, D32, D35) | Removed by the apps when they draw it, as the card's link: every app, bot and the plugin would remove it, and the API text would contain it. |
 | Where parts are joined | The recipient's core | Each app, plugin and bot: the same work in every client. |
-| Where a long text is folded | The core, for the line width that the app tells it; the whole text is loaded on a tap (D37) | Each app, from the whole text: up to 120 KB loaded for each long message on the screen. |
+| Where a long text is folded | The core, with the numbers that the app tells it; the whole text is loaded on a tap (D37) | Each app, from the whole text: up to 120 KB loaded for each long message on the screen. |
 | Notification | On the head only | On every part: up to 8 notifications for one message. |
 | Limit | 8 parts (D3); history of up to 800 messages for 100 items | 32 parts, about 500 KB: the queue of an offline recipient, 128 messages (simplexmq `Server/Env/STM.hs:264-265`), is filled by 4 such messages. |
 | An edit | Splices in one message, or the whole text when they do not fit (D27) | The changed parts (the previous design): up to 15 KB for a one-word edit. The whole text always: up to 8 messages for a one-word edit. |
@@ -432,8 +432,8 @@ data TextFold = TextFold {chainAddress :: Bool}           -- the whole text has 
 data CIMsgParts = CIMsgParts {count :: Int, received :: Int, skipped :: [SkippedPart], editSkipped :: Bool}
 data SkippedPart = SkippedPart {part :: Int, at :: Int}                              -- at: the place of the lost part in the text
 
--- The API of the fold (D37): the app sets its line width and layout; the whole text of an item or of a version is loaded on request.
-APISetFoldSettings FoldSettings            -- "/_fold 32 classic"
+-- The API of the fold (D37, D46): the app sets the numbers of the fold; the whole text of an item or of a version is loaded on request.
+APISetFoldLimits FoldLimits                -- "/_fold 24 16 32": over 24 lines folded to 16, 32 characters a line
 APIGetChatItem {chatRef, chatItemId}       -- the whole item
 APIGetChatItemVersion {chatRef, chatItemId, chatItemVersionId}   -- the whole version, for item info
 
@@ -441,4 +441,4 @@ msgPartsVersion = VersionChat 24 -- the next free chat version
 maxMsgParts = 8
 ```
 
-An absent `parts` field is read as one message without a version, so messages from older apps are read as now. Older cores do not show `x.msg.part` and `x.msg.edit` (R8). An item contains its received text, without the text for older apps; for an app that told the core its line width, a long text is folded (D37). The text has no sign of a lost part (D39): `skipped` lists the lost parts, for the warning icon, and the terminal app shows "[part 3 skipped]" in place of a lost part (D38). What Copy, Forward, Claude and bots get for a lost part: Q30. The names are illustrative; part 3 fixes them.
+An absent `parts` field is read as one message without a version, so messages from older apps are read as now. Older cores do not show `x.msg.part` and `x.msg.edit` (R8). An item contains its received text, without the text for older apps; for an app that told the core the numbers of the fold, a long text is folded (D37). The text has no sign of a lost part (D39): `skipped` lists the lost parts, for the warning icon, and the terminal app shows "[part 3 skipped]" in place of a lost part (D38). What Copy, Forward, Claude and bots get for a lost part: Q30. The names are illustrative; part 3 fixes them.

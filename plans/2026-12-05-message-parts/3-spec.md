@@ -195,13 +195,13 @@ data TextFold = TextFold
 ### 1.4. Controller, `Controller.hs`
 
 ```haskell
-data ChatController = ChatController {..., sendMsgParts :: TVar Bool, foldSettings :: TVar (Maybe FoldSettings)}
+data ChatController = ChatController {..., sendMsgParts :: TVar Bool, foldLimits :: TVar (Maybe FoldLimits)}
                                                                          -- beside encryptLocalFiles (:352); False, Nothing
 
 data ChatCommand
   = ...
   | APISetSendMsgParts Bool                                              -- "/_send_parts on|off"
-  | APISetFoldSettings FoldSettings                                      -- "/_fold <lineChars> <layout>"
+  | APISetFoldLimits FoldLimits                                          -- "/_fold <maxLines> <shownLines> <lineChars>"
   | APIGetChatItem {chatRef :: ChatRef, chatItemId :: ChatItemId}        -- "/_get item <chatRef> <itemId>"
   | APIGetChatItemVersion {chatRef :: ChatRef, chatItemId :: ChatItemId, chatItemVersionId :: Int64}
                                                                          -- "/_get item version <chatRef> <itemId> <versionId>"
@@ -211,9 +211,9 @@ data ChatResponse
   | CRChatItem {user :: User, chatItem :: AChatItem}                     -- whole: not folded
   | CRChatItemVersion {user :: User, chatItemVersion :: ChatItemVersion} -- whole: not folded
 
--- the fold of the items in a response or an event, for the app that set the settings (section 1.7)
-foldChatResponse :: FoldSettings -> ChatResponse -> ChatResponse
-foldChatEvent :: FoldSettings -> ChatEvent -> ChatEvent
+-- the fold of the items in a response or an event, for the app that set the limits (section 1.7)
+foldChatResponse :: FoldLimits -> ChatResponse -> ChatResponse
+foldChatEvent :: FoldLimits -> ChatEvent -> ChatEvent
 
 data ForwardConfirmation                                                 -- :1285
   = ...
@@ -346,7 +346,7 @@ internal fun LazyListState.keepTopOfRow(items: MergedItems, id: Long)
 enum class ModalViewId { ..., FULL_MESSAGE }
 
 // model/SimpleXAPI.kt
-suspend fun apiSetFoldSettings(lineChars: Int, layout: ChatLayoutMode)
+suspend fun apiSetFoldLimits(maxLines: Int, shownLines: Int, lineChars: Int)
 suspend fun apiGetChatItem(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, itemId: Long): ChatItem?
 suspend fun apiGetChatItemVersion(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, itemId: Long, versionId: Long): ChatItemVersion?
 ```
@@ -394,31 +394,23 @@ struct MetaIconBounds: PreferenceKey {
 func updateItemsKeepingTop(of id: Int64, _ scrollView: EndlessScrollView<MergedItem>, _ items: [MergedItem])
 
 // Shared/Model/SimpleXAPI.swift
-func apiSetFoldSettings(lineChars: Int, layout: ChatLayout) throws
+func apiSetFoldLimits(maxLines: Int, shownLines: Int, lineChars: Int) throws
 func apiGetChatItem(type: ChatType, id: Int64, scope: GroupChatScope?, itemId: Int64) async throws -> ChatItem
 func apiGetChatItemVersion(type: ChatType, id: Int64, scope: GroupChatScope?, itemId: Int64, versionId: Int64) async throws -> ChatItemVersion
 ```
 
-`ChatLayoutMode` (Kotlin `model/ChatModel.kt:2363-2383`) and `ChatLayout` (iOS `SimpleXChat/ChatTypes.swift:270-286`) are the types of the layout in the apps.
-
-### 1.7. The fold, `Messages.hs` and `Markdown.hs`
+### 1.7. The fold, `Markdown.hs`
 
 ```haskell
--- Messages.hs: what the app draws, set by the app; the core folds only when they are set
-data FoldSettings = FoldSettings
-  { lineChars :: Int,                       -- characters in a line of a message: 32 on phones, 80 on desktop
-    chatLayout :: ChatLayout                -- the app's layout of chats without one of their own or of their profile
-  }
-
--- Markdown.hs
+-- the numbers of the fold, set by the app (D46); the core folds only when they are set
 data FoldLimits = FoldLimits
-  { maxLines :: Int,                        -- a text of more lines is folded
-    shownLines :: Int,                      -- to this many
-    lineChars :: Int
+  { maxLines :: Int,                        -- a text of more lines is folded: 24
+    shownLines :: Int,                      -- to this many: 16
+    lineChars :: Int                        -- characters in a line of a message: 32 on phones, 80 on desktop
   }
 ```
 
-`/_fold` parses `lineChars >= 1`; `FoldLimits` is made only by `foldLimits` (section 2.7), so `shownLines < maxLines`.
+`/_fold` parses `1 <= shownLines < maxLines` and `lineChars >= 1`, and refuses other numbers. The app sends the same numbers for every chat and every layout (D46), so the core folds every item with them, without the layout of its chat. The numbers are the app's: they change with an app release, without a change of the core (P8).
 
 ## 2. Signatures
 
@@ -564,14 +556,14 @@ Signatures are unchanged. `sendContactContentMessages` (`:5063`) and `sendGroupC
 The commands of the fold, beside `APIGetChatItemInfo` (`:756-774`), whose `getAChatItem` (`Store/Messages.hs:3414`) and list of versions they use:
 
 ```
-APISetFoldSettings fs              -> chatWriteVar foldSettings (Just fs) >> ok_, as APISetEncryptLocalFiles (:674)
+APISetFoldLimits l                 -> chatWriteVar foldLimits (Just l) >> ok_, as APISetEncryptLocalFiles (:674)
 APIGetChatItem chatRef itemId      -> CRChatItem user <$> getAChatItem chatRef itemId
 APIGetChatItemVersion chatRef itemId versionId ->
   versions = getChatItemVersions itemId, or [mkItemVersion ci] when there are none, as APIGetChatItemInfo lists them (:757-759)
   the version with chatItemVersionId == versionId -> CRChatItemVersion user v; none -> a command error
 ```
 
-`allowRemoteCommand` (`Controller.hs:750`) returns False for `APISetFoldSettings`, as for `APISetEncryptLocalFiles` (`:760`): the settings are those of the app that the core serves, and a desktop that controls a phone folds the phone's responses with its own (section 4.8).
+`allowRemoteCommand` (`Controller.hs:750`) returns False for `APISetFoldLimits`, as for `APISetEncryptLocalFiles` (`:760`): the limits are those of the app that the core serves, and a desktop that controls a phone folds the phone's responses with its own (section 4.8).
 
 ### 2.6. Apps, plugin and bot libraries
 
@@ -599,18 +591,15 @@ async def _dispatch_event(self, event: CEvt.ChatEvent) -> None
 foldMarkdown :: FoldLimits -> (FormattedText -> Text) -> Text -> ParsedMarkdown -> Maybe (Text, ParsedMarkdown)
 
 -- Messages.hs
-foldLimits :: FoldSettings -> ChatLayout -> FoldLimits
-chatInfoLayout :: FoldSettings -> User -> ChatInfo c -> ChatLayout                    -- the layout the app draws the chat in
 drawnText :: Map MemberName CIMention -> FormattedText -> Text                        -- the text the apps draw for a segment
 foldChatItem :: FoldLimits -> ChatItem c d -> ChatItem c d
 foldItemVersion :: FoldLimits -> Map MemberName CIMention -> ChatItemVersion -> ChatItemVersion
-foldAChatItem :: FoldSettings -> User -> AChatItem -> AChatItem                       -- by the layout of the item's chat
-foldAChat :: FoldSettings -> User -> AChat -> AChat                                   -- by the chat's layout
-foldAChatItemUpdate :: FoldSettings -> User -> AChatItemUpdate -> AChatItemUpdate     -- both items: the updated one and the previous one
+foldAChatItem :: FoldLimits -> AChatItem -> AChatItem
+foldAChat :: FoldLimits -> AChat -> AChat
+foldAChatItemUpdate :: FoldLimits -> AChatItemUpdate -> AChatItemUpdate               -- both items: the updated one and the previous one
 ```
 
-- `foldLimits`: `CLTerminal` gives 500 and 400 lines, `CLClassic` and `CLUnknown` 24 and 16, as the apps draw an unknown layout as the classic one (Kotlin `views/chat/item/FramedItemView.kt:57`); `lineChars` from the settings. The numbers are tuned in use (P8).
-- `chatInfoLayout` is the app's `activeChatLayout` (Kotlin `model/ChatModel.kt:2015-2019`, iOS `SimpleXChat/ChatTypes.swift:2494-2500`): the chat's own layout of its theme, then the layout of the chat's profile, then the user's, then the app's of the settings; a layout not known to the core (`CLUnknown`) is skipped at each step, as the apps skip it (`known`).
+- Every item is folded with the limits that the app set, whatever the layout of its chat (D46).
 - `drawnText` is the core's copy of the apps' `segmentDisplayText` (Kotlin `views/chat/item/TextItemView.kt:117-140`), for counting lines: a mention as `@` and the member's alias or name; a hyperlink as its text; a SimpleX link without text as its English description and "(via host)", as in the description mode, the default of the apps, which only developer tools change (Kotlin `views/usersettings/DeveloperView.kt:71`, iOS `Shared/Views/UserSettings/DeveloperView.swift:73-82`); a chain address link as its text, or its amount or short address; an escape as nothing; a markup token as the apps draw it: a line break for a line or hard break, a space for a soft break, nothing for a mark. Other segments are their text.
 - `foldChatItem` folds the text of an item with message content: `foldMarkdown` of the content's `text`, from which the item's formatted text is parsed (`Messages.hs:664-671`), with `drawnText` of the item's mentions; when it folds, it sets the content's `text`, `itemText` as `msgContentText` of the new content, `formattedText`, `markdownBlocks` and `textFolded = Just TextFold {chainAddress}`, where `chainAddress` is `hasChainAddress` (`Markdown.hs:333`) of the whole formatted text, as the core decides by it to sign a forward (`Library/Commands.hs:5140`). `foldItemVersion` sets the same fields of a version. Other items are unchanged.
 - `foldChatResponse` and `foldChatEvent` fold every item of every response and event that contains items (`Controller.hs:830-1042`): `foldAChatItem` for each `AChatItem` (`CRChatItems`, `CRChatItemInfo` with its versions by `foldItemVersion` and its forwarded item, `CRNewChatItems`, `CRChatItemUpdated`, `CRChatItemNotChanged`, `CRFileTransferStatusXFTP`, the file responses, `CEvtNewChatItems`, `CEvtChatItemsStatusesUpdated`, `CEvtChatItemNotChanged` and the file events); `foldAChatItemUpdate` for `CEvtChatItemUpdated`, whose `AChatItemUpdate` holds the updated item and the previous one (`Messages.hs:490`, encoded as `chatItem` and `prevChatItem`, `:1620-1622`), so that a part or a live update does not send the whole previous text; both items of each `ChatItemDeletion` (`deletedChatItem`, `toChatItem`, `Controller.hs:1491-1494`) for `CRChatItemsDeleted` and `CEvtChatItemsDeleted`; the item of `CIReaction` (`chatItem :: CChatItem c`, `Messages.hs:681-686`) for `CRChatItemReaction` and `CEvtChatItemReaction`; and `foldAChat` for `CRApiChats`, `CRApiChat`, `CRNewPreparedChat` and `CEvtReceivedContactRequest`. The apps read only the meta of `prevChatItem` (Kotlin `model/SimpleXAPI.kt:3893-3913`, iOS `Shared/Model/SimpleXAPI.swift:3299`), which the fold does not change. `CRChatItem` and `CRChatItemVersion` are not folded, nor `CRChats`, the response of the terminal app's `/chats` (`Library/Commands.hs:3601-3606`), which the apps do not send.
@@ -959,21 +948,21 @@ sequenceDiagram
   participant A as App
   participant M as Core: Mobile.hs
   participant C as Core: commands, events
-  A->>M: /_fold 32 classic, at the start and when the app's layout changes
-  M->>C: APISetFoldSettings: foldSettings := Just
+  A->>M: /_fold 24 16 32 (80 on desktop), at the start
+  M->>C: APISetFoldLimits: foldLimits := Just
   A->>M: /_get chat, /_get chats, other commands
   M->>C: execChatCommand
   C-->>M: the response, with whole items
-  M-->>A: foldChatResponse: each long text folded for the layout of its chat
+  M-->>A: foldChatResponse: each long text folded with the limits
   C-->>M: events, with whole items
   M-->>A: foldChatEvent
   A->>M: /_get item: Read more, the expand icon, Copy, Share, Edit
   M-->>A: CRChatItem, whole
 ```
 
-**The core.** `chatSendRemoteCmdRetry` (`Mobile.hs:393-394`) and `chatRecvMsg` (`:396-402`) read `foldSettings` and, when it is `Just`, apply `foldChatResponse` and `foldChatEvent` to the result before `J.encode`. The apps call these functions through the FFI, and so do the libraries for Node.js and Python (`packages/simplex-chat-nodejs/src/core.ts`, `packages/simplex-chat-python/src/simplex_chat/core.py`); bots and the Claude Code plugin set no settings and get whole texts, as before. The terminal app and its WebSocket server do not call them. The core reads and parses items as now. The fold counts lines of the parse up to `maxLines + 1` counted lines; for a folded item, `hasChainAddress` (`TextFold.chainAddress`) also tests the format of each segment of the whole parse, a cost linear in the number of segments, without reading the text again.
+**The core.** `chatSendRemoteCmdRetry` (`Mobile.hs:393-394`) and `chatRecvMsg` (`:396-402`) read `foldLimits` and, when it is `Just`, apply `foldChatResponse` and `foldChatEvent` to the result before `J.encode`. The apps call these functions through the FFI, and so do the libraries for Node.js and Python (`packages/simplex-chat-nodejs/src/core.ts`, `packages/simplex-chat-python/src/simplex_chat/core.py`); bots and the Claude Code plugin set no limits and get whole texts, as before. The terminal app and its WebSocket server do not call them. The core reads and parses items as now. The fold counts lines of the parse up to `maxLines + 1` counted lines; for a folded item, `hasChainAddress` (`TextFold.chainAddress`) also tests the format of each segment of the whole parse, a cost linear in the number of segments, without reading the text again.
 
-A desktop that controls a phone sends its commands to the phone's core, which returns whole responses and events (`Remote.hs:552-562`); the desktop's core decodes them (`Remote/Protocol.hs:142-151`) and folds them in its own `chatSendRemoteCmdRetry` and `chatRecvMsg`, with its own settings. The iOS notification extension runs a core of its own (`SimpleX NSE/NotificationService.swift:902`), without settings, so its items are whole, and its notification text is cut as below.
+A desktop that controls a phone sends its commands to the phone's core, which returns whole responses and events (`Remote.hs:552-562`); the desktop's core decodes them (`Remote/Protocol.hs:142-151`) and folds them in its own `chatSendRemoteCmdRetry` and `chatRecvMsg`, with its own limits. The iOS notification extension runs a core of its own (`SimpleX NSE/NotificationService.swift:902`), without limits, so its items are whole, and its notification text is cut as below.
 
 **Counting lines**, in `foldMarkdown`, the fold of the Read more plan moved to the core: characters are Unicode characters.
 
@@ -1056,18 +1045,16 @@ Kotlin, `views/chat/ChatView.kt`:
 - `:2489`: `ItemContext(selectionIndex = index, readMore = if (item.meta.isFolded && whole == null) readMore else null, whole = whole)`, with `whole = wholeItems.value[item.id]?.takeIf { item.meta.isFolded }` (section 3.4) and `val readMore = remember(item.id) { { withBGApi { apiGetChatItem(...)?.let { w -> withContext(Dispatchers.Main) { listState.value.keepTopOfRow(mergedItems.value, item.id); extendedItems.value += item.id; wholeItems.value += item.id to w } } } } }`: the scroll request and the growth of the row in one main-thread block, as master changes chat state (`model/SimpleXAPI.kt:3906-3911`).
 - In the row, `LaunchedEffect(item) { if (item.id in extendedItems.value && item.meta.isFolded) apiGetChatItem(...)?.let { wholeItems.value += item.id to it } }`: an update of an extended item, and its first drawing after a rotation, load its whole text again.
 - `keepTopOfRow(items, id)`, beside `keepTopRowInPlace` (`:2611-2622`), as it keeps a row's top edge: `i = items.indexInParentItems[id]`; the visible row of `i`; when `i < items.items.lastIndex`, `requestScrollToItem(i + 1, -(row.offset + row.size))`. At the next measure, the row above keeps its place, and the extended row grows downward. The oldest loaded row, `i == items.items.lastIndex`, has no row above it: `keepTopOfRow` records its top, `row.offset + row.size`, and after the next measure, when the row's new size is known, `requestScrollToItem(i, -(top - newSize))`, which places its top where it was, so it also grows downward (R25).
-- `val layout = chatInfo.activeChatLayout(user)` (`:268`): when it changes while the chat is open, the chat's items are loaded again (`apiLoadMessages`, `views/chat/ChatItemsLoader.kt:24`), as the core folds them for the layout.
 
 iOS:
 - `Shared/Views/Chat/ChatItemView.swift`: the environment keys `ReadMore` (nil) and `WholeItem` (nil), as `Revealed` (`:17-19, 30-33`).
 - `Shared/Views/Chat/ChatView.swift`: `@State var extendedItems: Set<Int64> = Set()` and `@State var wholeItems: [Int64: ChatItem] = [:]` beside `revealedItems` (`:50`), both set empty in `onChange(of: chatModel.chatId)` (`:368-372`); a closed chat discards the view, since it exists only while `chatModel.chatId` is set (`Shared/Views/ChatList/ChatListView.swift:647-657`). `ChatItemWithMenu` (`:1736`) gets `readMore: ci.meta.isFolded && wholeItems[ci.id] == nil ? { readMore(ci) } : nil` and `wholeItem: ci.meta.isFolded ? wholeItems[ci.id] : nil`, and `chatItemWithMenu` (`:2287`) adds `.environment(\.readMore, readMore)` and `.environment(\.wholeItem, wholeItem)` beside `.environment(\.revealed, revealed)` (`:2314`), and `.task(id: ci) { if extendedItems.contains(ci.id) && ci.meta.isFolded { wholeItems[ci.id] = try? await apiGetChatItem(...) } }`.
 - `ChatView.readMore(ci)`: `wholeItems[ci.id] = try await apiGetChatItem(...)`, `extendedItems.insert(ci.id)`, `updateItemsKeepingTop(of: ci.id, scrollView, mergedItems.boxedValue.items)`.
 - `updateItemsKeepingTop`, a file-scope function beside `updateItemsKeepingPosition` (`:3495-3510`): `y0` = the top of the item's visible cell (`scrollView.listState.visibleItems`, by `item.newest().item.id`); `scrollView.updateItems(items, true)`; when the cell was visible, `scrollView.scroll(by: y1 - y0, animated: false)`, where `y1` is its new top. `updateCell` changes only a cell's height (`Shared/Views/Chat/EndlessScrollView.swift:77-80`); `adaptItems` then moves the newest cell up when it is the first visible one (`:369-371`), keeps the origin of another first visible cell (`:377-424`), and stacks the cells above the first visible one upward from it (`:425-435`). The scroll by `y1 - y0` restores the top in each of the three cases, and is 0 when the top did not move.
-- `.onChange(of: chatLayout)` (`:1004-1006`) also loads the chat's items again (`loadChat`, `Shared/Model/SimpleXAPI.swift:478`).
 - `Shared/Views/Chat/ChatItem/FramedItemView.swift`: `itemText(ci)` is the expression at `:423`, which `ciMsgContentView` uses in its place; `itemShownText(ci)` as in Kotlin, with `stripFormattedTextLink(fts, link) ?? []` for `.chat` (`MsgContentView.swift:1219-1229`). The drawn item is `wholeItem.map { chatItem.withWholeText($0) } ?? chatItem`; when `readMore != nil`, `withReadMore(itemShownText(chatItem), NSLocalizedString("Read more", comment: "profile description teaser"))` is drawn through `msgContentView: { framedMsgContentView(...) }` (`:129`) by `ciMsgContentView` and `ciFileView` (`:460-467`), with `openModal: { if case .modal(Format.modalMessage, _) = $0 { readMore?() } }` and `expandIcon: chatItem.meta.isFolded`. The meta `CIMetaView` (`:45-50`) gets `expandIcon: chatItem.meta.isFolded`.
 - `Shared/Views/Chat/ChatItem/MsgContentView.swift`: `msgTextView` (`:204-211`) passes `openModal` to `msgTextResultView`, which handles `.modal` taps (`:243-255, 342-343`); `reserveSpaceForMeta` (`:225-231`) passes `expandIcon` to both `ciMetaText` calls.
 - A tap on "Read more" in a failed message also shows its status alert, as a tap on a link in it does now: both are simultaneous gestures (`MsgContentView.swift:272`, `FramedItemView.swift:147-155`).
-- The app's layout: `/_fold` with the new layout is sent before the new layout is written, so that the reload of the open chat, which the written layout starts, reaches the core after it: iOS by a binding of the picker of `appChatLayout` (`Shared/Views/UserSettings/AppearanceSettings.swift:42`) that sends it and then writes, and in the import of settings before `chatLayoutDefault.set` (`Shared/Views/UserSettings/AppSettings.swift:71`); Kotlin before `appPrefs.chatLayout.set` (`views/usersettings/Appearance.kt:955`, `model/SimpleXAPI.kt:9027`), the write after the command's response; `AppSettings.importIntoApp` (`model/SimpleXAPI.kt:8981`), which contains the second write, becomes `suspend`, as both its callers are suspend functions (`platform/Core.kt:86, 163`; `views/migration/MigrateToDevice.kt:693, 696`). The settings are sent at the start of the chat, beside `/_files_encrypt` (Kotlin `platform/Core.kt:154`, iOS `Shared/Model/SimpleXAPI.swift:2393`): 32 characters on phones and 80 on desktop (Kotlin `appPlatform.isDesktop`), and the app's layout, `known` or classic. The iOS share extension also sends them at its start, beside `/_files_encrypt` (`SimpleX SE/ShareModel.swift:198`), as its list of chats contains each chat's last item (`SimpleX SE/ShareAPI.swift:51-55`): with 32 characters and the classic layout, as the app's layout is in `UserDefaults.standard` (`Shared/Views/UserSettings/SettingsView.swift:224`), which the extension does not read, and the extension draws no items. The extension has its own commands (`SEChatCommand`, `SimpleX SE/ShareAPI.swift:118`): `apiSetFoldSettings` and `apiSetSendMsgParts` are added there, with their strings, as `apiSetEncryptLocalFiles` is (`:125, 139`).
+- The limits are sent once, at the start of the chat, beside `/_files_encrypt` (Kotlin `platform/Core.kt:154`, iOS `Shared/Model/SimpleXAPI.swift:2393`): 24 and 16 lines for every layout (D46), and 32 characters on phones and 80 on desktop (Kotlin `appPlatform.isDesktop`). A change of the layout sends nothing and reloads nothing. The iOS share extension also sends them at its start, beside `/_files_encrypt` (`SimpleX SE/ShareModel.swift:198`), as its list of chats contains each chat's last item (`SimpleX SE/ShareAPI.swift:51-55`): 24, 16 and 32. The extension has its own commands (`SEChatCommand`, `SimpleX SE/ShareAPI.swift:118`): `apiSetFoldLimits` and `apiSetSendMsgParts` are added there, with their strings, as `apiSetEncryptLocalFiles` is (`:125, 139`).
 
 **The expand icon.** Placed immediately before the time, after the status icon or its transparent placeholder, in the link colour (Kotlin `views/chat/item/CIMetaView.kt:116-129`; iOS `Shared/Views/Chat/ChatItem/CIMetaView.swift:153-166`). In the terminal layout, LIVE of a live message stays left of the time (#8483), so it comes before the icon: LIVE, the icon, the time.
 
@@ -1116,7 +1103,7 @@ The signing notice of a forward is decided by the app from the forwarded items (
 
 **Item info** shows each version from the core, folded as in the chat (`foldItemVersion`). A folded version is drawn with "Read more" (Kotlin `views/chat/ChatItemInfoView.kt:79-128`, iOS `Shared/Views/Chat/ChatItemInfoView.swift:277-306`); a tap loads it whole by `apiGetChatItemVersion` and shows it in place, until item info is closed; Copy and Share of a folded version load it whole first (Kotlin `:114-126`, iOS `:285-297`).
 
-**Previews, quotes, the compose context and notifications** (R27): the chat list gets each chat's last item folded by the chat's layout, as `CRApiChats` and the events that replace a chat's preview item are folded alike (Kotlin `model/ChatModel.kt:599-627, 652-662`, iOS `Shared/Model/ChatModel.swift:735, 755`); a quote contains at most 1,000 characters, cut by the sender's core (section 2.3); the compose context draws the item of the chat, folded; the text of a notification is cut to 1,000 characters (Kotlin `platform/NtfManager.kt:48`: `hideSecrets(cItem, cInfo.isChannel).take(1000)`; iOS `SimpleXChat/Notifications.swift:77`: `String(hideSecrets(cItem, isChannel: cInfo.isChannel).prefix(1000))`), as the notification extension of iOS gets whole texts. Today the chat list, the quote and the compose context draw the whole text in 1 to 3 lines (Kotlin `views/chatlist/ChatPreviewView.kt:280-308`, `views/chat/item/FramedItemView.kt:68-113`, `views/chat/ContextItemView.kt:58-73`; iOS `Shared/Views/ChatList/ChatPreviewView.swift:205-225, 305-321`, `Shared/Views/Chat/ChatItem/FramedItemView.swift:359-384`, `Shared/Views/Chat/ComposeMessage/ContextItemView.swift:67-77`), and they still do.
+**Previews, quotes, the compose context and notifications** (R27): the chat list gets each chat's last item folded as in the chat, as `CRApiChats` and the events that replace a chat's preview item are folded alike (Kotlin `model/ChatModel.kt:599-627, 652-662`, iOS `Shared/Model/ChatModel.swift:735, 755`); a quote contains at most 1,000 characters, cut by the sender's core (section 2.3); the compose context draws the item of the chat, folded; the text of a notification is cut to 1,000 characters (Kotlin `platform/NtfManager.kt:48`: `hideSecrets(cItem, cInfo.isChannel).take(1000)`; iOS `SimpleXChat/Notifications.swift:77`: `String(hideSecrets(cItem, isChannel: cInfo.isChannel).prefix(1000))`), as the notification extension of iOS gets whole texts. Today the chat list, the quote and the compose context draw the whole text in 1 to 3 lines (Kotlin `views/chatlist/ChatPreviewView.kt:280-308`, `views/chat/item/FramedItemView.kt:68-113`, `views/chat/ContextItemView.kt:58-73`; iOS `Shared/Views/ChatList/ChatPreviewView.swift:205-225, 305-321`, `Shared/Views/Chat/ChatItem/FramedItemView.swift:359-384`, `Shared/Views/Chat/ComposeMessage/ContextItemView.swift:67-77`), and they still do.
 
 **Other places.** Search results are loaded into the chat's items and drawn in the same list (`views/chat/ChatView.kt:2438`, `Shared/Views/Chat/ChatView.swift:1205-1211`), so they are folded as other messages; a match below the fold is shown after "Read more". The full-screen view of an image, a video, a file or a link preview with a caption shows the caption's text only. A new message is followed as today, by D4 and D6 of `plans/2026-12-06-ui-jump-live-bell/2-decisions.md`: the chat is at the bottom while the newest message is the lowest one visible, also when it is taller than the screen (Kotlin `views/chat/ChatView.kt:2577, 2586`, iOS `Shared/Views/Chat/ChatView.swift:3497, 3503-3505`), so a reader inside an extended newest message is moved to the new message.
 
@@ -1135,9 +1122,9 @@ x.msg.edit     {"msgId": ..., "event": "x.msg.edit", "params": {"msgId": "<item 
                  "splices": [{"at": 120, "remove": 5, "insert": "fixed"}], "digest": "<base64url>"}}
 x.msg.update   as now, with "parts" for an edit of a text with a version
 CIMeta         "msgParts": {"count": 5, "received": 3, "skipped": [{"part": 3, "at": 30210}], "editSkipped": false}
-               "textFolded": {"chainAddress": false}, for a folded item, to an app that set the fold settings; absent otherwise
+               "textFolded": {"chainAddress": false}, for a folded item, to an app that set the fold limits; absent otherwise
 ChatItemVersion  "textFolded": {"chainAddress": false}, as CIMeta
-/_fold 32 classic                          APISetFoldSettings; CRCmdOk
+/_fold 24 16 32                            APISetFoldLimits; CRCmdOk
 /_get item #1 42                           APIGetChatItem; CRChatItem, whole
 /_get item version #1 42 7                 APIGetChatItemVersion; CRChatItemVersion, whole
 ```
@@ -1155,7 +1142,7 @@ older relay                            the owner's core refuses the post and its
 remote sessions                        minRemoteCtrlVersion and minRemoteHostVersion (Remote.hs:77-82) are set to the release with parts,
                                        as at version bumps (5706142f3): an older desktop decodes neither the new confirmations nor
                                        the new commands, and an older phone does not answer /_get item
-bots and the plugin                    newChatItems with msgParts; chatItemUpdated per part; whole texts, as they set no fold settings
+bots and the plugin                    newChatItems with msgParts; chatItemUpdated per part; whole texts, as they set no fold limits
 ```
 
 The docs of the API are regenerated: `bots/api/TYPES.md`, `COMMANDS.md`, the TypeScript types (`packages/simplex-chat-client/types/typescript/src/types.ts`) and the Python types, from `bots/src/API/Docs/Types.hs` (`:217`, `:300`, `:482`) and `Commands.hs`; `APISetSendMsgParts` is a documented command, for bots (R16); the commands of the fold are commands of the apps, not documented for bots, which get whole texts. The docs of `CIMeta.msgVerified` state that it applies to a long item's text when `msgParts` is absent or complete. The protocol docs: `docs/protocol/simplex-chat.md` and `simplex-chat.schema.json`, for `parts`, `x.msg.part` and `x.msg.edit`.
@@ -1190,20 +1177,20 @@ Protocol.hs                TextVersion, MsgParts, TextSplit, XMsgPart, XMsgEdit,
                            properties of section 1.1; msgPartsVersion, maxMsgParts
 Messages/Parts.hs          new: sections 1.2 and 2.1
 Messages.hs                CIMeta.msgParts, CIMsgParts, SkippedPart, TextFold, CIMeta.textFolded and ChatItemVersion.textFolded (Nothing in
-                           mkCIMeta :555, dummyMeta :595, mkItemVersion :1429); SndMessage.msgEventTag; FoldSettings, foldLimits,
-                           chatInfoLayout, drawnText, foldChatItem, foldItemVersion, foldAChatItem, foldAChat, foldAChatItemUpdate (2.7)
+                           mkCIMeta :555, dummyMeta :595, mkItemVersion :1429); SndMessage.msgEventTag; drawnText, foldChatItem,
+                           foldItemVersion, foldAChatItem, foldAChat, foldAChatItemUpdate (2.7)
 Messages/Batch.hs          unchanged: MsgBatch keeps its SndMessage list
-Markdown.hs                FoldLimits, foldMarkdown (2.7, 4.8)
-Controller.hs              sendMsgParts, foldSettings, APISetSendMsgParts, APISetFoldSettings, APIGetChatItem, APIGetChatItemVersion,
+Markdown.hs                FoldLimits, foldMarkdown (1.7, 2.7, 4.8)
+Controller.hs              sendMsgParts, foldLimits, APISetSendMsgParts, APISetFoldLimits, APIGetChatItem, APIGetChatItemVersion,
                            CRChatItem, CRChatItemVersion, FCPartsOnWay, FCPartsSkipped, CEMsgPartsRelays, CEMsgPartsContact (Q32 A);
-                           foldChatResponse, foldChatEvent; allowRemoteCommand (:750) for APISetFoldSettings
-Mobile.hs                  chatSendRemoteCmdRetry (:393-394) and chatRecvMsg (:396-402) fold with foldSettings (4.8)
-src/Simplex/Chat.hs        sendMsgParts <- newTVarIO False, foldSettings <- newTVarIO Nothing (:216)
+                           foldChatResponse, foldChatEvent; allowRemoteCommand (:750) for APISetFoldLimits
+Mobile.hs                  chatSendRemoteCmdRetry (:393-394) and chatRecvMsg (:396-402) fold with foldLimits (4.8)
+src/Simplex/Chat.hs        sendMsgParts <- newTVarIO False, foldLimits <- newTVarIO Nothing (:216)
 Remote.hs                  minRemoteCtrlVersion, minRemoteHostVersion: the release with parts
 Store/Messages.hs          section 2.2; msg_parts in ChatItemModeRow and the row conversions; textFolded in toChatItemVersion (:3446)
 Library/Internal.hs        section 2.3; batchMsgFlags in batchSendConnMessagesB (:2531) and sendGroupSignedMessages_ (:2858);
                            pending parts of forwarded members; sendHistory (:1421), section 4.5
-Library/Commands.hs        section 2.5; APISetSendMsgParts (:674, parser :6922); APISetFoldSettings, APIGetChatItem and
+Library/Commands.hs        section 2.5; APISetSendMsgParts (:674, parser :6922); APISetFoldLimits, APIGetChatItem and
                            APIGetChatItemVersion beside APIGetChatItemInfo (:756, parser :6951); APIUpdateChatItem (:824) for direct
                            and group items, local items unchanged; APIPlanForwardChatItems (:1080), section 4.7; the relay version
                            check in sendGroupContentMessages_ (:5134) and APIUpdateChatItem; the branch point for a contact whose
@@ -1222,7 +1209,7 @@ Apps:
 Kotlin model               CIMsgParts, SkippedPart, TextFold, CIMeta.msgParts, textFolded, partsOnWay, partsComplete, partsLost, isFolded,
                            ChatItemVersion.textFolded, ChatItem.withWholeText, ForwardConfirmation.PartsOnWay/PartsSkipped,
                            ChatErrorType.MsgPartsRelays, MsgPartsContact (Q32 A), Format.Modal.Message, CC.ApiSetSendMsgParts
-                           ("/_send_parts"), CC.ApiSetFoldSettings, CC.ApiGetChatItem, CC.ApiGetChatItemVersion,
+                           ("/_send_parts"), CC.ApiSetFoldLimits, CC.ApiGetChatItem, CC.ApiGetChatItemVersion,
                            CR.ApiChatItem ("chatItem") and CR.ApiChatItemVersion ("chatItemVersion"), named as CR.ApiChatItemInfo
                            (:6914), as a class of CR named ChatItem would shadow the model's ChatItem inside CR;
                            messageSigned (:3769-3773) also requires meta.partsComplete (section 4.6)
@@ -1240,15 +1227,14 @@ Kotlin ChatItemView        tap on an item with editSkipped: alert "Edit skipped"
 Kotlin ComposeView         editPrevMessage (:1214-1220), the desktop's up arrow, loads the whole copy of a folded item; the signing
                            notice of a forward also reads meta.textFolded?.chainAddress (:150) (4.8)
 Kotlin ChatView            forward alerts for the new confirmations (:3766-3833), section 4.7; extendedItems, wholeItems, Read more,
-                           keepTopOfRow, the reload when the layout changes (4.8)
+                           keepTopOfRow (4.8)
 Kotlin TextSelection       getSelectedCopiedText and SelectionHandler with wholeItems (4.8)
 Kotlin ChatItemInfoView    folded versions with Read more; Copy and Share load them whole (4.8)
 Kotlin NtfManager          the notification text cut to 1,000 characters (:48)
 Kotlin SimpleXAPI          the alert of CEMsgPartsRelays, and of CEMsgPartsContact with Q32 A, beside "Message is too large!" of
                            sending (:1284-1294) and of apiUpdateChatItem (:1360-1374), for the refusals of R9 and R7 (texts: D38);
-                           apiSetFoldSettings, apiGetChatItem, apiGetChatItemVersion
-Kotlin Core, Appearance    /_fold at the start (Core.kt:154) and before the app's layout is written (Appearance.kt:955, SimpleXAPI.kt:9027);
-                           importIntoApp (SimpleXAPI.kt:8981) becomes suspend
+                           apiSetFoldLimits, apiGetChatItem, apiGetChatItemVersion
+Kotlin Core                /_fold at the start (Core.kt:154)
 Kotlin DeveloperView       a SettingsPreferenceItem with ic_article, "Send long messages in parts" (D38), in "Developer options",
                            after "Show slow API calls" (:62); Core.kt:154 and each change of the toggle or of developer tools
                            send /_send_parts with developerTools && the toggle (mockup 1-11)
@@ -1256,12 +1242,11 @@ Kotlin resources           ic_open_in_full.svg; strings below
 iOS                        the same in ChatTypes.swift, MsgContentView.swift (:15-25, :53-105, messageText), CIMetaView.swift
                            (:138-140, :172), FramedItemView.swift (:147), ChatView.swift (:1566-1628 and 4.8), ChatItemInfoView.swift,
                            ComposeView.swift (the signing notice of a forward, :146),
-                           Notifications.swift (:77), SimpleXAPI.swift (:587-601, :2393), AppearanceSettings.swift (:42),
-                           AppSettings.swift (:71), the relay alert, and the contact alert with Q32 A, also where an edit fails (ComposeView.swift:1694-1697),
+                           Notifications.swift (:77), SimpleXAPI.swift (:587-601, :2393), the relay alert, and the contact alert with Q32 A, also where an edit fails (ComposeView.swift:1694-1697),
                            messageSigned (ChatTypes.swift:4235-4240), DeveloperView.swift (:56-70: a settingsRow with "doc.text"
                            after "Confirm database upgrades"); the effective value of the toggle is also kept in a group default,
                            which the share extension sends at its start (SimpleX SE/ShareModel.swift:198, beside /_files_encrypt),
-                           with /_fold 32 classic; both are new cases of SEChatCommand (SimpleX SE/ShareAPI.swift:118)
+                           with /_fold 24 16 32; both are new cases of SEChatCommand (SimpleX SE/ShareAPI.swift:118)
 strings                    "Edit skipped", "An edit of this message didn't arrive. Its text may be out of date.",
                            "%d message(s) are still being received. Forward the received text?",
                            "A part of %d message(s) was lost. Forward the received text?", "Forward now", "Wait",
@@ -1301,8 +1286,8 @@ MarkdownTests.hs             olderAppsText parsed by the current parser: closed 
                              second cut with "…"; a table of 30 rows, the header, its delimiter row and 14 rows; two full SimpleX
                              links on lines of their own and 22 lines of text, Nothing; a cut inside a link within a line, before
                              the link and "…"; a line after the first that starts with a link at the cut, the cut after the line
-                             before it and no "…"; a first line that starts with a link at the cut, the link kept whole; the
-                             terminal limits, 400 of 600 lines; 80 characters a line
+                             before it and no "…"; a first line that starts with a link at the cut, the link kept whole; other
+                             limits, 60 lines over 40 folded to 30; 80 characters a line
 MessageBatching.hs           batchMsgFlags: a batch of parts only has no notification; a batch with a head keeps the call's flags
 ```
 
@@ -1329,7 +1314,7 @@ R11  Direct.hs      a live message grown over two parts
 R12  plugin         sending unchanged: its existing tests of long answers in several messages
 R13  (API)          recorded responses for the app tests, below
 R14  apps           app tests below
-R15  Groups.hs      "fold recorded for the apps", below: a received message of 30 lines, folded after /_fold 32 classic,
+R15  Groups.hs      "fold recorded for the apps", below: a received message of 30 lines, folded after /_fold 24 16 32,
                     and whole by /_get item; MarkdownTests: the vectors
 R16  Direct.hs      /_send_parts on and off
 R17  plugin, nodejs, python   unit tests: an item with parts on its way is passed on once complete, or once its parts are marked lost
@@ -1353,8 +1338,7 @@ R21  Direct.hs      part 3 not sent: part 4 shows part 3 lost; part 3 sent later
                     that does not fit when re-encoded (complete: split again; with a lost part: not sent); two relays: one text
 R22  (laws)         MessagePartsTests
 R23  Direct.hs      an edit not sent: the next edit is skipped; an edit with the whole text clears it; ChatRelays.hs: Example 3 of part 1
-R24  Groups.hs      the recording below: a group in the terminal layout (its profile's chatLayout), a message of 600 lines
-                    folded to 400, also in the chat list (/_get chats)
+R24  MarkdownTests  the vector of other limits (above); apps: the limits sent at the start, below (R30)
 R26  Groups.hs      the recording below: a live message updated from 10 to 30 lines, folded after the update
 R27  Direct.hs      a reply to a 40 KB item: the quote is 1,000 characters (R5); apps: the notification text, below
 R29  Groups.hs      the recording below: /_get item info of an item edited from 30 to 40 lines: both versions folded;
@@ -1370,24 +1354,22 @@ R30  Groups.hs      the recording below: without /_fold, every response and even
      RemoteTests.hs a desktop with /_fold controlling a phone: chatSendRemoteCmdRetry of the desktop's controller with the
                     phone's host id, /_get chat of a long message, is folded; the same through the phone's own controller,
                     without /_fold, is whole
-     MarkdownTests  chatInfoLayout, one row for each level: the chat's theme, the chat's profile, the user's theme, the
-                    settings; CLUnknown skipped at each level; the classic layout when none is known
 ```
 
-"fold recorded for the apps", in `tests/ChatTests/Groups.hs`, beside "live message recorded for the apps" (`:123`, `:1791-1822`): `apiFixture "fold/read-more"` records `/_fold 32 classic`, `/_get chat`, `/_get chats`, `/_get item`, `/_get item info` and `/_get item version` of the items below, through `chatSendCmd` (`tests/ChatTests/Utils.hs:1017-1023`), which folds as the apps' calls do; `eventsFixture "fold/updates"` records the events of the same items, folded by `foldChatEvent` with the settings of the test, as `chatRecvMsg` folds them (`recordItemEvent`, `:1054-1057`, records the events before `chatRecvMsg`). The items: a received message of 30 lines; a received message of 30 lines with a payment address on line 25, below the fold, in a group that does not sign messages; a chat card whose text has 20 lines; a message with a code block of 30 lines of 100 characters; a live message updated from 10 to 30 lines; a message edited from 30 to 40 lines; a long message with parts on their way, and one with a lost part, sent through the agent. A second group, in the terminal layout, with a message of 600 lines.
+"fold recorded for the apps", in `tests/ChatTests/Groups.hs`, beside "live message recorded for the apps" (`:123`, `:1791-1822`): `apiFixture "fold/read-more"` records `/_fold 24 16 32`, `/_get chat`, `/_get chats`, `/_get item`, `/_get item info` and `/_get item version` of the items below, through `chatSendCmd` (`tests/ChatTests/Utils.hs:1017-1023`), which folds as the apps' calls do; `eventsFixture "fold/updates"` records the events of the same items, folded by `foldChatEvent` with the limits of the test, as `chatRecvMsg` folds them (`recordItemEvent`, `:1054-1057`, records the events before `chatRecvMsg`). The items: a received message of 30 lines; a received message of 30 lines with a payment address on line 25, below the fold, in a group that does not sign messages; a chat card whose text has 20 lines; a message with a code block of 30 lines of 100 characters; a live message updated from 10 to 30 lines; a message edited from 30 to 40 lines; a long message with parts on their way, and one with a lost part, sent through the agent.
 
 Apps, on these recordings and on the core's other recorded responses (`docs/CONTRIBUTING.md`, "Pull requests and CI"):
 
 | Rule | Kotlin (`common/src/desktopTest`) | iOS (`SimpleX Unit Tests`, `SimpleX Snapshots`) |
 |---|---|---|
-| R15, R24 | `ReadMoreTest` with `runComposeUiTest`: `FramedItemView` of the recorded folded item with `ItemContext(readMore = {})`: line 16 and "…" or not as the core cut it, "Read more" drawn; the chat card drawn whole; the terminal item drawn to its line 400 | `ReadMoreTests`: `withReadMore` of the recorded items; snapshots of the folded message, the cut inside a line and the terminal layout |
+| R15, R24 | `ReadMoreTest` with `runComposeUiTest`: `FramedItemView` of the recorded folded item with `ItemContext(readMore = {})`: line 16 and "…" or not as the core cut it, "Read more" drawn; the chat card drawn whole; the same in the terminal layout | `ReadMoreTests`: `withReadMore` of the recorded items; snapshots of the folded message, the cut inside a line and the terminal layout |
 | R25 | a tap on "Read more" calls `readMore`; `ChatPositionTest`: after `keepTopOfRow` and the growth of the row, its top is where it was, for the newest row, for a row above it, and for the oldest loaded row; `ChatLayout` composed as `GroupChatLayoutPreview` does (`views/chat/ChatView.kt:4013-4022`) with the recorded items and the recorded whole item: Read more, another chat in the `chat` state and back, and the message is folded | `ChatPositionTests`: after the whole item is stored and `updateItemsKeepingTop`, the cell's top is where it was, for the newest cell when it is the first visible one, for a first visible cell with an older index, and for a cell above the first visible one; a snapshot of the extended message |
 | R26 | the recorded live message drawn whole at 10 lines and folded after its update to 30 | `ReadMoreTests`: the same |
-| R27 | `NtfManager` with a recording `displayNotification` gets 1,000 characters for the whole 600-line text | `ReadMoreTests`: the body of `createMessageReceivedNtf` for it has 1,000 characters |
+| R27 | `NtfManager` with a recording `displayNotification` gets 1,000 characters for the recorded whole message with the code block | `ReadMoreTests`: the body of `createMessageReceivedNtf` for it has 1,000 characters |
 | R28 | `fullMessage` on the recorded items: the live message after its update, `Text` of the update; marked deleted after opening, `MarkedDeleted`; marked deleted at opening, `Text`; removed, `Closed`. With `runComposeUiTest`: a tap 20 dp from the icon's centre, over the text's last line, opens `FULL_MESSAGE`; the view draws the recorded whole item; `getSelectedCopiedText` of a folded item inside a selection ends at "…" | `ReadMoreTests`: `fullMessage`, the same four cases; a snapshot of `FullMessageView` with a hidden secret |
 | R29 | `ChatItemInfoView` of the recorded item info: both versions folded with "Read more"; the recorded whole version drawn after it | the same, and a snapshot |
 | R14, D39 | the recorded item with parts on their way: dots, animated and still; the item with a lost part: the warning icon, and the alert on a tap 20 dp left of its centre, while a tap on the expand icon beside it opens `FULL_MESSAGE`; editSkipped on an item never edited: the red pencil and its alert; a long signed item not complete: no verified mark; the two forward alerts | the same, and snapshots |
-| R30 | `ComposeState.signedForChainAddress` with `ForwardingItems` of the recorded folded message whose payment address is below the fold: true; of the recorded folded message without one: false; with a recording `apiGetChatItem`: Copy, Share and the menu's Edit of the recorded folded item get the recorded whole text; `editPrevMessage` puts the whole text into the compose state; `/_fold 32 classic` is sent at the start (80 on desktop) and before the app's layout is written; a change of the open chat's layout loads its items again | `signedForChainAddress` of the same two forwards: true and false; the same for Copy, Share and Edit, the start, the picker's binding and the reload in `.onChange(of: chatLayout)` |
+| R30 | `ComposeState.signedForChainAddress` with `ForwardingItems` of the recorded folded message whose payment address is below the fold: true; of the recorded folded message without one: false; with a recording `apiGetChatItem`: Copy, Share and the menu's Edit of the recorded folded item get the recorded whole text; `editPrevMessage` puts the whole text into the compose state; `/_fold 24 16 32` is sent at the start (80 on desktop), also when the app's layout is the terminal one | `signedForChainAddress` of the same two forwards: true and false; the same for Copy, Share and Edit, and the start |
 
 Two iOS cases have no automated test: a tap on the expand icon of a failed message opens only the full-screen view, and a tap on the warning icon of a lost part, beside the expand icon, shows only the alert of Q30. The routing of a touch between SwiftUI gestures needs a touch, which the unit-test target that CI runs cannot deliver (`scripts/ci/README.md:101`); the plan routes them by the place of the targets (section 4.8), which holds no state to test. They are cases of the device test plan of the pull request, run by the Claude job of the ios-sim workflow when the owner asks for it (`scripts/ci/ios-sim/README.md:3`).
 
