@@ -30,8 +30,7 @@ data MsgParts = MsgParts {version :: TextVersion, split :: Maybe TextSplit}
 data TextSplit = TextSplit
   { partsId :: PartsId,                     -- one per sending of a version in parts
     count :: Int,                           -- 2 .. maxMsgParts
-    olderAppsLength :: Int,                 -- characters at the end of content.text that new cores remove
-    digest :: Maybe FD.FileDigest           -- SHA-512 of the whole text, in a signed head
+    olderAppsLength :: Int                  -- characters at the end of content.text that new cores remove
   }
 
 data MsgContainer = MsgContainer {..., parts :: Maybe MsgParts}          -- :759, last field; absent: one message without a version
@@ -50,7 +49,6 @@ XMsgEdit ::
   { msgId :: SharedMsgId,
     version :: TextVersion,
     splices :: [Splice],
-    digest :: Maybe FD.FileDigest,          -- SHA-512 of the resulting text, in a signed edit
     mentions :: Map MemberName MsgMention,  -- of the resulting text
     ttl :: Maybe Int,
     live :: Maybe Bool,
@@ -88,11 +86,9 @@ Properties of the new events:
 hasNotification       XMsgPart_ False, XMsgEdit_ False (:1408, default case)
 hasDeliveryReceipt    False for both (:1434, default case)
 isForwardedGroupMsg   True for both (:552)
-signableContent       XMsgEdit_ True, XMsgPart_ False (:1459)
+signableContent       True for both (:1459): the head, each part and each edit are signed on their own (D49)
 requiresSignature     False for both (default case)
 ```
-
-`FD.FileDigest` is the digest type of the owner-signed roster (`:397`), SHA-512 over the UTF-8 bytes of the text; a text digest is the same concept.
 
 ### 1.2. A long text, `Messages/Parts.hs`
 
@@ -109,8 +105,7 @@ data ReceivedSplit = ReceivedSplit
   { partsVersion :: TextVersion,            -- below version after an edit by splices
     partsId :: PartsId,
     count :: Int,
-    parts :: NonEmpty TextPart,             -- parts 1 .. k in order
-    digest :: Maybe FD.FileDigest           -- from a signed head
+    parts :: NonEmpty TextPart              -- parts 1 .. k in order
   }
 
 -- A part of the text, in order.
@@ -123,11 +118,8 @@ data LongText = LongText {text :: Text, state :: MsgPartsState}
 
 data EditOutcome
   = EOApplied LongText                      -- the next version, applied
-  | EOSkipped LongText                      -- a later version, or a text that is not complete: marked as skipped
-  | EOVerified                              -- the current version, whose signed digest the complete text has
-  | EOBadEdit                               -- the next version, whose splices do not give its signed digest
-  | EOBadText                               -- the current version, whose signed digest the complete text does not have
-  | EOIgnored                               -- an older version, or the current version unsigned or with the text not complete
+  | EOSkipped LongText                      -- a later version, a text that is not complete, or splices that do not apply
+  | EOIgnored                               -- an older version, or the current version
 
 -- The messages of a long item in history: the head's split, part 1, and parts 2 .. k with their numbers; Nothing: lost.
 data HistoryParts = HistoryParts {split :: TextSplit, part1 :: Text, parts :: [(Int, Maybe Text)]}
@@ -176,7 +168,7 @@ data SndMessage = SndMessage {..., msgEventTag :: ACMEventTag}           -- a ba
 data NewSndChatItemData c = NewSndChatItemData {..., partMsgIds :: [MessageId], msgPartsState :: Maybe MsgPartsState}
 ```
 
-`CIMeta.msgVerified` keeps its meaning, the signature of the message stored with the item; for a long item it applies to the text only when `msgParts` is absent or `received == count` (section 4.6). `SkippedPart.at` places "[part 3 skipped]" in the terminal app (D38); copies get the received text (D47); the apps show the warning icon when `skipped` is not empty (D39).
+`CIMeta.msgVerified` keeps its meaning, the signature of the message stored with the item; for a long item it is the head's, and every part placed on a verified head is verified (section 4.6), so it applies to the received text (D49). `SkippedPart.at` places "[part 3 skipped]" in the terminal app (D38); copies get the received text (D47); the apps show the warning icon when `skipped` is not empty (D39).
 
 The fold of D37, a new field of `CIMeta` and of `ChatItemVersion` (`Messages.hs:1419`):
 
@@ -205,8 +197,8 @@ data ChatCommand
   | APIGetChatItem {chatRef :: ChatRef, chatItemId :: ChatItemId}        -- "/_get item <chatRef> <itemId>"
   | APIGetChatItemVersion {chatRef :: ChatRef, chatItemId :: ChatItemId, chatItemVersionId :: Int64}
                                                                          -- "/_get item version <chatRef> <itemId> <versionId>"
-  | APISendMessages {..., splitMessages :: Bool}                         -- " split=on" after " sign=on": with Q33 A only (3.3)
-  | APIForwardChatItems {..., splitMessages :: Bool}                     -- " split=on" after the TTL: with Q33 A only
+  | APISendMessages {..., splitMessages :: Bool}                         -- " split=on" after " sign=on" (D50, 3.3)
+  | APIForwardChatItems {..., splitMessages :: Bool}                     -- " split=on" after the TTL (D50)
 
 data ChatResponse
   = ...
@@ -225,7 +217,7 @@ data ForwardConfirmation                                                 -- :128
 data ChatErrorType
   = ...
   | CEMsgPartsRelays {relays :: [ContactName]}                           -- channel relays below msgPartsVersion
-  | CEMsgPartsContact {messages :: Int}                                  -- the messages for a contact below msgPartsVersion: with Q33 A only (3.3)
+  | CEMsgPartsContact {messages :: Int}                                  -- the messages for a contact below msgPartsVersion (D50, 3.3)
 ```
 
 ### 1.5. Sending, `Library/Internal.hs`
@@ -233,7 +225,7 @@ data ChatErrorType
 ```haskell
 data PartsSending = PartsSending
   { partsOn :: Bool,                        -- sendMsgParts; True for history
-    signed :: Bool,                         -- the head or edit is signed: it states the digest
+    signed :: Bool,                         -- the head, its parts and the edit are signed
     pqSupport :: PQSupport                  -- PQSupportOn when a connection of the call has it: compressed parts are measured
   }
 
@@ -251,7 +243,7 @@ data MsgEditFields = MsgEditFields
   }
 ```
 
-`signed` is the Bool that the caller passes as `sign` to the group send function: for `x.msg.new`, `x.msg.update` and `x.msg.edit`, `groupMsgSigning sign` (`Library/Internal.hs:2417-2428`) signs exactly when it is True, as `requiresSignature` is False for them and `badgePresented` concerns profile events only. It is `signMsgs` (`Library/Commands.hs:5140`) for a new item, `reuseSign || hasChainAddress` (`:876-878`) for an edit, and False in direct chats and in history.
+`signed` is the Bool that the caller passes as `sign` to the group send function: for `x.msg.new`, `x.msg.update`, `x.msg.part` and `x.msg.edit`, `groupMsgSigning sign` (`Library/Internal.hs:2417-2428`) signs exactly when it is True, as `requiresSignature` is False for them and `badgePresented` concerns profile events only. It is `signMsgs` (`Library/Commands.hs:5140`) for a new item, `reuseSign || hasChainAddress` (`:876-878`) for an edit, and False in direct chats and in history.
 
 ### 1.6. Apps
 
@@ -259,7 +251,6 @@ data MsgEditFields = MsgEditFields
 // Kotlin, model/ChatModel.kt
 data class CIMeta(..., val msgParts: CIMsgParts? = null, val textFolded: TextFold? = null) {   // :4201
   val partsOnWay: Boolean get() = msgParts?.let { it.received + it.skipped.size < it.count } == true
-  val partsComplete: Boolean get() = msgParts?.let { it.received == it.count } != false
   val partsLost: Boolean get() = msgParts?.skipped?.isNotEmpty() == true
   val isFolded: Boolean get() = textFolded != null
 }
@@ -270,7 +261,7 @@ data class ChatItemVersion(..., val textFolded: TextFold? = null)               
 @Serializable @SerialName("partsOnWay") data class PartsOnWay(val itemsCount: Int) : ForwardConfirmation()       // :2780
 @Serializable @SerialName("partsSkipped") data class PartsSkipped(val itemsCount: Int) : ForwardConfirmation()
 @Serializable @SerialName("msgPartsRelays") class MsgPartsRelays(val relays: List<String>): ChatErrorType()
-@Serializable @SerialName("msgPartsContact") class MsgPartsContact(val messages: Int): ChatErrorType()   // with Q33 A only
+@Serializable @SerialName("msgPartsContact") class MsgPartsContact(val messages: Int): ChatErrorType()   // D50
 // the item with the text of its whole copy: content, meta.itemText, formattedText, markdownBlocks; textFolded cleared
 fun ChatItem.withWholeText(whole: ChatItem): ChatItem
 ```
@@ -278,13 +269,13 @@ fun ChatItem.withWholeText(whole: ChatItem): ChatItem
 ```swift
 // iOS, SimpleXChat/ChatTypes.swift, SimpleXChat/APITypes.swift and Shared/Model/AppAPITypes.swift
 public struct CIMeta { ...; public var msgParts: CIMsgParts?; public var textFolded: TextFold?
-                       public var partsOnWay: Bool; public var partsComplete: Bool; public var partsLost: Bool; public var isFolded: Bool }   // :4541
+                       public var partsOnWay: Bool; public var partsLost: Bool; public var isFolded: Bool }   // :4541
 public struct TextFold: Decodable, Hashable { public var chainAddress: Bool }
 public struct CIMsgParts: Decodable, Hashable { public var count: Int; public var received: Int; public var skipped: [SkippedPart]; public var editSkipped: Bool }
 public struct SkippedPart: Decodable, Hashable { public var part: Int; public var at: Int }
 public struct ChatItemVersion { ...; public var textFolded: TextFold? }    // :6861
 enum ForwardConfirmation { ...; case partsOnWay(itemsCount: Int); case partsSkipped(itemsCount: Int) }   // AppAPITypes.swift:1683
-public enum ChatErrorType { ...; case msgPartsRelays(relays: [String]); case msgPartsContact(messages: Int) }   // the second with Q33 A only
+public enum ChatErrorType { ...; case msgPartsRelays(relays: [String]); case msgPartsContact(messages: Int) }   // the second: D50
 extension ChatItem { public func withWholeText(_ whole: ChatItem) -> ChatItem }
 ```
 
@@ -349,7 +340,7 @@ enum class ModalViewId { ..., FULL_MESSAGE }
 
 // model/SimpleXAPI.kt
 suspend fun apiSetFoldLimits(maxLines: Int, shownLines: Int, lineChars: Int)
-// with Q33 A only: split added last to CC.ApiSendMessages and CC.ApiForwardChatItems, and the result of the two functions
+// D50: split added last to CC.ApiSendMessages and CC.ApiForwardChatItems, and the result of the two functions
 sealed class SendResult<out T> {
   class Sent<T>(val items: List<T>): SendResult<T>()
   object Cancelled: SendResult<Nothing>()
@@ -407,7 +398,7 @@ func updateItemsKeepingTop(of id: Int64, _ scrollView: EndlessScrollView<MergedI
 
 // Shared/Model/SimpleXAPI.swift
 func apiSetFoldLimits(maxLines: Int, shownLines: Int, lineChars: Int) throws
-// with Q33 A only: split: Bool added last to ChatCommand.apiSendMessages and .apiForwardChatItems (AppAPITypes.swift:49, :65),
+// D50: split: Bool added last to ChatCommand.apiSendMessages and .apiForwardChatItems (AppAPITypes.swift:49, :65),
 // and the result of the two functions, whose callers are ComposeView.swift:1792, :1819 and CommandsMenuView.swift:167
 enum SendResult { case sent([ChatItem]), cancelled, failed }
 func apiSendMessages(...) async -> SendResult
@@ -439,17 +430,15 @@ splitText :: (Int -> Text -> Bool) -> Text -> Maybe (NonEmpty Text)
 olderAppsText :: Text -> Text
 textSplices :: Text -> Text -> [Splice]
 applySplices :: [Splice] -> Text -> Maybe Text
-textDigest :: Text -> FD.FileDigest
 sentText :: MsgParts -> NonEmpty Text -> LongText
 
 -- receiving
 newLongText :: MsgParts -> Text -> LongText
 placePart :: PartsId -> Int -> Maybe Text -> LongText -> Maybe LongText
 skipPartsOnWay :: LongText -> LongText
-applyEdit :: MsgRoute -> TextVersion -> [Splice] -> Maybe FD.FileDigest -> LongText -> EditOutcome
+applyEdit :: MsgRoute -> TextVersion -> [Splice] -> LongText -> EditOutcome
 msgRoute :: Maybe GroupMemberId -> Maybe GroupMemberId -> MsgRoute
 replaceText :: MsgParts -> Text -> LongText -> Maybe LongText
-headDigestMatches :: LongText -> Maybe Bool
 
 -- views
 partsOnWay :: MsgPartsState -> Maybe PartsId
@@ -462,7 +451,6 @@ historyParts :: LongText -> Maybe HistoryParts
 - `olderAppsText part1` is the text appended to part 1: a newline, a line that closes the code block when `part1` ends inside one (D35), and the line `!- ... (long message, upgrade the app)!` (D32).
 - `textSplices old new` compares the lines of the two texts, line breaks included: common first and last lines are skipped; the remaining lines are matched by their longest common subsequence when neither side has more than 1,000 of them, otherwise they form one splice. Each run of changed lines is one splice, with the common prefix and suffix of its characters trimmed.
 - `sentText` is the sender's text and state after sending; `partsOnWay` is the `partsId` of parts on their way, the value of the column `msg_parts_id`.
-- `headDigestMatches` compares the whole text with the digest of its signed head: Nothing while parts are on their way, after a lost part, or without a digest.
 - `placePart pid k Nothing` marks part `k` lost in its place, as a later part marks the parts before it: history sends a part lost at the relay this way.
 - `applyEdit route`: `msgRoute` of the item's `forwardedByMember` and the message's (section 3.2); a direct chat has one route, `SameRoute`.
 - `historyParts` is Nothing when the current text is not made of received parts: it came in one message or was edited by splices. Its parts are parts 2 .. k, the received ones with their text and the lost ones with Nothing; parts on their way are not in it.
@@ -502,13 +490,20 @@ getDirectCIIdsPartsOnWay :: DB.Connection -> User -> Contact -> IO [ChatItemId]
 getGroupCIIdsPartsOnWay :: DB.Connection -> User -> GroupInfo -> GroupMember -> Maybe GroupChatScopeInfo -> IO [ChatItemId]
 -- writes msg_parts, msg_parts_id and updated_at, and returns the item as the API shows it
 setCIPartsState :: DB.Connection -> User -> ChatItem c d -> MsgPartsState -> UTCTime -> IO (ChatItem c d)
+-- the signed messages of a long item after its head, for history (section 4.5): its parts and its edits by splices
+addChatItemSignedMsg :: DB.Connection -> ChatItemId -> SignedMsg -> IO ()
+getChatItemSignedMsgs :: DB.Connection -> ChatItemId -> IO [SignedMsg]
+
+-- changed: a new head also deletes the item's rows of chat_item_signed_msgs
+updateChatItemSignedMsg :: DB.Connection -> ChatItemId -> Maybe SignedMsg -> Maybe GroupMemberId -> IO ()   -- :2828
 ```
 
 - `setCIPartsState` writes `msg_parts` and `msg_parts_id` (`partsOnWay`) in one statement, so that the two columns agree, and sets `updated_at` and `CIMeta.updatedAt` to the time given, so that the apps animate the dots for 10 seconds after each part (`meta.recent`, Kotlin `model/ChatModel.kt:4223`, iOS `SimpleXChat/ChatTypes.swift:4563`). It returns the item with `CIMeta.msgParts = msgPartsView`, so that `CEvtChatItemUpdated` and `CEvtNewChatItems` contain it.
 - The item queries (`:2750`, `:3169`, `:3282`) read `msg_parts` in `ChatItemModeRow` (`:2314`); `toDirectChatItem` (`:2339`) and `toGroupChatItem` (`:2402`) build `CIMeta.msgParts`.
-- `getGroupCIIdByPartsId` takes the part's sender, so that a member who states another member's `partsId` in a head of its own does not take that member's parts. It finds, among the items with parts on their way, the item with the `partsId` of the sender: for a member, the member's own item (`group_member_id`), and, when the member is an owner, also an item received as the channel (`group_member_id IS NULL`); for no member, a part forwarded as the channel, an item received as the channel. A part of a post made as the channel is forwarded as the channel, signed or not, as it is not signed (`Store/Delivery.hs:162`). The items of the channel are the posts of all owners, so a part of the channel is placed on the first item of the channel, by `chat_item_id`, with its `partsId`. Items marked deleted are not found (part 1, section 7).
+- `getGroupCIIdByPartsId` takes the part's sender, so that a member who states another member's `partsId` in a head of its own does not take that member's parts. It finds, among the items with parts on their way, the item with the `partsId` of the sender: for a member, the member's own item (`group_member_id`), and, when the member is an owner, also an item received as the channel (`group_member_id IS NULL`); for no member, a part forwarded as the channel, an item received as the channel. A part of a post made as the channel is forwarded as its head is: with its author when it is signed, as a signed message is, and as the channel when it is not (`Store/Delivery.hs:162`). The items of the channel are the posts of all owners, so a part of the channel is placed on the first item of the channel, by `chat_item_id`, with its `partsId`. Items marked deleted are not found (part 1, section 7).
 - `getGroupCIIdsPartsOnWay` returns the author's items with parts on their way in one chat scope (`group_scope_tag`, `group_scope_group_member_id`): the author's own items, and the items received as the channel whose signed head the author signed (`item_signed_by_group_member_id`, written for items of the main scope, `Store/Messages.hs:626-631, 652-655`). A list, as one author can have one such item on each route (section 3.2). A post made as the channel without a signature has no known author, so D30 does not apply to it (R21).
 - Item creation is unchanged: the state is written by `setCIPartsState` after the item is created, the only writer of `msg_parts`.
+- `addChatItemSignedMsg` adds a row only for an item included in history, as `updateChatItemSignedMsg` writes only such items (`:2829-2832`); the rows are kept in the order added and deleted with the item.
 
 ### 2.3. `Library/Internal.hs`
 
@@ -540,7 +535,7 @@ maxQuotedTextLength :: Int                                                      
 ```
 
 - `newTextEvents sending v mc`: when `XMsgNew mc` fits one message by today's check, `encodeChatMessage maxEncodedMsgLength` (`Store/Messages.hs:248-249`), without the room of `fits` for a signature, the result is that message, so that a text sent today is sent as today. That message has `parts = MsgParts {version = v, split = Nothing}` when `v > 0`, with the state of a versioned text, and no `parts` and no state for `v == 0`. Otherwise, with `partsOn` and at most `maxMsgParts` parts, the head and its parts with a new `PartsId`; otherwise `ChatErrorStore SELargeMsg` (part 1, R7).
-- `editTextEvents sending lt_ fields`: parts are on when `partsOn` or `lt_` is present (R19). Without `lt_`, a text that fits one message by today's check is `XMsgUpdate` as now. With `lt_`, `textSplices (text lt) (text of fields)` is sent as `x.msg.edit` with the next version when its message passes `fits` and its inserted text is shorter than the new text; otherwise the whole text with the next version, as in `newTextEvents`. A signed edit states `textDigest` of the new text.
+- `editTextEvents sending lt_ fields`: parts are on when `partsOn` or `lt_` is present (R19). Without `lt_`, a text that fits one message by today's check is `XMsgUpdate` as now. With `lt_`, `textSplices (text lt) (text of fields)` is sent as `x.msg.edit` with the next version when its message passes `fits` and its inserted text is shorter than the new text; otherwise the whole text with the next version, as in `newTextEvents`. When `signed`, every message of the result is signed, the parts too (D49).
 - `groupByItem` takes one result for each event, in order; an item with fewer results than events gets the internal error that names this requirement, as the callers log a length mismatch now (`Library/Commands.hs:5082`).
 - `batchMsgFlags flags msgs` is `flags` with `notification = False` when every message of the batch is `x.msg.part`. It is applied to each batch in `batchSendConnMessagesB` (`:2531`) and in `prepareMsgReqs` of `sendGroupSignedMessages_` (`:2856`), so that parts are sent without notification, also when they are sent as pending messages (`sendPendingGroupMessages`, `:2972-2977`).
 - `sendGroupSignedMessages_` (`:2811`): for a member of `MSAForwarded`, the `x.msg.part` messages of the call are also stored as pending messages of that member, and not listed in `GroupSndResult.pending`, so that its status stays "forwarded" (section 4.3). Heads are not stored: a part creates no item, so a pending part never brings back an item that the member deleted or a moderator removed.
@@ -553,16 +548,16 @@ maxQuotedTextLength :: Int                                                      
 messagePart :: Contact -> PartsId -> Int -> Maybe Text -> RcvMessage -> CM ()
 groupMessagePart :: GroupInfo -> Maybe GroupMember -> PartsId -> Int -> Maybe Text -> RcvMessage -> CM (Maybe DeliveryTaskContext)
 
--- new, beside messageUpdate (:2127) and groupMessageUpdate (:2373), with their parameters and version, splices and digest for content
-messageEdit :: Contact -> SharedMsgId -> TextVersion -> [Splice] -> Maybe FD.FileDigest -> RcvMessage -> MsgMeta -> Maybe Int -> Maybe Bool -> MsgPriority -> CM ()
-groupMessageEdit :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> TextVersion -> [Splice] -> Maybe FD.FileDigest -> Map MemberName MsgMention -> Maybe MsgScope -> RcvMessage -> UTCTime -> Maybe Int -> Maybe Bool -> Maybe Bool -> MsgPriority -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
+-- new, beside messageUpdate (:2127) and groupMessageUpdate (:2373), with their parameters and version and splices for content
+messageEdit :: Contact -> SharedMsgId -> TextVersion -> [Splice] -> RcvMessage -> MsgMeta -> Maybe Int -> Maybe Bool -> MsgPriority -> CM ()
+groupMessageEdit :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> TextVersion -> [Splice] -> Map MemberName MsgMention -> Maybe MsgScope -> RcvMessage -> UTCTime -> Maybe Int -> Maybe Bool -> Maybe Bool -> MsgPriority -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
 
 -- new: D30, before every event of the author other than x.msg.part; the item of an edit is excluded, as applyEdit marks it
 skipDirectPartsOnWay :: Contact -> Maybe SharedMsgId -> CM ()
 skipGroupPartsOnWay :: GroupInfo -> GroupMember -> Maybe GroupChatScopeInfo -> Maybe SharedMsgId -> RcvMessage -> CM ()
 ```
 
-A part without text marks its part lost, in a direct chat as in a group: its sender is the author, a relay or an admin, each of whom can also leave the part out.
+A part without text marks its part lost, in a direct chat as in a group: its sender is the author, a relay or an admin, each of whom can also leave the part out. A part with text for a verified head is checked as `requireVerifiedEdit` checks an edit (`Library/Subscriber.hs:2439-2446`): a verified part is placed; an unsigned one is not placed and creates today's bad-signature item; a signed one without a key to verify it is dropped with a log (D49).
 
 `skipGroupPartsOnWay` takes a known author: it is called for the events that state their chat scope, `x.msg.new`, `x.msg.update`, `x.msg.edit`, `x.msg.del` and `x.msg.react`, when the author is known (R21).
 
@@ -652,7 +647,6 @@ stateDiagram-v2
   [*] --> Complete: head, one message
   OnWay --> OnWay: part next
   OnWay --> Complete: part count
-  OnWay --> [*]: part count, a signed text without its digest: the bad-signature item (4.6)
   OnWay --> Lost: part k > next
   OnWay --> Lost: message of the author, same route and scope
   Lost --> Lost: part k > next
@@ -686,7 +680,7 @@ Pseudocode of `Messages/Parts.hs`; `next = length parts + 1`:
 newLongText MsgParts {version, split} t:
   split Nothing      -> LongText t (MsgPartsState version Nothing False)
   split (Just s)     -> LongText (T.dropEnd (olderAppsLength s) t)
-                          (MsgPartsState version (Just (ReceivedSplit version (partsId s) (count s) [TPReceived (length of the text)] (digest s))) False)
+                          (MsgPartsState version (Just (ReceivedSplit version (partsId s) (count s) [TPReceived (length of the text)])) False)
 
 placePart pid k t_ lt:
   Nothing unless pid == partsId, partsVersion == version and next <= k <= count
@@ -699,24 +693,18 @@ skipPartsOnWay lt = lostTo count lt          -- unchanged when no part is on its
 
 lostTo k lt: for each p in next .. k: parts += TPSkipped          -- the text is unchanged (D39)
 
-applyEdit route v splices d lt
-  | v < version = EOIgnored
-  | v == version = case d of
-      Just d' | complete -> if textDigest text == d' then EOVerified else EOBadText
-      _ -> EOIgnored
+applyEdit route v splices lt
+  | v <= version = EOIgnored
   | otherwise = let lt' = case route of SameRoute -> skipPartsOnWay lt; OtherRoute -> lt in
       if v == version + 1 && complete lt'
         then case applySplices splices (text lt') of
-          Just t' | all (== textDigest t') d -> EOApplied lt' {text = t', version = v}
-          Just _ -> EOBadEdit
+          Just t' -> EOApplied lt' {text = t', version = v}
           Nothing -> EOSkipped lt' {editSkipped = True}
         else EOSkipped lt' {editSkipped = True}
 
 replaceText ps t lt
   | version ps <= version (state lt) = Nothing
   | otherwise = Just (newLongText ps t)       -- clears lost parts and editSkipped
-
-headDigestMatches lt = (== textDigest text) <$> digest, when complete with received parts of the current version
 ```
 
 Edits are checked against the version before any part is marked lost (part 1, section 7): an older or the current version leaves the text as it is.
@@ -752,7 +740,9 @@ flowchart TD
   N -->|"no"| E
   N -->|"yes"| K{"To a contact whose app is older?"}
   K -->|"no"| H["the head and parts 2..n: version 0 for a new item, 1 for an edit"]
-  K -->|"yes, a new item, not live"| SPL["several items, one ordinary message each (D48); the alert: Q33"]
+  K -->|"yes, a new item, not live"| SP{"split=on?"}
+  SP -->|"no"| CT["CEMsgPartsContact {messages}: the app asks (D50)"]
+  SP -->|"yes"| SPL["several items, one ordinary message each (D48)"]
   K -->|"yes, an edit or a live message"| E
 ```
 
@@ -764,15 +754,7 @@ The split is decided, and the text cut, before any file work, so that a refusal 
 
 Refused with `SELargeMsg`, today's alert, to such a contact: a live message that needs more than one message, at its start or by an update, as its updates are edits and a split start would make several live items, which `assertMultiSendable` prohibits (`:5234-5243`); and an edit to a text over one message, by `APIUpdateChatItem`. The message sent with a connection request (`APIConnectPreparedContact`, `:2366-2370`) stays one message, as now, as the contact's version is not known before the connection.
 
-The alert of Q33 fills one branch point:
-
-```
-Q33 A   without split=on, APISendMessages and APIForwardChatItems are refused with CEMsgPartsContact {messages}, the number
-        of items they would send, at the decision above; the app shows the alert, and Send repeats the command with split=on.
-        The terminal app's own sends (:2648-2741, :2786, :3597, :3639, :3648) pass split=on, as it shows no alert; View.hs
-        shows the refusal of /_send as "<n> messages for a contact with an older app: send with split=on"
-Q33 B   no branch in the core: the app shows the notice when the response has more items than the messages it asked to send
-```
+The alert before sending (D50): without `split=on`, `APISendMessages` and `APIForwardChatItems` are refused with `CEMsgPartsContact {messages}`, the number of items they would send, at the decision above; the app shows the alert, and Send repeats the command with `split=on` (section 4.9). The terminal app's own sends (`:2648-2741`, `:2786`, `:3597`, `:3639`, `:3648`) pass `split=on`, as it shows no alert; `View.hs` shows the refusal of `/_send` as "<n> messages for a contact with an older app: send with split=on".
 
 ### 3.4. The fold in the apps
 
@@ -832,7 +814,7 @@ with pqSupport On:  length b + maxSignaturePrefix <= maxEncodedMsgLengthPQ
                     or length (compressedBatchMsgBody_ b) + maxSignaturePrefix <= maxEncodedMsgLengthPQ
 ```
 
-These are the checks of delivery: a batch of one element is the element itself (`Messages/Batch.hs:133`), and `compressToLimit` (`Library/Internal.hs:2557-2562`) compresses a body over the limit of a call with a post-quantum connection (`:2640`) by `compressedBatchMsgBody_` (`Protocol.hs:1124-1125`). `maxSignaturePrefix` is the length of the signature prefix of `encodeBatchElement` (`Messages/Batch.hs:46-49`) with one Ed25519 signature; every head and edit leaves room for it, signed or not, and history adds the prefix of a forwarded element within `maxForwardBatchLength` (`Protocol.hs:1002-1003`). Part 1 is measured with `olderAppsText` appended. Boundaries are part 1's (section 7): before the last line break that fits, after the last space, between characters, and never inside a character or before a combining mark; a part is never empty.
+These are the checks of delivery: a batch of one element is the element itself (`Messages/Batch.hs:133`), and `compressToLimit` (`Library/Internal.hs:2557-2562`) compresses a body over the limit of a call with a post-quantum connection (`:2640`) by `compressedBatchMsgBody_` (`Protocol.hs:1124-1125`). `maxSignaturePrefix` is the length of the signature prefix of `encodeBatchElement` (`Messages/Batch.hs:46-49`) with one Ed25519 signature; every head, part and edit leaves room for it, signed or not, and history adds the prefix of a forwarded element within `maxForwardBatchLength` (`Protocol.hs:1002-1003`). Part 1 is measured with `olderAppsText` appended. Boundaries are part 1's (section 7): before the last line break that fits, after the last space, between characters, and never inside a character or before a combining mark; a part is never empty.
 
 An item is saved when its head is sent. A part that is not created or not delivered is reported with the other send errors (`CEvtChatErrors`), and its delivery error sets the item's status, as an error of any message linked with the item does (`Library/Subscriber.hs:4229-4286`); recipients show it as lost by R21. Group statuses are created from the heads (`createMemberSndStatuses`, `Library/Commands.hs:5199-5215`), and later updates of each part message reach the item through `chat_item_messages`.
 
@@ -857,7 +839,7 @@ sequenceDiagram
   R-->>A: chatItemUpdated, received 2
   N->>R: x.msg.part 3
   R->>P: placePart: none on its way
-  R->>S: update; mentions of the whole text; the digest checked
+  R->>S: update; mentions of the whole text
   R-->>A: chatItemUpdated, received 3: the plugin passes the prompt
 ```
 
@@ -883,7 +865,7 @@ sequenceDiagram
   Note over M: a part already placed is a duplicate (createNewRcvMessage)
 ```
 
-- `groupMessagePart` returns `infoToDeliveryContext` of the item's scope, as `groupMessageFileDescription` does (`:2050`); a relay forwards a part when it is placed. `groupMessageEdit` returns the context whenever the item is found and the sender may edit it, so that relays forward each edit (R9), except `EOBadEdit`: an edit whose splices do not give its signed digest is not forwarded, as a message whose signature fails gets no delivery task today (`Library/Subscriber.hs:1068, 4186-4188`).
+- `groupMessagePart` returns `infoToDeliveryContext` of the item's scope, as `groupMessageFileDescription` does (`:2050`); a relay forwards a part when it is placed. `groupMessageEdit` returns the context whenever the item is found and the sender may edit it, so that relays forward each edit (R9). A part or an edit whose signature fails is not forwarded, as a message whose signature fails gets no delivery task today (`Library/Subscriber.hs:1068, 4186-4188`).
 - An admin of a group without relays forwards parts and edits as it forwards `x.msg.update` (`memberSendAction`, `Library/Internal.hs:2903`). An admin stops forwarding an author's messages to a member once the two connect (`xGrpMemCon`, `Library/Subscriber.hs:3824-3829`; delivery jobs select `MRIntroduced` members, `:4576`), so parts still waiting at the admin are not forwarded then. The author's core also stores the parts as pending messages of each member it leaves to the admin (section 2.3), and sends them when the member's connection is ready (`Library/Subscriber.hs:900`). A part received both ways is a duplicate, discarded by `createNewRcvMessage` (`Store/Messages.hs:315-325`); as for any message received both ways today, the member then sends `x.grp.mem.con` to the admin (`Library/Internal.hs:3005-3013, 3030-3038`) and its core reports an error that only the terminal app's tests show (`View.hs:2976-2978`). The cost: the parts of a long message are sent twice to a member not yet connected to its author, up to 7 duplicates, without notification.
 - Heads are not stored as pending. Deleting an item deletes its message rows (`deleteChatItemMessages_`, `Store/Messages.hs:2679-2691`), when the member deletes it, a moderator removes it fully, or it expires, so a second copy of its head would not be a duplicate and would create the item again; a part creates no item. So a removed long message is never received again.
 - Parts are placed only after their head. When the admin forwards the head shortly before the members connect, the pending parts can arrive before it and are not placed; the parts that the admin forwarded before the connection follow the head and are placed. Parts that neither route delivers stay on their way, as the author's later messages come on the members' own connection (R21).
@@ -900,7 +882,7 @@ sequenceDiagram
   A->>C: new text of an item with a parts state
   C->>I: the item's text and state, MsgEditFields
   alt splices fit one message and are shorter than the text
-    I-->>C: x.msg.edit version + 1, digest when signed
+    I-->>C: x.msg.edit version + 1, signed when the head is
     C->>R: one message
     R->>R: applyEdit with the message's route
   else
@@ -914,16 +896,12 @@ What the recipient does for each outcome of `applyEdit`:
 
 ```
 EOApplied lt   update content and text, edited; addInitialAndNewCIVersions (Store/Messages.hs:2641);
-               mentions of the new text; a signed edit stored by updateChatItemSignedMsg (:2828); setCIPartsState
+               mentions of the new text; a signed edit added by addChatItemSignedMsg, for history; setCIPartsState
 EOSkipped lt   setCIPartsState: the red pencil
-EOVerified     msg_signed verified; the signed edit stored by updateChatItemSignedMsg
-EOBadEdit      today's bad-signature item (Library/Subscriber.hs:2445): "message rejected: bad signature"; the item is unchanged;
-               relays do not forward the edit
-EOBadText      the item is replaced by today's bad-signature item (section 4.6)
 EOIgnored      nothing
 ```
 
-An `x.msg.edit` for an item without a parts state is `EOSkipped` of a new state at version 0, as the item's text is not the text the splices were made from (an older admin forwarded its head without parts). `requireVerifiedEdit` (`Library/Subscriber.hs:2439-2446`) applies to `x.msg.edit` as to `x.msg.update`. An `x.msg.update` without `parts` for an item with a state is applied as now, and the state is removed.
+An `x.msg.edit` for an item without a parts state is `EOSkipped` of a new state at version 0, as the item's text is not the text the splices were made from (an older admin forwarded its head without parts). `requireVerifiedEdit` (`Library/Subscriber.hs:2439-2446`) applies to `x.msg.edit` as to `x.msg.update`, and to parts with text (section 2.4). An `x.msg.update` without `parts` for an item with a state is applied as now, and the state is removed.
 
 ### 4.5. History
 
@@ -935,14 +913,16 @@ an unsigned item:
                               -> the head re-encoded with part1 h <> olderAppsText (part1 h) and parts {version, split h},
                                  and an x.msg.part for each part of h: its text, or Nothing for a lost part
   otherwise                   -> newTextEvents with partsOn and the item's version: a new PartsId
-a signed item, its stored signed message (:1551-1555):
-  the head of the current parts -> as now, and an x.msg.part for each part of historyParts
-  an x.msg.edit                 -> the unsigned messages of the current text, as above, then the signed edit:
-                                   the new member's core verifies the text by its digest (EOVerified)
-  a message of one part         -> as now
+a signed item, in original bytes, as its stored signed message is sent now (:1551-1555):
+  its head, item_msg_body       -> as now
+  getChatItemSignedMsgs         -> its received parts and its edits by splices, in the order received (section 4.6)
+  its last part, when lost      -> an unsigned x.msg.part without text: a lost part before a received part is marked
+                                   lost by that part, as at any recipient
 mentions                         -> the item's mentions with their names as received: updatedMentionNames (:1543) is not applied
-parts                            -> ChatMessage senderVRange Nothing, as file descriptions are sent (:1566)
+parts of an unsigned item        -> ChatMessage senderVRange Nothing, as file descriptions are sent (:1566)
 ```
+
+A new member verifies the head, each part and each edit of a signed item on its own, and applies the edits in order, as any member did; each message keeps its signature, as no relay re-encodes it.
 
 - A part is placed only on the head of its sender and `partsId`, so the parts of two relays' new splits are never joined; the received parts are the same in every relay.
 - A lost part is sent without text, so a new member shows it as lost in the same place, also after the last received part; parts still on their way at the relay are not sent, and the author's parts that the relay forwards later are placed on the same head, with the author's `partsId`.
@@ -950,10 +930,10 @@ parts                            -> ChatMessage senderVRange Nothing, as file de
 
 ### 4.6. Signatures
 
-- A signed head is stored as now: `msg_signed` verified (`Store/Messages.hs:578`), its signed bytes in `item_msg_body`. `setCIPartsState` and the updates by parts do not call `updateChatItemSignedMsg`, so the stored signed message stays the head's.
-- The apps and the terminal app show the verified mark of a long item only when its text is complete: Kotlin `views/chat/item/CIMetaView.kt:134, 225` and iOS `Shared/Views/Chat/ChatItem/CIMetaView.swift:172` add `meta.partsComplete`, as `signedFileVerified` hides it for a file not verified (`views/chat/item/FramedItemView.kt:518`); `View.hs` shows ` (signed)` when `msgParts` is absent or complete. The red mark of a missing signature is shown as now.
-- When no part is on its way and none is lost, `headDigestMatches` is checked. A text without the signed digest is shown as a message whose signature fails verification today: the item is deleted by `deleteGroupCIs` (`Library/Internal.hs:565-578`), which also cancels and deletes its file, as a full deletion does (`CEvtChatItemsDeleted`), and today's bad-signature item, "message rejected: bad signature" (`Messages/CIContent.hs:376`; Kotlin `strings.xml:1880`), is created with the head's time by `createInternalChatItem`, as for a message whose signature fails (`Library/Subscriber.hs:4187`). Clients that hold the item drop it on its deletion.
-- Nothing of an incomplete item is shown as signed (R10): a payment address in it is shown with today's "not signed" note, as `messageSigned` also requires `partsComplete` in both apps (Kotlin `model/ChatModel.kt:3769-3773`, iOS `SimpleXChat/ChatTypes.swift:4235-4240`; the note: Kotlin `model/ChatModel.kt:5576-5579`).
+- Each message of a signed sending is signed on its own (D49): the head, each part and each edit, by `signableContent` (section 1.1) and `PartsSending.signed` (section 1.5). The recipient verifies each when it arrives, as any signed message: one whose signature fails is rejected before it is handled (`Library/Subscriber.hs:4186-4188`).
+- A part with text is placed on a verified head only when it is verified (section 2.4), so every received part of a verified item is verified. The item's verified mark, the head's, therefore holds for its received text while parts are on their way and after a part is lost; the apps, the terminal app and `messageSigned` are unchanged.
+- The head is stored as now: `msg_signed` verified (`Store/Messages.hs:578`), its signed bytes in `item_msg_body`. Each placed part and each applied edit by splices is added by `addChatItemSignedMsg`, for history (section 4.5). An edit with the whole text stores its head by `updateChatItemSignedMsg`, which deletes the rows of the previous text, and its parts are added.
+- Every message of a long text leaves room for a signature, signed or not (section 4.1), so signing does not change the split.
 
 ### 4.7. Forwarding
 
@@ -1149,7 +1129,7 @@ The signing notice of a forward is decided by the app from the forwarded items (
 
 **Other places.** Search results are loaded into the chat's items and drawn in the same list (`views/chat/ChatView.kt:2438`, `Shared/Views/Chat/ChatView.swift:1205-1211`), so they are folded as other messages; a match below the fold is shown after "Read more". The full-screen view of an image, a video, a file or a link preview with a caption shows the caption's text only. A new message is followed as today, by D4 and D6 of `plans/2026-12-06-ui-jump-live-bell/2-decisions.md`: the chat is at the bottom while the newest message is the lowest one visible, also when it is taller than the screen (Kotlin `views/chat/ChatView.kt:2577, 2586`, iOS `Shared/Views/Chat/ChatView.swift:3497, 3503-3505`), so a reader inside an extended newest message is moved to the new message.
 
-**The lost-part icon** (D39): a warning icon in the meta when `meta.partsLost`, Kotlin `ic_warning_filled` in `WarningOrange` and iOS `exclamationmark.triangle.fill` in orange, as the warning of a sent message's status (Kotlin `model/ChatModel.kt:4408`, iOS `SimpleXChat/ChatTypes.swift:4718`), placed before the expand icon. A tap on the icon shows the alert of D47 (D39): the icon has a touch area as the expand icon's, 48 by 48 dp in Kotlin (`onLostPart` of `CIMetaView` and `CIMetaText`, drawn as `onExpand` is) and 44 by 44 pt in iOS (a target placed by its bounds outside the item's status-alert gesture, as the expand icon's). The two icons stand closer than one touch area, so their areas meet at the middle of the gap between them: the lost part's area extends to the left of its icon and the expand icon's to the right of its own; without the expand icon, the area is centred on the icon. A tap elsewhere on the message is as now: the alert of its status or of a missing signature (Kotlin `views/chat/item/ChatItemView.kt:136-144`), and "Edit skipped" for a lost edit (D31).
+**The lost-part icon** (D39): its place is asked again in Q34, as two icons in the meta are too close to tap; this paragraph is the place in the meta, replaced by the answer. A warning icon in the meta when `meta.partsLost`, Kotlin `ic_warning_filled` in `WarningOrange` and iOS `exclamationmark.triangle.fill` in orange, as the warning of a sent message's status (Kotlin `model/ChatModel.kt:4408`, iOS `SimpleXChat/ChatTypes.swift:4718`), placed before the expand icon. A tap on the icon shows the alert of D47 (D39): the icon has a touch area as the expand icon's, 48 by 48 dp in Kotlin (`onLostPart` of `CIMetaView` and `CIMetaText`, drawn as `onExpand` is) and 44 by 44 pt in iOS (a target placed by its bounds outside the item's status-alert gesture, as the expand icon's). The two icons stand closer than one touch area, so their areas meet at the middle of the gap between them: the lost part's area extends to the left of its icon and the expand icon's to the right of its own; without the expand icon, the area is centred on the icon. A tap elsewhere on the message is as now: the alert of its status or of a missing signature (Kotlin `views/chat/item/ChatItemView.kt:136-144`), and "Edit skipped" for a lost edit (D31).
 
 ### 4.9. A long text to a contact whose app is older
 
@@ -1159,27 +1139,20 @@ sequenceDiagram
   participant C as Core: sendContactContentMessages
   participant K as Contact's older app
   A->>C: APISendMessages, a text of 3 parts
-  alt Q33 A
-    C-->>A: CEMsgPartsContact {messages = 3}; nothing is sent
-    A->>A: "Send as 3 messages?": Cancel or Send
-    A->>C: Send: the same command with split=on
-  end
+  C-->>A: CEMsgPartsContact {messages = 3}; nothing is sent
+  A->>A: "Send as 3 messages?": Cancel or Send
+  A->>C: Send: the same command with split=on
   C->>K: 3 x.msg.new, one ordinary message each
   C-->>A: CRNewChatItems, 3 items
-  opt Q33 B
-    A->>A: "Sent as 3 messages": OK
-  end
 ```
 
-The alert (D48, Q33), as today's alerts with a contact's name: Kotlin `AlertManager.shared.showAlertDialogButtonsColumn(title, formatWithBoldName(text, contact.displayName))` (`views/helpers/AlertManager.kt:107-126`, `views/helpers/Utils.kt:120-125`), the name in bold as in the alerts of a contact's deletion (`views/chat/ChatInfoView.kt:258-260`), with Cancel and Send in a row as `showAlertDialog` draws them (`AlertManager.kt:146-165`) for A, or OK for B; iOS a `UIAlertController` made by `alertController(_:message:actions:)` (`Shared/Views/Helpers/ShareSheet.swift:71-75`) and presented as `showAlert(_:message:actions:)` presents it (`:61-69`) for A, and `AlertManager.shared.showAlertMsg` (`Shared/ContentView.swift:545-547`) for B, system alerts without bold.
+The alert (D48, D50), as today's alerts with a contact's name: Kotlin `AlertManager.shared.showAlertDialogButtonsColumn(title, formatWithBoldName(text, contact.displayName))` (`views/helpers/AlertManager.kt:107-126`, `views/helpers/Utils.kt:120-125`), the name in bold as in the alerts of a contact's deletion (`views/chat/ChatInfoView.kt:258-260`), with Cancel and Send in a row as `showAlertDialog` draws them (`AlertManager.kt:146-165`); iOS a `UIAlertController` made by `alertController(_:message:actions:)` (`Shared/Views/Helpers/ShareSheet.swift:71-75`) and presented as `showAlert(_:message:actions:)` presents it (`:61-69`), a system alert without bold.
 
-With A, `apiSendMessages` and `apiForwardChatItems` wait for the choice: Send repeats the command with `split=on` and returns its items; Cancel returns a cancellation, distinct from a failure, which shows no error alert:
+`apiSendMessages` and `apiForwardChatItems` wait for the choice: Send repeats the command with `split=on` and returns its items; Cancel returns a cancellation, distinct from a failure, which shows no error alert:
 
 - Kotlin: a `CompletableDeferred<Boolean>` completed by Send, by Cancel and by `onDismissRequest` (`AlertManager.kt:107-126`), so that a tap outside the alert or Back acts as Cancel. `apiSendMessages`, `apiForwardChatItems` and the compose view's `send` (`views/chat/ComposeView.kt:628-658`) return `SendResult` (section 1.6); their callers are `ComposeView.kt:779, 1013` and `views/chat/item/FramedItemView.kt:539`. After Cancel the compose box keeps the composed message, as after a failed send (`ComposeView.kt:1020-1045`), without an error alert. A media series sends each attachment by its own call, with the text on the last (`:1002-1023`), so only the last call can be refused, and Cancel restores the last attachment with the text, as `constructFailedMessage` does (`:808-818`). The voice recording stays after Cancel, and a failed send removes it as today: the recording is copied to the file of the message, not moved (`:970`), and kept when it is encrypted (`:966`); after the result it is deleted on `Sent` and `Failed`, when today it is already gone, and kept on `Cancelled`; `send` removes the file of the message after `Failed` and `Cancelled` (`:656`).
 - iOS: `processSendMessageCmd` (`Shared/Model/SimpleXAPI.swift:565-604`) awaits a `CheckedContinuation` resumed by the alert's Send and Cancel actions, as `cancelAlertAction` has no handler (`Shared/Views/Helpers/ShareSheet.swift:142`), and `apiSendMessages` and `apiForwardChatItems` return `SendResult` (section 1.6). On `.cancelled`, `sendMessageAsync` sets `inProgress` false and skips `clearState` (`Shared/Views/Chat/ComposeMessage/ComposeView.swift:1641-1649`), so the composed message stays; `send` removes the copies of images and files it made for the send (`:1810-1814`), which are saved again from the preview at the next send. The voice recording stays after Cancel, and a failed send removes it as today. An encrypted recording: `voiceCryptoFile` keeps the recording when it makes the encrypted copy (`:1735`); the recording is removed after `.sent` and `.failed` and kept after `.cancelled`, and `send` removes the copy after `.failed` and `.cancelled`. A plain recording is itself the file of the message (`:1729`): `send` removes it after `.failed`, as today, and keeps it after `.cancelled`.
 - The iOS share extension sends with `split=on` and shows no alert, as it closes after sending; it waits for the first item, which has the file (`SimpleX SE/ShareModel.swift:149-168`).
-
-With B, the app shows the notice when a send to a contact returns more items than the messages it sent.
 
 ## 5. Protocol and API
 
@@ -1187,11 +1160,12 @@ JSON, with the fields new in this plan:
 
 ```
 x.msg.new      {"msgId": ..., "event": "x.msg.new", "params": {"content": {"type": "text", "text": "<part 1>\n!- ... (long message, upgrade the app)!"},
-                 "parts": {"version": 0, "split": {"partsId": "<base64url>", "count": 3, "olderAppsLength": 41, "digest": "<base64url>"}}}}
+                 "parts": {"version": 0, "split": {"partsId": "<base64url>", "count": 3, "olderAppsLength": 41}}}}
 x.msg.part     {"msgId": ..., "event": "x.msg.part", "params": {"partsId": "<base64url>", "part": 2, "text": "..."}}
                in history, a part lost at the relay: {"partsId": "<base64url>", "part": 3}, without "text"
 x.msg.edit     {"msgId": ..., "event": "x.msg.edit", "params": {"msgId": "<item ID>", "version": 1,
-                 "splices": [{"at": 120, "remove": 5, "insert": "fixed"}], "digest": "<base64url>"}}
+                 "splices": [{"at": 120, "remove": 5, "insert": "fixed"}]}}
+               in a signed group or channel, the head, each part and each edit are signed messages, each on its own
 x.msg.update   as now, with "parts" for an edit of a text with a version
 CIMeta         "msgParts": {"count": 5, "received": 3, "skipped": [{"part": 3, "at": 30210}], "editSkipped": false}
                "textFolded": {"chainAddress": false}, for a folded item, to an app that set the fold limits; absent otherwise
@@ -1217,7 +1191,7 @@ remote sessions                        minRemoteCtrlVersion and minRemoteHostVer
 bots and the plugin                    newChatItems with msgParts; chatItemUpdated per part; whole texts, as they set no fold limits
 ```
 
-The docs of the API are regenerated: `bots/api/TYPES.md`, `COMMANDS.md`, the TypeScript types (`packages/simplex-chat-client/types/typescript/src/types.ts`) and the Python types, from `bots/src/API/Docs/Types.hs` (`:217`, `:300`, `:482`) and `Commands.hs`; `APISetSendMsgParts` is a documented command, for bots (R16); the commands of the fold are commands of the apps, not documented for bots, which get whole texts. With Q33 A, the docs entries of `APISendMessages` (`bots/src/API/Docs/Commands.hs:97`) and `APIForwardChatItems` (`:394`) get `OnOffParam "split" "splitMessages" (Just False)`, and the error types `CEMsgPartsContact`, so that a bot with sending in parts on can send to a contact with an older app. The docs of `CIMeta.msgVerified` state that it applies to a long item's text when `msgParts` is absent or complete. The protocol docs: `docs/protocol/simplex-chat.md` and `simplex-chat.schema.json`, for `parts`, `x.msg.part` and `x.msg.edit`.
+The docs of the API are regenerated: `bots/api/TYPES.md`, `COMMANDS.md`, the TypeScript types (`packages/simplex-chat-client/types/typescript/src/types.ts`) and the Python types, from `bots/src/API/Docs/Types.hs` (`:217`, `:300`, `:482`) and `Commands.hs`; `APISetSendMsgParts` is a documented command, for bots (R16); the commands of the fold are commands of the apps, not documented for bots, which get whole texts. By D50, the docs entries of `APISendMessages` (`bots/src/API/Docs/Commands.hs:97`) and `APIForwardChatItems` (`:394`) get `OnOffParam "split" "splitMessages" (Just False)`, and the error types `CEMsgPartsContact`, so that a bot with sending in parts on can send to a contact with an older app. The docs of `CIMeta.msgVerified` state that it applies to a long item's text when `msgParts` is absent or complete. The protocol docs: `docs/protocol/simplex-chat.md` and `simplex-chat.schema.json`, for `parts`, `x.msg.part` and `x.msg.edit`.
 
 ## 6. Database
 
@@ -1228,14 +1202,25 @@ Migration `M2026MMDD_msg_parts`, SQLite and Postgres, named with the date of its
 ALTER TABLE chat_items ADD COLUMN msg_parts TEXT;               -- MsgPartsState JSON; NULL: one message, no version
 ALTER TABLE chat_items ADD COLUMN msg_parts_id BLOB;            -- the PartsId of parts on their way; NULL when none is on its way
 CREATE INDEX idx_chat_items_msg_parts_id ON chat_items(user_id, msg_parts_id) WHERE msg_parts_id IS NOT NULL;
+CREATE TABLE chat_item_signed_msgs (                            -- the signed parts and edits of a long item, for history (D49)
+  chat_item_signed_msg_id INTEGER PRIMARY KEY AUTOINCREMENT,    -- the order received
+  chat_item_id INTEGER NOT NULL REFERENCES chat_items ON DELETE CASCADE,
+  msg_body BLOB NOT NULL,                                       -- as chat_items.item_msg_body
+  msg_chat_binding TEXT NOT NULL,                               -- as chat_items.item_chat_binding
+  msg_signatures BLOB NOT NULL                                  -- as chat_items.item_signatures
+);
+CREATE INDEX idx_chat_item_signed_msgs_chat_item_id ON chat_item_signed_msgs(chat_item_id);
 
 -- down
+DROP INDEX idx_chat_item_signed_msgs_chat_item_id;
+DROP TABLE chat_item_signed_msgs;
 DROP INDEX idx_chat_items_msg_parts_id;
 ALTER TABLE chat_items DROP COLUMN msg_parts_id;
 ALTER TABLE chat_items DROP COLUMN msg_parts;
 ```
 
-- Postgres: `msg_parts TEXT`, `msg_parts_id BYTEA`. `chat_schema.sql` and `chat_query_plans.txt` are regenerated by the schema and query plan tests.
+- Postgres: `msg_parts TEXT`, `msg_parts_id BYTEA`; in `chat_item_signed_msgs`, `BIGINT GENERATED ALWAYS AS IDENTITY` and `BYTEA`, as the other tables are written there.
+- `chat_item_signed_msgs` keeps the signed parts and edits beyond the 30 days after which the rows of `messages` are deleted (`deleteOldMessages`, `Library/Commands.hs:6737-6740`), as `item_msg_body` keeps a head. `chat_schema.sql` and `chat_query_plans.txt` are regenerated by the schema and query plan tests.
 - The lookups filter the index rows of the user, the items with parts on their way, by `contact_id`, or by `group_id` with `group_member_id` and the scope columns.
 - The messages of parts and edits are linked to their item in `chat_item_messages`, as the messages of updates are (`insertChatItemMessage_`, `Store/Messages.hs:2639`), so that they are deleted with it and their delivery updates its status. `getPendingGroupMessages` (`:377`) reads `chat_msg_event` for `msgEventTag`.
 
@@ -1246,7 +1231,8 @@ Core:
 ```
 Types.hs                   PartsId
 Protocol.hs                TextVersion, MsgParts, TextSplit, XMsgPart, XMsgEdit, Splice; tags, parser (:1503), encoder (:1596);
-                           properties of section 1.1; msgPartsVersion, maxMsgParts
+                           properties of section 1.1, signableContent with XMsgPart_ and XMsgEdit_ (:1459); msgPartsVersion,
+                           maxMsgParts
 Messages/Parts.hs          new: sections 1.2 and 2.1
 Messages.hs                CIMeta.msgParts, CIMsgParts, SkippedPart, TextFold, CIMeta.textFolded and ChatItemVersion.textFolded (Nothing in
                            mkCIMeta :555, dummyMeta :595, mkItemVersion :1429); SndMessage.msgEventTag; drawnText, foldChatItem,
@@ -1254,41 +1240,42 @@ Messages.hs                CIMeta.msgParts, CIMsgParts, SkippedPart, TextFold, C
 Messages/Batch.hs          unchanged: MsgBatch keeps its SndMessage list
 Markdown.hs                FoldLimits, foldMarkdown (1.7, 2.7, 4.8)
 Controller.hs              sendMsgParts, foldLimits, APISetSendMsgParts, APISetFoldLimits, APIGetChatItem, APIGetChatItemVersion,
-                           CRChatItem, CRChatItemVersion, FCPartsOnWay, FCPartsSkipped, CEMsgPartsRelays; with Q33 A,
+                           CRChatItem, CRChatItemVersion, FCPartsOnWay, FCPartsSkipped, CEMsgPartsRelays,
                            CEMsgPartsContact and splitMessages of APISendMessages and APIForwardChatItems;
                            foldChatResponse, foldChatEvent; allowRemoteCommand (:750) for APISetFoldLimits
 Mobile.hs                  chatSendRemoteCmdRetry (:393-394) and chatRecvMsg (:396-402) fold with foldLimits (4.8)
 src/Simplex/Chat.hs        sendMsgParts <- newTVarIO False, foldLimits <- newTVarIO Nothing (:216)
 Remote.hs                  minRemoteCtrlVersion, minRemoteHostVersion: the release with parts
-Store/Messages.hs          section 2.2; msg_parts in ChatItemModeRow and the row conversions; textFolded in toChatItemVersion (:3446)
+Store/Messages.hs          section 2.2; msg_parts in ChatItemModeRow and the row conversions; textFolded in toChatItemVersion (:3446);
+                           chat_item_signed_msgs, cleared by updateChatItemSignedMsg (:2828)
 Library/Internal.hs        section 2.3; batchMsgFlags in batchSendConnMessagesB (:2531) and sendGroupSignedMessages_ (:2858);
-                           pending parts of forwarded members; sendHistory (:1421), section 4.5
+                           pending parts of forwarded members; sendHistory (:1421) with the signed parts and edits, section 4.5
 Library/Commands.hs        section 2.5; APISetSendMsgParts (:674, parser :6922); APISetFoldLimits, APIGetChatItem and
                            APIGetChatItemVersion beside APIGetChatItemInfo (:756, parser :6951); APIUpdateChatItem (:824) for direct
                            and group items, local items unchanged; APIPlanForwardChatItems (:1080), section 4.7; the relay version
                            check in sendGroupContentMessages_ (:5134) and APIUpdateChatItem; for a contact whose app is older,
                            the split in sendContactContentMessages (:5063), decided before setupSndFileTransfers (:5077) and
                            before prepareForward copies files (:1230-1236), and the refusal of a long edit or live message
-                           (D48, 3.3); with Q33 A, the parsers of split=on (:6952, :6969) and the terminal's sends with it
+                           (D48, 3.3); the parsers of split=on (:6952, :6969) and the terminal's sends with it (D50)
 Library/Subscriber.hs      section 2.4; dispatch of XMsgPart and XMsgEdit in direct processEvent (:596), group processEvent
                            (:1093) and processForwardedMsg (:4153); heads in newContentMessage (:1980), newGroupContentMessage
-                           (:2282), messageUpdate (:2127), groupMessageUpdate (:2373); contentChanged for both events (:1147)
+                           (:2282), messageUpdate (:2127), groupMessageUpdate (:2373); contentChanged for both events (:1147);
+                           requireVerifiedEdit (:2439) also for parts with text; addChatItemSignedMsg for signed parts and edits
 View.hs                    while parts are on their way, updates are not shown, as live updates (:875), and the head's text
                            ends with " (part 1 of 5)"; a lost part: skippedPartSign at its place (SkippedPart.at); a skipped edit:
-                           " (edit skipped)"; " (signed)" for a complete text (section 4.6); CEMsgPartsContact (Q33 A):
-                           "<n> messages for a contact with an older app: send with split=on"
+                           " (edit skipped)"; CEMsgPartsContact (D50): "<n> messages for a contact with an older app: send with
+                           split=on"
 ```
 
 Apps:
 
 ```
-Kotlin model               CIMsgParts, SkippedPart, TextFold, CIMeta.msgParts, textFolded, partsOnWay, partsComplete, partsLost, isFolded,
+Kotlin model               CIMsgParts, SkippedPart, TextFold, CIMeta.msgParts, textFolded, partsOnWay, partsLost, isFolded,
                            ChatItemVersion.textFolded, ChatItem.withWholeText, ForwardConfirmation.PartsOnWay/PartsSkipped,
-                           ChatErrorType.MsgPartsRelays, MsgPartsContact (Q33 A), Format.Modal.Message, CC.ApiSetSendMsgParts
+                           ChatErrorType.MsgPartsRelays, MsgPartsContact (D50), Format.Modal.Message, CC.ApiSetSendMsgParts
                            ("/_send_parts"), CC.ApiSetFoldLimits, CC.ApiGetChatItem, CC.ApiGetChatItemVersion,
                            CR.ApiChatItem ("chatItem") and CR.ApiChatItemVersion ("chatItemVersion"), named as CR.ApiChatItemInfo
-                           (:6914), as a class of CR named ChatItem would shadow the model's ChatItem inside CR;
-                           messageSigned (:3769-3773) also requires meta.partsComplete (section 4.6)
+                           (:6914), as a class of CR named ChatItem would shadow the model's ChatItem inside CR
 Kotlin TextItemView        dots when meta.isLive or meta.partsOnWay (:244, :279, :290, :310, :479): animated while meta.recent,
                            three light dots otherwise for parts (still = partsOnWay), none for a live message, as now; the
                            condition at :244 reads the layout (:225), and only its live part is extended; in a folded
@@ -1296,43 +1283,41 @@ Kotlin TextItemView        dots when meta.isLive or meta.partsOnWay (:244, :279,
                            showFullMessage (4.8)
 Kotlin FramedItemView      itemText, itemShownText, the drawn item and foldedText, CIMarkdownText's foldedText, the meta's onExpand (4.8)
 Kotlin CIMetaView          a red ic_edit when meta.msgParts?.editSkipped, in place of the grey pencil, whether or not itemEdited
-                           (:102-104); the verified mark only when meta.partsComplete (:134, :225); the warning icon when
-                           meta.partsLost, with onLostPart, the alert of D47, and the expand icon, each with its touch area (4.8)
+                           (:102-104); the warning icon when meta.partsLost, with the alert of D47, at the place of Q34; the
+                           expand icon with its touch area (4.8)
 Kotlin ChatItemView        tap on an item with editSkipped: alert "Edit skipped" (as sigMissingInfo, :136-144); Share, Copy and
                            Edit of a folded item load it whole (:432-474)
 Kotlin ComposeView         editPrevMessage (:1214-1220), the desktop's up arrow, loads the whole copy of a folded item; the signing
-                           notice of a forward also reads meta.textFolded?.chainAddress (:150) (4.8); with Q33 A, send returns
-                           SendResult, and the voice recording is copied and deleted after Sent or Failed (:628-658, :952-984, 4.9)
+                           notice of a forward also reads meta.textFolded?.chainAddress (:150) (4.8); send returns
+                           SendResult (D50), and the voice recording is copied and deleted after Sent or Failed (:628-658, :952-984, 4.9)
 Kotlin ChatView            forward alerts for the new confirmations (:3766-3833), section 4.7; extendedItems, wholeItems, Read more,
                            keepTopOfRow (4.8)
 Kotlin TextSelection       getSelectedCopiedText and SelectionHandler with wholeItems (4.8)
 Kotlin ChatItemInfoView    folded versions with Read more; Copy and Share load them whole (4.8)
 Kotlin NtfManager          the notification text cut to 1,000 characters (:48)
 Kotlin SimpleXAPI          the alert of CEMsgPartsRelays beside "Message is too large!" of sending (:1284-1294) and of
-                           apiUpdateChatItem (:1360-1374), for the refusal of R9 (texts: D38); the alert of Q33 for a contact,
-                           with A SendResult (4.9); apiSetFoldLimits, apiGetChatItem, apiGetChatItemVersion
+                           apiUpdateChatItem (:1360-1374), for the refusal of R9 (texts: D38); the alert of D50 for a contact,
+                           SendResult (4.9); apiSetFoldLimits, apiGetChatItem, apiGetChatItemVersion
 Kotlin Core                /_fold at the start (Core.kt:154)
 Kotlin DeveloperView       a SettingsPreferenceItem with ic_article, "Send long messages in parts" (D38), in "Developer options",
                            after "Show slow API calls" (:62); Core.kt:154 and each change of the toggle or of developer tools
                            send /_send_parts with developerTools && the toggle (mockup 1-11)
 Kotlin resources           ic_open_in_full.svg; strings below
 iOS                        the same in ChatTypes.swift, MsgContentView.swift (:15-25, :53-105, messageText), CIMetaView.swift
-                           (:138-140, :172), FramedItemView.swift (:147), ChatView.swift (:1566-1628 and 4.8), ChatItemInfoView.swift,
+                           (:138-140), FramedItemView.swift (:147), ChatView.swift (:1566-1628 and 4.8), ChatItemInfoView.swift,
                            ComposeView.swift (the signing notice of a forward, :146),
                            Notifications.swift (:77), SimpleXAPI.swift (:587-601, :2393), the relay alert, also where an edit fails (ComposeView.swift:1694-1697),
-                           the alert of Q33 with, for A, SendResult, the kept compose state and voice recording (4.9),
-                           messageSigned (ChatTypes.swift:4235-4240), DeveloperView.swift (:56-70: a settingsRow with "doc.text"
+                           the alert of D50 with SendResult, the kept compose state and voice recording (4.9), DeveloperView.swift (:56-70: a settingsRow with "doc.text"
                            after "Confirm database upgrades"); the effective value of the toggle is also kept in a group default,
                            which the share extension sends at its start (SimpleX SE/ShareModel.swift:198, beside /_files_encrypt),
-                           with /_fold 24 16 32; both are new cases of SEChatCommand (SimpleX SE/ShareAPI.swift:118); with Q33 A,
-                           the extension's apiSendMessages (ShareAPI.swift:57-84) sends with split=on
+                           with /_fold 24 16 32; both are new cases of SEChatCommand (SimpleX SE/ShareAPI.swift:118); the
+                           extension's apiSendMessages (ShareAPI.swift:57-84) sends with split=on
 strings                    "Edit skipped", "An edit of this message didn't arrive. Its text may be out of date.",
                            "%d message(s) are still being received. Forward the received text?",
                            "A part of %d message(s) was lost. Forward the received text?", "Forward now", "Wait",
                            "Long message not sent", "Relay %@ of this channel uses an older version.", "Send long messages in parts",
                            "Full screen", "Message part lost", "A part of this message didn't arrive. The text has a gap where
-                           it was." (D47); "%@ uses an older app version." with "Send as %d messages?" (Q33 A) or "Sent as %d
-                           messages" (Q33 B)
+                           it was." (D47); "Send as %d messages?", "%@ uses an older app version." (D50)
 ```
 
 Plugin and bot libraries:
@@ -1391,16 +1376,18 @@ R7   Direct.hs      a text over 8 parts, and a long text with the toggle off: SE
                     the signature's room of the limit: sent as one message, as today; a 40 KB reply to a contact whose core
                     is at the previous version: 3 items at both sides, one message each, in order, the whole text, the
                     quote in the first; a forward of a 40 KB item to that contact: the same, the forward mark in the first;
-                    an edit of an item there to 40 KB, and a live message of 40 KB: SELargeMsg; with Q33 A, an image with a
+                    an edit of an item there to 40 KB, and a live message of 40 KB: SELargeMsg; an image with a
                     40 KB caption without split=on: CEMsgPartsContact 3, no item, no file transfer and no file copied for
                     a forward, and with it: the items; the responses recorded for the apps by apiFixture
                     "parts/older-contact"
 R8   ProtocolTests  the encoded head (above); Direct.hs: the sender's head in its messages table ends with the line
 R9   ChatRelays.hs  two relays: a long post received whole; a relay at the previous version: CEMsgPartsRelays with its name,
                     for the post and for an edit by splices
-R10  Groups.hs      a signed group: the item verified when complete; with a lost part: not verified; parts with another text than
-                    the signed digest, sent through the agent: the item and its file replaced by "message rejected: bad signature";
-                    a signed edit whose splices do not give its digest: the bad-signature item, and the relay does not forward it
+R10  Groups.hs      a signed group: the head and each part signed; the item verified from the head, while parts are on
+                    their way and with a lost part; an unsigned part with text for the signed head, sent through the agent:
+                    not placed, the bad-signature item; a signed edit by splices: applied, the item verified
+     ChatRelays.hs  a signed post with parts and a signed edit by splices: history for a new member sends the head, the
+                    parts and the edit in their original bytes, and the new member's item is verified, with the edited text
 R11  Direct.hs      a live message grown over two parts
 R12  plugin         sending unchanged: its existing tests of long answers in several messages
 R13  (API)          recorded responses for the app tests, below
@@ -1461,8 +1448,8 @@ Apps, on these recordings and on the core's other recorded responses (`docs/CONT
 | R27 | `NtfManager` with a recording `displayNotification` gets 1,000 characters for the recorded whole message with the code block | `ReadMoreTests`: the body of `createMessageReceivedNtf` for it has 1,000 characters |
 | R28 | `fullMessage` on the recorded items: the live message after its update, `Text` of the update; marked deleted after opening, `MarkedDeleted`; marked deleted at opening, `Text`; removed, `Closed`. With `runComposeUiTest`: a tap 20 dp from the icon's centre, over the text's last line, opens `FULL_MESSAGE`; the view draws the recorded whole item; `getSelectedCopiedText` of a folded item inside a selection ends at "…" | `ReadMoreTests`: `fullMessage`, the same four cases; a snapshot of `FullMessageView` with a hidden secret |
 | R29 | `ChatItemInfoView` of the recorded item info: both versions folded with "Read more"; the recorded whole version drawn after it | the same, and a snapshot |
-| R14, D39 | the recorded item with parts on their way: dots, animated and still; the item with a lost part: the warning icon, and the alert on a tap 20 dp left of its centre, while a tap on the expand icon beside it opens `FULL_MESSAGE`; editSkipped on an item never edited: the red pencil and its alert; a long signed item not complete: no verified mark; the two forward alerts | the same, and snapshots |
-| R7, D48 | on the recorded responses of "parts/older-contact": with Q33 A, the alert with 3 and the contact's name in bold on `CEMsgPartsContact`; Send repeats the command with `split=on` and the 3 items are added; Cancel, and a dismissal of the alert, return `Cancelled` and keep the composed message in the compose box without an error alert; a voice message with a long caption: after Cancel the recording exists and plays, after a failed send it is removed, as today; with Q33 B, the notice after the 3 items of one composed message | the same, the name without bold: `.cancelled`, the compose state and the recording, plain and encrypted, stay; a snapshot of the alert |
+| R14, D39 | the recorded item with parts on their way: dots, animated and still; the item with a lost part: the warning icon, and the alert on a tap 20 dp left of its centre, while a tap on the expand icon beside it opens `FULL_MESSAGE`; editSkipped on an item never edited: the red pencil and its alert; a long signed item with parts on their way: the verified mark; the two forward alerts | the same, and snapshots |
+| R7, D48 | on the recorded responses of "parts/older-contact": the alert with 3 and the contact's name in bold on `CEMsgPartsContact`; Send repeats the command with `split=on` and the 3 items are added; Cancel, and a dismissal of the alert, return `Cancelled` and keep the composed message in the compose box without an error alert; a voice message with a long caption: after Cancel the recording exists and plays, after a failed send it is removed, as today | the same, the name without bold: `.cancelled`, the compose state and the recording, plain and encrypted, stay; a snapshot of the alert |
 | R30 | `ComposeState.signedForChainAddress` with `ForwardingItems` of the recorded folded message whose payment address is below the fold: true; of the recorded folded message without one: false; with a recording `apiGetChatItem`: Copy, Share and the menu's Edit of the recorded folded item get the recorded whole text; `editPrevMessage` puts the whole text into the compose state; `/_fold 24 16 32` is sent at the start (80 on desktop), also when the app's layout is the terminal one | `signedForChainAddress` of the same two forwards: true and false; the same for Copy, Share and Edit, and the start |
 
 Two iOS cases have no automated test: a tap on the expand icon of a failed message opens only the full-screen view, and a tap on the warning icon of a lost part, beside the expand icon, shows only the alert of D47. The routing of a touch between SwiftUI gestures needs a touch, which the unit-test target that CI runs cannot deliver (`scripts/ci/README.md:101`); the plan routes them by the place of the targets (section 4.8), which holds no state to test. They are cases of the device test plan of the pull request, run by the Claude job of the ios-sim workflow when the owner asks for it (`scripts/ci/ios-sim/README.md:3`).

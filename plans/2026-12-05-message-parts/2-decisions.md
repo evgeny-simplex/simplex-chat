@@ -116,7 +116,14 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Date: 2026-12-08.
 - Place: the SimpleX group of the session, Q32, option B, with an alert.
 - Shapes: U7, U19, R7, R8, section 3.3 of part 3
-- Note: D9 stays: a long post to a channel with an older relay is refused. The core checks the relays where it sends to a channel and the contact where it sends to a contact (part 3, section 3.3), so the two decisions do not conflict.
+- Note: D9 stays: a long post to a channel with an older relay is refused. The core checks the relays where it sends to a channel and the contact where it sends to a contact (part 3, section 3.3), so the two decisions do not conflict. The alert: D50.
+
+### D50 (Q33). The alert before sending
+- Decision: before a long text goes to a contact whose app is older, the alert "Send as 3 messages?", "**alice** uses an older app version.", with Cancel and Send; Cancel keeps the composed message.
+- Date: 2026-12-08.
+- Place: the decision page, Q33, option A.
+- Shapes: U19, R7, part 3 sections 3.3 and 4.9
+- Note: the notice after sending, option B, is not built.
 
 ### D38 (Q26). The new texts
 - Decision: the texts of Q26 option A: the alert "Long message not sent", "Relay <name> of this channel uses an older version.", with OK; the developer toggle "Send long messages in parts"; in the terminal app, " (part 1 of 5)" while parts are on their way, "[part 3 skipped]" in place of a lost part and " (edit skipped)" after a text whose edit was lost.
@@ -170,6 +177,14 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Date: 2026-12-06.
 - Place: item 35386.
 - Shapes: P6, R10
+- Note: how a long message shows as signed: D49.
+
+### D49. Signed when every received part is signed
+- Decision: a long message shows as signed when every received part is signed, also while parts are on their way and after a part is lost. Each part and each edit is signed on its own and verified when it arrives; the digest of the whole text is removed.
+- Date: 2026-12-08.
+- Place: the decision page, a note on Q31.
+- Shapes: R10, part 1 sections 7 and 8, part 3 sections 1.1, 1.2, 2.1, 4.4 to 4.6 and 6
+- Note: it replaces the design of the agents, which part 1 stated and Q31 asked to confirm: a signed digest of the whole text, and nothing shown as signed until every part was received. The owner found that more complex, with bad side effects.
 
 ### D14. Partial edits
 - Decision: for an edit of a long message, only the changes are sent, as D27 states.
@@ -227,6 +242,7 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Place: the decision page, Q29, a note.
 - Shapes: R13, R14, sections 7 and 8
 - Note: it replaces the red line in place of a lost part of D29, and with it Q29, where the time of a folded message goes when such a line follows "Read more". The alert: D47.
+- Note: on 2026-12-08, in a note on Q31, the owner found two icons in the meta too close to tap and the place of the warning bad; its place is asked in Q34.
 
 ### D47 (Q30). A lost part: the alert, and what copies get
 - Decision: a tap on the warning icon of a lost part shows the alert "Message part lost", "A part of this message didn't arrive. The text has a gap where it was." Copy and Forward give the received text; Claude gets it with "(a part of this message was lost)" after it; bots get the received text and the numbers of the lost parts.

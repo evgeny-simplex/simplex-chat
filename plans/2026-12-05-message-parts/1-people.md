@@ -26,7 +26,7 @@ The apps draw every message whole. On a phone, a message of 15,000 characters is
 | U7 | A recipient whose app is older | In a group or a channel, sees part 1, about 15 KB, and "... (long message, upgrade the app)" in small font; as a contact, gets the text as several ordinary messages (D48) |
 | U8 | The owner, reading Claude's long answer | Sees several messages, as now; one message in a later plugin release |
 | U9 | A tester, in the release before sending in parts is on for everyone | Turns it on with developer tools and a further toggle in the apps, or with a command in the terminal app |
-| U10 | A recipient of a long message that is not complete yet | Sees the received text, dots while parts are on their way, and a warning icon beside the time when a part was lost (D29, D39) |
+| U10 | A recipient of a long message that is not complete yet | Sees the received text, dots while parts are on their way, and a warning icon when a part was lost (D29, D39; its place: Q34) |
 | U11 | A bot author | Gets a long message once none of its parts is on its way |
 | U12 | Anyone in a chat with long messages, such as logs or answers | Skims them: at most about one screen of each is shown |
 | U13 | A recipient who missed an edit of a long message | Sees the last text received, marked as out of date, until an edit with the whole text is received (D31) |
@@ -35,7 +35,7 @@ The apps draw every message whole. On a phone, a message of 15,000 characters is
 | U16 | Anyone in a chat with a live message | The message is folded while it is updated |
 | U17 | Anyone who meets a long message in the chat list, a reply, the compose box or a notification | Sees its beginning, as now |
 | U18 | Anyone with a large message, or one in Markdown | Taps the expand icon beside the time and reads it on a screen of its own; copies it with Copy there |
-| U19 | Anyone sending a long text to a contact whose app is older | The text is sent as several ordinary messages, with an alert that names the contact (D48; the alert: Q33) |
+| U19 | Anyone sending a long text to a contact whose app is older | Is asked "Send as 3 messages?", with the contact named; Send sends the text as several ordinary messages, Cancel keeps it (D48, D50) |
 | U20 | Anyone who opens the info of an edited long message | Sees each version folded, with "Read more" (D37) |
 
 U3, a text sent as a file with one tap, is not built (D7, D17).
@@ -46,7 +46,7 @@ U3, a text sent as a file with one tap, is not built (D7, D17).
 |---|---|---|
 | Developer tools | — | A further toggle, "Send long messages in parts" (D5, D19, D38) |
 | Terminal app | — | A command that turns on sending in parts (D19) |
-| Compose, sending in parts on | A text over about 15 KB is refused | Up to about 120 KB is sent as one message; a longer text is refused as today (D7). A long text in a channel with an older relay is refused with an alert that names the relay (D9, D38); to a contact whose app is older, it is sent as several ordinary messages, with an alert (D48; Q33) |
+| Compose, sending in parts on | A text over about 15 KB is refused | Up to about 120 KB is sent as one message; a longer text is refused as today (D7). A long text in a channel with an older relay is refused with an alert that names the relay (D9, D38); to a contact whose app is older, it is sent as several ordinary messages after the alert "Send as 3 messages?" (D48, D50) |
 | Compose, sending in parts off | As above | As today (D5) |
 | Chat, classic layout | Every message drawn whole (Kotlin `views/chat/item/FramedItemView.kt:488-532`, iOS `Shared/Views/Chat/ChatItem/FramedItemView.swift:422-458`) | Over 24 lines: the first 16 lines, "…" when the cut falls inside a line, "Read more" on a line of its own with the time, and the expand icon beside the time; the app gets only this part from the core (D15, D21, D37, D40, D42, D44) |
 | Chat, terminal layout | As above; Claude Code session groups are created with this layout (`hub.ts:1778`) | As in the classic layout (D46) |
@@ -57,7 +57,7 @@ U3, a text sent as a file with one tap, is not built (D7, D17).
 | Chat list, quotes, compose context, notifications | The whole text, drawn in 1 to 3 lines; a notification contains the whole text (Kotlin `views/chatlist/ChatPreviewView.kt:280-308`, `views/chat/item/FramedItemView.kt:68-113`, `views/chat/ContextItemView.kt:58-73`, `platform/NtfManager.kt:134-155`; iOS `Shared/Views/ChatList/ChatPreviewView.swift:205-225, 305-321`, `Shared/Views/Chat/ChatItem/FramedItemView.swift:359-384`, `Shared/Views/Chat/ComposeMessage/ContextItemView.swift:67-77`, `SimpleXChat/Notifications.swift:200-223`) | The beginning, drawn in the same lines: in quotes and notifications at most 1,000 characters, in the chat list and the compose context the message as the chat has it, folded (D21, D37) |
 | Item info | Every version whole, with Copy and Share in its menu (Kotlin `views/chat/ChatItemInfoView.kt:79-128`, iOS `Shared/Views/Chat/ChatItemInfoView.swift:277-306`) | Each version folded as in the chat, with "Read more"; Copy and Share get the whole version (D37) |
 | A long message being received | — | Dots after the received text while parts are on their way; in a folded message, after "Read more" (D20, D29, D33) |
-| A lost part | — | A warning icon beside the time; a tap on the icon shows the alert "Message part lost" (D24, D39, D47) |
+| A lost part | — | A warning icon; a tap on the icon shows the alert "Message part lost" (D24, D39, D47; its place: Q34) |
 | A lost edit | — | A red pencil in the time line; a tap on the message shows the alert "Edit skipped" (D28, D31) |
 | Forward | Messages with files not yet received: an alert to forward them without files | A message whose parts are on their way: an alert to wait or to forward the received text now (D23); a message with a lost part: an alert to forward the received text (D30) |
 | Copy of a message with a lost part | — | The received text; Claude gets it with "(a part of this message was lost)" after it (D47) |
@@ -106,7 +106,7 @@ What older apps show:
 
 ![What older apps show](images/1-04-older-app.svg)
 
-A long text to a contact whose app is older, the two alerts of Q33:
+A long text to a contact whose app is older: the alert before sending, option A of Q33 (D50):
 
 ![The alert for a contact whose app is older](images/1-21-older-contact.svg)
 
@@ -114,7 +114,7 @@ A long text to a contact whose app is older, the two alerts of Q33:
 
 ### 4.1. A long text (U1, U2, U6)
 
-The head is the message with part 1, the number of parts and the version of the text; in a signed message, also the digest of the whole text.
+The head is the message with part 1, the number of parts and the version of the text. In a signed message, the head and each part are signed on their own (D49).
 
 ```mermaid
 sequenceDiagram
@@ -154,7 +154,7 @@ flowchart LR
   T["Text in compose"] --> C{"Core"}
   C -->|"one part, or up to 8 parts with sending in parts on"| M["One message"]
   C -->|"more than 8 parts, or more than one part with sending in parts off"| AL["Today's alert"]
-  C -->|"up to 8 parts with sending in parts on, not live, to a contact whose app is older"| S["Several ordinary messages, with an alert (D48; Q33)"]
+  C -->|"up to 8 parts with sending in parts on, not live, to a contact whose app is older"| S["'Send as 3 messages?'; Send: several ordinary messages (D48, D50)"]
   C -->|"an edit or a live message of more than one part, to a contact whose app is older"| AL
 ```
 
@@ -220,14 +220,14 @@ flowchart LR
 | R5 (U5) | A reply contains the beginning of a long quoted text, so that a reply to a long message is sent. | D1 |
 | R6 (U5) | A forwarded long message is sent whole, in parts; with sending in parts off, it is refused, as a long new text is (R7). | P1, D19 |
 | R20 (U5) | Forwarding a message whose parts are on their way, alone or with others, shows an alert modelled on today's alert for files not received yet (Kotlin `views/chat/ChatView.kt:3766-3833`, iOS `Shared/Views/Chat/ChatView.swift:1566-1628`), whose buttons are "Cancel" and "Forward" ("Forward messages" on iOS). Its title is today's "Forward 1 message(s)?"; its text "1 message(s) are still being received. Forward the received text?" and its buttons "Forward now", which sends the received text, and "Wait" are new in both apps. Forwarding a message with a lost part shows the alert with today's title and buttons and the new text "A part of 1 message(s) was lost. Forward the received text?"; the forwarded text is the received text (D47). The core reports both as new kinds of forward confirmation (`Controller.hs:1285-1290`), and reports one confirmation for all messages forwarded together (`Library/Commands.hs:1087-1101`): when a file of them is not received, today's alert for files is shown, with its actions, Download included, and the received text of a long message is forwarded as it is. | D23, D30, D47 |
-| R7 (U19) | A text of more than 8 parts, or of more than one part while sending in parts is off, is refused with today's alerts. A text of 2 to 8 parts to a contact whose app is older is sent as several ordinary messages, each within one message, in order, with an alert (Q33): the first has the quote, the attachment and the forward mark. An edit to a text of more than one part, and a live message of more than one part, are refused there with today's alert. | D5, D7, D48 |
+| R7 (U19) | A text of more than 8 parts, or of more than one part while sending in parts is off, is refused with today's alerts. A text of 2 to 8 parts to a contact whose app is older is sent as several ordinary messages, each within one message, in order, after the alert "Send as 3 messages?", "**alice** uses an older app version.", with Cancel and Send; Cancel keeps the composed message: the first has the quote, the attachment and the forward mark. An edit to a text of more than one part, and a live message of more than one part, are refused there with today's alert. | D5, D7, D48, D50 |
 | R8 (U7) | Parts are sent to every member of a group, whatever the version of the member's app; in channels and groups through relays, R9 applies; to a contact whose app is older, R7. The head contains, after part 1, the line "... (long message, upgrade the app)" in small font, and before it a line that closes a code block when part 1 ends inside one; older apps show part 1 and these lines and lose parts 2 to n; the new core removes them. Edits sent as splices are not shown by older apps, and no other edit is sent for them; an edit with the whole text updates part 1 there. | D6, D18, D32, D34, D35, D48 |
 | R9 (U6) | In channels and groups through relays, parts are used only when every relay has the new version; otherwise the post, or an edit of a long post, is refused with the alert "Long message not sent", "Relay <name> of this channel uses an older version.", with OK. Relays, and admins in groups without relays, forward the head, each part and each edit when it is received. A member who receives a message through an admin with an older app sees what older apps show (R8). | D6, D9, D11, D38 |
-| R10 (U6) | A long message is signed where messages are signed now: in groups with "Sign messages", in signed channel posts and in group texts with a payment address. In a signed message, the head and each edit state the digest of the whole resulting text, which the signature covers; parts are not signed. The item is shown as verified when its text is complete and has that digest; while parts are on their way, and after a part is lost, it shows no signature mark, and nothing in it is shown as signed: a payment address in it has today's "not signed" note. A complete text without that digest is shown as a message whose signature fails today: "message rejected: bad signature" in place of the message. | D13 |
+| R10 (U6) | A long message is signed where messages are signed now: in groups with "Sign messages", in signed channel posts and in group texts with a payment address. In a signed message, the head, each part and each edit are signed on their own, and each is verified when it is received. The message shows as signed when every received part is signed, also while parts are on their way and after a part is lost. An unsigned part of a signed message is not added, and is shown as a message whose signature fails today: "message rejected: bad signature". | D13, D49 |
 | R11 | A live message can be updated beyond one part, in the same way as an edit. | D9 |
 | R12 (U8) | In this release, the Claude Code plugin does not send in parts: Claude's long answers are split into several messages, as now, because a plugin that depends on sending in parts could not be released while it is off for users. In a later plugin release, a long answer is one message when the owner's app supports parts. | D4, D9, D19 |
 | R13 (U1, U11) | The API types change by one field of an item, with the number of its parts, the number received, the parts lost and a lost edit; by the fold of a long item's text, for an app that tells the core the numbers of the fold; and by a command that returns the whole text of an item. | D2, D12, D24, D28, D37, D39 |
-| R14 (U10) | An incomplete item is shown from part 1. While parts are on their way, dots follow its text: animated while parts are received, and still when none was received for 10 seconds, a new look (today the dots of a live message disappear after 10 seconds). A folded message shows the dots after "Read more", on its line. A lost part is shown by a warning icon beside the time, and a tap on the icon shows the alert "Message part lost", "A part of this message didn't arrive. The text has a gap where it was."; the text has no sign of it. | D20, D24, D29, D33, D39, D47 |
+| R14 (U10) | An incomplete item is shown from part 1. While parts are on their way, dots follow its text: animated while parts are received, and still when none was received for 10 seconds, a new look (today the dots of a live message disappear after 10 seconds). A folded message shows the dots after "Read more", on its line. A lost part is shown by a warning icon, whose place is Q34, and a tap on the icon shows the alert "Message part lost", "A part of this message didn't arrive. The text has a gap where it was."; the text has no sign of it. | D20, D24, D29, D33, D39, D47 |
 | R21 | Parts are received in order: when a later part, an edit or another message of the same author in the same chat scope is received, the parts not received before it are shown as lost. A post made as the channel without a signature has no author, so it does not show the parts of another post as lost. An edit or another message that comes on the members' own connection, while the head came through an admin, does not show them as lost; the author's core also sends the parts to such a member directly when the two connect, and a deleted or removed message is not received again (section 6). A part is placed only with the head of the same author it was sent with, and not when it is received after its place was shown as lost; its copy through another relay is discarded as a duplicate. Parts can be received with messages of other members between them. | D20, D24, D30 |
 | R22 | Every part is valid UTF-8 text on its own: parts are cut between characters, never inside one. | D25 |
 | R23 (U13) | An edit is applied only to the version it was made from, and only when that version is complete; an edit of an earlier version is ignored. Otherwise the text stays at the last version applied, the time line shows a red pencil without text, and a tap on the message shows the alert "Edit skipped": "An edit of this message didn't arrive. Its text may be out of date."; the red pencil and the alert are removed when an edit with the whole text is received. | D28, D31 |
@@ -289,7 +289,6 @@ stateDiagram-v2
   Receiving --> EditSkipped: an edit
   PartSkipped --> EditSkipped: an edit
   EditSkipped --> EditSkipped: an edit
-  Receiving --> BadSignature: the last part, a signed text without its digest
   note right of EditSkipped: an edit with the whole text leads from every state to Receiving, or to Complete when it has one part; an older head or edit leaves the state as it is
 ```
 
@@ -301,7 +300,7 @@ In groups without relays, admins forward a member's messages to the members not 
 
 A relay forwards the head, each part and each edit when it is received, with the context of the item, as it forwards parts of file descriptions now (`Library/Subscriber.hs:2030-2052`). History for new members contains the current text of each long message as a head and its parts: up to 8 messages for one item, so up to 800 messages for the 100 items of history (`Library/Internal.hs:1424, 1432`). A new member's queue holds 128 messages (simplexmq `Server/Env/STM.hs:264-265`), so after 16 long messages the rest of the history waits until the member receives, as a sender's agent retries sending to a full queue (simplexmq `Agent.hs:2662-2673`).
 
-The parts in history are the parts the relay received, with their numbers and the version of the text, so every relay sends the same parts, and a part lost at the relay is sent as lost and shown as lost to the new member too, also the last part; a text edited by splices is split again by the relay. A part is placed only with the head it was sent with, so the parts of two relays' new splits are never joined. Mention names are sent as received, so the text is the text of the author. A signed message is sent in history with its last signed message in its original bytes, as now (`Store/Messages.hs:2828-2838`, `Library/Internal.hs:1551-1555`). When that is a head, it is sent with the parts of the current text. When it is an edit, it follows a head and parts of the current text, re-encoded as unsigned messages are now, and the recipient's core verifies the text by the digest signed in the edit, without applying the edit again (section 7).
+The parts in history are the parts the relay received, with their numbers and the version of the text, so every relay sends the same parts, and a part lost at the relay is sent as lost and shown as lost to the new member too, also the last part; a text edited by splices is split again by the relay. A part is placed only with the head it was sent with, so the parts of two relays' new splits are never joined. Mention names are sent as received, so the text is the text of the author. A signed message is sent in history in its original bytes, as now (`Store/Messages.hs:2828-2838`, `Library/Internal.hs:1551-1555`): its head, its received parts and its edits by splices, each with its own signature, which the item keeps for this (D49). The new member verifies each and applies the edits in order, as any member did.
 
 The text for older apps follows chat cards. A card's text ends with a newline and the link; the sender's app adds them (`views/chat/ComposeView.kt:923-927`, `Shared/Views/Chat/ComposeMessage/ComposeView.swift:1720`); an older core reads the unknown content type with its text (`Protocol.hs:959-961`), so older apps show the link; newer apps remove the link from the end of the text when they draw it (`views/chat/item/TextItemView.kt:839-856`, `Shared/Views/Chat/ChatItem/MsgContentView.swift:1211-1217`). The head's text is part 1, a newline and the line `!- ... (long message, upgrade the app)!` (D32); when part 1 ends inside an open code block, a line that closes the block precedes it (D35). The recipient's core removes these lines from a head with more than one part when it joins the parts.
 
@@ -319,7 +318,7 @@ The line is in the small-text markdown of SimpleX Chat, `!- text!` (`Markdown.hs
 | Rollout | Sending behind developer tools and a toggle in the first release, on for everyone one version later; receiving always on (D5, D34); to a contact whose app is older, ordinary messages (D48) | Sending decided by the versions of a group's members: members split by version (D5). |
 | Order of the messages | The head first, then parts 2 to n, sent and received in order; a lost part stays lost (D11, D24) | In any order, placed by a digest of each part (the previous design): digests in the head, a store of parts received before their head. Parts first, the head last: the core keeps parts without an item, relays hold them until the head, and on iOS the notification extension reads parts before the head. |
 | Identity of parts | A random ID of each sending of a text in parts, stated in the head and in each part, and the number of the part | The ID of the item and the version of the text: the item's ID exists only after its first message is created, and two relays' splits of one version in history would be joined. A digest of each part, listed in the head: up to 7 digests, about 300 bytes of part 1's room. |
-| Signing (D13) | In a signed message, the head and each edit state the digest of the whole resulting text, and the signature covers it, so the unsigned parts are covered by it, as an unsigned roster is covered by its signed header (`Protocol.hs:383-399`). One signed message is stored with the item and sent in history, as now. | Every part signed: the signed bytes of each part stored with the item and sent in history, and the item verified only when every part is. |
+| Signing (D13, D49) | The head, each part and each edit signed on their own, each verified when it is received; the signed bytes of each kept with the item and sent in history. | A digest of the whole text in the head and in each edit, parts unsigned (the previous design): nothing can be shown as signed until every part is received, and a lost part leaves the message unsigned. |
 | Text for older apps | Part 1, a newline, a line that closes an open code block, and the line in small-text markdown, removed by the recipient's core (D18, D32, D35) | Removed by the apps when they draw it, as the card's link: every app, bot and the plugin would remove it, and the API text would contain it. |
 | Where parts are joined | The recipient's core | Each app, plugin and bot: the same work in every client. |
 | Where a long text is folded | The core, with the numbers that the app tells it; the whole text is loaded on a tap (D37) | Each app, from the whole text: up to 120 KB loaded for each long message on the screen. |
@@ -333,13 +332,13 @@ Parts are sent and received in order and appended. An edit is a numbered version
 
 Splitting:
 - A part is a run of whole characters, so it is valid UTF-8 on its own (D25). The core holds texts as Unicode characters and cuts only between them, never inside a character, and not between a character and its combining marks.
-- Size: each message of a long text fits the limits of one message. Its encoded JSON is at most 15,602 bytes (`Protocol.hs:999-1000`, measured at `:1056-1063`); in a binary batch, a signed head or edit also contains its signature before the JSON, within the same limit, at the sender, at relays and in history (`Messages/Batch.hs:46-49, 65-74, 91`; `Library/Internal.hs:1432, 2528`). On a connection with post-quantum encryption, a message over 13,380 bytes is compressed and is refused when it is still larger (`Library/Internal.hs:2557-2561, 2640`; `Protocol.hs:1011-1012`), so the splitter compresses such a part and cuts it shorter when it does not fit. The JSON encoder, aeson, writes a printable ASCII character as 1 byte, `"`, `\`, a line break, a carriage return and a tab as 2, another control character as 6 (`\u00XX`), and every other character as its UTF-8 bytes, 2 to 4 (`escapeAscii` in aeson's `Data/Aeson/Encoding/Builder.hs`). The splitter counts each character at this cost against the room the message leaves; part 1 has less room, as the head also contains the number of parts and the version, in a signed message the digest and the signature, the text for older apps, and any quote, mentions or attachment.
+- Size: each message of a long text fits the limits of one message. Its encoded JSON is at most 15,602 bytes (`Protocol.hs:999-1000`, measured at `:1056-1063`); in a binary batch, a signed head, part or edit also contains its signature before the JSON, within the same limit, at the sender, at relays and in history (`Messages/Batch.hs:46-49, 65-74, 91`; `Library/Internal.hs:1432, 2528`). On a connection with post-quantum encryption, a message over 13,380 bytes is compressed and is refused when it is still larger (`Library/Internal.hs:2557-2561, 2640`; `Protocol.hs:1011-1012`), so the splitter compresses such a part and cuts it shorter when it does not fit. The JSON encoder, aeson, writes a printable ASCII character as 1 byte, `"`, `\`, a line break, a carriage return and a tab as 2, another control character as 6 (`\u00XX`), and every other character as its UTF-8 bytes, 2 to 4 (`escapeAscii` in aeson's `Data/Aeson/Encoding/Builder.hs`). The splitter counts each character at this cost against the room the message leaves; part 1 has less room, as the head also contains the number of parts and the version, the text for older apps, and any quote, mentions or attachment; every part leaves room for a signature.
 - Boundaries: before the last line break that fits, so that the next part starts with it; without one, after the last space; without one, between two characters.
 - At most 8 parts; a longer text is refused (R7).
 
 Sending:
-- A new text: the head, with part 1, the number of parts n, version 0 and a new random ID of this sending, then parts 2 to n, each with that ID and its number, in one call of the agent. A signed head also states the digest of the whole text.
-- An edit of a text of more than one part: version v + 1, with the splices that make it from version v; a signed edit also states the digest of the new text. A splice is a position, a number of characters removed and the text inserted; the splices are applied in order, each to the text that the previous one made. The sender's core finds them with a diff of the lines of the two texts, so two changes far apart are two splices.
+- A new text: the head, with part 1, the number of parts n, version 0 and a new random ID of this sending, then parts 2 to n, each with that ID and its number, in one call of the agent. In a signed message, each of them is signed.
+- An edit of a text of more than one part: version v + 1, with the splices that make it from version v, signed in a signed message. A splice is a position, a number of characters removed and the text inserted; the splices are applied in order, each to the text that the previous one made. The sender's core finds them with a diff of the lines of the two texts, so two changes far apart are two splices.
 - When the splices do not fit in one message, or are longer than the new text, the edit is the whole new text instead: a head with version v + 1 and its parts, or a head of one part with version v + 1 when the new text has one part.
 - An edit of a text of one part is sent with the whole text, as now. Once an item has a version, each of its edits states the next version; an edit without one, from an older app or of a text that never had more than one part, is applied as now.
 - Edits are accepted within the edit window, as now: a day in direct chats, or as the group allows, and 54 hours more at the recipient (`Messages.hs:568-593`, `Library/Subscriber.hs:2154, 2449`).
@@ -347,21 +346,20 @@ Sending:
 Receiving, for one item:
 
 ```
-on head(v, s, n, part1, d):              -- a new text, or an edit with the whole text; s: the ID of this sending; d: in a signed head
+on head(v, s, n, part1):                 -- a new text, or an edit with the whole text; s: the ID of this sending
   if the item exists and v <= version: ignore            -- an older copy, through another relay
-  text = part1; version = v; sending = s; count = n; next = 2; skipped = []; editSkipped = false; digest = d
+  text = part1; version = v; sending = s; count = n; next = 2; skipped = []; editSkipped = false
 on part(s, k, t):                        -- t: none for a part lost at the relay that sends history
   if no head of sending s by this author, or k < next: ignore   -- before its head, of another sending, or after its place was shown as lost
   if no t: lost(k); stop
+  if the head is signed and the part is not: ignore, and show a message whose signature fails
   lost(k - 1)                                            -- a later part: the parts before it are lost
   text += t; next = k + 1
-  if complete and d: the text has digest d, or the message is shown as one whose signature fails
-on edit(v, splices, d):                  -- d: in a signed edit
-  if no item or v < version: ignore                      -- an older edit, through another relay
-  if v == version: verified when d is signed and digest(text) == d; stop   -- history: the current text, then its signed edit
+on edit(v, splices):
+  if no item or v <= version: ignore                     -- an older edit, through another relay
   if inOrder: lost(count)                                -- the edit was sent after all parts
-  if v == version + 1 and complete and (no d or digest(apply(splices, text)) == d):
-    text = apply(splices, text); version = v; digest = d
+  if v == version + 1 and complete and the splices apply:
+    text = apply(splices, text); version = v
   else editSkipped = true                                -- the text stays at its version
 on another message of the same author in the same chat scope:   -- D30
   if inOrder: lost(count)
@@ -373,11 +371,11 @@ complete: next > count and skipped == []
 
 A part or an edit whose item does not exist is not placed: when its head is lost, the message is lost, as a lost message is lost today. On an item deleted on this device, parts and splice edits are not placed, and an edit with the whole text creates the item again, as an edit does now (`Library/Subscriber.hs:2129-2145, 2379-2414`). A head that the group's rules reject creates today's rejected item, and its parts and edits are not placed.
 
-Signing: in a signed message, the head and each edit state the digest of the whole resulting text, which the signature covers, and parts are not signed (D13). The item is verified when its text is complete and has the signed digest; while parts are on their way, and after a part is lost, the item shows no signature mark, because today's red mark of a missing signature says "Sent before the channel started signing, or fake." (`Types/Shared.hs:169-172`, Kotlin `views/chat/item/CIMetaView.kt:134-140`, `strings.xml:854-855`). A complete text without the signed digest is shown as a message whose signature fails verification today: the message is not shown, and the item "message rejected: bad signature" is shown in its place (`Library/Subscriber.hs:4187`, `Messages/CIContent.hs:376`). An edit whose splices do not give its signed digest is rejected in the same way, and the text stays as it was, as an edit with a bad signature is now (`Library/Subscriber.hs:2439-2446`); relays do not forward it, as they do not forward a message whose signature fails (`Library/Subscriber.hs:1068`). An item whose head is signed takes only signed and verified edits, as a signed item does now.
+Signing (D13, D49): in a signed message, the head, each part and each edit are signed on their own, and each is verified when it is received, as any signed message is. A message whose signature fails is rejected before it reaches the item, and relays do not forward it (`Library/Subscriber.hs:1068, 4186-4188`). An item whose head is signed takes only signed and verified parts and edits, as a signed item takes only verified edits now (`Library/Subscriber.hs:2439-2446`); an unsigned one shows today's "message rejected: bad signature" (`Messages/CIContent.hs:376`). So every received part of a signed item is signed, and the item shows as signed while parts are on their way and after a part is lost.
 
 A lost part is found from a later part, a later edit or a later message of the same author (D30); a lost edit is found only from a later edit of the same message. When the last edit is lost, the text stays at the previous version without a mark.
 
-Example 1, a text of 5 parts whose part 3 is lost (⟨…⟩: the sign of parts on their way; ⚠: the warning icon beside the time):
+Example 1, a text of 5 parts whose part 3 is lost (⟨…⟩: the sign of parts on their way; ⚠: the warning icon, at the place of Q34):
 
 | Received | Shown | Parts |
 |---|---|---|
@@ -419,7 +417,7 @@ Example 3, a channel with relays R1 and R2; R1 loses version 1:
 -- The head of a text of more than one part is x.msg.new, or x.msg.update for an edit with the whole text:
 -- content.text is part 1, a newline, a closing line when part 1 ends inside a code block, and the text for older apps, "!- ... (long message, upgrade the app)!".
 data MsgParts = MsgParts {version :: TextVersion, split :: Maybe TextSplit} -- split: when the text needs more than one message
-data TextSplit = TextSplit {partsId :: PartsId, count :: Int, olderAppsLength :: Int, digest :: Maybe FileDigest} -- partsId: random, one per sending; digest: in a signed head
+data TextSplit = TextSplit {partsId :: PartsId, count :: Int, olderAppsLength :: Int} -- partsId: random, one per sending
 data MsgContainer = MsgContainer {content, mentions, file, ttl, live, scope, asGroup, priority, quote, parent, forward, forwardLink, parts :: Maybe MsgParts}
 XMsgUpdate :: {msgId, content, mentions, ttl, live, scope, asGroup, priority, asNew, parts :: Maybe MsgParts} -> ChatMsgEvent 'Json
 
@@ -429,7 +427,8 @@ XMsgPart :: {partsId :: PartsId, part :: Int, text :: Maybe Text} -> ChatMsgEven
 
 -- x.msg.edit: version `version` of a text of more than one part, made from version - 1;
 -- the other fields are those of x.msg.update, except content and parts.
-XMsgEdit :: {msgId :: SharedMsgId, version :: TextVersion, splices :: [Splice], digest :: Maybe FileDigest, mentions, ttl, live, scope, asGroup, priority, asNew} -> ChatMsgEvent 'Json -- digest: in a signed edit
+XMsgEdit :: {msgId :: SharedMsgId, version :: TextVersion, splices :: [Splice], mentions, ttl, live, scope, asGroup, priority, asNew} -> ChatMsgEvent 'Json
+-- In a signed message, the head, each x.msg.part and each x.msg.edit are signed on their own (D49).
 data Splice = Splice {at :: Int, remove :: Int, insert :: Text} -- in characters, applied in order
 
 -- The API between the core and the apps: an item with more than one part.
