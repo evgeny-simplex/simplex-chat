@@ -26,7 +26,7 @@ env:
     cores = 0
   HN_MASTER: github:ican-group/haskell.nix/ce7a4a41c2e03fdd49524d01aee71b59dff76c28
   HN_PLATFORM: github:evgeny-simplex/haskell.nix/e6ed2bc1c7752743026bc3a9f08d3106e005a64f
-  HN_INIT_ARRAY: github:evgeny-simplex/haskell.nix/2199485f6bf7174a346c690dc7aef5e799029f1c
+  HN_INIT_ARRAY: github:evgeny-simplex/haskell.nix/9d7cf3a586c0e59e7dabb88a19d022b5d316afb0
   HN_BYTESTRING: github:evgeny-simplex/haskell.nix/30388dfddd0e45494f9d88c590827796d352abdd
   HN_ISERV: github:evgeny-simplex/haskell.nix/7991873cc279ce0f5592ac90e352b6dc550b6589
   HN_ADDRESS_SPACE: github:evgeny-simplex/haskell.nix/7e93af48fe3099690330f62cd3f355f145a69c5d
@@ -37,7 +37,7 @@ env:
 jobs:
   hn-eval:
     name: haskell.nix, derivations, x86_64-linux
-    if: github.event_name == 'push' || contains(inputs.jobs, 'hn-eval')
+    if: contains(inputs.jobs, 'hn-eval')
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
@@ -70,7 +70,7 @@ jobs:
 
   hn-patches:
     name: haskell.nix, Android patches and platform strings
-    if: github.event_name == 'push' || contains(inputs.jobs, 'hn-patches')
+    if: contains(inputs.jobs, 'hn-patches')
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
@@ -103,7 +103,7 @@ jobs:
 
   hn-darwin:
     name: haskell.nix, derivations, ${{ matrix.system }}
-    if: github.event_name == 'push' || contains(inputs.jobs, 'hn-darwin')
+    if: contains(inputs.jobs, 'hn-darwin')
     strategy:
       fail-fast: false
       matrix:
@@ -140,7 +140,7 @@ jobs:
 
   bytestring-c:
     name: bytestring, is-valid-utf8.c for 32-bit ARM
-    if: github.event_name == 'push' || contains(inputs.jobs, 'bytestring-c')
+    if: contains(inputs.jobs, 'bytestring-c')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -173,7 +173,7 @@ jobs:
 
   bytestring-armv7:
     name: bytestring tests, armv7 emulated, ${{ matrix.version }}, ${{ matrix.cc }}
-    if: github.event_name == 'push' || contains(inputs.jobs, 'bytestring-armv7')
+    if: contains(inputs.jobs, 'bytestring-armv7')
     strategy:
       fail-fast: false
       matrix:
@@ -223,7 +223,7 @@ jobs:
 
   hs-zstd:
     name: hs-zstd, exported C symbols
-    if: github.event_name == 'push' || contains(inputs.jobs, 'hs-zstd')
+    if: contains(inputs.jobs, 'hs-zstd')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

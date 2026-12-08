@@ -31,6 +31,7 @@ EOF
 
 clang --version | head -1
 arm-linux-gnueabihf-gcc --version | head -1
+arm-linux-gnueabihf-gcc -Q --help=target | grep -E '^ +-m(arch|fpu|float-abi|thumb|unaligned-access)[= ]'
 qemu-arm --version | head -1
 
 for cc in clang gcc; do
@@ -39,10 +40,11 @@ for cc in clang gcc; do
     echo "::group::$name"
     case $cc in
       clang) clang --target=arm-linux-gnueabihf -march=armv7-a -mfloat-abi=hard -O2 -I "$out/include" -c "$out/$version.c" -o "$out/$name.o" ;;
-      gcc) arm-linux-gnueabihf-gcc -march=armv7-a -O2 -I "$out/include" -c "$out/$version.c" -o "$out/$name.o" ;;
+      gcc) arm-linux-gnueabihf-gcc -O2 -I "$out/include" -c "$out/$version.c" -o "$out/$name.o" ;;
     esac
     arm-linux-gnueabihf-gcc -O2 "$out/main.c" "$out/$name.o" -o "$out/$name"
     arm-linux-gnueabihf-objdump -d --no-show-raw-insn "$out/$name.o" > "$out/$name.s"
+    grep -E $'\t(ldrd|ldm[a-z]*)\t' "$out/$name.s"
     loads=$(grep -c -E $'\t(ldrd|ldm[a-z]*)\t' "$out/$name.s")
     qemu-arm -L /usr/arm-linux-gnueabihf "$out/$name" > "$out/$name.txt" 2>&1
     code=$?
