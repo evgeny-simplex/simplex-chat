@@ -1,0 +1,64 @@
+name: pq-exchange
+
+on:
+  push:
+    branches: [ep/sntrup761-libntruprime-armv7a]
+    paths: [scripts/ci/android/pq-exchange-run]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  armv7a:
+    name: two users of the armeabi-v7a app exchange post-quantum messages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Read the android-emu run
+        id: run
+        run: echo "id=$(cat scripts/ci/android/pq-exchange-run)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-app-armeabi-v7a
+          path: apk32
+          run-id: ${{ steps.run.outputs.id }}
+          github-token: ${{ github.token }}
+
+      - name: Download the SMP server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v6.5.0 --repo simplex-chat/simplexmq --pattern smp-server-ubuntu-24_04-x86-64 --dir "$RUNNER_TEMP/bin"
+          chmod +x "$RUNNER_TEMP/bin/smp-server-ubuntu-24_04-x86-64"
+          sha256sum "$RUNNER_TEMP/bin/smp-server-ubuntu-24_04-x86-64" apk32/*.apk
+
+      - name: Install the emulator
+        run: |
+          repo=https://dl.google.com/android/repository
+          scripts/ci/android/old-android.sh sdk "$RUNNER_TEMP/sdk" \
+            $repo/emulator-linux_x64-16428233.zip cd7362ea55dfb86a418958138dc396e74165dd01 \
+            $repo/platform-tools_r37.0.1-linux.zip 477254aa5f903c15cf51001717bdf347fb6b53e0 \
+            $repo/sys-img/google_apis/x86_64-30_r16.zip 6ae21030eaadc041078444d3798e4b399f3e787d 30 x86_64
+
+      - name: Boot the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          scripts/ci/android/old-android.sh boot "$RUNNER_TEMP/sdk" 30 x86_64 auto 900 "$RUNNER_TEMP/logs"
+
+      - name: Exchange messages
+        env:
+          ADB: ${{ runner.temp }}/sdk/platform-tools/adb
+        run: scripts/ci/android/pq-exchange.sh "$(ls apk32/*.apk)" armeabi-v7a "$RUNNER_TEMP/bin/smp-server-ubuntu-24_04-x86-64" "$RUNNER_TEMP/logs"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: pq-exchange-logs
+          path: ${{ runner.temp }}/logs
+          retention-days: 7

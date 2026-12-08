@@ -10,6 +10,7 @@ import chat.simplex.common.views.helpers.DatabaseUtils.randomDatabasePassword
 import chat.simplex.common.views.onboarding.OnboardingStage
 import chat.simplex.res.*
 import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -200,9 +201,78 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
       chatModel.localUserCreated.value = currentUser.value != null
       chatModel.chatRunning.value = false
     }
+    if (ctrl != null && !pqExchangeStarted) {
+      pqExchangeStarted = true
+      withLongRunningApi { pqExchange(ctrl) }
+    }
   } finally {
     chatModel.ctrlInitInProgress.value = false
     chatModel.dbMigrationInProgress.value = false
+  }
+}
+
+private var pqExchangeStarted = false
+
+private suspend fun pqExchange(ctrl: ChatCtrl) {
+  val serverFile = File(dataDir, "pq-smp.txt")
+  if (!serverFile.exists()) return
+  val smp = serverFile.readText().trim()
+  fun cmd(command: String): JsonObject {
+    val r = chatSendCmdRetry(ctrl, command, 0)
+    Log.w(TAG, "PQ-EXCHANGE > $command < ${r.take(300)}")
+    return json.parseToJsonElement(r).jsonObject["result"]?.jsonObject ?: throw Exception("$command: ${r.take(2000)}")
+  }
+  suspend fun <T> poll(what: String, secs: Int, check: () -> T?): T {
+    repeat(secs / 2) {
+      check()?.let { return it }
+      delay(2000)
+    }
+    throw Exception("no $what in $secs s")
+  }
+  try {
+    val users = listOf("alice", "bob").map { name ->
+      val userId = cmd("/create user $name").getValue("user").jsonObject.getValue("userId").jsonPrimitive.int
+      cmd("/smp $smp")
+      name to userId
+    }
+    cmd("/network socks=off smp-proxy=never")
+    cmd("/_start")
+    val (alice, bob) = users
+    val link = cmd("/_connect ${alice.second}").getValue("connLinkInvitation").jsonObject.getValue("connFullLink").jsonPrimitive.content
+    cmd("/_connect ${bob.second} $link")
+    val contacts = users.associateWith { (name, _) ->
+      poll("ready contact of $name", 300) {
+        cmd("/user $name")
+        cmd("/contacts").getValue("contacts").jsonArray.map { it.jsonObject }
+          .firstOrNull { it["activeConn"]?.jsonObject?.get("connStatus")?.jsonPrimitive?.content == "ready" }
+      }
+    }
+    Log.w(TAG, "PQ-EXCHANGE: connected")
+    for (n in 1..10) {
+      val (sender, receiver) = if (n % 2 == 1) alice to bob else bob to alice
+      val text = "armv7a message $n"
+      cmd("/user ${sender.first}")
+      cmd("@${contacts.getValue(sender).getValue("localDisplayName").jsonPrimitive.content} $text")
+      poll("message $n at ${receiver.first}", 300) {
+        cmd("/user ${receiver.first}")
+        if (cmd("/_get chat @${contacts.getValue(receiver).getValue("contactId").jsonPrimitive.int} count=3").toString().contains(text)) true else null
+      }
+      if (n >= 4) {
+        val enabled = users.map { user ->
+          cmd("/user ${user.first}")
+          val conn = cmd("/_info @${contacts.getValue(user).getValue("contactId").jsonPrimitive.int}").getValue("contact").jsonObject.getValue("activeConn").jsonObject
+          (conn["pqSndEnabled"]?.jsonPrimitive?.booleanOrNull == true) to (conn["pqRcvEnabled"]?.jsonPrimitive?.booleanOrNull == true)
+        }
+        Log.w(TAG, "PQ-EXCHANGE: after $n messages (pqSndEnabled, pqRcvEnabled) of alice, bob: $enabled")
+        if (enabled.all { it.first && it.second }) {
+          Log.w(TAG, "PQ-EXCHANGE: PASS after $n messages")
+          return
+        }
+      }
+    }
+    Log.w(TAG, "PQ-EXCHANGE: FAIL, post-quantum encryption is not enabled both ways after 10 messages")
+  } catch (e: Exception) {
+    Log.w(TAG, "PQ-EXCHANGE: FAIL ${e.stackTraceToString().take(3000)}")
   }
 }
 
