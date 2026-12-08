@@ -427,7 +427,8 @@ XMsgEdit :: {msgId :: SharedMsgId, version :: TextVersion, splices :: [Splice], 
 data Splice = Splice {at :: Int, remove :: Int, insert :: Text} -- in characters, applied in order
 
 -- The API between the core and the apps: an item with more than one part.
-data CIMeta = CIMeta {..., msgParts :: Maybe CIMsgParts, textFolded :: Maybe Bool}   -- textFolded: the text is the shown part (D37)
+data CIMeta = CIMeta {..., msgParts :: Maybe CIMsgParts, textFolded :: Maybe TextFold}   -- textFolded: the text is the shown part (D37)
+data TextFold = TextFold {chainAddress :: Bool}           -- the whole text has a payment address: for the signing notice of a forward
 data CIMsgParts = CIMsgParts {count :: Int, received :: Int, skipped :: [SkippedPart], editSkipped :: Bool}
 data SkippedPart = SkippedPart {part :: Int, at :: Int}                              -- at: the place of the lost part in the text
 
