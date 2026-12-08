@@ -141,6 +141,26 @@ final class VideoMediaTests: RecordedAPITestCase {
     }
 
     @MainActor
+    func testVideoReadAsAFileShowsAsAFileItem() async throws {
+        try recorded("files/read-media")
+        for terminal in [false, true] {
+            try await assertShownAsAFile { item in
+                ChatItemView(chat: Chat.sampleData, im: ItemsModel(secondaryIMFilter: nil), chatItem: item, scrollToItem: { _ in }, maxWidth: 300)
+                    .modifier(ChatItemClipped(item, tailVisible: true))
+                    .environment(\.terminalLayout, terminal)
+            }
+        }
+    }
+
+    @MainActor
+    func testVideoReadAsAFileShowsAsAFileInTheChatList() async throws {
+        try recorded("files/read-media")
+        try await assertShownAsAFile { item in
+            ChatPreviewView(chat: Chat(chatInfo: Chat.sampleData.chatInfo, chatItems: [item]), progressByTimeout: .constant(false))
+        }
+    }
+
+    @MainActor
     func testDownloadedVideoWithoutMediaIsReadWhenShown() async throws {
         try recorded("files/received-video")
         let chat = try XCTUnwrap(receivedChat())
@@ -229,13 +249,52 @@ final class VideoMediaTests: RecordedAPITestCase {
     }
 
     @MainActor
+    private func assertShownAsAFile<V: View>(file: StaticString = #filePath, line: UInt = #line, _ view: (ChatItem) -> V) async throws {
+        let asFile = try XCTUnwrap(readItem(6))
+        let shown = try show(view(asFile))
+        let fileShown = try show(view(fileMessage(asFile)))
+        try? await waitFor { self.pixels(shown) == self.pixels(fileShown) }
+        XCTAssertEqual(pixels(shown), pixels(fileShown), file: file, line: line)
+        let played = try XCTUnwrap(readItem(1))
+        let playedShown = try show(view(played))
+        let playedFileShown = try show(view(fileMessage(played)))
+        XCTAssertNotEqual(pixels(playedShown), pixels(playedFileShown), file: file, line: line)
+    }
+
+    private func fileMessage(_ item: ChatItem) -> ChatItem {
+        var file = item
+        file.content = .rcvMsgContent(msgContent: .file(item.content.text))
+        return file
+    }
+
+    @MainActor
+    private func pixels(_ window: UIWindow) -> Data? {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }.pngData()
+    }
+
+    @MainActor
     private func show(_ item: ChatItem) throws {
+        try show(videoView(item))
+    }
+
+    @MainActor
+    @discardableResult
+    private func show(_ view: some View) throws -> UIWindow {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = UIHostingController(rootView: videoView(item))
+        window.rootViewController = UIHostingController(rootView: view
+            .environmentObject(ChatModel.shared)
+            .environmentObject(ChatTagsModel.shared)
+            .environmentObject(AppTheme.shared))
         window.frame = windowScene.screen.bounds
         window.isHidden = false
         windows.append(window)
+        return window
     }
 
     private func recordedSent(_ fixture: String) throws {
