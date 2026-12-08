@@ -2345,7 +2345,11 @@ object ChatController {
         mediaReadLock.withLock {
           val r = sendCmd(rh, CC.ApiReadMedia(fileId))
           if (r is API.Result && r.res is CR.MediaRead) {
-            chatItemSimpleUpdate(rh, r.res.user, r.res.chatItem)
+            val read = r.res.chatItem
+            if (activeUser(rh, r.res.user)) withContext(Dispatchers.Main) {
+              chatModel.chatsContext.updateFileMedia(rh, read.chatInfo, read.chatItem)
+              chatModel.secondaryChatsContext.value?.updateFileMedia(rh, read.chatInfo, read.chatItem)
+            }
           } else {
             Log.e(TAG, "readMedia error: $r")
           }

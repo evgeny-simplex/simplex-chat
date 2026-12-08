@@ -1661,7 +1661,9 @@ func readMedia(fileId: Int64) async {
         mediaReader.async { cont.resume(returning: chatApiSendCmdSync(.apiReadMedia(fileId: fileId))) }
     }
     if case let .result(.mediaRead(user, chatItem)) = r {
-        await chatItemSimpleUpdate(user, chatItem)
+        if active(user) {
+            await MainActor.run { ChatModel.shared.updateFileMedia(chatItem.chatInfo, chatItem.chatItem) }
+        }
     } else {
         logger.error("readMedia error: \(String(describing: r))")
     }

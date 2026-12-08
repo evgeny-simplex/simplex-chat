@@ -901,6 +901,19 @@ final class ChatModel: ObservableObject {
         }
     }
 
+    func updateFileMedia(_ cInfo: ChatInfo, _ cItem: ChatItem) {
+        guard let fileMedia = cItem.file?.fileMedia else { return }
+        if cInfo.groupChatScope() == nil, let chat = getChat(cInfo.id), var pItem = chat.chatItems.last, pItem.id == cItem.id {
+            pItem.file?.fileMedia = fileMedia
+            chat.chatItems = [pItem]
+        }
+        if let ciIM = getCIItemsModel(cInfo, cItem), let i = getChatItemIndex(ciIM, cItem) {
+            var item = ciIM.reversedChatItems[i]
+            item.file?.fileMedia = fileMedia
+            _updateChatItem(ciIM: ciIM, at: i, with: item)
+        }
+    }
+
     private func _updateChatItem(ciIM: ItemsModel, at i: Int, with cItem: ChatItem) {
         ciIM.reversedChatItems[i] = cItem
         ciIM.reversedChatItems[i].viewTimestamp = .now
