@@ -69,7 +69,7 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Date: 2026-12-05.
 - Place: item 35375.
 - Shapes: P5, R2, R3, R9, R14, R17
-- Note: with D24, an item with a lost part is never complete; Claude and bots get such an item once none of its parts is on its way (D30); what they get for a lost part: Q30.
+- Note: with D24, an item with a lost part is never complete; Claude and bots get such an item once none of its parts is on its way (D30); what they get for a lost part: D47.
 
 ### D24. Order: parts in order, appended
 - Decision: parts are sent and received in order, and each part is appended to the text. Parts in any order are not supported. A lost part is missing forever.
@@ -96,7 +96,7 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Date: 2026-12-05.
 - Place: item 35366.
 - Shapes: P2, P4, R1, R7, R16, R19
-- Note: sending in parts is on for everyone one version after the first release (D34). What a long text to a contact whose app is older does is asked again: Q32, pending.
+- Note: sending in parts is on for everyone one version after the first release (D34). A long text to a contact whose app is older is sent as several ordinary messages (D48).
 
 ### D19 (Q6). Who turns on sending in parts
 - Decision: sending in parts is a core setting, off by default, changed by an API command; the apps change it with the toggle under developer tools, and the terminal app can use the command. The Claude Code plugin does not send in parts in this release and keeps splitting long answers into several messages, because a plugin that depends on sending in parts could not be released while it is off for users. The plugin still holds incomplete received items (D11).
@@ -109,14 +109,21 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Date: 2026-12-05.
 - Place: item 35366.
 - Shapes: R8
-- Note: in channels and groups through relays, a post is refused while a relay is older (D9). Direct chats: Q32, pending; until it is answered, this decision applies to them.
+- Note: in channels and groups through relays, a post is refused while a relay is older (D9). To a contact whose app is older, a long text is sent as several ordinary messages (D48).
+
+### D48 (Q32). A long text to a contact whose app is older
+- Decision: a long text to a contact whose app is older is split automatically into ordinary messages, with an alert; in channels and groups it is sent in parts. Which alert: Q33.
+- Date: 2026-12-08.
+- Place: the SimpleX group of the session, Q32, option B, with an alert.
+- Shapes: U7, U19, R7, R8, section 3.3 of part 3
+- Note: D9 stays: a long post to a channel with an older relay is refused. The core checks the relays where it sends to a channel and the contact where it sends to a contact (part 3, section 3.3), so the two decisions do not conflict.
 
 ### D38 (Q26). The new texts
 - Decision: the texts of Q26 option A: the alert "Long message not sent", "Relay <name> of this channel uses an older version.", with OK; the developer toggle "Send long messages in parts"; in the terminal app, " (part 1 of 5)" while parts are on their way, "[part 3 skipped]" in place of a lost part and " (edit skipped)" after a text whose edit was lost.
 - Date: 2026-12-08.
 - Place: the decision page, Q26, option A, with a note.
 - Shapes: R9, R16, the terminal app
-- Note: the note on Q26 also speaks of splitting automatically and of checking the recipient's version in direct chats and channels. What it asks for direct chats is asked of the owner in the session group: Q32, pending.
+- Note: the note on Q26 also speaks of splitting automatically and of checking the recipient's version in direct chats and channels. What it asks for direct chats was asked of the owner in the session group as Q32: D48.
 
 ### D18. What older apps show
 - Decision: older apps lose parts 2 to n. Part 1 contains a short text that older apps show and new clients remove, as the link in the text of a chat card.
@@ -219,7 +226,14 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Date: 2026-12-08.
 - Place: the decision page, Q29, a note.
 - Shapes: R13, R14, sections 7 and 8
-- Note: it replaces the red line in place of a lost part of D29, and with it Q29, where the time of a folded message goes when such a line follows "Read more".
+- Note: it replaces the red line in place of a lost part of D29, and with it Q29, where the time of a folded message goes when such a line follows "Read more". The alert: D47.
+
+### D47 (Q30). A lost part: the alert, and what copies get
+- Decision: a tap on the warning icon of a lost part shows the alert "Message part lost", "A part of this message didn't arrive. The text has a gap where it was." Copy and Forward give the received text; Claude gets it with "(a part of this message was lost)" after it; bots get the received text and the numbers of the lost parts.
+- Date: 2026-12-08.
+- Place: the decision page, Q30, option A; the title "Message part lost" in the SimpleX group of the session, in place of "Part lost" of the option.
+- Shapes: R14, R17, the alert and the plugin in part 3
+- Note: copies no longer get "[part 3 skipped]", which D30 set before D39; the terminal app still shows it in place of a lost part (D38).
 
 ### D23 (Q11). Forwarding an incomplete message
 - Decision: forwarding an incomplete message works as forwarding a message whose file is not received yet: an alert offers to wait until it is received or to forward now; "forward now" sends the received text. An incomplete message is not prohibited from forwarding, so that a message with a part that never arrives can still be forwarded.
@@ -228,7 +242,7 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Shapes: P2, R20
 
 ### D30 (Q21). When a part is shown as lost, and what copies get
-- Decision: a part is shown as lost as soon as its author sends anything after it. Forwarding a message with a lost part asks "A part of 1 message(s) was lost. Forward the received text?" What Copy, Forward, Claude and bots get in place of a lost part: Q30, as the text has no lines for lost parts (D39).
+- Decision: a part is shown as lost as soon as its author sends anything after it. Forwarding a message with a lost part asks "A part of 1 message(s) was lost. Forward the received text?" What Copy, Forward, Claude and bots get in place of a lost part: D47, as the text has no lines for lost parts (D39).
 - Date: 2026-12-07; changed on 2026-12-08 by D39, which replaced "[part 3 skipped]" in place of a lost part.
 - Place: the decision page, Q21, option A.
 - Shapes: P5, R17, R20, R21, sections 6 and 7
