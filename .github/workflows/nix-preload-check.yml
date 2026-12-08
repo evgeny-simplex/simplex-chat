@@ -1,0 +1,120 @@
+name: nix-preload-check
+
+on:
+  push:
+    branches:
+      - ep/android-nix-preload-check
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NO_PRELOAD_COMMIT: e79a4ef37f5d1c0beed94e2966d5c93091baec30
+
+jobs:
+  nix:
+    name: Nix in the image, ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [preload, no-preload]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Dockerfile.build
+        run: |
+          mkdir -p "$RUNNER_TEMP/context" "$RUNNER_TEMP/verify"
+          if [ "${{ matrix.image }}" = preload ]; then
+            cp Dockerfile.build "$RUNNER_TEMP/Dockerfile.build"
+          else
+            curl -fsS -o "$RUNNER_TEMP/Dockerfile.build" "https://raw.githubusercontent.com/simplex-chat/simplex-chat/$NO_PRELOAD_COMMIT/Dockerfile.build"
+          fi
+          echo "lines only in Dockerfile.build of the branch: $(diff Dockerfile.build "$RUNNER_TEMP/Dockerfile.build" | grep -c '^<' || true)"
+          echo "lines only in the Dockerfile.build used: $(diff Dockerfile.build "$RUNNER_TEMP/Dockerfile.build" | grep -c '^>' || true)"
+          echo "LD_PRELOAD lines in the Dockerfile.build used: $(grep -c LD_PRELOAD "$RUNNER_TEMP/Dockerfile.build" || true)"
+
+      - name: Build the image
+        run: |
+          build_image() {
+            docker build --no-cache -f "$RUNNER_TEMP/Dockerfile.build" -t sx-local-android \
+              --build-arg=USER_UID="$(id -u)" --build-arg=USER_GID="$(id -g)" "$RUNNER_TEMP/context"
+          }
+          build_image || { sleep 120 && build_image; }
+
+      - name: Start the container
+        run: |
+          docker run -t -d --name sx-builder-android --device /dev/fuse --cap-add SYS_ADMIN \
+            --security-opt apparmor:unconfined --security-opt seccomp:unconfined \
+            -v "$GITHUB_WORKSPACE:/project" -v "$RUNNER_TEMP/verify:/verify" sx-local-android
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+
+      - name: Nix in the container
+        run: docker exec sx-builder-android sh /project/scripts/ci/android/nix-in-image.sh
+
+      - name: Loader messages
+        if: ${{ !cancelled() }}
+        working-directory: ${{ runner.temp }}/verify
+        run: |
+          ls -la
+          if grep -n -E 'cannot be preloaded|GLIBC_|symbol lookup error|version `' ./*.err ld-debug-libs.txt; then
+            echo "::warning::loader messages in the stderr of the installer or of Nix"
+          else
+            echo "none of the patterns in $(cat ./*.err | wc -l) lines of stderr and $(wc -l < ld-debug-libs.txt) lines of LD_DEBUG=libs"
+          fi
+          echo "changed paths in the checkout: $(git -C "$GITHUB_WORKSPACE" status --porcelain | wc -l)"
+
+      - name: Upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nix-${{ matrix.image }}
+          path: ${{ runner.temp }}/verify
+          retention-days: 7
+
+  compare:
+    name: compare
+    needs: nix
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download
+        uses: actions/download-artifact@v8
+        with:
+          pattern: nix-*
+          path: ${{ runner.temp }}/nix
+
+      - name: Compare
+        working-directory: ${{ runner.temp }}/nix
+        run: |
+          status=0
+          for image in preload no-preload; do
+            echo "$image: $(cat "nix-$image/eval.out")"
+          done
+          if [ -s nix-preload/eval.out ] && cmp nix-preload/eval.out nix-no-preload/eval.out; then
+            echo "drvPath: equal"
+          else
+            echo "::error::drvPath differs or is missing"
+            status=1
+          fi
+          if diff nix-preload/metadata.out nix-no-preload/metadata.out; then
+            echo "flake metadata: equal"
+          else
+            echo "::error::flake metadata differs"
+            status=1
+          fi
+          for image in preload no-preload; do
+            grep '^  /nix/store/' "nix-$image/dry-run.err" > "dry-run-$image.txt" || true
+            echo "$image: $(wc -l < "dry-run-$image.txt") paths in the dry run"
+          done
+          if diff dry-run-preload.txt dry-run-no-preload.txt; then
+            echo "dry run: the same paths"
+          else
+            echo "::warning::dry run: different paths"
+          fi
+          exit $status
