@@ -88,7 +88,7 @@ The full-screen view after a tap on the expand icon, on phones and on desktop:
 
 ![The full-screen view on desktop](images/1-17-full-screen-desktop.svg)
 
-On desktop, a drag selection copies a folded message as it is shown, up to "…" (Kotlin `views/chat/TextSelection.kt:215-258`). Search results are folded as other messages, so a match below the fold is shown after "Read more". The full-screen view of an image, video, file or link preview shows its caption. On iOS, a tap on "Read more" in a message that failed to send also shows its status alert, as a tap on a link in it does now.
+On desktop, a drag selection copies a folded message as it is shown, up to "…" (Kotlin `views/chat/TextSelection.kt:215-258`). Search results are folded as other messages, so a match below the fold is shown after "Read more". The full-screen view of an image, video, file or link preview shows only its caption's text, not the image or video. On iOS, a tap on "Read more" in a message that failed to send also shows its status alert, as a tap on a link in it does now.
 
 Parts on their way:
 

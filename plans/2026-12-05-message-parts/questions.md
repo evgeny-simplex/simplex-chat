@@ -23,12 +23,12 @@ Recommendation: A.
 
 Q27 of this plan and Q8 of the Read more plan, the lists of these changes, are asked again as their premises: what changes for people, and why, one line each, grouped.
 
-1. The app gets only the part of a long message that the chat shows: about one screen in the classic layout, up to 400 lines in the terminal layout of Claude Code sessions; Read more, full screen, Copy, Share and Edit load the whole message, so a chat no longer loads up to 120 KB for each long message (D37; R15, R24, R30).
+1. The app gets only the part of a long message that the chat shows: in the classic layout, about one screen; in the terminal layout of Claude Code sessions, a message of up to 500 lines whole and the first 400 lines of a longer one. Read more, full screen, Copy, Share and Edit load the whole message. So in the classic layout a chat no longer loads up to 120 KB for each long message; in the terminal layout, a log of long code lines can still load whole (D37; R15, R24, R30).
 2. Item info shows each version of a long message folded, with Read more, for the same reason (D37; R29).
-3. Lines are counted as drawn: a link as its text, and a line of code or a table row as one line. New: a line of code longer than 4 lines of the screen counts as several, because otherwise a message of a few very long code lines would load whole when folded (R15).
-4. After "Read more", what is on the screen stays where it is and the rest appears below it (R25).
+3. Lines are counted as drawn: a link as its text, and a line of code or a table row as one line. New: a line of code or a table row longer than 4 lines of the screen counts as several, because otherwise a message of a few very long code lines would not be folded and would load whole (R15).
+4. After "Read more", what is on the screen stays where it is and the rest appears below it; on iOS, "Read more" in a message that failed to send also shows its error alert, as a link in it does now (R25; section 3).
 5. Search also finds text below the fold, which shows after "Read more"; a drag selection of a folded message on desktop copies what is shown, and Copy in its menu copies all of it (section 3).
-6. The full-screen view of an image, video, file or link with a long caption shows the caption (section 3).
+6. The full-screen view of an image, video, file or link with a long caption shows only the caption's text, not the image or video (section 3).
 7. A lost part shows a warning icon beside the time; a tap on the icon explains it; the text has no line for it (D39; R14).
 8. Until all its parts arrive, nothing in a long message is shown as signed: no verified mark, and a payment address marked "not signed", so a partial text never passes for the signed one (R10).
 9. A mention in any part of a long message notifies, as in a short message (R3).
