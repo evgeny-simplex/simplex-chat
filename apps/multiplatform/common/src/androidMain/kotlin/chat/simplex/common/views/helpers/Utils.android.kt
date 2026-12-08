@@ -222,6 +222,7 @@ actual suspend fun getLoadedImage(file: CIFile?): Pair<ImageBitmap, ByteArray>? 
         if (!isImageFile(data)) return null
         data.also { if (it.size <= loadedImageCache.maxSize() / 2) loadedImageCache.put(key, it) }
       }
+      Log.w("cachemeasure", "coil ${imageMemoryCache.size} of ${imageMemoryCache.maxSize} bytes ${loadedImageCache.size()} of ${loadedImageCache.maxSize()}")
       (imageMemoryCache[MemoryCache.Key(key)]?.bitmap ?: decodeSampledBitmapFromByteArray(data, 1000, 1000)).asImageBitmap() to data
     } catch (e: Exception) {
       Log.e(TAG, e.stackTraceToString())
