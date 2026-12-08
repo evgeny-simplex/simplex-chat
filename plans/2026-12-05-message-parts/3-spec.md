@@ -768,7 +768,9 @@ Kotlin TextItemView        the when of formats (:344-475) and segmentDisplayText
 Kotlin Read more           FramedItemView: fold = foldedText(...)?.let { withSkippedParts(withReadMore(it, readMore), itemShownText(ci)) };
                            withSkippedParts appends, after "Read more", a line break and each PartSkipped segment of the text that
                            the fold cuts off; the dots follow the last segment. showFullMessage passes meta = item.meta to MarkdownText,
-                           so the dots follow the text there; the signs are in the text. The time stays at the end of the last line.
+                           so the dots follow the text there; the signs are in the text. The place of the time when a sign
+                           follows "Read more": Q29. With option A, the time follows the last segment, as the meta reserve
+                           is appended to the last line now (:221, :228), so withSkippedParts is the only change.
 Kotlin CIMetaView          a red ic_edit when meta.msgParts?.editSkipped, in place of the grey pencil, whether or not itemEdited (:101-103);
                            the verified mark only when meta.partsComplete (:134, :223)
 Kotlin ChatItemView        tap on an item with editSkipped: alert "Edit skipped" (as sigMissingInfo, :136-144)
