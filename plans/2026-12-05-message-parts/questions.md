@@ -1,6 +1,8 @@
-# Long texts as one message: open questions
+# Long messages: open questions
 
 Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Answered, in [2-decisions.md](2-decisions.md): Q1 to Q11; Q20, which grouped Q12, Q15 and Q19 (D29); Q21, which grouped Q14 and Q17 (D30); Q16 (D31); Q22 (D32); Q24 (D34); Q25 (D35); Q26 (D38); Q29 (D39). Q27, the confirmation of part 1 and the types, is asked again on the page as the premises of each change. Open: Q30, which D39 leaves open.
+
+The questions of the Read more plan (D36) keep their numbers, named "Read more Q1" and so on. Answered: its Q1 (D40), Q3 (D42), Q5 (D44), Q6 (D45), and Q8, the confirmation of its part 1 and types, by the note that D37 records. Its Q2 was replaced by its Q6, and its Q4 by its Q5. Withdrawn: its Q7, as tablets run the phone apps and use their line of 32 characters, and its Q9, as D6 of `plans/2026-12-06-ui-jump-live-bell/2-decisions.md` decides it.
 
 ## Q30. A lost part: the alert, and what copies and Claude get
 

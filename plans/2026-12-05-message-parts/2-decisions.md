@@ -1,6 +1,19 @@
-# Long texts as one message: decisions
+# Long messages: decisions
 
-The owner's decisions. Place: an item of the SimpleX group of the Claude Code session, or a question on the decision page of this plan.
+The owner's decisions. Place: an item of the SimpleX group of the Claude Code session, or a question on the decision page of this plan or of the Read more plan.
+
+The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, is part of this plan since D36. Its decisions have these IDs here:
+
+| Read more | Here |
+|---|---|
+| D1 | D15, the same decision |
+| D2 | D21, the same decision |
+| D3 (its Q1) | D40 |
+| D4 | D41 |
+| D5 (its Q3) | D42 |
+| D6 | D43 |
+| D7 (its Q5) | D44 |
+| D8 (its Q6) | D45 |
 
 ## One feature
 
@@ -8,13 +21,14 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Decision: long messages and Read more are one feature, with one plan, one pull request and one agent. The decisions of the Read more plan become decisions of this plan.
 - Date: 2026-12-08.
 - Place: the SimpleX group of the session, and the decision page of this plan, a note on Q26.
-- Shapes: the whole plan
+- Shapes: the whole plan; the IDs above
 
 ### D37. The core decides what a long message shows
 - Decision: the core decides what the apps show of a long message. The app tells the core the screen width it works to, and the core sends only the part of a long message that is shown; "Read more" and the full-screen view are API calls that return the whole text. Item info folds long texts too. The reason: otherwise up to 120 KB would be loaded for every long message on the screen.
 - Date: 2026-12-08.
-- Place: the decision page of Read more, a note on Q8.
-- Shapes: P2, R13, R15, the API
+- Place: the decision page of the Read more plan, a note on its Q8.
+- Shapes: P2, P9, R13, R15, R29, R30, the API
+- Note: it replaces the statement of the Read more plan that its change is in the apps only and that item info shows every version whole.
 
 ## The solution
 
@@ -54,7 +68,7 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Date: 2026-12-05.
 - Place: item 35375.
 - Shapes: P5, R2, R3, R9, R14, R17
-- Note: with D24, an item with a lost part is never complete; Claude and bots get such an item once none of its parts is on its way, with "[part 3 skipped]" in place of a lost part (D30).
+- Note: with D24, an item with a lost part is never complete; Claude and bots get such an item once none of its parts is on its way (D30); what they get for a lost part: Q30.
 
 ### D24. Order: parts in order, appended
 - Decision: parts are sent and received in order, and each part is appended to the text. Parts in any order are not supported. A lost part is missing forever.
@@ -100,6 +114,7 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Date: 2026-12-08.
 - Place: the decision page, Q26, option A, with a note.
 - Shapes: R7, R8, R9, R16, the terminal app
+- Note: the alert in direct chats follows the relay's: "Long message not sent", "<name> uses an older version." (R7); the page asks to confirm it with the other changes to part 1.
 
 ### D18. What older apps show
 - Decision: older apps lose parts 2 to n. Part 1 contains a short text that older apps show and new clients remove, as the link in the text of a chat card.
@@ -195,13 +210,13 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Decision: while parts are on their way, dots follow the received text: animated while parts arrive; after 10 seconds without a part, the dots stay, still. A lost part: D39.
 - Date: 2026-12-07; the look of a lost part replaced on 2026-12-08 by D39.
 - Place: the decision page, Q20, option A.
-- Shapes: R14, R21, section 7
+- Shapes: R14
 
 ### D39 (Q29). A lost part: a warning icon
 - Decision: a lost part is an edge case: the message shows a warning icon in its meta, and a tap on it shows an alert; the text of the message has no lines for lost parts. None of the options of Q29 is taken.
 - Date: 2026-12-08.
 - Place: the decision page, Q29, a note.
-- Shapes: R14, R21, section 7
+- Shapes: R13, R14, sections 7 and 8
 - Note: it replaces the red line in place of a lost part of D29, and with it Q29, where the time of a folded message goes when such a line follows "Read more".
 
 ### D23 (Q11). Forwarding an incomplete message
@@ -216,31 +231,74 @@ The owner's decisions. Place: an item of the SimpleX group of the Claude Code se
 - Place: the decision page, Q21, option A.
 - Shapes: P5, R17, R20, R21, sections 6 and 7
 
-### D15. Read more
-- Decision: long messages are folded with "Read more", against abuse.
-- Date: 2026-12-06.
-- Place: item 35386.
-- Shapes: P2, R15
-
-### D21 (Q9). Thresholds of Read more
-- Decision: the thresholds of Q9 option A; the numbers are tuned in use. The viewer of that option is replaced by D33.
-- Date: 2026-12-06.
-- Place: item 36387.
-- Shapes: R15
-
-### D33. No viewer: Read more shows the message in place
-- Decision: there is no viewer. A tap on "Read more" shows the whole message in place in the chat; the decisions of Read more, now in this plan (D36), set its details. The dots that this plan showed in the viewer are shown in the message after "Read more" (D29).
-- Date: 2026-12-07.
-- Place: the decision page, a note on Q20.
-- Shapes: R14, R15
-- Note: the viewer came from the agents, not from the owner. Open question 4 of `plans/2026-10-13-message-read-more.md` (https://github.com/simplex-chat/simplex-chat/pull/7811) proposed a viewer screen in place of expansion in the item. Option A of Q9 of this plan, written by its author with the numbers of that question, opened a viewer with the whole message and Copy, and its wireframe drew the viewer; the owner approved Q9 for its thresholds (D21).
-- Note: later on 2026-12-07, in item 40748, the owner considered a viewer as a second option beside the default of "Read more"; the Read more plan decides it.
-
 ### D9 (Q5). Scope of the core release
 - Decision: channels and groups through relays are included, and a post is refused with the relay's name until every relay of the channel is updated; live messages are included, updated as edits; Claude's long answers come in a later plugin step. Signing: D13.
 - Date: 2026-12-05.
 - Place: item 35366.
 - Shapes: R9, R11, R12
+
+## Read more
+
+### D15. Read more
+- Decision: long messages are folded with "Read more", against abuse.
+- Date: 2026-12-06.
+- Place: item 35386.
+- Shapes: P2, P7, R15, R24
+- Note: D1 of the Read more plan records the same decision.
+
+### D21 (Q9). Thresholds
+- Decision: a message over 24 lines is folded to its first 16 lines; a line counts as 32 characters on phones and 80 on desktop. In the terminal layout, a message over 500 lines is folded to its first 400. Chat previews, quotes, the compose context and notifications use the first 1,000 characters of a message. A live message is folded while it is updated. The numbers are adjusted after a trial. These are the thresholds of Q9 option A; the viewer of that option is replaced by D33.
+- Date: 2026-12-06.
+- Place: item 36387.
+- Shapes: P8, R15, R24, R26, R27
+- Note: D2 of the Read more plan records the same decision. Since D37, the app tells the core the width it works to, and the core folds.
+
+### D33. No viewer: Read more shows the message in place
+- Decision: there is no viewer. A tap on "Read more" shows the whole message in place in the chat; D40 to D45 set its details. The dots that this plan showed in the viewer are shown in the message after "Read more" (D29).
+- Date: 2026-12-07.
+- Place: the decision page, a note on Q20.
+- Shapes: R14, R25
+- Note: the viewer came from the agents, not from the owner. Open question 4 of `plans/2026-10-13-message-read-more.md` (https://github.com/simplex-chat/simplex-chat/pull/7811) proposed a viewer screen in place of expansion in the item. Option A of Q9 of this plan, written by its author with the numbers of that question, opened a viewer with the whole message and Copy, and its wireframe drew the viewer; the owner approved Q9 for its thresholds (D21).
+- Note: later on 2026-12-07, in item 40748, the owner considered a viewer as a second option beside the default of "Read more"; D43 decides it.
+
+### D40 (Read more Q1). The control on a line of its own
+- Decision: the control of the fold is drawn on a line of its own below the 16th line, in the style of links, as "Read more" after a profile description; the time is on that line.
+- Date: 2026-12-07.
+- Place: the decision page of the Read more plan, Q1, option A.
+- Shapes: R15, R24
+- Note: the control on that line is "Read more" (D44).
+
+### D41. The fold extends in place
+- Decision: the default control of a folded message shows the message in place in the chat, not on another screen.
+- Date: 2026-12-07.
+- Place: the decision page of the Read more plan, on Q2 and Q4; the SimpleX group of the session, item 40725.
+- Shapes: P7, R25
+- Note: the whole message is shown, and it is folded again when the chat is opened again (D44).
+
+### D42 (Read more Q3). The mark of the cut
+- Decision: the 16th line ends with "…" only when the cut falls inside a line. A long line wrapped over many lines counts as many lines, of 32 or 80 characters each, so a message of one such line is folded.
+- Date: 2026-12-07.
+- Place: the SimpleX group of the session, item 40725; Q3 of the Read more plan, option A.
+- Shapes: R15, R24
+
+### D43. A full-screen view as the second control
+- Decision: a folded message can also be opened in a full-screen view, with the whole message and Copy, for large messages and Markdown. The view is opened by a control of its own, an icon, as the second option; it is never the default of the fold.
+- Date: 2026-12-07.
+- Place: the SimpleX group of the session, items 40725 and 40748.
+- Shapes: P7, R28
+- Note: the control is the expand icon beside the time (D44); on desktop the view is shown over the chat (D45). Copy is also in the message menu, as now.
+
+### D44 (Read more Q5). "Read more", and an expand icon beside the time
+- Decision: the fold line has "Read more", which shows the whole message in place. An expand icon beside the time opens the full-screen view; it is shown on folded messages and on messages extended in place. An extended message is folded again only when the chat is opened again. The icon is diagonal, the common expand symbol, not a vertical arrow.
+- Date: 2026-12-07.
+- Place: the decision page of the Read more plan, Q5, option B, with the note on the diagonal icon.
+- Shapes: R15, R24, R25, R28
+
+### D45 (Read more Q6). The full-screen view over the chat on desktop
+- Decision: on desktop, the full-screen view is shown over the chat, as a Markdown file is.
+- Date: 2026-12-07.
+- Place: the decision page of the Read more plan, Q6, option A.
+- Shapes: R28
 
 ## Claude Code plugin
 
