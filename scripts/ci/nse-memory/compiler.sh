@@ -5,7 +5,8 @@ set -euo pipefail
 src=$1
 out=$2
 here=$(cd "$(dirname "$0")" && pwd)
-job='.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"'
+system=$(uname -m | sed 's/^arm64$/aarch64/')-darwin
+job=".#hydraJobs.$system.\"$system-ios:lib:simplex-chat\""
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 cd "$src"

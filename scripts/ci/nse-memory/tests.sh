@@ -10,9 +10,10 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 cd "$src"
 git log -1 --format='source: %H %s'
-python3 "$here/flake-tests.py" flake.nix
+system=$(uname -m | sed 's/^arm64$/aarch64/')-darwin
+python3 "$here/flake-tests.py" flake.nix "$system"
 
-job='.#hydraJobs.aarch64-darwin."aarch64-darwin:test:simplex-chat-test"'
+job=".#hydraJobs.$system.\"$system:test:simplex-chat-test\""
 drv=$(nix path-info --derivation "$job")
 ghcdrv=$(nix-store -q --references "$drv" | grep -E -- '-ghc-[0-9.]+\.drv$' | head -1)
 echo "job: $drv"

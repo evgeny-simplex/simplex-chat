@@ -56,6 +56,10 @@ on:
         description: Build the core tests with the compiler of CORE_KC and run them with --keep-cafs
         type: boolean
         default: false
+      keep_cafs_tests_intel:
+        description: Build the x86_64 compiler of CORE_KC and the core tests with it on an Intel runner, and run them with --keep-cafs
+        type: boolean
+        default: false
       keep_cafs_labels:
         description: Labels of the keep-cafs measurement, as labels
         type: string
@@ -600,6 +604,91 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: nse-kc-tests
+          path: ${{ runner.temp }}/tests
+          retention-days: 14
+          if-no-files-found: warn
+
+  compiler-kc-intel:
+    name: GHC 9.14.1 for x86_64 darwin with --keep-cafs
+    if: inputs.keep_cafs_tests_intel
+    runs-on: macos-15-intel
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CORE_KC }}
+          path: core-src
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Build compiler and check the option
+        run: scripts/ci/nse-memory/compiler.sh core-src "$RUNNER_TEMP/ghc-export"
+
+      - name: Upload compiler
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-kc-ghc-x86_64-${{ env.CORE_KC }}
+          path: ${{ runner.temp }}/ghc-export
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  tests-kc-intel:
+    name: Core tests with --keep-cafs, x86_64
+    needs: compiler-kc-intel
+    runs-on: macos-15-intel
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CORE_KC }}
+          path: core-src
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Download compiler
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-kc-ghc-x86_64-${{ env.CORE_KC }}
+          path: ${{ runner.temp }}/ghc-export
+
+      - name: Build and run tests
+        run: scripts/ci/nse-memory/tests.sh core-src "$RUNNER_TEMP/ghc-export" "$RUNNER_TEMP/tests"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-kc-tests-x86_64
           path: ${{ runner.temp }}/tests
           retention-days: 14
           if-no-files-found: warn
