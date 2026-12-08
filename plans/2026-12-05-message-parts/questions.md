@@ -2,13 +2,13 @@
 
 Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Answered, in [2-decisions.md](2-decisions.md): Q1 to Q11; Q20, which grouped Q12, Q15 and Q19 (D29); Q21, which grouped Q14 and Q17 (D30); Q16 (D31); Q22 (D32); Q24 (D34); Q25 (D35); Q26 (D38); Q29 (D39). Q27, the confirmation of part 1 and the types, is asked again as Q31, the premises of each change. Open: Q30, which D39 leaves open, Q31, and Q32, asked of the owner in the session group.
 
-The questions of the Read more plan (D36) keep their numbers, named "Read more Q1" and so on. Answered: its Q1 (D40), Q3 (D42), Q5 (D44), Q6 (D45), and Q8, the confirmation of its part 1 and types, by the note that D37 records. Its Q2 was replaced by its Q6, and its Q4 by its Q5. Withdrawn: its Q7, as tablets run the phone apps and use their line of 32 characters, and its Q9, as D6 of `plans/2026-12-06-ui-jump-live-bell/2-decisions.md` decides it.
+The questions of the Read more plan (D36) keep their numbers, named "Read more Q1" and so on. Answered: its Q1 (D40), Q3 (D42), Q5 (D44) and Q6 (D45). Its Q8, the confirmation of its part 1 and types, got a note and no answer: the note is recorded as D37, and the changes it asked to confirm are asked again in Q31. Its Q2 was replaced by its Q6, and its Q4 by its Q5. Withdrawn: its Q7, as tablets run the phone apps and use their line of 32 characters, and its Q9, as D6 of `plans/2026-12-06-ui-jump-live-bell/2-decisions.md` decides it.
 
 ## Q30. A lost part: the alert, and what copies and Claude get
 
 Today: a message whose signature is missing shows a red mark in its meta, and a tap shows an alert (Kotlin `views/chat/item/CIMetaView.kt:137-140`, `views/chat/item/ChatItemView.kt:136-144`). A lost edit is shown by a red pencil in the meta and the alert "Edit skipped" (D31).
 
-Decided: a lost part is shown by a warning icon in the message's meta, and a tap on it shows an alert; the text has no lines for lost parts (D39). Forwarding a message with a lost part asks "A part of 1 message(s) was lost. Forward the received text?" (D30). Not decided: the alert's text, and what Copy, Forward, Claude and bots get in place of the lost part, which D30 set as "[part 3 skipped]" before D39.
+Decided: a lost part is shown by a warning icon in the message's meta, and a tap on the icon shows an alert, with a touch area as the expand icon's; the text has no lines for lost parts (D39). Forwarding a message with a lost part asks "A part of 1 message(s) was lost. Forward the received text?" (D30). Not decided: the alert's text, and what Copy, Forward, Claude and bots get in place of the lost part, which D30 set as "[part 3 skipped]" before D39.
 
 | Option | What people get |
 |---|---|
@@ -21,15 +21,18 @@ Recommendation: A.
 
 ## Q31. The premises of the changes since part 1 was approved
 
-Q27, the list of these changes, is asked again as their premises: what changes for people, and why, one line each.
+Q27 of this plan and Q8 of the Read more plan, the lists of these changes, are asked again as their premises: what changes for people, and why, one line each, grouped.
 
-1. The app gets only the part of a long message that it shows; Read more, full screen, Copy, Share and Edit load the rest, so a chat never loads up to 120 KB for each long message (D37; R30).
+1. The app gets only the part of a long message that the chat shows: about one screen in the classic layout, up to 400 lines in the terminal layout of Claude Code sessions; Read more, full screen, Copy, Share and Edit load the whole message, so a chat no longer loads up to 120 KB for each long message (D37; R15, R24, R30).
 2. Item info shows each version of a long message folded, with Read more, for the same reason (D37; R29).
-3. A lost part shows a warning icon beside the time, and a tap explains it; the text has no line for it (D39; R14).
-4. A line of code longer than 4 lines of the screen counts as several lines, so that a folded message never loads much more than one screen (R15; a new rule, for the reason of D37).
-5. Until all its parts arrive, nothing in a long message is shown as signed: no verified mark, and a payment address marked "not signed", so a partial text never passes for the signed one (R10).
-6. A mention in any part of a long message notifies, as in a short message (R3).
-7. When two members connect after an admin relayed a long message between them, its parts also come directly, so it completes; a message that was deleted or removed never comes back (R21; part 1, section 6).
+3. Lines are counted as drawn: a link as its text, and a line of code or a table row as one line. New: a line of code longer than 4 lines of the screen counts as several, because otherwise a message of a few very long code lines would load whole when folded (R15).
+4. After "Read more", what is on the screen stays where it is and the rest appears below it (R25).
+5. Search also finds text below the fold, which shows after "Read more"; a drag selection of a folded message on desktop copies what is shown, and Copy in its menu copies all of it (section 3).
+6. The full-screen view of an image, video, file or link with a long caption shows the caption (section 3).
+7. A lost part shows a warning icon beside the time; a tap on the icon explains it; the text has no line for it (D39; R14).
+8. Until all its parts arrive, nothing in a long message is shown as signed: no verified mark, and a payment address marked "not signed", so a partial text never passes for the signed one (R10).
+9. A mention in any part of a long message notifies, as in a short message (R3).
+10. When two members connect after an admin relayed a long message between them, its parts also come directly, so it completes, unless they arrive before its beginning; a message that was deleted or removed never comes back (R21; part 1, section 6).
 
 | Option | What follows |
 |---|---|
