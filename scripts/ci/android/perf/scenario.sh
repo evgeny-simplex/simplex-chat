@@ -279,25 +279,33 @@ end burst
 record burst pending "the 100 messages in the database"
 "$ui" shot "$mode-burst" > /dev/null
 
-# slide: the chat panel's opening animation at 50 times its duration, shot at its start, middle and end
+# slide: the chat panel's opening animation at 50 times its duration, shot at its start, middle and end; the emulator
+# composes the screen on the host, so the shots are the host's, as in ui shot
+slide_shot() {
+  mkdir -p "$UI_OUT/slide-$1"
+  adb emu screenrecord screenshot "$UI_OUT/slide-$1" > /dev/null
+  log "slide shot $1"
+}
+
 if [ "$mode" = timing ]; then
   adb shell input keyevent KEYCODE_BACK
   sleep 3
   if read -r x y < <(pos "$big"); then
     adb shell settings put global animator_duration_scale 50
     sleep 1
-    adb exec-out screencap -p > "$UI_OUT/slide-00s.png"
+    slide_shot 00s
     adb shell input tap "$x" "$y"
+    log "slide tap"
     sleep 1
-    adb exec-out screencap -p > "$UI_OUT/slide-01s.png"
+    slide_shot 01s
     sleep 4
-    adb exec-out screencap -p > "$UI_OUT/slide-05s.png"
+    slide_shot 05s
     sleep 4
-    adb exec-out screencap -p > "$UI_OUT/slide-09s.png"
+    slide_shot 09s
     sleep 4
-    adb exec-out screencap -p > "$UI_OUT/slide-13s.png"
+    slide_shot 13s
     sleep 10
-    adb exec-out screencap -p > "$UI_OUT/slide-23s.png"
+    slide_shot 23s
     adb shell settings put global animator_duration_scale 1
   fi
 fi
