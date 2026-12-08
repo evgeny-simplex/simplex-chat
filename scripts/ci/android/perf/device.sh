@@ -4,8 +4,9 @@
 #   device.sh onboard <apk> <out dir>      installs and starts the app (smoke-test.sh start) and goes through onboarding
 #   device.sh swap <phone dir>             replaces the app's databases and files with the seeded ones (seed.sh); the
 #                                          seeded databases are not encrypted, so the stored passphrase is removed
-#   device.sh prep <out dir> <chat name>   starts the app, answers what it asks until the chat list shows the chat,
-#                                          lets it receive for 20 s, stops it
+#   device.sh prep <out dir> <chat name>   starts the app, answers what it asks until the chat list shows the chat
+#                                          (or until logcat shows the marker of "logcat:<marker>"), lets it receive
+#                                          for 20 s, stops it
 #   device.sh snapshot | restore           saves or restores the app's data directory, without its caches
 #   device.sh install <apk>                installs the APK over the installed app, keeping its data
 # Usage: scripts/ci/android/perf/device.sh <command> [args]
@@ -32,13 +33,21 @@ exact() {
   echo "$pos"
 }
 
+# The text on screen, or with the prefix "logcat:" the text of a startmeasure line in logcat
+shows() {
+  case "$1" in
+    logcat:*) adb logcat -d -s startmeasure:W | grep -F "${1#logcat:}" > /dev/null ;;
+    *) "$here/../ui" find "$1" > /dev/null 2>&1 ;;
+  esac
+}
+
 # Answers what the app or Android asks, a button at a time, until the text shows; fails after the seconds.
 # Further answers, such as Back for a sheet, follow the seconds.
 answer_until() {
   local text=$1 secs=$2 deadline answer pos answered=""
   shift 2
   deadline=$((SECONDS + secs))
-  until "$here/../ui" find "$text" > /dev/null 2>&1; do
+  until shows "$text"; do
     for answer in "Allow" "Accept" "OK" "Not now" "Later" "Close" "Cancel" "$@"; do
       if pos=$(exact "$answer"); then
         "$here/../ui" shot "answer-$(tr -cd 'A-Za-z' <<< "$answer")" > /dev/null
@@ -130,7 +139,7 @@ case "${1:-}" in
     launch "$@"
     ;;
   *)
-    sed -n '3,12s/^# \{0,1\}//p' "$0"
+    sed -n '3,13s/^# \{0,1\}//p' "$0"
     exit 1
     ;;
 esac
