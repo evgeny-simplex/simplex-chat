@@ -722,6 +722,7 @@ object ChatController {
   }
 
   suspend fun startChat(user: User) {
+    Log.w("startmeasure", "startChat start")
     Log.d(TAG, "user: $user")
     try {
       apiSetNetworkConfig(getNetCfg())
@@ -748,7 +749,9 @@ object ChatController {
         }
         Log.d(TAG, "startChat: running")
       }
+      Log.w("startmeasure", "apiStartChat start")
       apiStartChat()
+      Log.w("startmeasure", "apiStartChat end")
       appPrefs.chatStopped.set(false)
       withLongRunningApi { BadgeStore.presentUnfinished() }
       if (appPrefs.shouldDeleteDatabaseBackups.get()) {
@@ -832,8 +835,11 @@ object ChatController {
     chatModel.userAddress.value = if (hasUser) apiGetUserAddress(rhId) else null
     chatModel.chatItemTTL.value = if (hasUser) getChatItemTTL(rhId) else ChatItemTTL.None
     withContext(Dispatchers.Main) {
+      Log.w("startmeasure", "apiGetChats start")
       val chats = apiGetChats(rhId)
+      Log.w("startmeasure", "apiGetChats end chats=${chats.size}")
       chatModel.chatsContext.updateChats(chats, keepingChatId = keepingChatId)
+      Log.w("startmeasure", "chats updated")
     }
     chatModel.userTags.value = if (hasUser) apiGetChatTags(rhId) ?: emptyList() else emptyList()
     chatModel.activeChatTagFilter.value = null
@@ -1005,10 +1011,14 @@ object ChatController {
         chatModel.addTerminalItem(TerminalItem.cmd(rhId, cmd.obfuscated))
         Log.d(TAG) { "sendCmd: ${cmd.cmdType}" }
       }
+      val getChats = cmd is CC.ApiGetChats
+      if (getChats) Log.w("startmeasure", "core apiGetChats start")
       val rStr = if (rhId == null) chatSendCmdRetry(ctrl, c, retryNum) else chatSendRemoteCmdRetry(ctrl, rhId.toInt(), c, retryNum)
+      if (getChats) Log.w("startmeasure", "core apiGetChats end chars=${rStr.length}")
       // coroutine was cancelled already, no need to process response (helps with apiListMembers - very heavy query in large groups)
       interruptIfCancelled()
       val r = json.decodeFromString<API>(rStr)
+      if (getChats) Log.w("startmeasure", "apiGetChats decoded")
       if (log) {
         Log.d(TAG) { "sendCmd response type ${r.responseType}" }
         if (r is API.Result && ((r.res is CR.Response && !r.res.type.startsWith("call")) || r.res is CR.Invalid)) {
