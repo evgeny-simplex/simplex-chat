@@ -6,6 +6,7 @@ mkdir -p "$2"
 out=$(cd "$2" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$src"
+printf 'packages: .\n' > cabal.project
 status=0
 
 exports() {
