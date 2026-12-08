@@ -35,6 +35,9 @@ jobs:
           else
             curl -fsS -o "$RUNNER_TEMP/Dockerfile.build" "https://raw.githubusercontent.com/simplex-chat/simplex-chat/$NO_PRELOAD_COMMIT/Dockerfile.build"
           fi
+          sed -i 's#https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}/#http://azure.archive.ubuntu.com/ubuntu/#' "$RUNNER_TEMP/Dockerfile.build"
+          diff Dockerfile.build "$RUNNER_TEMP/Dockerfile.build" | grep -v -E '^[<>] ' || true
+          diff Dockerfile.build "$RUNNER_TEMP/Dockerfile.build" | grep -E '^[<>] .*(snapshot|archive)' || true
           echo "lines only in Dockerfile.build of the branch: $(diff Dockerfile.build "$RUNNER_TEMP/Dockerfile.build" | grep -c '^<' || true)"
           echo "lines only in the Dockerfile.build used: $(diff Dockerfile.build "$RUNNER_TEMP/Dockerfile.build" | grep -c '^>' || true)"
           echo "LD_PRELOAD lines in the Dockerfile.build used: $(grep -c LD_PRELOAD "$RUNNER_TEMP/Dockerfile.build" || true)"
