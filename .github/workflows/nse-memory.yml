@@ -72,6 +72,10 @@ on:
         description: Build the iOS app of CORE_KC with its core, run the harness in the simulator with the app's framework and the ios-sim smoke test
         type: boolean
         default: false
+      nse_init_run:
+        description: ios-sim run of this repository whose app runs scripts/ci/ios-sim/nse-init.c of CORE_KC in the simulator
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -81,8 +85,8 @@ env:
   CORE_963: 01a92ed5845169d7eaf354b6b5b19078152b5366
   CORE_914: e79a4ef37f5d1c0beed94e2966d5c93091baec30
   CORE_9142_RUN: "47657098157"
-  CORE_KC: ${{ inputs.core_ref || '7a8c9063831c95028d48f92cfe16dbcb5940d86b' }}
-  KC_GHC: 7a8c9063831c95028d48f92cfe16dbcb5940d86b
+  CORE_KC: ${{ inputs.core_ref || '508df716068dd9e555cf7e3a65ed06e258e5e4f3' }}
+  KC_GHC: 508df716068dd9e555cf7e3a65ed06e258e5e4f3
   NSE_RTS_KC: "-A256k -H512k -F0.5 -Fd0.3 -c --keep-cafs"
   CACHES: |
     substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
@@ -882,3 +886,40 @@ jobs:
             ${{ runner.temp }}/apps/*/binary
           retention-days: 14
           if-no-files-found: warn
+
+  nse-init-app:
+    name: haskell_init_nse of the app of an ios-sim run
+    if: inputs.nse_init_run != ''
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CORE_KC }}
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download app
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-sim-app
+          path: ${{ runner.temp }}
+          run-id: ${{ inputs.nse_init_run }}
+          github-token: ${{ github.token }}
+
+      - name: Run haskell_init_nse of the app's framework
+        run: |
+          tar -xzf "$RUNNER_TEMP/SimpleX.app.tar.gz" -C "$RUNNER_TEMP"
+          app=$RUNNER_TEMP/SimpleX.app
+          nm -m "$app/Frameworks/SimpleXChat.framework/SimpleXChat" | grep -E '_rtsSupportsKeepCAFs$' || echo "no rtsSupportsKeepCAFs in the framework"
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
+          udid=$(xcrun simctl create nse-init com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b > /dev/null
+          xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator -F "$app/Frameworks" -framework SimpleXChat -Wl,-rpath,"$app/Frameworks" \
+            -o "$RUNNER_TEMP/nse-init" scripts/ci/ios-sim/nse-init.c
+          status=0
+          xcrun simctl spawn "$udid" "$RUNNER_TEMP/nse-init" || status=$?
+          echo "exit status $status"
