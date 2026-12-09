@@ -103,6 +103,7 @@ private func timedDecode<T>(_ decode: @escaping () -> T) async -> (result: T, de
 let fullScreenMediaCoverage = AppSheetState.shared.$fullScreenMediaShown.eraseToAnyPublisher()
 
 func playAnimation(_ request: ImageRequest, coverage: AnyPublisher<Bool, Never> = fullScreenMediaCoverage, show: @MainActor (UIImage) -> Void) async {
+    if stoppedAnimations.contains(request) { return }
     var debt = 0
     var plays = 0
     func slowDecodeStops(_ decodedMs: Int) -> Bool {
@@ -113,11 +114,10 @@ func playAnimation(_ request: ImageRequest, coverage: AnyPublisher<Bool, Never> 
     func playUntilCovered(_ show: @MainActor (UIImage) -> Void) async -> PlaybackEnd {
         while true {
             if await covered(coverage) { return .covered }
-            guard let (opened, openedMs) = await timedDecode({ openImage(request) }),
-                  case let .opened(frames) = opened,
-                  frames.frameCount > 1
-            else { return .ended }
-            if reopened, let openedMs, slowDecodeStops(openedMs) { return .ended }
+            guard let (opened, openedMs) = await timedDecode({ openImage(request) }) else { return .ended }
+            guard case let .opened(frames) = opened else { return .stopped }
+            guard frames.frameCount > 1 else { return .ended }
+            if reopened, let openedMs, slowDecodeStops(openedMs) { return .stopped }
             reopened = true
             var sessionEnded = false
             while !sessionEnded {
@@ -128,10 +128,10 @@ func playAnimation(_ request: ImageRequest, coverage: AnyPublisher<Bool, Never> 
                     guard let (frame, decodedMs) = await timedDecode({ frames.nextFrame() }) else { return .ended }
                     if let frame {
                         await show(UIImage(cgImage: frame.image))
-                        if let decodedMs, slowDecodeStops(decodedMs) { return .ended }
+                        if let decodedMs, slowDecodeStops(decodedMs) { return .stopped }
                         if await covered(coverage, within: frameWait(frame.durationMs, decodedMs: decodedMs ?? 0)) { return .covered }
                     } else {
-                        if let decodedMs, slowDecodeStops(decodedMs) || shown < 2 { return .ended }
+                        if let decodedMs, slowDecodeStops(decodedMs) || shown < 2 { return .stopped }
                         sessionEnded = true
                         break
                     }
@@ -146,13 +146,45 @@ func playAnimation(_ request: ImageRequest, coverage: AnyPublisher<Bool, Never> 
         guard await playingAnimations.acquire() else { return }
         let end = await playUntilCovered(show)
         playingAnimations.release()
-        if end == .ended { return }
+        switch end {
+        case .covered: continue
+        case .ended: return
+        case .stopped:
+            stoppedAnimations.insert(request)
+            return
+        }
     }
 }
 
 private enum PlaybackEnd {
     case covered
     case ended
+    case stopped
+}
+
+let stoppedAnimations = StoppedAnimations()
+
+final class StoppedAnimations: @unchecked Sendable {
+    private let lock = NSLock()
+    private var requests: Set<ImageRequest> = []
+
+    func contains(_ request: ImageRequest) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return requests.contains(request)
+    }
+
+    func insert(_ request: ImageRequest) {
+        lock.lock()
+        requests.insert(request)
+        lock.unlock()
+    }
+
+    func removeAll() {
+        lock.lock()
+        requests = []
+        lock.unlock()
+    }
 }
 
 private let playingAnimations = AnimationSlots(MAX_PLAYING_ANIMATIONS)

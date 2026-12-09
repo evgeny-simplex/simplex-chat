@@ -73,6 +73,15 @@ class AnimatedImageBoundsTest {
   }
 
   @Test
+  fun testAnimationWhoseOpenIsRefusedIsNotOpenedAgain() {
+    core.animate(animation.source, listOf(FakeFrame(Color.RED, 20), FakeFrame(Color.GREEN, 20)))
+    core.refuseOpen(animation)
+    assertEquals(listOf(), shownFrames())
+    assertEquals(listOf(), shownFrames())
+    assertEquals(listOf(animation), core.opened.toList())
+  }
+
+  @Test
   fun testAnimationStopsAfterTwoFramesDecodedInOver100Ms() {
     core.animate(animation.source, List(4) { FakeFrame(Color.RED, 20, decodeMs = 120) })
     assertEquals(2, shownFrames().size)

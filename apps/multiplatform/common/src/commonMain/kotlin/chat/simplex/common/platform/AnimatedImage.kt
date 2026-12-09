@@ -46,7 +46,10 @@ internal suspend fun playAnimation(key: PictureKey, hidden: () -> Boolean, showF
         do {
           if (!framesAreSeen(hidden)) return@withPermit PlaybackEnd.Hidden
           val opened = openPicture(key)
-          if (opened !is PictureResult.Opened) return
+          if (opened !is PictureResult.Opened) {
+            stoppedAnimations += key
+            return
+          }
           played = opened.value.use { picture -> playFrames(picture, playback ?: Playback(picture.info).also { playback = it }, hidden, showFrame) }
         } while (played == PlaybackEnd.FrameFailed)
         played
