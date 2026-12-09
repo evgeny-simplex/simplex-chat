@@ -1791,7 +1791,6 @@ private class ScrollPrefetchStrategy : LazyListPrefetchStrategy {
           }
           wasScrollingForward = scrollingForward
           this@ScrollPrefetchStrategy.indexToPrefetch = indexToPrefetch
-          currentPrefetchHandle = schedulePrefetch(indexToPrefetch)
         }
         if (scrollingForward) {
           val lastItem = layoutInfo.visibleItemsInfo.last()
