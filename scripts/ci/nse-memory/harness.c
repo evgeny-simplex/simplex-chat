@@ -390,6 +390,12 @@ static const char *req_of(int cycle, const char *contact, const char *group) {
     return strcmp(kind_at(cycle), "group") == 0 ? group : contact;
 }
 
+static void print_keep_cafs(void) {
+    const char *keep = dlsym(RTLD_DEFAULT, "keepCAFs");
+    if (keep) printf("RTS keepCAFs %d\n", *keep);
+    else printf("RTS keepCAFs not exported\n");
+}
+
 static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
     char path[1100], contact[2048] = "", group[2048] = "";
     snprintf(path, sizeof(path), "%s.req", db);
@@ -397,6 +403,7 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
     mark("launched", pause_s, dump_data);
     mark("starting", 0, 0);
     init_rts(rts_argc, rts_argv);
+    print_keep_cafs();
     chat_ctrl c = open_db(db, 1);
     cmd_(c, "/u");
     file_paths(c, db);

@@ -67,7 +67,11 @@ on:
       keep_cafs_labels:
         description: Labels of the keep-cafs measurement, as labels
         type: string
-        default: "mac963=mac963;mac914=mac914;mackc0=mackc0;mackc=mackc;mackcpin=mackcpin"
+        default: "mac963=mac963;mac914=mac914;mac914nse=mac914nse;mackc0=mackc0;mackc=mackc;mackcpin=mackcpin"
+      keep_cafs_app:
+        description: Build the iOS app of CORE_KC with its core, run the harness in the simulator with the app's framework and the ios-sim smoke test
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -77,8 +81,8 @@ env:
   CORE_963: 01a92ed5845169d7eaf354b6b5b19078152b5366
   CORE_914: e79a4ef37f5d1c0beed94e2966d5c93091baec30
   CORE_9142_RUN: "47657098157"
-  CORE_KC: ${{ inputs.core_ref || 'c058d9745a4fc95570b7e42126253c8d7cc5b86f' }}
-  KC_GHC: c058d9745a4fc95570b7e42126253c8d7cc5b86f
+  CORE_KC: ${{ inputs.core_ref || '7a8c9063831c95028d48f92cfe16dbcb5940d86b' }}
+  KC_GHC: 7a8c9063831c95028d48f92cfe16dbcb5940d86b
   NSE_RTS_KC: "-A256k -H512k -F0.5 -Fd0.3 -c --keep-cafs"
   CACHES: |
     substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
@@ -777,6 +781,7 @@ jobs:
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac963"
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914"
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackc0"
+          HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c" scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914nse"
           export HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c" NSE_RTS="$NSE_RTS_KC"
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackc"
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackcpin" pinned
@@ -801,5 +806,79 @@ jobs:
           path: |
             ${{ runner.temp }}/nse-memory
             ${{ runner.temp }}/apps/*/libsimplexcore.dylib
+          retention-days: 14
+          if-no-files-found: warn
+
+  app-kc:
+    name: iOS app with the --keep-cafs core
+    needs: [find, core-kc]
+    if: ${{ !cancelled() && inputs.keep_cafs_app && (needs.core-kc.result == 'success' || needs.find.outputs.runkc != '') }}
+    runs-on: macos-26
+    timeout-minutes: 240
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CORE_KC }}
+          path: core-src
+
+      - name: Show runner
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download core with --keep-cafs
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-kc-${{ env.CORE_KC }}
+          path: ${{ runner.temp }}/cores/kc
+          run-id: ${{ needs.find.outputs.runkc || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Build app, Release
+        working-directory: core-src
+        run: ../scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/simkc-release" Release
+
+      - name: Build app, Debug
+        working-directory: core-src
+        run: ../scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/simkc" Debug
+
+      - name: rtsSupportsKeepCAFs in the frameworks
+        run: |
+          for conf in simkc-release simkc; do
+            fw="$RUNNER_TEMP/apps/$conf/SimpleX.app/Frameworks/SimpleXChat.framework/SimpleXChat"
+            echo "== $conf"
+            nm -m "$fw" | grep -E '_rtsSupportsKeepCAFs$|_keepCAFs$|_haskell_init_nse$'
+            otool -tV -p _rtsSupportsKeepCAFs "$fw" | head -n 4
+          done
+
+      - name: Install AXe
+        run: core-src/scripts/ci/ios-sim/install-axe.sh
+
+      - name: Smoke test, Debug app
+        run: core-src/scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/apps/simkc/SimpleX.app" "$RUNNER_TEMP/smoke-test"
+
+      - name: Harness with the framework of the Debug app
+        env:
+          APPS_DIR: ${{ runner.temp }}/apps
+          STATS_ROUNDS: "0"
+        run: scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" 2 "simkc=simkc/SimpleX.app"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-kc-app
+          path: |
+            ${{ runner.temp }}/nse-memory
+            ${{ runner.temp }}/smoke-test
+            ${{ runner.temp }}/apps/*/binary
           retention-days: 14
           if-no-files-found: warn

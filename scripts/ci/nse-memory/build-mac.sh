@@ -32,11 +32,11 @@ exported=(chat_migrate_init_key chat_send_cmd_retry chat_recv_msg_wait chat_clos
 undefined=()
 for s in "${exported[@]}"; do undefined+=("-Wl,-u,_$s"); done
 
-xcrun clang -dynamiclib -arch arm64 -mmacosx-version-min=13.0 \
+xcrun clang -dynamiclib -flto -arch arm64 -mmacosx-version-min=13.0 \
   -install_name @rpath/libsimplexcore.dylib \
   -I "$repo/apps/ios/SimpleXChat" "${sources[@]}" \
   "${undefined[@]}" \
-  -Wl,-exported_symbols_list,"$repo/apps/ios/SimpleXChat/exported_symbols.txt" \
+  -Wl,-exported_symbols_list,"$repo/apps/ios/SimpleXChat/exported_symbols.txt" -Wl,-exported_symbol,_keepCAFs \
   -Wl,-dead_strip ${order:+"-Wl,-order_file,$order"} \
   "$ghc_lib" "$out/lib/libffi.a" "$out/lib/libgmp.a" \
   -liconv -lz -lc++ -lcharset -framework Security -framework CoreFoundation \
@@ -50,3 +50,4 @@ rm -rf "$out/lib"
 ls -la "$out"
 size -m -l "$out/libsimplexcore.dylib" | grep -E '^Segment|^	Section (__data|__const|__bss|__common)'
 otool -l "$out/libsimplexcore.dylib" | grep -c LC_DYLD_CHAINED_FIXUPS | sed 's/^/LC_DYLD_CHAINED_FIXUPS: /'
+nm -m "$out/libsimplexcore.dylib" | grep -E '_rtsSupportsKeepCAFs$|_keepCAFs$' || true
