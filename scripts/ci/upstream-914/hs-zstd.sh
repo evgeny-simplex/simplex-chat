@@ -29,6 +29,7 @@ echo "::endgroup::"
 
 git apply "$here/hs-zstd-hidden.patch"
 git diff
+rm -rf dist-newstyle
 
 echo "::group::with the patch"
 cabal build --enable-shared lib:zstd || status=1
@@ -36,7 +37,8 @@ exports fixed
 echo "::endgroup::"
 
 echo "::group::tests with the patch"
-cabal test --enable-shared --test-show-details=direct || status=1
+cabal test --enable-shared --enable-executable-dynamic --test-show-details=direct || status=1
+ldd "$(find dist-newstyle -type f -name tests -perm -u+x | head -1)" | grep -E 'libHSzstd|libzstd' || true
 echo "::endgroup::"
 
 cat "$out/summary.txt"
