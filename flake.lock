@@ -247,11 +247,11 @@
         "stackage": "stackage"
       },
       "locked": {
-        "lastModified": 1796664114,
-        "narHash": "sha256-1XkGQpb0k9PsXYhfg8pEoVP7pJtHCCEpl3pmjceqfp0=",
+        "lastModified": 1796825803,
+        "narHash": "sha256-mp+OtFSEiYLexo/TcLiPqNRBCVP8avcWnIU/uu4e414=",
         "owner": "evgeny-simplex",
         "repo": "haskell.nix",
-        "rev": "aff5b649bad2d20a5143acae8b8287e330e8f566",
+        "rev": "754bb965b74d33e71c4fb9d0d92b13728d8e7c41",
         "type": "github"
       },
       "original": {

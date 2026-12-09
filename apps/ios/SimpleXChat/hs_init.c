@@ -10,6 +10,7 @@
 #include <dlfcn.h>
 #include <mach-o/loader.h>
 #include <mach/mach.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,8 @@
 #include <unistd.h>
 
 extern void hs_init_with_rtsopts(int * argc, char **argv[]);
+
+__attribute__((weak)) bool rtsSupportsKeepCAFs(void) { return false; }
 
 static double core_data_dirty_mib(void) {
     Dl_info info;
@@ -88,8 +91,10 @@ void haskell_init_nse(void) {
     launch_data_dirty = core_data_dirty_mib();
     launch_footprint = footprint_mib(0);
     if (__builtin_available(iOS 16, *)) {
-        argv[argc++] = "--keep-cafs";
-        keep_cafs = 1;
+        if (rtsSupportsKeepCAFs()) {
+            argv[argc++] = "--keep-cafs";
+            keep_cafs = 1;
+        }
     }
     char **pargv = argv;
     hs_init_with_rtsopts(&argc, &pargv);
