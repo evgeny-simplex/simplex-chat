@@ -70,6 +70,12 @@ if ! run keep-cafs 150 "--keep-cafs"; then
   rerun keep-cafs "--keep-cafs" again
   rerun keep-cafs "" without
 fi
-run nse-keep-cafs 45 "$nse --keep-cafs" "${nse_tests[@]}" || status=1
-run nse 45 "$nse" "${nse_tests[@]}" || status=1
+if ! run nse-keep-cafs 45 "$nse --keep-cafs" "${nse_tests[@]}"; then
+  status=1
+  rerun nse-keep-cafs "$nse --keep-cafs" again
+fi
+if ! run nse 45 "$nse" "${nse_tests[@]}"; then
+  status=1
+  rerun nse "$nse" again
+fi
 exit $status
