@@ -96,33 +96,38 @@ Its keys follow the apps people already use; see section 3, Conventions.
 
 The proposed keys and those of the apps people use, macOS key first; "–" means none found.
 
-| Action | Proposed | Slack [S] | Discord [D] | Signal [G] | Telegram [T] | Claude Code [C] |
-|---|---|---|---|---|---|---|
-| Next, previous chat | ⌥↓ ⌥↑ / Alt+↓ ↑ | ⌥↓ ⌥↑ / Alt+↓ ↑ | ⌥↓ ⌥↑ / Alt+↓ ↑ [D2] | ⌥↓ ⌥↑ / Alt+↓ ↑, Ctrl+Tab | Alt+↓ ↑, Ctrl+PgDn PgUp | – |
-| Next, previous unread chat | ⌥⇧↓ ⌥⇧↑ | ⌥⇧↓ ⌥⇧↑ / Alt+Shift+↓ ↑ | ⌥⇧↓ ⌥⇧↑ / Alt+Shift+↓ ↑ [D2] | ⌥⇧↓ ⌥⇧↑ / Alt+Shift+↓ ↑ | – | – |
-| Find a chat | ⌘K / Ctrl+K | ⌘K: search / Ctrl+K | ⌘K / Ctrl+K | ⌘F / Ctrl+F | Ctrl+F | – |
-| Next area | F6 | F6 | – | ⌘F6 / Ctrl+F6, ⌘T / Ctrl+T | – | – |
-| Search in the chat | ⌘F / Ctrl+F | ⌘F / Ctrl+F | – | ⌘⇧F / Ctrl+Shift+F | Ctrl+F | – |
-| Settings | ⌘, / Ctrl+, | ⌘, / Ctrl+, | – | ⌘, / Ctrl+, | – | – |
-| List of shortcuts | ⌘/ / Ctrl+/ | ⌘/ / Ctrl+/ | ⌘/ / Ctrl+/ | ⌘/ / Ctrl+/ | a list in the app | `/keybindings` opens the file |
-| New chat | ⌘N / Ctrl+N | ⌘N / Ctrl+N | – | ⌘N / Ctrl+N | – | – |
-| Zoom | ⌘= ⌘− ⌘0 | – | – | ⌘= ⌘− ⌘0 | – | – |
-| Edit the last message | ↑ in an empty box | ↑ | ↑ | ↑ | ↑ | ↑ is the previous prompt |
-| Scroll the messages | PgUp, PgDn | – | PgUp, PgDn [D2] | ⌘↑ ⌘↓: top, bottom | PgUp, PgDn | – |
-| Reach a message | Shift+Tab from the box | F6 | Tab, then ↑ ↓ | ⌘J / Ctrl+J: the newest | ⌘↑ / Ctrl+↑: reply to it | – |
-| Act on a chosen message | Enter menu, R reply, E edit, F forward, Del or ⌫ delete | E edit, Delete, F forward, R react | E edit, R reply, F forward, ⌫ delete, + react | Enter, ⌘⇧R reply, ⌘⇧D delete, ⌘⇧S forward | Ctrl+Space menu | – |
-| Confirm, decline a request | Enter on its command | – | – | – | – | Enter, Esc; ↑ ↓ choose |
-| Change the keys | no | no | some, in Settings | – | a file | a file |
+| Action | Proposed | Slack [S] | Discord [D] | Signal [G] | Telegram [T] | Element [E] | Claude Code [C] |
+|---|---|---|---|---|---|---|---|
+| Next, previous chat | ⌥↓ ⌥↑ / Alt+↓ ↑ | ⌥↓ ⌥↑ / Alt+↓ ↑ | ⌥↓ ⌥↑ / Alt+↓ ↑ | ⌥↓ ⌥↑ / Alt+↓ ↑, Ctrl+Tab | Alt+↓ ↑, Ctrl+PgDn PgUp | ⌥↓ ⌥↑ / Alt+↓ ↑ | – |
+| Next, previous unread chat | ⌥⇧↓ ⌥⇧↑ | ⌥⇧↓ ⌥⇧↑ / Alt+Shift+↓ ↑ | ⌥⇧↓ ⌥⇧↑ / Alt+Shift+↓ ↑ | ⌥⇧↓ ⌥⇧↑ / Alt+Shift+↓ ↑ | – | ⌥⇧↓ ⌥⇧↑ / Alt+Shift+↓ ↑ | – |
+| Find a chat | ⌘K / Ctrl+K | ⌘K: search / Ctrl+K | ⌘K / Ctrl+K | ⌘F / Ctrl+F | Ctrl+F | ⌘K / Ctrl+K | – |
+| Next area | F6 | F6 | F6 | ⌘F6 / Ctrl+F6, ⌘T / Ctrl+T | – | F6 | – |
+| Search in the chat | ⌘F / Ctrl+F | ⌘F / Ctrl+F | – | ⌘⇧F / Ctrl+Shift+F | Ctrl+F | – | – |
+| Settings | ⌘, / Ctrl+, | ⌘, / Ctrl+, | – | ⌘, / Ctrl+, | – | – | – |
+| List of shortcuts | ⌘/ / Ctrl+/ | ⌘/ / Ctrl+/ | ⌘/ / Ctrl+/ | ⌘/ / Ctrl+/ | a list in the app | ⌘/ / Ctrl+/ | `/keybindings` opens the file |
+| New chat | ⌘N / Ctrl+N | ⌘N / Ctrl+N | – | ⌘N / Ctrl+N | – | – | – |
+| Zoom | ⌘= ⌘− ⌘0 | – | – | ⌘= ⌘− ⌘0 | – | – | – |
+| Edit the last message | ↑ in an empty box | ↑ | ↑ | ↑ | ↑ | ↑ | ↑ is the previous prompt |
+| Cancel a reply or edit | Esc | – | – | – | Esc | Esc | – |
+| Scroll the messages | PgUp, PgDn | PgUp, PgDn, Home, End | Shift+PgUp: first unread | ⌘↑ ⌘↓: top, bottom | PgUp, PgDn | PgUp, PgDn, Shift+PgUp: first unread | – |
+| Reach a message | Shift+Tab from the box | ↑ in the empty box, F6 | Tab, then ↑ ↓; Esc returns to the box | ⌘J / Ctrl+J: the newest | ⌘↑ / Ctrl+↑: reply to it | – | – |
+| Act on a chosen message | Enter menu, R reply, E edit, F forward, Del or ⌫ delete; Tab its links | E edit, Delete, F forward, R react; Tab its links | E edit, R reply, F forward, ⌫ delete, + react | Enter, ⌘⇧R reply, ⌘⇧D delete, ⌘⇧S forward | Ctrl+Space menu | – | – |
+| Confirm, decline a request | Enter on its command | – | – | – | – | – | Enter, Esc; ↑ ↓ choose |
+| Focus mark | ring after a key press | blue outline | – | ring after a key press | – | – | – |
+| Change the keys | no | no | some, in Settings | – | in Settings and a file | – | a file |
 
 Sources, read on 2026-12-09:
-- [S] Slack help, [Slack keyboard shortcuts](https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts), which also states that custom shortcuts are not possible.
-- [D] Discord blog, [How to use keyboard shortcuts on Discord](https://discord.com/blog/how-to-use-keyboard-shortcuts-on-discord-create-custom-keybinds).
-- [D2] a secondary list, [Hongkiat: Discord shortcuts](https://www.hongkiat.com/blog/keyboard-shortcuts-discord/); Discord's help centre refused automated reading.
-- [G] Signal Desktop source: [ShortcutGuide.dom.tsx](https://github.com/signalapp/Signal-Desktop/blob/main/ts/components/ShortcutGuide.dom.tsx), [menu.std.ts](https://github.com/signalapp/Signal-Desktop/blob/main/app/menu.std.ts).
-- [T] Telegram Desktop source: [shortcuts.cpp](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/core/shortcuts.cpp), [history_widget.cpp](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/history/history_widget.cpp); on macOS, Qt's Ctrl is ⌘.
-- [C] Claude Code docs, [Customize keyboard shortcuts](https://code.claude.com/docs/en/keybindings).
+- [S] Slack help: [Slack keyboard shortcuts](https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts), which also states that custom shortcuts are not possible; [Navigate Slack with your keyboard](https://slack.com/help/articles/115003340723-Navigate-Slack-with-your-keyboard).
+- [D] Discord blog: [How to use keyboard shortcuts on Discord](https://discord.com/blog/how-to-use-keyboard-shortcuts-on-discord-create-custom-keybinds); [How to navigate Discord using only your keyboard](https://discord.com/blog/how-to-navigate-discord-using-only-your-keyboard), which also states that F6 needs the Globe key on a Mac.
+- [G] Signal Desktop source: [ShortcutGuide.dom.tsx](https://github.com/signalapp/Signal-Desktop/blob/main/ts/components/ShortcutGuide.dom.tsx), [menu.std.ts](https://github.com/signalapp/Signal-Desktop/blob/main/app/menu.std.ts), [_mixins.scss:386-390](https://github.com/signalapp/Signal-Desktop/blob/main/stylesheets/_mixins.scss#L386-L390).
+- [T] Telegram Desktop source: [shortcuts.cpp](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/core/shortcuts.cpp), [history_widget.cpp](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/history/history_widget.cpp), [settings_shortcuts.cpp](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/settings/sections/settings_shortcuts.cpp); on macOS, Qt's Ctrl is ⌘.
+- [E] Element source: [KeyboardShortcuts.ts](https://github.com/element-hq/element-web/blob/develop/apps/web/src/accessibility/KeyboardShortcuts.ts); F6 in the desktop app, ⌘F6 / Ctrl+F6 in a browser.
+- [C] Claude Code docs: [Customize keyboard shortcuts](https://code.claude.com/docs/en/keybindings).
 
-Not proposed: Esc marking a chat read (Slack, Discord); ⌘1 to ⌘9 for chats by position (Signal, Telegram).
+Not proposed:
+- Esc marking a chat read (Slack, Discord).
+- ⌘1 to ⌘9 for chats by position (Signal, Telegram).
+- A setting to send with ⌘Enter / Ctrl+Enter (Slack, Telegram, Element).
 
 ## 4. Flows
 

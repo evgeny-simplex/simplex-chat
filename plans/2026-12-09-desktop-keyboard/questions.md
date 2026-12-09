@@ -30,10 +30,10 @@ Each question starts from what the app does today; [1-people.md](1-people.md#1-p
 - Today: there are no shortcuts to change.
 - Options:
   - A, recommended: no; the list is fixed.
-    - Consequence: least to build and to test.
-  - B: yes, in Settings.
+    - Consequence: least to build and to test; as Slack and Signal.
+  - B: yes, in Settings, as Telegram and, for some keys, Discord.
     - Consequence: a new settings screen, with conflicts to resolve.
-  - C: yes, in a file, as Claude Code's keybindings.
+  - C: yes, in a file, as Claude Code's keybindings and Telegram's file.
     - Consequence: no screen; for experts only.
 
 ## Looks and keys
@@ -43,7 +43,7 @@ Each question starts from what the app does today; [1-people.md](1-people.md#1-p
 - Mockup: [1-03-focus-mark.svg](images/1-03-focus-mark.svg).
 - Options:
   - A, recommended: a ring in the accent colour, after a key press.
-    - Consequence: easy to see; people using the mouse see no change.
+    - Consequence: easy to see; people using the mouse see no change; as Slack's outline and Signal's ring.
   - B: a blue tint, after a key press.
     - Consequence: softer; hard to see on sent messages, which are blue.
   - C: today's tint.
@@ -54,7 +54,7 @@ Each question starts from what the app does today; [1-people.md](1-people.md#1-p
 - Mockup: [1-02-areas.svg](images/1-02-areas.svg).
 - Options:
   - A, recommended: four areas; F6 between them, arrow keys in lists, Tab between controls.
-    - Consequences: a few keys to any place; on Mac laptops F6 needs the Fn key, as in Slack.
+    - Consequences: a few keys to any place, as in Slack, Discord and Element; on Mac laptops F6 needs the Fn key, as in Discord.
   - B: Tab only, as today, with the focus mark.
     - Consequence: nothing new to learn; dozens of presses to reach a message.
 
@@ -67,7 +67,7 @@ Each question starts from what the app does today; [1-people.md](1-people.md#1-p
       - Today's keys stay.
       - Opening a chat, also by a click, puts the cursor in its message box.
       - Tab no longer types a tab character in the message box.
-      - On macOS, ⌥↑ and ⌥↓ in the message box move between chats, not between paragraphs ([KeyMapping.skikoMain.kt:144-149](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/skikoMain/kotlin/androidx/compose/foundation/text/KeyMapping.skikoMain.kt#L144-L149)), as in Slack.
+      - On macOS, ⌥↑ and ⌥↓ in the message box move between chats, not between paragraphs ([KeyMapping.skikoMain.kt:144-149](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/skikoMain/kotlin/androidx/compose/foundation/text/KeyMapping.skikoMain.kt#L144-L149)); Slack, Discord, Signal and Element bind ⌥↑ and ⌥↓ to chats too.
   - B: change, with a note.
 
 ## Later
