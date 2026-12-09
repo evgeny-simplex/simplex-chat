@@ -62,7 +62,8 @@ import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
 import Simplex.Messaging.Protocol (AProtoServerWithAuth (..), AProtocolType (..), BasicAuth (..), ProtoServerWithAuth (..), ProtocolServer (..))
 import Simplex.Messaging.Util (catchAll, liftEitherWith, safeDecodeUtf8)
-import System.IO (utf8)
+import System.Environment (lookupEnv)
+import System.IO (hPutStrLn, stderr, utf8)
 import System.Timeout (timeout)
 import qualified URI.ByteString as U
 #if !defined(dbPostgres)
@@ -345,6 +346,7 @@ chatMigrateInit dbFilePrefix dbKey confirm = do
 
 chatMigrateInitKey :: ChatDbOpts -> Bool -> String -> Bool -> Int -> IO (Either DBMigrationResult ChatController)
 chatMigrateInitKey chatDbOpts keepKey confirm backgroundMode queueSize = runExceptT $ do
+  liftIO $ mapM lookupEnv ["SQLITE_TMPDIR", "TMPDIR"] >>= hPutStrLn stderr . ("startmeasure env " <>) . show
   unless (queueSize > 0) $ throwError DBMInvalidQueueSize
   confirmMigrations <- liftEitherWith (const DBMInvalidConfirmation) $ strDecode $ B.pack confirm
   let migrationConfig = MigrationConfig confirmMigrations (Just "")
