@@ -13,8 +13,8 @@ exports() {
   local lib
   lib=$(find dist-newstyle -name 'libHSzstd-*.so' | head -1)
   echo "library: $lib"
-  nm -D --defined-only "$lib" | awk '{print $3}' | grep -v -E '^zstdzm' | sort > "$out/exports-$1.txt"
-  echo "$1: $(wc -l < "$out/exports-$1.txt") exported names besides the Haskell ones, of them $(grep -c -E '^(ZSTD_|ZDICT_|XXH|FSE_|HUF_|HIST_|POOL_|ERR_)' "$out/exports-$1.txt") with the prefixes of zstd" | tee -a "$out/summary.txt"
+  nm -D --defined-only "$lib" | awk '$3 !~ /^zzstdzm/ && $3 !~ /^(__bss_start|_edata|_end)$/ {print $2, $3}' | sort -k2 > "$out/exports-$1.txt"
+  echo "$1: $(wc -l < "$out/exports-$1.txt") exported C symbols, by nm type: $(cut -d' ' -f1 "$out/exports-$1.txt" | sort | uniq -c | xargs)" | tee -a "$out/summary.txt"
   head -20 "$out/exports-$1.txt"
 }
 
