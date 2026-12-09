@@ -246,7 +246,7 @@ private suspend fun pqExchange(ctrl: ChatCtrl) {
       poll("ready contact of $name", 300) {
         cmd("/user $name")
         cmd("/contacts").getValue("contacts").jsonArray.map { it.jsonObject }
-          .firstOrNull { it["activeConn"]?.jsonObject?.get("connStatus")?.jsonPrimitive?.content == "ready" }
+          .firstOrNull { it["activeConn"]?.jsonObject?.get("connStatus")?.jsonObject?.get("type")?.jsonPrimitive?.content == "ready" }
       }
     }
     Log.w(TAG, "PQ-EXCHANGE: connected")
