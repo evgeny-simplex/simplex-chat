@@ -979,5 +979,5 @@ jobs:
             echo "== $core"
             nm -m "$lib" | grep -E '_rtsSupportsKeepCAFs$|_haskell_init_nse$|_keepCAFs$' || true
             otool -tV -p _rtsSupportsKeepCAFs "$lib" | sed -n '2,4p;4q'
-            otool -tV -p _haskell_init_nse "$lib" | sed -n '2,60p;60q' | grep -E 'bl\s|cbz|cbnz|_rtsSupportsKeepCAFs|isPlatformVersionAtLeast|hs_init_with_rtsopts' || true
+            otool -tV -p _haskell_init_nse "$lib" | sed -n '2,40p;40q'
           done
