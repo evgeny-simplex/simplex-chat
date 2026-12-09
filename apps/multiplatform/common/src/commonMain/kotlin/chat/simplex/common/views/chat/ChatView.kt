@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.util.trace
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.foundation.text.appendInlineContent
@@ -2487,8 +2488,11 @@ fun BoxScope.ChatItemsList(
           prevItemSeparationLargeGap = false
         }
         CompositionLocalProvider(LocalItemContext provides ItemContext(selectionIndex = index)) {
+          val drawn = remember { BooleanArray(1) }
+          Box(Modifier.drawWithContent { drawContent(); if (!drawn[0]) { drawn[0] = true; trace("burstmeasure drawn ${item.id}") {} } }) {
           ChatViewListItem(index == 0, rememberUpdatedState(range), showAvatar, item, itemSeparation, prevItemSeparationLargeGap, terminalGap, isRevealed) {
             if (merged is MergedItem.Grouped) merged.reveal(it, revealedItems)
+          }
           }
         }
 
@@ -2578,23 +2582,36 @@ internal fun KeepChatPosition(listState: State<LazyListState>, mergedItems: Stat
     val previous = record.items
     record.items = items
     val changed = previous !== items
+    val scrolling = state.isScrollInProgress
+    val pos = "${state.firstVisibleItemIndex}/${state.firstVisibleItemScrollOffset}"
+    val li = state.layoutInfo
+    val item0 = li.visibleItemsInfo.firstOrNull { it.index == 0 }?.let { "${it.offset}+${it.size}" }
+    var keptTop = false
     if (changed && !state.isScrollInProgress && (!atBottom || selecting)) {
       if (atBottom && record.selectionNewestId == null) record.selectionNewestId = previous.items.firstOrNull()?.newest()?.item?.id
       state.keepTopRowInPlace(topPaddingToContentPx.value, previous, items)
+      keptTop = true
     }
     val added = if (changed) addedNewest(previous, items) else null
     val follow = added != null && (added.chatDir.sent || atBottom && !selecting)
     val catchUp = !selecting && record.selectionNewestId?.let { state.firstVisibleItemIndex <= (items.indexInParentItems[it] ?: -1) } == true
+    if (changed) trace("kcp c a=${added?.id} s=${added?.chatDir?.sent} r=${items.items.size - previous.items.size} at=$pos i0=$item0 vp=${li.viewportStartOffset}..${li.viewportEndOffset} sc=$scrolling sel=$selecting kt=$keptTop f=$follow cu=$catchUp".take(127)) {}
     if (!selecting) record.selectionNewestId = null
     if (follow || catchUp) scope.launch {
+      val branch = if (atBottom || catchUp) "toItem0" else "by${scrollDistance.toInt()}"
+      trace("kcp s $branch at=${state.firstVisibleItemIndex}/${state.firstVisibleItemScrollOffset} i0=${state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.let { "${it.offset}+${it.size}" }}".take(127)) {}
+      var done = false
       try {
         if (atBottom || catchUp) {
           if (appPlatform.isAndroid) state.animateScrollToItem(0) else state.scrollToItem(0)
         } else {
           if (appPlatform.isAndroid) state.animateScrollBy(scrollDistance) else state.scrollBy(scrollDistance)
         }
+        done = true
       } catch (e: IllegalArgumentException) {
         Log.e(TAG, "Failed to scroll: ${e.stackTraceToString()}")
+      } finally {
+        trace("kcp e $branch done=$done at=${state.firstVisibleItemIndex}/${state.firstVisibleItemScrollOffset}".take(127)) {}
       }
     }
   }
