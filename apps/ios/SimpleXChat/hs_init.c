@@ -21,9 +21,16 @@ extern void hs_init_with_rtsopts(int * argc, char **argv[]);
 
 __attribute__((weak)) bool rtsSupportsKeepCAFs(void) { return false; }
 
-static double core_data_dirty_mib(void) {
+typedef struct {
+    double dirty;
+    double resident;
+} data_pages;
+
+static const data_pages pages_failed = {-1, -1};
+
+static data_pages core_data_pages(void) {
     Dl_info info;
-    if (!dladdr((void *)hs_init_with_rtsopts, &info)) return -1;
+    if (!dladdr((void *)hs_init_with_rtsopts, &info)) return pages_failed;
     const struct mach_header_64 *header = info.dli_fbase;
     const struct load_command *cmd = (const struct load_command *)(header + 1);
     const struct segment_command_64 *data = NULL;
@@ -36,14 +43,18 @@ static double core_data_dirty_mib(void) {
         }
         cmd = (const struct load_command *)((const char *)cmd + cmd->cmdsize);
     }
-    if (!data) return -1;
-    size_t page = (size_t)getpagesize(), pages = (data->vmsize + page - 1) / page, modified = 0;
+    if (!data) return pages_failed;
+    size_t page = (size_t)getpagesize(), pages = (data->vmsize + page - 1) / page, modified = 0, resident = 0;
     char *vec = calloc(pages, 1);
-    if (mincore((void *)(uintptr_t)(data->vmaddr + slide), data->vmsize, vec) == 0) {
-        for (size_t i = 0; i < pages; i++) if (vec[i] & MINCORE_MODIFIED) modified++;
+    if (!vec) return pages_failed;
+    int measured = mincore((void *)(uintptr_t)(data->vmaddr + slide), data->vmsize, vec) == 0;
+    for (size_t i = 0; measured && i < pages; i++) {
+        if (vec[i] & MINCORE_MODIFIED) modified++;
+        if (vec[i] & MINCORE_INCORE) resident++;
     }
     free(vec);
-    return (double)(modified * page) / (1024 * 1024);
+    if (!measured) return pages_failed;
+    return (data_pages){(double)(modified * page) / (1024 * 1024), (double)(resident * page) / (1024 * 1024)};
 }
 
 static double footprint_mib(int peak) {
@@ -53,12 +64,26 @@ static double footprint_mib(int peak) {
     return (double)(peak ? vm.ledger_phys_footprint_peak : vm.phys_footprint) / (1024 * 1024);
 }
 
-static double launch_data_dirty = -1, launch_footprint = -1;
-static int keep_cafs = 0;
+static const char *mib(char text[16], double value) {
+    if (value < 0) return "failed";
+    snprintf(text, 16, "%.2f", value);
+    return text;
+}
+
+static int started = 0, keep_cafs = 0;
+static data_pages launch_pages;
+static double launch_footprint;
 
 void nse_memory_note(char *buf, int size) {
-    snprintf(buf, size, "core __DATA dirty %.2f MiB at start, %.2f now; footprint %.2f MiB at start, %.2f now, peak %.2f; --keep-cafs %s",
-             launch_data_dirty, core_data_dirty_mib(), launch_footprint, footprint_mib(0), footprint_mib(1), keep_cafs ? "on" : "off");
+    char t[7][16];
+    if (!started) {
+        snprintf(buf, size, "core not started in this process; footprint %s MiB, peak %s", mib(t[0], footprint_mib(0)), mib(t[1], footprint_mib(1)));
+        return;
+    }
+    data_pages now = core_data_pages();
+    snprintf(buf, size, "core __DATA: dirty %s of %s MiB resident at start, %s of %s now; footprint %s MiB at start, %s now, peak %s; --keep-cafs %s",
+             mib(t[0], launch_pages.dirty), mib(t[1], launch_pages.resident), mib(t[2], now.dirty), mib(t[3], now.resident),
+             mib(t[4], launch_footprint), mib(t[5], footprint_mib(0)), mib(t[6], footprint_mib(1)), keep_cafs ? "on" : "off");
 }
 
 void haskell_init(void) {
@@ -88,8 +113,9 @@ void haskell_init_nse(void) {
         0,
         0
     };
-    launch_data_dirty = core_data_dirty_mib();
+    launch_pages = core_data_pages();
     launch_footprint = footprint_mib(0);
+    started = 1;
     if (__builtin_available(iOS 16, *)) {
         if (rtsSupportsKeepCAFs()) {
             argv[argc++] = "--keep-cafs";

@@ -693,7 +693,7 @@ class NotificationService: UNNotificationServiceExtension {
             var note = [CChar](repeating: 0, count: 512)
             nse_memory_note(&note, Int32(note.count))
             let noted = (content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
-            noted.subtitle = String(cString: note)
+            noted.body = String(cString: note)
             deliver(noted)
         }
         if let serviceNtf = serviceBestAttemptNtf {
