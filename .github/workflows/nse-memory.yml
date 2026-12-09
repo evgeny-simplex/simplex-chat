@@ -80,6 +80,10 @@ on:
         description: Runner label of the keep-cafs compiler and core jobs
         type: string
         default: macos-26
+      lto_link:
+        description: Link hs_init.c of CORE_KC with LTO against the cores with --keep-cafs and of GHC 9.14.1 on an Intel runner, and inspect rtsSupportsKeepCAFs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -927,3 +931,53 @@ jobs:
           status=0
           xcrun simctl spawn "$udid" "$RUNNER_TEMP/nse-init" || status=$?
           echo "exit status $status"
+
+  lto-link:
+    name: LTO link of hs_init.c of CORE_KC with the --keep-cafs and 9.14.1 cores
+    needs: find
+    if: inputs.lto_link && needs.find.outputs.runkc != '' && needs.find.outputs.run914 != ''
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.CORE_KC }}
+          path: core-src
+
+      - name: Show runner
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun ld -version_details | head -5 || true
+
+      - name: Download core with --keep-cafs
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-kc-${{ env.CORE_KC }}
+          path: ${{ runner.temp }}/cores/kc
+          run-id: ${{ needs.find.outputs.runkc }}
+          github-token: ${{ github.token }}
+
+      - name: Download GHC 9.14.1 core
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-ghc914-${{ env.CORE_914 }}
+          path: ${{ runner.temp }}/cores/ghc914
+          run-id: ${{ needs.find.outputs.run914 }}
+          github-token: ${{ github.token }}
+
+      - name: Link and inspect
+        run: |
+          export HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c"
+          for core in kc ghc914; do
+            scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/$core/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/$core" > "$RUNNER_TEMP/build-$core.log" 2>&1
+            lib=$RUNNER_TEMP/apps/$core/libsimplexcore.dylib
+            echo "== $core"
+            nm -m "$lib" | grep -E '_rtsSupportsKeepCAFs$|_haskell_init_nse$|_keepCAFs$' || true
+            otool -tV -p _rtsSupportsKeepCAFs "$lib" | sed -n '2,4p;4q'
+            otool -tV -p _haskell_init_nse "$lib" | sed -n '2,60p;60q' | grep -E 'bl\s|cbz|cbnz|_rtsSupportsKeepCAFs|isPlatformVersionAtLeast|hs_init_with_rtsopts' || true
+          done
