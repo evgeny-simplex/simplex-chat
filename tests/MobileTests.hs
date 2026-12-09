@@ -494,7 +494,7 @@ testImagePrepareCApi ps = do
   let largeTiff = tmpPath ps </> "large.tiff"
   LB.writeFile largeTiff $ encodeTiff $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 1024 1024
   tooLarge <- peekCAString =<< withCString largeTiff (\p -> cChatImagePrepare p 1 261120 14000 2)
-  jDecode tooLarge `shouldReturn` Just (PIError "image file is too large")
+  jDecode tooLarge `shouldReturn` Just (PIError "image is too large")
   missing <- peekCAString =<< withCString "./tests/fixtures/missing.jpg" (\p -> cChatImagePrepare p 0 261120 14000 0)
   Just (PIError _) <- jDecode missing
   pure ()

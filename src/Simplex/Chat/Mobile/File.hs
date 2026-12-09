@@ -216,10 +216,7 @@ prepareFromHandle limits box outputs h =
           if
             | tiffSignature start -> do
                 directory <- tiffFirstDirectory h start size
-                if
-                  | tiffCameraRaw start directory -> pure unsupported
-                  | size > fromIntegral (memoryLimitMB limits) * 1048576 -> pure $ Left "image file is too large"
-                  | otherwise -> prepareFrom
+                if tiffCameraRaw start directory then pure unsupported else prepareFrom
             | sandboxDecodable start -> prepareFrom
             | otherwise -> pure unsupported
     Left _ -> prepareImage limits box False outputs =<< hGetImage maxDecodeMemoryMB h
