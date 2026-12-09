@@ -57,3 +57,6 @@ fun OpenWebLinkAlertPreview() = AlertPreview { showOpenWebLinkAlert(LINK, null, 
 
 @Composable
 fun OpenCleanWebLinkAlertPreview() = AlertPreview { showOpenWebLinkAlert(TRACKED_LINK, LINK, TestBrowser(), TestClipboard()) }
+
+@Composable
+fun LinkAlertPreview(uri: String, sanitizedUri: String?) = AlertPreview { showOpenWebLinkAlert(uri, sanitizedUri, TestBrowser(), TestClipboard()) }

@@ -216,10 +216,20 @@ private val chainAddressScenes = listOf(
   SnapshotScene("ChainAddresses.AddressSigningNotice") { AddressSigningNoticePreview() },
 )
 
-private val linkScenes = listOf(
-  SnapshotScene("OpenLink.WebLinkAlert") { OpenWebLinkAlertPreview() },
-  SnapshotScene("OpenLink.CleanWebLinkAlert") { OpenCleanWebLinkAlertPreview() },
-)
+private val linkScenes = listOf(false, true).flatMap { first ->
+  val placement = if (first) "First" else "Last"
+  listOf(
+    Triple("Open.Short", "https://simplex.chat/blog", null),
+    Triple("Open.TwoLines", "https://simplex.chat/docs/guide/app-settings.html", null),
+    Triple("Clean.Short", "https://simplex.chat/?ref=news", "https://simplex.chat/"),
+    Triple("Clean.TwoLines", "https://simplex.chat/blog?utm_source=newsletter", "https://simplex.chat/blog"),
+  ).map { (name, uri, sanitizedUri) ->
+    SnapshotScene("Inline.$placement.$name") {
+      copyIconFirst = first
+      LinkAlertPreview(uri, sanitizedUri)
+    }
+  }
+}
 
 private val previewsCallingCore = listOf(
   "AddChannelView.PreviewAddChannelView",
