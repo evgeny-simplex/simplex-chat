@@ -1,4 +1,4 @@
-# Database copies deleted at each successful start
+# Database copies deleted 14 days after they are made
 
 ## Problem
 
@@ -15,9 +15,13 @@ The copy that migrations make stays until the next migration replaces it: 1.55 G
 
 ## Change
 
-Each start of the chat that reaches the end of the app's start function deletes both copies.
-A start that fails keeps them.
+Each start of the chat that reaches the end of the app's start function deletes the copies made more than 14 days ago.
+A copy is dated by its file's modification time: `copyFile` of the directory package copies the content
+and the permissions, not the times, so the time is when the copy was made.
+A newer copy stays, so a migration that breaks data can still be undone within 14 days.
+A start that fails keeps the copies.
 A migration error returns before the start, so DatabaseErrorView still offers the restore.
+The first start after a passphrase change deletes both copies at once, as before (`shouldDeleteDatabaseBackups`).
 
 | App | Start function | Deletion |
 |---|---|---|
@@ -25,7 +29,8 @@ A migration error returns before the start, so DatabaseErrorView still offers th
 | iOS | `startChat`, Shared/Model/SimpleXAPI.swift | at the end |
 | iOS | `DatabaseView.startChat`, a start from the database settings | after `apiStartChat` |
 
-The flag that limited the deletion to a passphrase change is removed: `shouldDeleteDatabaseBackups` in both apps.
+`deleteDatabaseBackups` takes the time before which a copy is deleted, by default any time,
+and `deleteOldDatabaseBackups` passes 14 days before now.
 The starts of the iOS extensions and of the temporary database of a device migration delete nothing.
 
 ```mermaid
@@ -33,7 +38,11 @@ flowchart LR
   M["chatMigrateInit"] -->|"ok"| S["start function"]
   M -->|"migration error"| E["DatabaseErrorView<br>restore offered"]
   S -->|"throws"| K["copies kept"]
-  S -->|"returns"| D["deleteDatabaseBackups"]
+  S -->|"returns"| P{"passphrase<br>changed?"}
+  P -->|"yes"| A["both copies deleted"]
+  P -->|"no"| O{"copy made more<br>than 14 days ago?"}
+  O -->|"yes"| D["copy deleted"]
+  O -->|"no"| R["copy kept"]
 ```
 
 ## Tests
@@ -44,14 +53,18 @@ in tests/fixtures/api/database/start.json.
 The tests replay it with `recorded` of RecordedApiTest (Kotlin) and RecordedAPITestCase (iOS),
 passing the function that maps a `/_network` command to that key and the request left unanswered.
 
-| Test | Start | Copies |
-|---|---|---|
-| DatabaseBackupsTest.kt, `startDeletesBackups` | `ChatController.startChat` on the recorded responses | deleted |
-| DatabaseBackupsTest.kt, `failedStartKeepsBackups` | the same, `/_start` without a response | kept |
-| DatabaseBackupsTests.swift, `testStartDeletesBackups` | `startChat` on the recorded responses | deleted |
-| DatabaseBackupsTests.swift, `testFailedStartKeepsBackups` | the same, `/users` without a response | kept |
-| DatabaseBackupsTests.swift, `testStartFromDatabaseViewDeletesBackups` | `DatabaseView.startChat` on the recorded responses | deleted |
-| DatabaseBackupsTests.swift, `testFailedStartFromDatabaseViewKeepsBackups` | the same, `/_start` without a response | kept |
+| Test | Start | Copies made | Copies |
+|---|---|---|---|
+| DatabaseBackupsTest.kt, `startDeletesOldBackups` | `ChatController.startChat` on the recorded responses | 15 days ago | deleted |
+| DatabaseBackupsTest.kt, `startKeepsRecentBackups` | the same | 13 days ago | kept |
+| DatabaseBackupsTest.kt, `failedStartKeepsBackups` | the same, `/_start` without a response | 15 days ago | kept |
+| DatabaseBackupsTests.swift, `testStartDeletesOldBackups` | `startChat` on the recorded responses | 15 days ago | deleted |
+| DatabaseBackupsTests.swift, `testFailedStartKeepsBackups` | the same, `/users` without a response | 15 days ago | kept |
+| DatabaseBackupsTests.swift, `testStartFromDatabaseViewDeletesOldBackups` | `DatabaseView.startChat` on the recorded responses | 15 days ago | deleted |
+| DatabaseBackupsTests.swift, `testStartFromDatabaseViewKeepsRecentBackups` | the same | 13 days ago | kept |
+| DatabaseBackupsTests.swift, `testFailedStartFromDatabaseViewKeepsBackups` | the same, `/_start` without a response | 15 days ago | kept |
+
+The tests set the files' modification time.
 
 The desktop tests run with `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `AppData` in common/build,
 so that they leave the app's own files unchanged.
@@ -59,5 +72,5 @@ The iOS start functions start the receive loop.
 In the tests, `recvSimpleXMsgData` of SimpleXChat/API.swift replaces the core's receive function,
 as `sendSimpleXCmdStr` replaces its command function.
 Tear-down awaits the end of the loop, `ChatReceiver.receiveLoop`, before it restores the function.
-`testStartDeletesBackups` awaits the end of the badge check that `startChat` starts,
+`testStartDeletesOldBackups` awaits the end of the badge check that `startChat` starts,
 before tear-down restores the command function.

@@ -35,6 +35,7 @@ import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.collections.ArrayList
+import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.*
 
 @Composable
@@ -599,10 +600,14 @@ fun deleteChatDatabaseFilesAndState() {
   ntfManager.cancelAllNotifications()
 }
 
-fun deleteDatabaseBackups() {
-  File(dataDir, "$chatDatabaseFileName.bak").delete()
-  File(dataDir, "$agentDatabaseFileName.bak").delete()
+fun deleteDatabaseBackups(madeBefore: Instant = Instant.DISTANT_FUTURE) {
+  listOf(chatDatabaseFileName, agentDatabaseFileName)
+    .map { File(dataDir, "$it.bak") }
+    .filter { Instant.fromEpochMilliseconds(it.lastModified()) < madeBefore }
+    .forEach { it.delete() }
 }
+
+fun deleteOldDatabaseBackups() = deleteDatabaseBackups(madeBefore = Clock.System.now() - 14.days)
 
 private suspend fun exportArchive(
   m: ChatModel,

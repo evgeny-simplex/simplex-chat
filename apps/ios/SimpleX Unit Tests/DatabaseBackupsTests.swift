@@ -42,8 +42,9 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
     }
 
     @MainActor
-    func testStartDeletesBackups() async throws {
+    func testStartDeletesOldBackups() async throws {
         try recorded("database/start", recordedKey: netCfgPlaceholder)
+        try madeDaysAgo(15)
         try SimpleX.startChat()
         XCTAssertEqual(backupsExist(), [false, false])
         try await waitFor { !BadgeStore.shared.checkingPurchases }
@@ -52,21 +53,32 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
     @MainActor
     func testFailedStartKeepsBackups() async throws {
         try recorded("database/start", recordedKey: netCfgPlaceholder, unanswered: ["/users"])
+        try madeDaysAgo(15)
         XCTAssertThrowsError(try SimpleX.startChat())
         try await assertRequested(["/users"])
         XCTAssertEqual(backupsExist(), [true, true])
     }
 
     @MainActor
-    func testStartFromDatabaseViewDeletesBackups() throws {
+    func testStartFromDatabaseViewDeletesOldBackups() throws {
         try recorded("database/start")
+        try madeDaysAgo(15)
         XCTAssertEqual(startFromDatabaseView(), true)
         XCTAssertEqual(backupsExist(), [false, false])
     }
 
     @MainActor
+    func testStartFromDatabaseViewKeepsRecentBackups() throws {
+        try recorded("database/start")
+        try madeDaysAgo(13)
+        XCTAssertEqual(startFromDatabaseView(), true)
+        XCTAssertEqual(backupsExist(), [true, true])
+    }
+
+    @MainActor
     func testFailedStartFromDatabaseViewKeepsBackups() async throws {
         try recorded("database/start", unanswered: ["/_start main=on snd_files=on"])
+        try madeDaysAgo(15)
         XCTAssertEqual(startFromDatabaseView(), false)
         try await assertRequested(["/_start main=on snd_files=on"])
         XCTAssertEqual(backupsExist(), [true, true])
@@ -77,6 +89,12 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
         var runChat: Bool?
         DatabaseView.startChat(Binding(get: { runChat ?? false }, set: { runChat = $0 }), .constant(false))
         return runChat
+    }
+
+    private func madeDaysAgo(_ days: Double) throws {
+        for path in backups {
+            try FileManager.default.setAttributes([.modificationDate: Date.now - days * 24 * 60 * 60], ofItemAtPath: path)
+        }
     }
 
     private func backupsExist() -> [Bool] {

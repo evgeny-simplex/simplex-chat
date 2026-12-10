@@ -204,11 +204,16 @@ private func restoreBackupFile(fromPath: String, toPath: String) throws {
     try fm.copyItem(atPath: fromPath, toPath: toPath)
 }
 
-public func deleteDatabaseBackups() {
+public func deleteDatabaseBackups(madeBefore date: Date = .distantFuture) {
     let fm = FileManager.default
     let dbPath = getAppDatabasePath().path
-    try? fm.removeItem(atPath: dbPath + CHAT_DB_BAK)
-    try? fm.removeItem(atPath: dbPath + AGENT_DB_BAK)
+    for path in [dbPath + CHAT_DB_BAK, dbPath + AGENT_DB_BAK] where (fileModificationDate(path) ?? .distantPast) < date {
+        try? fm.removeItem(atPath: path)
+    }
+}
+
+public func deleteOldDatabaseBackups() {
+    deleteDatabaseBackups(madeBefore: Date.now - 14 * 24 * 60 * 60)
 }
 
 public func hasLegacyDatabase() -> Bool {
