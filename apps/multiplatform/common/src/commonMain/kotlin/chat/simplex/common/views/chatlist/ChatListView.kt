@@ -1188,6 +1188,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
           delay(60_000)
           val ctrl = chatModel.controller.getChatCtrl() ?: return@withLongRunningApi
           filesDir.resolve("sql-slow.json").writeText(chatSendCmdRetry(ctrl, "/sql slow", 0))
+          chatsJsonForMeasurement?.let { filesDir.resolve("chats.json").writeText(it) }
           Log.w("startmeasure", "sql slow written")
         }
       }

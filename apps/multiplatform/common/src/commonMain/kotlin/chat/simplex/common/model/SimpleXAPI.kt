@@ -553,6 +553,8 @@ class AppPreferences {
 
 private const val MESSAGE_TIMEOUT: Int = 300_000_000
 
+var chatsJsonForMeasurement: String? = null
+
 object ChatController {
   private var chatCtrl: ChatCtrl? = -1
   // Spec: spec/state.md#appPrefs
@@ -1012,9 +1014,12 @@ object ChatController {
         Log.d(TAG, "sendCmd: ${cmd.cmdType}")
       }
       val getChats = cmd is CC.ApiGetChats
-      if (getChats) Log.w("startmeasure", "core apiGetChats start")
+      if (getChats) Log.w("startmeasure", "core apiGetChats start at=${System.currentTimeMillis()}")
       val rStr = if (rhId == null) chatSendCmdRetry(ctrl, c, retryNum) else chatSendRemoteCmdRetry(ctrl, rhId.toInt(), c, retryNum)
-      if (getChats) Log.w("startmeasure", "core apiGetChats end chars=${rStr.length}")
+      if (getChats) {
+        Log.w("startmeasure", "core apiGetChats end chars=${rStr.length} at=${System.currentTimeMillis()}")
+        chatsJsonForMeasurement = rStr
+      }
       // coroutine was cancelled already, no need to process response (helps with apiListMembers - very heavy query in large groups)
       interruptIfCancelled()
       val r = json.decodeFromString<API>(rStr)

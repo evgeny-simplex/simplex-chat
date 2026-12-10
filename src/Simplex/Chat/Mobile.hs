@@ -11,7 +11,7 @@
 module Simplex.Chat.Mobile where
 
 import Control.Concurrent.STM
-import Control.Exception (SomeException, catch)
+import Control.Exception (SomeException, catch, evaluate)
 import Control.Monad
 import Control.Monad.Except
 import Control.Monad.Reader
@@ -29,6 +29,7 @@ import qualified Data.List.NonEmpty as L
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
+import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime)
 import Data.Word (Word8)
 import Foreign.C.String
 import Foreign.C.Types (CInt (..))
@@ -222,7 +223,19 @@ cChatSendCmdRetry :: StablePtr ChatController -> CString -> CInt -> IO CJSONStri
 cChatSendCmdRetry cPtr cCmd cRetryNum = do
   c <- deRefStablePtr cPtr
   cmd <- B.packCString cCmd
-  newCStringFromLazyBS =<< chatSendRemoteCmdRetry c Nothing cmd (fromIntegral cRetryNum)
+  if "/_get chats" `B.isPrefixOf` cmd
+    then do
+      t0 <- getPOSIXTime
+      r <- runReaderT (execChatCommand CSLocal cmd (fromIntegral cRetryNum)) c
+      t1 <- getPOSIXTime
+      let s = J.encode $ eitherToResult Nothing r
+      n <- evaluate $ LB.length s
+      t2 <- getPOSIXTime
+      p <- newCStringFromLazyBS s
+      t3 <- getPOSIXTime
+      appendFile "/data/data/chat.simplex.app/files/core-timing.txt" $ unwords (map (show . (round :: POSIXTime -> Integer) . (* 1000)) [t0, t1, t2, t3]) <> " bytes=" <> show n <> "\n"
+      pure p
+    else newCStringFromLazyBS =<< chatSendRemoteCmdRetry c Nothing cmd (fromIntegral cRetryNum)
 {-# INLINE cChatSendCmdRetry #-}
 
 -- | send remote command to chat
