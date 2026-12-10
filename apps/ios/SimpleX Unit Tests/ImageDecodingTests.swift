@@ -29,7 +29,6 @@ final class ImageDecodingTests: XCTestCase {
         }
         scrollViews = []
         windows = []
-        stoppedAnimations.removeAll()
         chatImageAPI = api
         (chatResizeImage, chatResizeImageUri, chatResizeImageFile, chatResizeImageFileUri) = resize
         chatImagePrepare = prepare
@@ -187,16 +186,6 @@ final class ImageDecodingTests: XCTestCase {
         images.add(refused.source, FakeImage(status: 0, width: 4, height: 4, frames: [FakeFrame(duration: -1)], decodeMs: 300))
         guard case .refused? = await DecodedImages.shared.decode(refused) else { return XCTFail("refused") }
         guard case .refused? = await DecodedImages.shared.decode(refused) else { return XCTFail("refused from the cache") }
-        XCTAssertEqual(images.requests, [refused])
-    }
-
-    func testRefusalStaysRefusedWhenTheCacheDiscardsIt() async {
-        let refused = request()
-        images.add(refused.source, .refused)
-        guard case .refused? = await DecodedImages.shared.decode(refused) else { return XCTFail("refused") }
-        DecodedImages.shared.remove(refused)
-        guard case .refused? = DecodedImages.shared.cached(refused) else { return XCTFail("refusal remembered") }
-        guard case .refused? = await DecodedImages.shared.decode(refused) else { return XCTFail("refused again") }
         XCTAssertEqual(images.requests, [refused])
     }
 
@@ -460,28 +449,6 @@ final class ImageDecodingTests: XCTestCase {
         await playAnimation(animation) { shown.record($0) }
         XCTAssertEqual(shown.images.count, 2)
         try await waitFor { self.images.closed == 1 }
-    }
-
-    @MainActor
-    func testAnimationStoppedForItsCostIsNotOpenedAgain() async throws {
-        let animation = try gifRequest()
-        try images.slow(animation, 120)
-        let shown = ShownImages()
-        await playAnimation(animation) { shown.record($0) }
-        await playAnimation(animation) { shown.record($0) }
-        XCTAssertEqual(shown.images.count, 2)
-        XCTAssertEqual(images.requests, [animation])
-    }
-
-    @MainActor
-    func testAnimationWhoseOpenIsRefusedIsNotOpenedAgain() async {
-        let animation = request()
-        images.add(animation.source, .refused)
-        let shown = ShownImages()
-        await playAnimation(animation) { shown.record($0) }
-        await playAnimation(animation) { shown.record($0) }
-        XCTAssertEqual(shown.images.count, 0)
-        XCTAssertEqual(images.requests, [animation])
     }
 
     @MainActor

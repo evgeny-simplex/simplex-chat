@@ -278,10 +278,7 @@ public final class DecodedImages: @unchecked Sendable {
     }
 
     public func cached(_ request: ImageRequest) -> DecodedImage? {
-        if let image = images.object(forKey: RequestKey(request))?.image { return image }
-        lock.lock()
-        defer { lock.unlock() }
-        return refused.contains(request) ? .refused : nil
+        images.object(forKey: RequestKey(request))?.image
     }
 
     public func decode(_ request: ImageRequest) async -> DecodedImage? {
