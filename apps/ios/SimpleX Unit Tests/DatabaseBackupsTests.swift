@@ -44,7 +44,7 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
     @MainActor
     func testStartDeletesOldBackups() async throws {
         try recorded("database/start", recordedKey: netCfgPlaceholder)
-        try madeDaysAgo(15)
+        try madeDaysAgo(8)
         try SimpleX.startChat()
         XCTAssertEqual(backupsExist(), [false, false])
         try await waitFor { !BadgeStore.shared.checkingPurchases }
@@ -53,7 +53,7 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
     @MainActor
     func testFailedStartKeepsBackups() async throws {
         try recorded("database/start", recordedKey: netCfgPlaceholder, unanswered: ["/users"])
-        try madeDaysAgo(15)
+        try madeDaysAgo(8)
         XCTAssertThrowsError(try SimpleX.startChat())
         try await assertRequested(["/users"])
         XCTAssertEqual(backupsExist(), [true, true])
@@ -62,7 +62,7 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
     @MainActor
     func testStartFromDatabaseViewDeletesOldBackups() throws {
         try recorded("database/start")
-        try madeDaysAgo(15)
+        try madeDaysAgo(8)
         XCTAssertEqual(startFromDatabaseView(), true)
         XCTAssertEqual(backupsExist(), [false, false])
     }
@@ -70,7 +70,7 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
     @MainActor
     func testStartFromDatabaseViewKeepsRecentBackups() throws {
         try recorded("database/start")
-        try madeDaysAgo(13)
+        try madeDaysAgo(6)
         XCTAssertEqual(startFromDatabaseView(), true)
         XCTAssertEqual(backupsExist(), [true, true])
     }
@@ -78,7 +78,7 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
     @MainActor
     func testFailedStartFromDatabaseViewKeepsBackups() async throws {
         try recorded("database/start", unanswered: ["/_start main=on snd_files=on"])
-        try madeDaysAgo(15)
+        try madeDaysAgo(8)
         XCTAssertEqual(startFromDatabaseView(), false)
         try await assertRequested(["/_start main=on snd_files=on"])
         XCTAssertEqual(backupsExist(), [true, true])

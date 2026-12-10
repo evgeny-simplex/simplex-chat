@@ -167,6 +167,7 @@ private val previewScenes = listOf(
   SnapshotScene("DatabaseEncryptionView.PreviewDatabaseEncryptionLayout") { PreviewDatabaseEncryptionLayout() },
   SnapshotScene("DatabaseErrorView.PreviewChatInfoLayout") { chat.simplex.common.views.database.PreviewChatInfoLayout() },
   SnapshotScene("DatabaseView.PreviewDatabaseLayout") { PreviewDatabaseLayout() },
+  SnapshotScene("DatabaseView.PreviewDatabaseLayoutWithBackup") { PreviewDatabaseLayoutWithBackup() },
   SnapshotScene("ChatInfoImage.PreviewChatInfoImage") { PreviewChatInfoImage() },
   SnapshotScene("LinkPreviews.PreviewChatItemLinkView") { PreviewChatItemLinkView() },
   SnapshotScene("LinkPreviews.PreviewComposeLinkView") { PreviewComposeLinkView() },

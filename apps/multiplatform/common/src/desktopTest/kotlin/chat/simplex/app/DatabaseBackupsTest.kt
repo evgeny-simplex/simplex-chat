@@ -34,21 +34,21 @@ class DatabaseBackupsTest : RecordedApiTest() {
 
   @Test
   fun startDeletesOldBackups() = recorded("database/start", ::netCfgPlaceholder) {
-    madeDaysAgo(15)
+    madeDaysAgo(8)
     runBlocking { ChatController.startChat(User.sampleData) }
     assertEquals(listOf(false, false), backups.map { it.exists() })
   }
 
   @Test
   fun startKeepsRecentBackups() = recorded("database/start", ::netCfgPlaceholder) {
-    madeDaysAgo(13)
+    madeDaysAgo(6)
     runBlocking { ChatController.startChat(User.sampleData) }
     assertEquals(listOf(true, true), backups.map { it.exists() })
   }
 
   @Test
   fun failedStartKeepsBackups() = recorded("database/start", ::netCfgPlaceholder, unanswered = setOf("/_start main=on")) {
-    madeDaysAgo(15)
+    madeDaysAgo(8)
     assertFails { runBlocking { ChatController.startChat(User.sampleData) } }
     assertEquals(listOf("/_start main=on"), unrecorded.toList())
     unrecorded.clear()

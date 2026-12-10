@@ -23,6 +23,7 @@ import chat.simplex.common.model.*
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.ChatModel.controller
 import chat.simplex.common.ui.theme.*
+import chat.simplex.common.views.chat.item.previewDate
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.views.usersettings.*
 import chat.simplex.common.platform.*
@@ -48,6 +49,7 @@ fun DatabaseView() {
   val stopped = remember { m.chatRunning }.value == false
   val appFilesCountAndSize = remember { mutableStateOf(directoryFileCountAndSize(appFilesDir.absolutePath)) }
   val chatItemTTL = remember { mutableStateOf(m.chatItemTTL.value) }
+  val databaseBackup = remember { mutableStateOf(readDatabaseBackup()) }
   Box(
     Modifier.fillMaxSize(),
   ) {
@@ -86,6 +88,13 @@ fun DatabaseView() {
       showDatabaseManagement = {
         ModalManager.start.showModal(cardScreen = true) { DatabaseManagementView() }
       },
+      databaseBackup = databaseBackup.value,
+      deleteDatabaseBackup = {
+        deleteDatabaseBackupAlert {
+          deleteDatabaseBackups()
+          databaseBackup.value = readDatabaseBackup()
+        }
+      },
     )
     if (progressIndicator.value) {
       Box(
@@ -118,6 +127,8 @@ fun DatabaseLayout(
   deleteAppFilesAndMedia: () -> Unit,
   onChatItemTTLSelected: (ChatItemTTL?) -> Unit,
   showDatabaseManagement: () -> Unit,
+  databaseBackup: DatabaseBackup?,
+  deleteDatabaseBackup: () -> Unit,
 ) {
   val operationsDisabled = progressIndicator && !chatModel.desktopNoUserNoRemote
 
@@ -175,6 +186,18 @@ fun DatabaseLayout(
         String.format(stringResource(MR.strings.total_files_count_and_size), count, formatBytes(size))
       }
     )
+    if (databaseBackup != null) {
+      SectionDividerSpaced()
+      SectionView(stringResource(MR.strings.database_backup_section)) {
+        SectionItemView(deleteDatabaseBackup, disabled = operationsDisabled) {
+          Text(
+            stringResource(MR.strings.delete_database_backup),
+            color = if (operationsDisabled) MaterialTheme.colors.secondary else Color.Red
+          )
+        }
+      }
+      SectionTextFooter(String.format(stringResource(MR.strings.database_backup_made_on_size), localDate(databaseBackup.madeAt), formatBytes(databaseBackup.size)))
+    }
     SectionBottomSpacer()
   }
 }
@@ -600,14 +623,32 @@ fun deleteChatDatabaseFilesAndState() {
   ntfManager.cancelAllNotifications()
 }
 
+data class DatabaseBackup(val size: Long, val madeAt: Instant)
+
+private fun databaseBackupFiles(): List<File> = listOf(chatDatabaseFileName, agentDatabaseFileName).map { File(dataDir, "$it.bak") }
+
+fun readDatabaseBackup(): DatabaseBackup? {
+  val files = databaseBackupFiles().filter { it.exists() }
+  return if (files.isEmpty()) null else DatabaseBackup(files.sumOf { it.length() }, Instant.fromEpochMilliseconds(files.maxOf { it.lastModified() }))
+}
+
 fun deleteDatabaseBackups(madeBefore: Instant = Instant.DISTANT_FUTURE) {
-  listOf(chatDatabaseFileName, agentDatabaseFileName)
-    .map { File(dataDir, "$it.bak") }
+  databaseBackupFiles()
     .filter { Instant.fromEpochMilliseconds(it.lastModified()) < madeBefore }
     .forEach { it.delete() }
 }
 
-fun deleteOldDatabaseBackups() = deleteDatabaseBackups(madeBefore = Clock.System.now() - 14.days)
+fun deleteOldDatabaseBackups() = deleteDatabaseBackups(madeBefore = Clock.System.now() - 7.days)
+
+private fun deleteDatabaseBackupAlert(onConfirm: () -> Unit) {
+  AlertManager.shared.showAlertDialog(
+    title = generalGetString(MR.strings.delete_database_backup_question),
+    text = generalGetString(MR.strings.delete_database_backup_desc),
+    confirmText = generalGetString(MR.strings.delete_verb),
+    onConfirm = onConfirm,
+    destructive = true
+  )
+}
 
 private suspend fun exportArchive(
   m: ChatModel,
@@ -885,6 +926,17 @@ private fun operationEnded(m: ChatModel, progressIndicator: MutableState<Boolean
 )*/
 @Composable
 fun PreviewDatabaseLayout() {
+  PreviewDatabaseLayout(databaseBackup = null)
+}
+
+@Preview
+@Composable
+fun PreviewDatabaseLayoutWithBackup() {
+  PreviewDatabaseLayout(DatabaseBackup(size = 1_551_233_024, madeAt = previewDate))
+}
+
+@Composable
+private fun PreviewDatabaseLayout(databaseBackup: DatabaseBackup?) {
   SimpleXTheme {
     DatabaseLayout(
       progressIndicator = false,
@@ -899,6 +951,8 @@ fun PreviewDatabaseLayout() {
       deleteAppFilesAndMedia = {},
       onChatItemTTLSelected = {},
       showDatabaseManagement = {},
+      databaseBackup = databaseBackup,
+      deleteDatabaseBackup = {},
     )
   }
 }
