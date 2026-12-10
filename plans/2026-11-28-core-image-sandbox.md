@@ -59,7 +59,10 @@ Only pictures that the user picks are decoded by the callers of this change, so 
 | deadline | 10 s |
 | work budget | 1 Mi, 16 per input byte, and per pixel of the image and of the output: JPEG 256, PNG and WebP 64 |
 
-- The memory of a decode is allocated at the module's initial size and grown as the decode needs it on 32-bit Android and iOS (the flag `grow-memory` in the core's iOS builds, flake.nix); on other targets the address space is reserved at the limit and pages are committed as the decode needs them.
+- The memory of a decode is allocated at the module's initial size and grown as the decode needs it on 32-bit Android;
+  on 64-bit targets, iOS included, 4 GiB and 2 MiB of address space are reserved for it,
+  pages are committed as the decode needs them, and guard pages check its accesses.
+  On iOS, the reservations need the entitlement `com.apple.developer.kernel.extended-virtual-addressing` of the app and the share extension.
 - WebP has no file limit of its own: the input is copied into the sandbox's memory, within its limit.
 
 ## What users see
@@ -75,5 +78,5 @@ Only pictures that the user picks are decoded by the callers of this change, so 
 - `/Image resize/`: the JPEG, PNG and WebP tests; PNG at the display size, interlaced PNG and its refusal above the memory limit.
 - `/Mobile API Tests/`: the resize calls of the apps.
 - `/SimpleX chat client/profile tests/user profiles/set profile image from file/`.
-- hs-jpeg-turbo: the package tests on every target the core is built for, with `grow-memory` on macOS aarch64; each decoder in the sandbox against a native build of the same sources and against the md5 sums of the libwebp and libjpeg-turbo tests, in the C harness (.github/scripts/sandbox-bench.c); the sanitizers.
+- hs-jpeg-turbo: the package tests on every target the core is built for; each decoder in the sandbox against a native build of the same sources and against the md5 sums of the libwebp and libjpeg-turbo tests, in the C harness (.github/scripts/sandbox-bench.c); the sanitizers.
 - App workflows: desktop-linux, android-emu with the 32-bit core, ios-sim.
