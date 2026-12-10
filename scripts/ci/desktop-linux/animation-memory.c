@@ -1,7 +1,24 @@
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+
+static const char *probe_step = "start";
+static int probe_index = -1;
+static uint8_t *probe_buffer;
+static size_t probe_size;
+
+static void probe_fault(int signal, siginfo_t *info, void *context) {
+    char text[256];
+    int n;
+    (void)context;
+    n = snprintf(text, sizeof text, "PROBE signal %d at %p during %s %d; frame buffer %p-%p\n", signal, info->si_addr, probe_step, probe_index,
+                 (void *)probe_buffer, (void *)(probe_buffer + probe_size));
+    write(1, text, (size_t)n);
+    _exit(3);
+}
 
 typedef struct {
     int32_t width;
@@ -70,6 +87,13 @@ int main(int argc, char **argv) {
         fprintf(stderr, "       %s picked <still> <animation> <box width> <box height>\n", argv[0]);
         return 2;
     }
+    struct sigaction probe;
+    memset(&probe, 0, sizeof probe);
+    probe.sa_sigaction = probe_fault;
+    probe.sa_flags = SA_SIGINFO;
+    sigaction(SIGSEGV, &probe, NULL);
+    sigaction(SIGBUS, &probe, NULL);
+    setvbuf(stdout, NULL, _IONBF, 0);
     int rts_argc = 5;
     char *rts_argv[] = {"simplex", "+RTS", "-A64m", "-H64m", "-xn", NULL};
     char **rts = rts_argv;
@@ -85,17 +109,24 @@ int main(int argc, char **argv) {
     for (int i = 4; i < argc; i++) {
         int count = atoi(argv[i]);
         while (opened < count && opened < 1000) {
+            probe_step = "open";
+            probe_index = opened;
             void *image = chat_image_open_file(argv[1], NULL, NULL, max_w, max_h, &info);
             if (!image) {
                 printf("animation %d not opened: status %d, VmRSS %ld MiB\n", opened + 1, info.status, status_mib("VmRSS:"));
                 return 1;
             }
+            printf("PROBE opened %d: %d x %d, %d frames\n", opened, info.width, info.height, info.frame_count);
             uint8_t *pixels = malloc((size_t) info.width * info.height * 4);
+            probe_buffer = pixels;
+            probe_size = (size_t) info.width * info.height * 4;
             for (int frame = 0; frame < info.frame_count && frame < 2; frame++) {
+                probe_step = frame == 0 ? "next frame 0 of" : "next frame 1 of";
                 if (chat_image_next_frame(image, pixels, info.width * 4, 0) < 0) {
                     printf("frame %d of animation %d not decoded, VmRSS %ld MiB\n", frame + 1, opened + 1, status_mib("VmRSS:"));
                     return 1;
                 }
+                printf("PROBE frame %d of %d done\n", frame, opened);
             }
             images[opened] = image;
             frames[opened] = pixels;
