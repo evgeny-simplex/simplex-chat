@@ -46,6 +46,9 @@ collect() {
   adb logcat -d -s startmeasure:W | tee "$dir/markers.txt" || true
   adb shell cat "$data/files/sql-slow.json" > "$dir/sql-slow.json" 2> /dev/null || true
   adb shell rm -f "$data/files/sql-slow.json"
+  adb shell cat "$data/files/chats.json" > "$dir/chats.json" 2> /dev/null || true
+  adb shell cat "$data/files/core-timing.txt" > "$dir/core-timing.txt" 2> /dev/null || true
+  adb shell rm -f "$data/files/chats.json" "$data/files/core-timing.txt"
   adb shell ls -la "$data" | grep files_ | tee "$dir/db-files.txt" || true
   UI_OUT=$dir "$here/../ui" shot screen > /dev/null 2>&1 || true
 }
