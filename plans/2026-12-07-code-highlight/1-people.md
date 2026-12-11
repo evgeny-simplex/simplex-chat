@@ -62,12 +62,12 @@ Real use, from the Claude Code transcripts of the owner's agent machine:
 |---|---|---|
 | A code block with a language tag, in a message, in the classic and terminal layouts | One colour | Its tokens in colours (R1; colours: D2; languages: Q6) |
 | A code block of Claude's | Mostly untagged | Tagged: the language for code and commands, `text` for output (R7) |
-| A code block without a tag | One colour | One colour (R5; Q7 A, recommended) |
-| Inline code | Monospace, one colour | As today (R5; Q7 A, recommended) |
+| A code block without a tag | One colour | Strings and comments in colour (R5; Q7 A, recommended) |
+| Inline code | Monospace, one colour | Strings and comments in colour (R5; Q7 A, recommended) |
 | Message versions in item info, the profile description, the welcome message | The same card as in messages | The same as in messages (R3) |
 | The card: its colour, corners, padding, font, size, sideways scroll and copy button | As in section 1 | Unchanged (R2) |
 | The message of an Edit or a Write of Claude's own steps | The line `✏️ Edit PATH 29 ms` | The line, then the diff of the change in a `diff` block, in the same message (R8, R9) |
-| A diff longer than a message is today | — | Whole, in the step's message, sent as one long message (R11); longer than a long message: Q8 |
+| A diff longer than a message is today | — | Whole, in the step's message, sent as one long message; longer than a long message, cut, with the last line `… N more lines` (R11) |
 | A new file | The line `✏️ Write PATH 3 ms` | The line, then all the file's lines as added (R11) |
 | A failed, refused or interrupted edit | The line with ❌ or ⏹️, or without an end | As today (R10) |
 | A subagent's edits | Named in its progress message, `now: ✏️ Edit PATH` | As today, without diffs (R8) |
@@ -103,7 +103,8 @@ flowchart LR
   T["Message text"] --> F{"A fenced block?"}
   F -->|"no"| P["Drawn as today"]
   F -->|"yes"| L{"Its tag names a highlighted language? (Q6)"}
-  L -->|"no tag (Q7), or another language"| C["Card in one colour, as today"]
+  L -->|"another language"| C["Card in one colour, as today"]
+  L -->|"no tag"| G["Card with strings and comments in colours (Q7 A)"]
   L -->|"yes"| H["Card with its tokens in colours of the light or dark theme (D2)"]
 ```
 
@@ -128,13 +129,13 @@ flowchart LR
 | R2. Only the colour of the code changes. The card's colour, corners, padding, font, size, sideways scroll and copy button are unchanged; Copy copies the text without colours. | U1, U3 | D1 |
 | R3. The code card is highlighted wherever it is drawn: messages in both layouts, sent and received, message versions in item info, the profile description and the welcome message. | U3 | D1; the card is drawn there by the same view (section 1) |
 | R4. The colours depend on whether the theme is light or dark, so they are the same on every card colour of that kind, the user's own theme colours included. | U1, U3 | D2 |
-| R5. A block without a tag, a block in a language that is not highlighted, and inline code are drawn as today. | U1 | Q7, Q6 |
+| R5. In a block without a tag and in inline code, only strings and comments are coloured, by rules that most languages share: a string is `"…"` within a line, or `'…'` within a line that neither starts nor ends inside a word; a comment runs to the line end from `#` followed by a space or from `//`, at a line start or after a space, and from `#!` or from `--` followed by a space, at a line start; a comment is also `/* … */` that starts at a line start or after a space. A block in a language that is not highlighted is drawn as today. | U1, U3 | Q7, Q6 |
 | R6. The same rules on iOS, Android and desktop. | U1, U3 | D1 |
 | R7. The plugin asks Claude to write a language tag on every code block: the language for code and commands, `text` for output and other text. | U1 | D5 |
 | R8. When an Edit or a Write of Claude's own steps ends, its line is completed with its duration, and the diff of its change is added below it, in the same message. A subagent's edits, NotebookEdit and commands that change files are shown as today, without diffs. | U4 | D7, D9, D13 |
 | R9. The diff is in git's form, in a `diff` block: each hunk starts with `@@ -OLD,N +NEW,M @@`; removed lines start with `-`, added lines with `+`, and the 3 unchanged lines around them with a space. The step's line contains the file's path, so git's header lines of the file are left out. | U4 | D7, D9 |
 | R10. Only changes that were made are shown: a failed, refused or interrupted edit is shown without a diff. | U4 | D7 |
-| R11. A diff is posted whole: one longer than a message is today is sent as one long message, of at most about 120 KB. A new file is shown as all its lines added, under `@@ -0,0 +1,N @@`. | U4 | D10, D11; longer than a long message: Q8 |
+| R11. A diff is posted whole: one longer than a message is today is sent as one long message, of at most about 120 KB. A diff longer than a long message is cut at a line end within the limit, and its last line is `… N more lines`. A new file is shown as all its lines added, under `@@ -0,0 +1,N @@`. | U4 | D10, D11, D14 |
 | R12. A diff is silent, as every post of a tool use. | U5 | D8 |
 | R13. The diffs change only the plugin: their colours come from R1, and the folding of long messages from the Read more plan. | U2, U4 | D3, D7 |
 
@@ -187,7 +188,7 @@ data CodeToken
   | HunkHeader
 ```
 
-How a code segment of the formatted text is marked with its class is decided in part 3.
+A block without a tag and inline code use only `Comment` and `StringLiteral` (Q7 A, recommended). How a code segment of the formatted text is marked with its class is decided in part 3.
 
 The type that crosses the plugin's hook and service is unchanged; the final `text` of a step contains the diff ([src/protocol.ts:171-175](../../packages/simplex-chat-mcp/src/protocol.ts#L171-L175)):
 

@@ -1,6 +1,6 @@
 # Code highlighting and diffs of Claude's edits: open questions
 
-Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Answered, in [2-decisions.md](2-decisions.md): Q2 (D2) and Q5 (D3, D4, D5). Q1 was asked again as Q5, Q3 as Q6, and Q4 was merged into Q3. The diffs plan's Q1 to Q4 are D13, D9, D10 and D11. Open: Q7 and Q8; Q6 after the move to GHC 9.14 (D6).
+Paths as in [1-people.md](1-people.md). Each question starts with what master does today; the recommended option is first. Answered, in [2-decisions.md](2-decisions.md): Q2 (D2), Q5 (D3, D4, D5) and Q8 (D14). Q1 was asked again as Q5, Q3 as Q6, and Q4 was merged into Q3. The diffs plan's Q1 to Q4 are D13, D9, D10 and D11. Open: Q7; Q6 after the move to GHC 9.14 (D6).
 
 Decided: code in messages is highlighted in all three apps (D1), in GitHub's colours (D2); only the colour of the code changes (R2). Colouring only tagged blocks is rejected (D4), and Claude is asked to tag its blocks (D5). Claude's edits are shown as diffs in the same feature (D3, D7).
 
@@ -15,34 +15,34 @@ Today: all code is drawn in one colour (`src/Simplex/Chat/Markdown.hs:407-415, 8
 - `#` starts a comment in shell and YAML; in SimpleX it starts a group name, as in `#Agent Square`.
 - `'` starts a string in shell and TypeScript; in Haskell it is part of a name, as in `x'`.
 
-**Guessers tried**, on the same blocks: the 193 tagged blocks of the 9 languages, and the sample of 40.
+The owner asked for the cost of guessing, and sees value in colouring at least strings and comments (2026-12-11, relayed by the lead).
 
-| Guesser | How it guesses | Tagged blocks right | Commands coloured as shell, of 17 | Output coloured as code, of 20 |
-|---|---|---|---|---|
-| tree-sitter, the grammar with the fewest parse errors | parses with each of the 9 grammars | 130 (67%) | 17 | 20: each parses as shell or diff without an error |
-| VS Code's language detection 1.0.23 (guesslang's model) | a neural model of 0.94 MB, run by TensorFlow.js | 146 (76%) | 13, 7, 1 | 20, 10, 0 (confidence at least 0, 0.05, 0.2) |
-| highlight.js 11.12.0 | a score of keywords and patterns per language | 127 (66%) | 9 | 17 |
-| Magika 1.0.1, model `standard_v3_3` (Google) | a neural model of over 200 file types | 96 (50%), among all its types | 1 | 4 |
-| GitHub's linguist, as linguist-js 3.0.4 | by file name and extension; without them, only by a `#!` line | 4 (2%) | 0 | 0 |
+**Guessers: accuracy and cost.** Measured on the same blocks: the 193 tagged blocks of the 9 languages, and the sample of 40. Times are medians over 718 blocks on this machine (an x86-64 server).
 
-tree-sitter, VS Code's detection and highlight.js pick among the 9 languages. Each guesser that coloured more than one command coloured 10 or more outputs as code. The apps and the core have no runtime for the neural models.
+| Guesser | Runs in | Added to a download | Written here and kept | Time per block | Tagged blocks right | Commands right, of 17 | Output coloured as code, of 20 |
+|---|---|---|---|---|---|---|---|
+| tree-sitter, the grammar with the fewest parse errors | the core, C through FFI | +1.58–1.72 MB, measured for Q6 | a bridge, C 200–350 * and Haskell 60–120 *; 10 grammar repositories | 3.4 ms, native, 8 grammars | 130 (67%) | 17 | 20: each parses as shell or diff without an error |
+| highlight.js 11.12.0 | the apps, JavaScript | 0.02 MB; Android also a JavaScript engine, QuickJS +0.67–0.72 MB per ABI; desktop +0.32–0.37 MB; iOS has JavaScriptCore | a bridge per platform, 100–200 * each | 1.6 ms, Node | 127 (66%) | 9 | 17 |
+| VS Code's language detection 1.0.23 (guesslang's model) | the core or the apps | the model, 0.56 MB; its string hashing and sparse operations need TensorFlow Lite with its TensorFlow operations, +21.9–24.3 MB on Android, unless written here | its hashing and 3 layers, 200–400 * | 43 ms, TensorFlow.js on the CPU | 146 (76%) | 13, 7, 1 | 20, 10, 0 (confidence at least 0, 0.05, 0.2) |
+| Magika 1.0.1, model `standard_v3_3` (Google) | the apps, ONNX Runtime | the model, 2.92 MB; ONNX Runtime +12.5–13.8 MB on Android, +7.2–13.4 MB on desktop | a bridge per platform, 100–200 * each | 26 ms, ONNX Runtime | 96 (50%), among all its types | 1 | 4 |
+| GitHub's linguist, as linguist-js 3.0.4 | – | – | – | 1.7 ms | 4 (2%): by file name and extension; without them, only by a `#!` line | 0 | 0 |
+
+tree-sitter, VS Code's detection and highlight.js pick among the 9 languages. Each guesser that coloured more than one command coloured 10 or more outputs as code. Sizes are compressed, as in a download: the runtimes' libraries from Maven Central (TensorFlow Lite 2.16.1, ONNX Runtime 1.32.0, QuickJS in Zipline 1.28.0), the models from their packages.
+
+**Strings and comments only.** The rules of R5, in Haskell in the core. Measured on the same blocks; the strings and comments of the tagged blocks and the 17 commands are those of tree-sitter's parse of their language:
+- 17 commands: no wrong colour; every string coloured.
+- 20 outputs: no comment colour; quoted text coloured in 4, as `"anyUser"`.
+- 3 other code blocks: right.
+- 186 tagged blocks of 8 languages, taken as untagged: 1 wrong colour, a Haskell name with primes, `ci''`, read as the start of a string. 99% of the strings and 31% of the comments coloured: Haskell's comments after code and `{- … -}` are left plain.
+- 35,316 inline code spans of the five sessions, on 2026-12-11: 865 (2.4%) get a colour; in 40 of them taken at random, each coloured part is a string or a comment.
+- `#` and `--` at any line start, `//` and `/*` anywhere would also colour `--config` lines that continue a command (2 blocks), globs such as `lib/*.dylib` (3) and `#2` in output (1); so the rules require a space after `#` and `--`, and a line start or a space before `//` and `/*`.
+- Cost: 70 lines of Haskell in the core, and nothing from others. The core library grows by 20–22 KB at `-O1` and 36–52 KB at `-O2`, compressed 10–11 KB and 16–20 KB, with GHC 9.14.1, 9.6.3 and 8.10.7 (CI run 48874314086 of `evgeny-simplex/simplex-chat`). Compiled, it takes 0.003 ms per test text of 92 characters on average; the rule written in Python here takes 0.2 ms per block (median over the 718 blocks). On the test texts, its strings and comments are those of the rule in Python measured above.
 
 | Option | What people get |
 |---|---|
-| A. A block without a tag, and inline code, stay in one colour. Mockup [1-02](images/1-02-untagged.svg), row Q7 A. | Claude's blocks are coloured, as Claude tags them; its output, tagged `text`, stays plain. A block that someone sends without a tag stays plain. |
-| B. As A, and an untagged block is coloured by the language a guesser picks. Row Q7 B. | Some untagged commands are coloured, and with them output, as in the table. |
-| C. As A, and in untagged blocks and inline code only numbers and double-quoted text are coloured. Row Q7 C. | Strings in commands are coloured; comments are not dimmed. Numbers in output are coloured: in 10 of the 20 outputs of the sample. |
-
-Recommendation: A. With D5, Claude's blocks are tagged, and no guesser tried tells a command from output.
-
-## Q8. A diff longer than a long message
-
-Today: diffs are not shown. Decided: a long diff is posted whole, as one long message of at most about 120 KB (D10); the long messages plan refuses a longer text (its D7, `plans/2026-12-05-message-parts/2-decisions.md` on `ep/message-parts`). In real use, 4 of Claude's 16,122 own edits had diffs over 120,000 characters ([1-09](images/1-09-diffs-real-use.svg)).
-
-| Option | What people get |
-|---|---|
-| A. The diff is cut at a line end within the limit, and ends with the line `… N more lines`. | The start of the change; the rest in the terminal. The plugin cuts a prompt or an answer over 250,000 characters with `…` today (`packages/simplex-chat-mcp/src/hook.ts:21, 787-791`). |
-| B. The step's line without the diff, and `diff of N lines not shown`. | None of the change. |
+| A. Strings and comments only, by the rules of R5, in untagged blocks and inline code. Mockup [1-02](images/1-02-untagged.svg), row Q7 A. | Strings and comments in commands and code are coloured; quoted text in some output too (4 of 20). Each download grows by 10–20 KB. |
+| B. The language a guesser picks, and its colours. Row Q7 B. | Output is coloured as code (4 to 20 of 20), or few commands are coloured; +0.02 to 25 MB, as in the table. |
+| C. One colour. Row Q7 C. | Never a wrong colour; untagged code stays plain. |
 
 Recommendation: A.
 

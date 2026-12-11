@@ -62,12 +62,18 @@ The owner's decisions. D7 to D13 were made in the diffs plan (branch `ep/plugin-
 - Decision: a diff is posted whole in the step's message, also when it is longer than a message is today: it is sent as one long message of the long messages plan, which contains at most about 120 KB. Diffs longer than a long message are not expected.
 - Date: 2026-12-07
 - Place: the decision page of the diffs plan, Q3, answered between 18:47 and 18:49 UTC, with a note.
-- Shapes: R11, Q8, the order of work
+- Shapes: R11, D14, the order of work
 
 ### D11. A new file is shown as all its lines added
 - Decision: the diff of a new file is all its lines, as added, under the hunk header `@@ -0,0 +1,N @@`, as git shows a new file once it is added; a long one is posted whole, as D10 states.
 - Date: 2026-12-07
 - Place: the decision page of the diffs plan, Q4, answered between 18:47 and 18:49 UTC.
+- Shapes: R11
+
+### D14 (Q8). A diff longer than a long message is cut
+- Decision: a diff longer than a long message is cut at a line end within the limit, and its last line is `… N more lines`.
+- Date: 2026-12-11
+- Place: the decision page of this plan, Q8 answered A at 20:43 UTC.
 - Shapes: R11
 
 ## Alerts
