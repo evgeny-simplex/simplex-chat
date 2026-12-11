@@ -1,6 +1,7 @@
 {
   "builds": [
-    { "name": "master", "ref": "7c93b81835deff9daceb5e1a0ccdfd4df51b331a", "minify": "off" }
+    { "name": "master", "ref": "bc429ec5921ca6420ac029c622d57c40dce9d9bb", "minify": "off" },
+    { "name": "first-page", "ref": "6b3ff1634662c86cf9105e25d12b5870c6d47cdb", "minify": "off" }
   ],
   "devices": [
     { "name": "api30-armv7a", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320, "throttle": 0, "wait_scale": 1, "burst_wait": 60 }
