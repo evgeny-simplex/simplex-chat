@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - ep/code-highlight-sizes
+    paths:
+      - .github/measure/ts-sizes.sh
 
 jobs:
   linux:
