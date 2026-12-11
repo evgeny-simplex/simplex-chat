@@ -1,11 +1,14 @@
+import base64
 import datetime
 import hashlib
 import json
 import os
 import random
 import sqlite3
+import struct
 import sys
 import time
+import zlib
 
 SEED = 8314
 N_CONTACTS = 500
@@ -25,6 +28,9 @@ VIA_MEMBERS = 200
 DELIVERY_TASKS = 5_000
 SPARE_MESSAGES = 30_000
 SPARE_MESSAGE_ID0 = 5_000_001
+PROFILE_IMAGE_SHARE = 0.6
+GROUP_IMAGE_SHARE = 0.7
+PREVIEW_ITEMS = 50
 
 TYPICAL_CONTACT = 42
 TYPICAL_GROUP = 17
@@ -69,6 +75,14 @@ GROUP_WORDS = [
 
 def ts(us):
     return (EPOCH + datetime.timedelta(microseconds=us)).strftime("%Y-%m-%d %H:%M:%S.%f")
+
+
+def png_data_uri(rng, w):
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+    rows = b"".join(b"\x00" + rng.randbytes(3 * w) for _ in range(w))
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, w, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+    return "data:image/png;base64," + base64.b64encode(png).decode()
 
 
 def allocate(rng, n, total, forced, weights_mult):
@@ -123,9 +137,11 @@ def build(rng):
         return ldn
 
     contact_profiles = []
+    img_rng = random.Random(SEED + 1)
 
     def new_profile(pid, name, short_descr=None):
-        contact_profiles.append((pid, name.capitalize(), name.capitalize() + " " + rng.choice(NAMES).capitalize(), "{}", created_s, created_s, 1, "", short_descr))
+        image = png_data_uri(img_rng, img_rng.randint(48, 54)) if pid == 1 or img_rng.random() < PROFILE_IMAGE_SHARE else None
+        contact_profiles.append((pid, name.capitalize(), name.capitalize() + " " + rng.choice(NAMES).capitalize(), "{}", created_s, created_s, 1, "", short_descr, image))
 
     user_ldn = new_ldn("alice")
     new_profile(1, "alice")
@@ -160,7 +176,8 @@ def build(rng):
         name = rng.choice(GROUP_WORDS) + "_" + rng.choice(GROUP_WORDS)
         ldn = new_ldn(name)
         group_ldn[gid] = ldn
-        group_profiles.append((gid, name, name.replace("_", " ").title(), "{}", created_s, created_s, 1, "Group about " + rng.choice(WORDS), None))
+        image = png_data_uri(img_rng, img_rng.randint(48, 54)) if img_rng.random() < GROUP_IMAGE_SHARE else None
+        group_profiles.append((gid, name, name.replace("_", " ").title(), "{}", created_s, created_s, 1, "Group about " + rng.choice(WORDS), None, image))
         r = rng.random()
         enable_ntfs = None if r < 0.6 else (1 if r < 0.75 else (0 if r < 0.9 else 2))
         favorite = 1 if rng.random() < 0.05 else 0
@@ -426,6 +443,13 @@ def build(rng):
             member_conn[r["group_member_id"]] = conn_id
             conn_rows.append((conn_id, rng.randbytes(16), 0, "ready", "member", None, r["group_member_id"], created_s, 1, created_s, 1, 16, 0))
 
+    chat_total = {}
+    for it in items:
+        key = (it["kind"], it["chat"])
+        chat_total[key] = chat_total.get(key, 0) + 1
+    chat_seen = {}
+    tiny_image = png_data_uri(img_rng, 1)
+
     msg_body_pool = [rng.randbytes(rng.randint(120, 400)) for _ in range(256)]
     messages = []
     ci_rows = []
@@ -447,6 +471,9 @@ def build(rng):
             shared = TYPICAL_QUOTED_SHARED_MSG_ID
             quote_done = True
         tag = it["tag"]
+        key = (kind, it["chat"])
+        chat_seen[key] = chat_seen.get(key, 0) + 1
+        recent = chat_seen[key] > chat_total[key] - PREVIEW_ITEMS
         unread = it.get("unread", False)
         if kind == "l":
             status = "snd_new"
@@ -459,11 +486,26 @@ def build(rng):
             ct_tag = ("rcvGroupEvent" if kind == "g" else "rcvDirectEvent") if it["event"] else "rcvMsgContent"
         text = text_pool[rng.randrange(len(text_pool))]
         if it["event"]:
-            content = json.dumps({"type": ct_tag, "rcvGroupEvent": {"type": "memberConnected"}}, separators=(",", ":"))
+            if kind == "g":
+                event = {"memberConnected": {}}
+            else:
+                ct_tag = "sndConnEvent" if sent else "rcvConnEvent"
+                event = {"pqEnabled": {"enabled": True}}
+            content = json.dumps({ct_tag: {ct_tag: event}}, separators=(",", ":"))
             text = "connected"
         else:
             mc = {"type": tag if tag != "report" else "report", "text": text}
-            content = json.dumps({"type": ct_tag, "msgContent": mc}, separators=(",", ":"))
+            if tag in ("image", "video", "link"):
+                image = png_data_uri(img_rng, img_rng.randint(40, 56)) if recent else tiny_image
+                if tag == "link":
+                    mc["preview"] = {"uri": "https://example.com/%d" % chat_item_id, "title": text[:40], "description": text, "image": image}
+                else:
+                    mc["image"] = image
+            if tag in ("video", "voice"):
+                mc["duration"] = img_rng.randint(1, 300)
+            if tag == "report":
+                mc["reason"] = "spam"
+            content = json.dumps({ct_tag: {"msgContent": mc}}, separators=(",", ":"))
         priority = 0
         if not sent and not it["event"] and kind != "l":
             r = rng.random()
@@ -499,7 +541,6 @@ def build(rng):
         ci_rows.append((chat_item_id, 1, contact_id, group_id, gmid, created_by, sent, item_ts_s, item_deleted, content, text, t_s, t_s,
                         status, shared, ct_tag, note_folder_id, tag, include_in_history, user_mention, scope_tag, scope,
                         has_link, item_viewed, priority, orig_ts))
-        key = (kind, it["chat"])
         last_ts[key] = max(last_ts.get(key, ""), item_ts_s)
         if tag in ("image", "file", "voice", "video"):
             file_id += 1
@@ -570,10 +611,10 @@ def build(rng):
 
     d["users"] = (["user_id", "contact_id", "local_display_name", "active_user", "created_at", "updated_at", "agent_user_id", "show_ntfs", "send_rcpts_contacts", "send_rcpts_small_groups", "active_order"], users)
     d["display_names"] = (["user_id", "local_display_name", "ldn_base", "ldn_suffix", "created_at", "updated_at"], display_names)
-    d["contact_profiles"] = (["contact_profile_id", "display_name", "full_name", "properties", "created_at", "updated_at", "user_id", "local_alias", "short_descr"], contact_profiles)
+    d["contact_profiles"] = (["contact_profile_id", "display_name", "full_name", "properties", "created_at", "updated_at", "user_id", "local_alias", "short_descr", "image"], contact_profiles)
     d["contacts"] = (["contact_id", "contact_profile_id", "user_id", "local_display_name", "is_user", "created_at", "updated_at", "enable_ntfs", "unread_chat", "contact_used", "user_preferences", "chat_ts", "deleted", "favorite", "contact_status"], contacts_rows)
     d["note_folders"] = (["note_folder_id", "user_id", "created_at", "updated_at", "chat_ts", "favorite", "unread_chat"], [(1, 1, created_s, created_s, last_ts.get(("l", 1), created_s), 0, 0)])
-    d["group_profiles"] = (["group_profile_id", "display_name", "full_name", "properties", "created_at", "updated_at", "user_id", "description", "short_descr"], group_profiles)
+    d["group_profiles"] = (["group_profile_id", "display_name", "full_name", "properties", "created_at", "updated_at", "user_id", "description", "short_descr", "image"], group_profiles)
     d["groups"] = (["group_id", "user_id", "local_display_name", "group_profile_id", "created_at", "updated_at", "enable_ntfs", "unread_chat", "chat_ts", "favorite", "business_xcontact_id", "business_chat", "summary_current_members_count", "member_index", "use_relays", "creating_in_progress", "local_alias"], groups_rows)
     d["group_members"] = (gm_cols, gm_tuples)
     d["connections"] = (["connection_id", "agent_conn_id", "conn_level", "conn_status", "conn_type", "contact_id", "group_member_id", "created_at", "user_id", "updated_at", "peer_chat_min_version", "peer_chat_max_version", "to_subscribe"], conn_rows)
