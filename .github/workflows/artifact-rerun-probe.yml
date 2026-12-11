@@ -1,0 +1,48 @@
+name: artifact-rerun-probe
+
+on:
+  push:
+    branches:
+      - ep/artifact-rerun-probe
+
+jobs:
+  release-apk:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [first, again]
+    steps:
+      - name: Fail the first build in attempt 1
+        if: matrix.build == 'first' && github.run_attempt == '1'
+        run: exit 1
+
+      - name: Write the file
+        run: |
+          mkdir -p ~/apk
+          echo "${{ matrix.build }} attempt ${{ github.run_attempt }}" > ~/apk/${{ matrix.build }}.txt
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: probe-apk-${{ matrix.build }}
+          path: ~/apk
+          retention-days: 1
+          if-no-files-found: error
+
+  reproducible:
+    needs: release-apk
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download
+        uses: actions/download-artifact@v8
+        with:
+          pattern: probe-apk-*
+          path: ${{ runner.temp }}/apk
+
+      - name: Compare
+        working-directory: ${{ runner.temp }}
+        run: |
+          find apk -type f -print -exec cat {} \;
+          cat apk/probe-apk-first/first.txt apk/probe-apk-again/again.txt
