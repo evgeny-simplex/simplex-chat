@@ -23,6 +23,19 @@ export interface TranscriptState {
   title?: string
 }
 
+// spec: spec/architecture.md#claude-code-lastapierror
+export interface QuotaLimit {
+  kind?: string
+  resetsAt: number
+  at: number
+}
+
+// spec: spec/architecture.md#claude-code-lastapierror
+export interface ApiError {
+  error: string
+  limit?: QuotaLimit
+}
+
 interface Entry {
   type?: unknown
   subtype?: unknown
@@ -35,6 +48,7 @@ interface Entry {
 // spec: spec/architecture.md#claude-code-accountreader
 export class AccountReader {
   private readAt?: {path: string; mtime: number}
+  organizationType?: string
 
   constructor(public account?: string) {}
 
@@ -43,16 +57,17 @@ export class AccountReader {
       const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
       try {
         const stat = await file.stat()
-        if (!stat.isFile()) return (this.account = undefined)
+        if (!stat.isFile()) return (this.account = this.organizationType = undefined)
         if (this.readAt?.path === path && this.readAt.mtime === stat.mtimeMs) return this.account
-        const {oauthAccount} = JSON.parse(await file.readFile("utf8")) as {oauthAccount?: {emailAddress?: unknown}}
+        const {oauthAccount} = JSON.parse(await file.readFile("utf8")) as {oauthAccount?: {emailAddress?: unknown; organizationType?: unknown}}
         this.account = typeof oauthAccount?.emailAddress === "string" && oauthAccount.emailAddress !== "" ? oauthAccount.emailAddress : undefined
+        this.organizationType = typeof oauthAccount?.organizationType === "string" ? oauthAccount.organizationType : undefined
         this.readAt = {path, mtime: stat.mtimeMs}
       } finally {
         await file.close()
       }
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") this.account = undefined
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") this.account = this.organizationType = undefined
     }
     return this.account
   }
@@ -123,26 +138,49 @@ export class AppendedLines {
 }
 
 // spec: spec/architecture.md#claude-code-lastusage
-export async function lastUsage(path: string): Promise<number | undefined> {
+export function lastUsage(lines: string[]): number | undefined {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"assistant"') || !lines[i].includes('"usage"')) continue
+    const {type, message} = (entryOf(lines[i]) ?? {}) as {type?: unknown; message?: {model?: unknown; usage?: {[field: string]: unknown}}}
+    const usage = message?.usage
+    if (type !== "assistant" || usage === undefined || message?.model === syntheticModel) continue
+    return ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].reduce((sum, field) => sum + (typeof usage[field] === "number" ? (usage[field] as number) : 0), 0)
+  }
+  return undefined
+}
+
+// spec: spec/architecture.md#claude-code-lastapierror
+export function lastApiError(lines: string[]): ApiError | undefined {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"assistant"')) continue
+    const {type, isApiErrorMessage, error, message, quotaLimits, timestamp} = (entryOf(lines[i]) ?? {}) as {type?: unknown; isApiErrorMessage?: unknown; error?: unknown; message?: {model?: unknown}; quotaLimits?: unknown; timestamp?: unknown}
+    if (type !== "assistant" || (isApiErrorMessage !== true && message?.model === syntheticModel)) continue
+    return isApiErrorMessage === true && typeof error === "string" ? {error, limit: limitOf(quotaLimits, timestamp)} : undefined
+  }
+  return undefined
+}
+
+// spec: spec/architecture.md#claude-code-lastapierror
+function limitOf(quotaLimits: unknown, timestamp: unknown): QuotaLimit | undefined {
+  const {status, resetsAt, rateLimitType, isUsingOverage, overageInUse} = (quotaLimits ?? {}) as {status?: unknown; resetsAt?: unknown; rateLimitType?: unknown; isUsingOverage?: unknown; overageInUse?: unknown}
+  const at = typeof timestamp === "string" ? Date.parse(timestamp) : NaN
+  const rejected = status === "rejected" && isUsingOverage !== true && overageInUse !== true
+  if (!rejected || typeof resetsAt !== "number" || !Number.isFinite(resetsAt) || Number.isNaN(at)) return undefined
+  return {kind: typeof rateLimitType === "string" ? rateLimitType : undefined, resetsAt: resetsAt * 1_000, at}
+}
+
+// spec: spec/architecture.md#claude-code-taillines
+export async function tailLines(path: string): Promise<string[]> {
   try {
     const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
     try {
       const stat = await file.stat()
-      if (!stat.isFile()) return undefined
-      const lines = (await readRange(file, Math.max(0, stat.size - usageTailBytes), stat.size)).toString("utf8").split("\n")
-      for (let i = lines.length - 1; i >= 0; i--) {
-        if (!lines[i].includes('"assistant"') || !lines[i].includes('"usage"')) continue
-        const {type, message} = (entryOf(lines[i]) ?? {}) as {type?: unknown; message?: {model?: unknown; usage?: {[field: string]: unknown}}}
-        const usage = message?.usage
-        if (type !== "assistant" || usage === undefined || message?.model === syntheticModel) continue
-        return ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].reduce((sum, field) => sum + (typeof usage[field] === "number" ? (usage[field] as number) : 0), 0)
-      }
-      return undefined
+      return stat.isFile() ? (await readRange(file, Math.max(0, stat.size - usageTailBytes), stat.size)).toString("utf8").split("\n") : []
     } finally {
       await file.close()
     }
   } catch {
-    return undefined
+    return []
   }
 }
 
