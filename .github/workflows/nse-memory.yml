@@ -69,9 +69,13 @@ on:
         type: string
         default: "mac963=mac963;mac914=mac914;mac914nse=mac914nse;mackc0=mackc0;mackc=mackc;mackcpin=mackcpin"
       keep_cafs_app:
-        description: Build the iOS app of CORE_KC with its core, run the harness in the simulator with the app's framework and the ios-sim smoke test
+        description: Build the iOS app of app_ref with the core of CORE_KC and run the ios-sim smoke test
         type: boolean
         default: false
+      app_ref:
+        description: Commit whose iOS app and smoke test the keep_cafs_app job builds and runs, in place of CORE_KC
+        type: string
+        default: ""
       nse_init_run:
         description: ios-sim run of this repository whose app runs scripts/ci/ios-sim/nse-init.c of CORE_KC in the simulator
         type: string
@@ -834,7 +838,7 @@ jobs:
       - name: Checkout core source
         uses: actions/checkout@v6
         with:
-          ref: ${{ env.CORE_KC }}
+          ref: ${{ inputs.app_ref || env.CORE_KC }}
           path: core-src
 
       - name: Show runner
@@ -877,19 +881,12 @@ jobs:
       - name: Smoke test, Debug app
         run: core-src/scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/apps/simkc/SimpleX.app" "$RUNNER_TEMP/smoke-test"
 
-      - name: Harness with the framework of the Debug app
-        env:
-          APPS_DIR: ${{ runner.temp }}/apps
-          STATS_ROUNDS: "0"
-        run: scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" 2 "simkc=simkc/SimpleX.app"
-
       - name: Upload results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: nse-kc-app
           path: |
-            ${{ runner.temp }}/nse-memory
             ${{ runner.temp }}/smoke-test
             ${{ runner.temp }}/apps/*/binary
           retention-days: 14
