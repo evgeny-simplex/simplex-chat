@@ -732,7 +732,7 @@ object ChatController {
       if (!chatRunning) {
         chatModel.currentUser.value = user
         chatModel.localUserCreated.value = true
-        getUserChatData(null)
+        getUserChatData(null, firstChats = 40)
         appPrefs.chatLastStart.set(Clock.System.now())
         chatModel.chatRunning.value = true
         startReceiver()
@@ -758,6 +758,9 @@ object ChatController {
     } catch (e: Throwable) {
       Log.e(TAG, "failed starting chat $e")
       throw e
+    } finally {
+      chatModel.chatStarting.value?.complete(Unit)
+      chatModel.chatStarting.value = null
     }
   }
 
@@ -827,16 +830,23 @@ object ChatController {
     }
   }
 
-  suspend fun getUserChatData(rhId: Long?, keepingChatId: String? = null) {
+  suspend fun getUserChatData(rhId: Long?, keepingChatId: String? = null, firstChats: Int? = null) {
     val hasUser = chatModel.currentUser.value != null
     chatModel.userAddress.value = if (hasUser) apiGetUserAddress(rhId) else null
     chatModel.chatItemTTL.value = if (hasUser) getChatItemTTL(rhId) else ChatItemTTL.None
+    chatModel.userTags.value = if (hasUser) apiGetChatTags(rhId) ?: emptyList() else emptyList()
+    chatModel.activeChatTagFilter.value = null
+    if (firstChats != null) {
+      withContext(Dispatchers.Main) {
+        chatModel.chatsContext.updateChats(apiGetChats(rhId, firstChats))
+        chatModel.updateChatTags(rhId)
+        chatModel.chatStarting.value = CompletableDeferred()
+      }
+    }
     withContext(Dispatchers.Main) {
       val chats = apiGetChats(rhId)
       chatModel.chatsContext.updateChats(chats, keepingChatId = keepingChatId)
     }
-    chatModel.userTags.value = if (hasUser) apiGetChatTags(rhId) ?: emptyList() else emptyList()
-    chatModel.activeChatTagFilter.value = null
     chatModel.updateChatTags(rhId)
     if (hasUser) loadBadgeState(rhId)
   }
@@ -1212,9 +1222,9 @@ object ChatController {
     throw Exception("failed to test storage encryption: ${r.responseType} ${r.details}")
   }
 
-  suspend fun apiGetChats(rh: Long?): List<Chat> {
+  suspend fun apiGetChats(rh: Long?, count: Int? = null): List<Chat> {
     val userId = kotlin.runCatching { currentUserId("apiGetChats") }.getOrElse { return emptyList() }
-    val r = sendCmd(rh, CC.ApiGetChats(userId))
+    val r = sendCmd(rh, CC.ApiGetChats(userId, count))
     if (r is API.Result && r.res is CR.ApiChats) return if (rh == null) r.res.chats else r.res.chats.map { it.copy(remoteHostId = rh) }
     Log.e(TAG, "failed getting the list of chats: ${r.responseType} ${r.details}")
     AlertManager.shared.showAlertMsg(generalGetString(MR.strings.failed_to_parse_chats_title), generalGetString(MR.strings.contact_developers))
@@ -4112,7 +4122,7 @@ sealed class CC {
   class ApiSaveSettings(val settings: AppSettings): CC()
   class ApiGetSettings(val settings: AppSettings): CC()
   class ApiGetChatTags(val userId: Long): CC()
-  class ApiGetChats(val userId: Long): CC()
+  class ApiGetChats(val userId: Long, val count: Int? = null): CC()
   class ApiGetChat(val type: ChatType, val id: Long, val scope: GroupChatScope?, val contentTag: MsgContentTag?, val pagination: ChatPagination, val search: String = ""): CC()
   class ApiGetChatContentTypes(val type: ChatType, val id: Long, val scope: GroupChatScope?): CC()
   class ApiGetChatItemInfo(val type: ChatType, val id: Long, val scope: GroupChatScope?, val itemId: Long): CC()
@@ -4310,7 +4320,7 @@ sealed class CC {
     is ApiSaveSettings -> "/_save app settings ${json.encodeToString(settings)}"
     is ApiGetSettings -> "/_get app settings ${json.encodeToString(settings)}"
     is ApiGetChatTags -> "/_get tags $userId"
-    is ApiGetChats -> "/_get chats $userId pcc=on"
+    is ApiGetChats -> "/_get chats $userId pcc=on" + (if (count == null) "" else " count=$count")
     is ApiGetChat -> {
       val tag = if (contentTag == null) {
         ""

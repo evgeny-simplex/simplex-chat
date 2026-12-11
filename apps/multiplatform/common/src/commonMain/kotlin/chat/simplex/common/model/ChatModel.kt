@@ -148,6 +148,7 @@ object ChatModel {
   val users = mutableStateListOf<UserInfo>()
   val localUserCreated = mutableStateOf<Boolean?>(null)
   val chatRunning = mutableStateOf<Boolean?>(null)
+  val chatStarting = mutableStateOf<CompletableDeferred<Unit>?>(null)
   val chatDbChanged = mutableStateOf<Boolean>(false)
   val chatDbEncrypted = mutableStateOf<Boolean?>(false)
   val chatDbStatus = mutableStateOf<DBMigrationResult?>(null)

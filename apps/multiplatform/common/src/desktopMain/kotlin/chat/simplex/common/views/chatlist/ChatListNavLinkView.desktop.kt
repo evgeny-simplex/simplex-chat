@@ -36,8 +36,8 @@ actual fun ChatListNavLinkLayout(
 ) {
   var modifier = Modifier.fillMaxWidth()
   if (!disabled) modifier = modifier
-    .combinedClickable(onClick = click, onLongClick = { showMenu.value = true })
-    .onRightClick { showMenu.value = true }
+    .combinedClickable(onClick = { afterChatStart(click) }, onLongClick = { afterChatStart { showMenu.value = true } })
+    .onRightClick { afterChatStart { showMenu.value = true } }
   CompositionLocalProvider(
     LocalIndication provides if (selectedChat.value && !disabled) NoIndication else LocalIndication.current
   ) {

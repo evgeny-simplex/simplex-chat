@@ -1029,6 +1029,11 @@ expect fun ChatListNavLinkLayout(
   nextChatSelected: State<Boolean>,
 )
 
+fun afterChatStart(action: () -> Unit) {
+  val starting = chatModel.chatStarting.value
+  if (starting == null) action() else withApi { starting.await(); action() }
+}
+
 @Preview/*(
   uiMode = Configuration.UI_MODE_NIGHT_YES,
   showBackground = true,

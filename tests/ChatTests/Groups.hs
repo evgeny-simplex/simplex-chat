@@ -7245,7 +7245,7 @@ testGroupPriorityRecordings ps = do
         sendWithPriority alice "testing" (-1)
         alice <# "#team testing"
         bob <# "#team alice> testing"
-      apiFixture "priority/chats-silent" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chats 1 pcc=on", "/users"]}
+      apiFixture "priority/chats-silent" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chats 1 pcc=on", "/users", "/_show_address 1", "/_ttl 1", "/_get tags 1", "/_get chats 1 pcc=on count=1", "/_badge state 1"]}
       eventsFixture "priority/high" events $ do
         alice #> "#team hello"
         bob <# "#team alice> hello"
