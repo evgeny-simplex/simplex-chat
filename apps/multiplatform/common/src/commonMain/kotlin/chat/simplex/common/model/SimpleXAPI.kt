@@ -846,6 +846,7 @@ object ChatController {
         chatModel.chatsContext.updateChats(apiGetChats(rhId, firstChats))
         chatModel.updateChatTags(rhId)
         chatModel.chatStarting.value = CompletableDeferred()
+        Log.w("startmeasure", "first chats updated")
       }
     }
     withContext(Dispatchers.Main) {
