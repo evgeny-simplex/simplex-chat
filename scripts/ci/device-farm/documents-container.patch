@@ -1,0 +1,13 @@
+diff --git a/apps/ios/SimpleXChat/FileUtils.swift b/apps/ios/SimpleXChat/FileUtils.swift
+index ba40a6817..714542dee 100644
+--- a/apps/ios/SimpleXChat/FileUtils.swift
++++ b/apps/ios/SimpleXChat/FileUtils.swift
+@@ -61,7 +61,7 @@ public func getDocumentsDirectory() -> URL {
+ 
+ // Spec: spec/database.md#getGroupContainerDirectory
+ public func getGroupContainerDirectory() -> URL {
+-    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: APP_GROUP_NAME)!
++    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: APP_GROUP_NAME) ?? getDocumentsDirectory()
+ }
+ 
+ func getAppDirectory() -> URL {
