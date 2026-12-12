@@ -163,9 +163,11 @@ export class Agents {
     if (turn !== undefined) turn.held = [...turn.held, {text, at}].sort((a, b) => a.at - b.at)
   }
 
-  endTurn(id: string, text: string, at: number): void {
+  endTurn(id: string, text: string, at: number): boolean {
     const turn = this.turn(id)
-    if (turn !== undefined && at >= (turn.ended?.at ?? -Infinity)) turn.ended = {at, posted: text.trim() === "" ? -Infinity : at}
+    const final = text.trim() !== ""
+    if (turn !== undefined && at >= (turn.ended?.at ?? -Infinity)) turn.ended = {at, posted: final ? at : -Infinity}
+    return final
   }
 
   closeTurn(id: string, at: number): void {

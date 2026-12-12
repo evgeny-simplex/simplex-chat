@@ -110,7 +110,7 @@ describe("agents", () => {
     expect([agents.shutdown("t1", 5_000), agents.shutdown("a1", 5_000)]).toEqual([undefined, undefined])
   })
 
-  it("holds a named agent's messages to Claude until their turn ends, releases the newest at an end without a final text, drops them at an end with one, and holds nothing of a subagent", () => {
+  it("holds a named agent's messages to Claude until their turn ends, releases the newest at an end without a final text, drops them at an end with one, which is the turn's post, and holds nothing of a subagent", () => {
     const agents = new Agents()
     agents.start("t1", teammate("reviewer"), 0)
     agents.start("a1", start, 0)
@@ -119,12 +119,12 @@ describe("agents", () => {
     agents.hold("t1", "Older.", 2_500)
     agents.hold("a1", "Found it.", 2_000)
     const held = agents.release()
-    agents.endTurn("t1", "", 4_000)
+    const blank = agents.endTurn("t1", "", 4_000)
     agents.endTurn("a1", "", 4_000)
     const ended = agents.release()
     agents.hold("t1", "Fixed both.", 5_000)
-    agents.endTurn("t1", " Fixed both issues.\n", 6_000)
-    expect([held, ended, agents.release()]).toEqual([[], [{id: "t1", text: "Two issues."}], []])
+    const final = agents.endTurn("t1", " Fixed both issues.\n", 6_000)
+    expect([held, blank, ended, final, agents.release()]).toEqual([[], false, [{id: "t1", text: "Two issues."}], true, []])
   })
 
   it("releases a message that arrives after the end of its turn when it is newer than the turn's post, keeps the next turn's message that arrives before the end, and keeps the newest end", () => {

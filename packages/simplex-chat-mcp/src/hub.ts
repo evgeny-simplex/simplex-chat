@@ -632,8 +632,8 @@ export class Session {
       this.postReleased()
       return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
     }
-    this.agents.endTurn(id, event.stop, at)
-    if (!this.agents.repeats(id, event.stop)) this.postMarked(id, event.stop)
+    const final = this.agents.endTurn(id, event.stop, at)
+    if (final && !this.agents.repeats(id, event.stop)) this.postMarked(id, event.stop)
     return this.agents.stop(id, event.stop, at)
   }
 
