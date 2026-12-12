@@ -598,7 +598,7 @@ def build(rng):
         groups_rows.append((gid, 1, group_ldn[gid], gid, created_s, created_s, m["enable_ntfs"], 0, last_ts.get(("g", gid), created_s), m["favorite"],
                             bx, bchat, summary.get(gid, 0), max_idx[gid] + 1, m.get("use_relays", 0), 0, ""))
 
-    ucl = [(1, rng.randbytes(200), "", created_s, 1, created_s, None)]
+    ucl = []
     owned = [g for g in group_ids if groups_meta[g]["user_role"] in ("admin", "owner")][:60]
     for k, gid in enumerate(owned):
         ucl.append((k + 2, rng.randbytes(200), "gl_%d" % gid, created_s, 1, created_s, gid))
