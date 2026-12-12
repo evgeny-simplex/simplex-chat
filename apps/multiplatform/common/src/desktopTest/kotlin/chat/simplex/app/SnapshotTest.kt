@@ -16,6 +16,8 @@ import boofcv.alg.fiducial.qrcode.QrCode
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.model.ChatModel
+import chat.simplex.common.platform.chatParseMarkdown
+import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.PreviewTerminalLayout
@@ -178,6 +180,7 @@ private val previewScenes = listOf(
   SnapshotScene("HowItWorks.PreviewHowItWorks") { PreviewHowItWorks() },
   SnapshotScene("SimpleXInfo.PreviewSimpleXInfo") { PreviewSimpleXInfo() },
   SnapshotScene("WhatsNewView.PreviewWhatsNewView") { PreviewWhatsNewView() },
+  SnapshotScene("WhatsNewView.PreviewWhatsNewViewNamesOpen") { PreviewWhatsNewViewNamesOpen() },
   SnapshotScene("SetNotificationsMode.PreviewSetNotificationsMode") { PreviewSetNotificationsMode() },
   SnapshotScene("BadgesHowLongView.PreviewPeriodCards") { PreviewPeriodCards() },
   SnapshotScene("HelpView.PreviewHelpView") { PreviewHelpView() },
@@ -214,6 +217,11 @@ private val chainAddressScenes = listOf(
   SnapshotScene("ChainAddresses.AddressSigningNotice") { AddressSigningNoticePreview() },
 )
 
+private val linkScenes = listOf(
+  SnapshotScene("OpenLink.WebLinkAlert") { OpenWebLinkAlertPreview() },
+  SnapshotScene("OpenLink.CleanWebLinkAlert") { OpenCleanWebLinkAlertPreview() },
+)
+
 private val previewsCallingCore = listOf(
   "AddChannelView.PreviewAddChannelView",
   "AddGroupView.PreviewAddGroupLayout",
@@ -247,9 +255,13 @@ class SnapshotTest {
     val appearanceBarsBlurRadius = appPrefs.appearanceBarsBlurRadius.get()
     val inAppBarsAlpha = appPrefs.inAppBarsAlpha.get()
     val appBarMaxHeightPx = AppBarHandler.appBarMaxHeightPx
+    val parseMarkdown = chatParseMarkdown
+    val sendCmd = chatSendCmdRetry
     val index = mutableListOf<Snapshot>()
     val failures = mutableListOf<String>()
     try {
+      chatParseMarkdown = { "{}" }
+      chatSendCmdRetry = { _, _, _ -> "{}" }
       Locale.setDefault(Locale.US)
       TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
       simplexWindowState.windowState = WindowState(size = DpSize(SCENE_WIDTH.dp, SCENE_MAX_HEIGHT.dp))
@@ -264,7 +276,7 @@ class SnapshotTest {
       for (base in listOf(DefaultTheme.LIGHT, DefaultTheme.DARK)) {
         ThemeManager.applyTheme(base.themeName)
         val themeName = base.name.lowercase()
-        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes) {
+        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes + linkScenes) {
           appPrefs.chatItemRoundness.set(scene.roundness)
           Locale.setDefault(scene.locale)
           for (scale in scene.fontScales) {
@@ -297,6 +309,8 @@ class SnapshotTest {
       appPrefs.inAppBarsAlpha.set(inAppBarsAlpha)
       AppBarHandler.appBarMaxHeightPx = appBarMaxHeightPx
       ThemeManager.applyTheme(theme)
+      chatParseMarkdown = parseMarkdown
+      chatSendCmdRetry = sendCmd
     }
     assertEquals(emptyList(), failures)
   }
