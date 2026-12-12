@@ -57,6 +57,7 @@ void reallocarray(void) {}
 #endif
 
 extern void hs_init_with_rtsopts(int *argc, char **argv[]);
+extern void hs_exit(void);
 extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
 extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
@@ -154,6 +155,7 @@ int main(int argc, char **argv) {
     }
     probe_maps();
     probe_step = "exit";
-    printf("PROBE main returns\n");
+    hs_exit();
+    printf("PROBE main returns after hs_exit\n");
     return 0;
 }
