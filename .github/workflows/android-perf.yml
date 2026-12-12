@@ -168,6 +168,46 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  sizes:
+    name: APK sizes
+    needs: [plan, apk]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.analyze-run == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APKS: ${{ needs.plan.outputs.apks }}
+        run: |
+          script=$(sha256sum scripts/ci/android/perf/build-apk.sh | cut -c 1-12)
+          mkdir -p "$RUNNER_TEMP/apk"
+          for b in $(jq -r '.[] | "\(.name),\(.abi),\(.ref),\(.minify)"' <<< "$APKS"); do
+            IFS=, read -r name abi ref minify <<< "$b"
+            artifact="perf-apk-$name-$abi-$ref-$minify-$script"
+            echo "run-id=" > "$RUNNER_TEMP/found"
+            GITHUB_OUTPUT=$RUNNER_TEMP/found scripts/ci/android/perf/find-artifact.sh "$artifact"
+            run_id=$(sed -n 's/^run-id=//p' "$RUNNER_TEMP/found" | tail -n 1)
+            gh run download "${run_id:-$GITHUB_RUN_ID}" -R "$GITHUB_REPOSITORY" -n "$artifact" -D "$RUNNER_TEMP/download/$name-$abi"
+            mv "$RUNNER_TEMP/download/$name-$abi/$name.apk" "$RUNNER_TEMP/apk/$name-$abi.apk"
+          done
+          ls -la "$RUNNER_TEMP/apk"
+
+      - name: Sizes
+        run: |
+          scripts/ci/android/perf/sizes.sh "$RUNNER_TEMP/apk" | tee "$RUNNER_TEMP/sizes.md"
+          cat "$RUNNER_TEMP/sizes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload sizes
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-sizes
+          path: ${{ runner.temp }}/sizes.md
+          retention-days: 30
+
   measure:
     name: measure on ${{ matrix.name }}
     needs: [plan, backend, apk]
@@ -272,8 +312,13 @@ jobs:
         env:
           BUILDS: ${{ needs.plan.outputs.builds }}
           WAIT_SCALE: ${{ matrix.wait_scale }}
+          BURST_WAIT: ${{ matrix.burst_wait }}
+          THROTTLE: ${{ matrix.throttle }}
         run: |
-          scripts/ci/android/perf/start.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/large/files_chat.db" "$RUNNER_TEMP/apk" "$RUNNER_TEMP/out" $(jq -r '.[].name' <<< "$BUILDS")
+          REPEAT=$(jq -r .repeat scripts/ci/android/perf/config.json) \
+            scripts/ci/android/perf/run.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/apk" "$RUNNER_TEMP/out/scenario" $(jq -r '.[].name' <<< "$BUILDS")
+          adb uninstall chat.simplex.app
+          scripts/ci/android/perf/start.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/large/files_chat.db" "$RUNNER_TEMP/apk" "$RUNNER_TEMP/out/start" $(jq -r '.[].name' <<< "$BUILDS")
           df -h /
 
       - name: Keep the seeded state
@@ -293,7 +338,9 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           BUILDS: ${{ needs.plan.outputs.builds }}
-        run: python3 scripts/ci/android/perf/start-report.py "$RUNNER_TEMP/out" $(jq -r '.[].name' <<< "$BUILDS")
+        run: |
+          python3 scripts/ci/android/perf/start-report.py "$RUNNER_TEMP/out/start" $(jq -r '.[].name' <<< "$BUILDS")
+          scripts/ci/android/perf/analyze-all.sh "$RUNNER_TEMP/out/scenario" "${{ matrix.name }}" $(jq -r '.[].name' <<< "$BUILDS")
 
       - name: Upload report
         if: ${{ !cancelled() }}
@@ -301,10 +348,12 @@ jobs:
         with:
           name: perf-report-${{ matrix.name }}
           path: |
-            ${{ runner.temp }}/out/report.md
-            ${{ runner.temp }}/out/*/*/markers.txt
-            ${{ runner.temp }}/out/*/*/sql-slow.json
-            ${{ runner.temp }}/out/*/*/db-files.txt
+            ${{ runner.temp }}/out/start/report.md
+            ${{ runner.temp }}/out/start/*/*/markers.txt
+            ${{ runner.temp }}/out/start/*/*/db-files.txt
+            ${{ runner.temp }}/out/scenario/report.md
+            ${{ runner.temp }}/out/scenario/*/*/analysis.json
+            ${{ runner.temp }}/out/scenario/*/*/checks.txt
           retention-days: 30
           if-no-files-found: warn
 
