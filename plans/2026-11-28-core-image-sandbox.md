@@ -2,7 +2,8 @@
 
 The core decodes JPEG, PNG and WebP pictures in a WebAssembly sandbox, in place of the native decoders of libjpeg-turbo, libspng and libwebp.
 The same decoders are compiled to WebAssembly and translated to C by wasm2c, in package `JuicyPixels-sandbox` of hs-jpeg-turbo.
-Each decode runs in a new instance: every memory access is checked against the instance's own memory, which has a limit; the work is counted against a budget; a deadline ends the decode.
+Each decode runs in a new instance: every memory access is checked against the instance's own memory, which has a limit;
+a deadline proportional to the picture's pixels ends the decode.
 
 It covers every picture the core decodes:
 - pictures the apps resize through the core: `chat_resize_image` and its file, descriptor and URI forms (Mobile/File.hs);
@@ -19,13 +20,14 @@ This plan replaces the decoder of plans/2026-11-22-core-webp-decoding.md; its ap
 | | Decision | Date |
 |---|---|---|
 | D1 | Pictures, received ones included, are decoded by the core in a sandbox. | 2026-11-26 |
-| D2 | The sandbox is wasm2c, in the app process, on every platform. | 2026-11-26 |
-| D8 | A decode is ended at its budget by a counter at every loop of the compiled WebAssembly. | 2026-11-26 |
-| D9 | The deadline of a decode is 10 s. | 2026-11-26 |
+| D2 | The sandbox is in-process software isolation (ep's answer S2 (a) on the questions page), by wasm2c on every platform: "wasm2c everywhere, tuned" (ep's answer S3 (b)). | 2026-12-08 |
+| D8 | A decode has no work budget: "a deadline proportional to the picture's pixels, without the budget" (ep's answer S1 (c) on the questions page). | 2026-12-08 |
+| D9 | The deadline of a decode is proportional to the picture's pixels (ep's answer S1 (c)). | 2026-12-08 |
 | D11 | PNG and WebP are decoded and scaled to the display size in one pass, as JPEG is. | 2026-11-24 |
 | D12 | libwebp is the commit that Chrome is built with, `68dd1c30`. | 2026-11-24 |
 | D14 | Two sets of limits, the same for every format: higher for pictures the user picks, lower for pictures from others. | 2026-11-28 |
 | D15 | A decode stopped at a limit shows the picture as failed. | 2026-11-28 |
+| D16 | The iOS app and its share extension have the entitlement `com.apple.developer.kernel.extended-virtual-addressing`: added by ep in master f6e4bf4be2, and in the share extension at ep's instruction (2d5a335a32). | 2026-12-09 |
 
 ## Decode
 
@@ -56,20 +58,25 @@ Only pictures that the user picks are decoded by the callers of this change, so 
 |---|---|
 | pixels | 2^28, every format |
 | memory | `maxDecodeMemoryMB`: 512 MiB in the phone apps, 1024 MiB elsewhere, every format |
-| deadline | 10 s |
-| work budget | 1 Mi, 16 per input byte, and per pixel of the image and of the output: JPEG 256, PNG and WebP 64 |
+| deadline of the header | 10 s |
+| deadline of a decode | 10 s and 2 µs per pixel of the picture, up to the pixel limit |
+| deadline of a preparation | 10 s and 50 µs per pixel of the picture, up to the pixel limit |
 
 - The memory of a decode is allocated at the module's initial size and grown as the decode needs it on 32-bit Android;
   on 64-bit targets, iOS included, 4 GiB and 2 MiB of address space are reserved for it,
   pages are committed as the decode needs them, and guard pages check its accesses.
-  On iOS, the reservations need the entitlement `com.apple.developer.kernel.extended-virtual-addressing` of the app and the share extension.
+  On iOS, the reservations need the entitlement `com.apple.developer.kernel.extended-virtual-addressing`
+  of the app and the share extension (D16).
+- Each call into the sandbox runs on a worker thread of the package with a stack of 8 MiB;
+  a watchdog thread interrupts it at its deadline.
+- On Linux, cabal.project compiles the C of `JuicyPixels-sandbox` with clang (`-pgmc clang`).
 - WebP has no file limit of its own: the input is copied into the sandbox's memory, within its limit.
 
 ## What users see
 
 | Who | Before | After |
 |---|---|---|
-| a user who picks a PNG that needs more than half of `maxDecodeMemoryMB` at full size | refused | decoded at the display size, or stopped at 10 s; an interlaced PNG whose pixels at full size do not fit in `maxDecodeMemoryMB` with the input and the output: refused, as before |
+| a user who picks a PNG that needs more than half of `maxDecodeMemoryMB` at full size | refused | decoded at the display size, or stopped at its deadline; an interlaced PNG whose pixels at full size do not fit in `maxDecodeMemoryMB` with the input and the output: refused, as before |
 | a user who picks a WebP | the alert "Decoding error" on desktop; the platform decode on Android and iOS | decoded by the core: "Acceptance" of plans/2026-11-22-core-webp-decoding.md |
 | a user who picks a picture that the sandbox stops | | refused, as other refused pictures |
 
