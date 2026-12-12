@@ -4572,6 +4572,16 @@ describe("named agents", () => {
     expect(sentTo(chat, 20).slice(-2)).toEqual(["*@reviewer:* Two issues.", '!- ⛔ Teammate "reviewer" stopped: You\'ve hit your weekly limit!'])
   })
 
+  it("posts only the final text of a named agent whose completed task's end arrives before its own stop", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    await session.turn({id: id1, at: 2_000, agent: {id: "n1", agent: mapper, message: {to: "main", text: "Six callers."}}})
+    await session.turn({id: id1, at: 4_000, task: {toolUse: "toolu_9", status: "completed"}})
+    await session.turn({id: id1, at: 3_000, agent: {id: "n1", agent: mapper, stop: "Mapped the callers."}})
+    expect(sentTo(chat, 20).filter(text => text.startsWith("*@"))).toEqual(["*@a2a-plan:* Mapped the callers."])
+  })
+
   it("keeps the final text as the post of an ended turn at a task's end and at the last detach, so a later message of that turn is not posted", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)

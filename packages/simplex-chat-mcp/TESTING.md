@@ -397,10 +397,11 @@ In step 1, a packed build is laid out in the same way.
     - messages and results are posted as `*@NAME:* TEXT`, each part of a long one marked;
     - a result that repeats the last text is not posted, while a repeated message is;
     - a turn posts its result, else its newest message to Claude, `team-lead` or `main`, silent;
-    - a message to Claude that arrives after its turn's end is posted when it is newer than the turn's post;
+    - a message to Claude that arrives after its turn's end is posted when it is newer than the agent's newest post;
     - a StopFailure, a task's end, a failed idle notification and the stop after a shutdown post the held message,
       and the shutdown posts none; a StopFailure posts it before its alert;
     - a task's end and the last detach keep a turn's final text as its post;
+    - a completed task's end that arrives before the agent's own stop posts nothing;
     - the hub's stop posts the held message and closes the core after that post;
     - a message between agents is posted as `@FROM → @TO: SUMMARY`, also when the recipient has no message;
     - a named agent's peer prompt gets no note.
@@ -419,6 +420,7 @@ In step 1, a packed build is laid out in the same way.
   - the runs of named agents and teammates;
   - the messages to Claude held until the end of their turns, in the order of the hooks' start;
   - the turns that an end without the agent's own stop closes;
+  - each message released once, none kept older than the newest end, and the agent's newest post kept across ends;
   - `named`;
   - `agentsLine` with the names of working agents.
 - `test/unit/hook.test.ts`: the hooks.

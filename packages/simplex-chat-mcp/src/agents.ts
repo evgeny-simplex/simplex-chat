@@ -58,7 +58,8 @@ export type NamedAgent = Agent & {role: "named" | "teammate"}
 // spec: spec/architecture.md#agents-agents
 interface Turn {
   held: {text: string; at: number}[]
-  ended?: {at: number; posted: number}
+  endedAt: number
+  postAt: number
 }
 
 // spec: spec/architecture.md#agents-agents
@@ -149,7 +150,7 @@ export class Agents {
 
   newText(id: string, text: string): NamedAgent | undefined {
     const agent = this.newest(id)
-    if (agent === undefined || !isNamed(agent) || text.trim() === "") return undefined
+    if (agent === undefined || !isNamed(agent) || blank(text)) return undefined
     agent.result = text
     return agent
   }
@@ -165,14 +166,17 @@ export class Agents {
 
   endTurn(id: string, text: string, at: number): boolean {
     const turn = this.turn(id)
-    const final = text.trim() !== ""
-    if (turn !== undefined && at >= (turn.ended?.at ?? -Infinity)) turn.ended = {at, posted: final ? at : -Infinity}
+    const final = !blank(text)
+    if (turn !== undefined && at >= turn.endedAt) {
+      turn.endedAt = at
+      if (final) turn.postAt = at
+    }
     return final
   }
 
   closeTurn(id: string, at: number): void {
     const agent = this.newest(id)
-    if (agent !== undefined && (this.turns.get(id)?.ended?.at ?? -Infinity) < agent.startedAt) this.endTurn(id, "", at)
+    if (agent !== undefined && (this.turns.get(id)?.endedAt ?? -Infinity) < agent.startedAt) this.endTurn(id, "", at)
   }
 
   closeTurns(at: number): void {
@@ -181,12 +185,11 @@ export class Agents {
 
   release(): {id: string; text: string}[] {
     return [...this.turns].flatMap(([id, turn]) => {
-      const {held, ended} = turn
-      if (ended === undefined) return []
-      turn.held = held.filter(message => message.at >= ended.at)
-      const newest = held.filter(message => message.at < ended.at).at(-1)
-      if (newest === undefined || newest.at <= ended.posted) return []
-      ended.posted = newest.at
+      const {held, endedAt, postAt} = turn
+      turn.held = held.filter(message => message.at >= endedAt)
+      const newest = held.filter(message => message.at < endedAt).at(-1)
+      if (newest === undefined || newest.at <= postAt) return []
+      turn.postAt = newest.at
       return [{id, text: newest.text}]
     })
   }
@@ -246,7 +249,7 @@ export class Agents {
   private turn(id: string): Turn | undefined {
     const agent = this.newest(id)
     if (agent === undefined || !isNamed(agent)) return undefined
-    const turn = this.turns.get(id) ?? {held: []}
+    const turn = this.turns.get(id) ?? {held: [], endedAt: -Infinity, postAt: -Infinity}
     this.turns.set(id, turn)
     return turn
   }
@@ -391,6 +394,10 @@ export function clock(ms: number): string {
 
 function fiveSeconds(ms: number): number {
   return Math.floor(ms / 5_000) * 5_000
+}
+
+function blank(text: string): boolean {
+  return text.trim() === ""
 }
 
 function parsed(line: string): unknown {

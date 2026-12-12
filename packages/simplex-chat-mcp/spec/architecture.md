@@ -992,7 +992,8 @@ Data flow of a prompt from the session group:
 - The turn of a named agent or a teammate ends:
   - by `Agents.endTurn` at a `stop`, with its text, and without text at a teammate's `stop` with `error`;
     the stop's text is posted when `Agents.endTurn` makes it the turn's post and `Agents.repeats` is false;
-  - by `Agents.closeTurn` at the `task` of an agent's card in `onAgents` and at a teammate's failure in `failTeammate`.
+  - by `Agents.closeTurn` at a `task` other than `completed` of an agent's card in `onAgents`,
+    as a completed run has its own `stop`, and at a teammate's failure in `failTeammate`.
 - `postReleased` posts the messages of `Agents.release`, and returns the promises of the posts:
   - in `onAgents`, after the event and the `task`;
   - at a teammate's `stop` with `error`, before `stopAtError`;
@@ -1103,15 +1104,15 @@ Data flow of a prompt from the session group:
 - `repeats` is true for a text equal, trimmed, to the agent's result.
 - `Turn` is the turn of a named agent or a teammate, kept by agent ID for the service's life:
   - `held`, its messages to Claude with their hooks' start, in that order;
-  - `ended`, the newest end of its turns, with `posted`, the hook's start of that turn's newest post:
-    the end's own for a final text, none without one.
+  - `endedAt`, the hook's start of the newest end of its turns;
+  - `postAt`, the hook's start of its newest post: the end of a final text, or a released message.
 - `hold` adds a message to `held`.
-- `endTurn` keeps its end as `ended` when no `ended` is newer.
-  It returns whether the turn's final text is its post: a text that is not blank.
-- `closeTurn` ends a turn without text when it started after `ended`, by the `startedAt` of the agent's newest card.
+- `endTurn` makes its end `endedAt` when no end is newer, and `postAt` too when it has a final text.
+  It returns whether the turn's final text is its post: a text that is not blank, by the test of `newText`.
+- `closeTurn` ends a turn without text when it started after `endedAt`, by the `startedAt` of the agent's newest card.
   `closeTurns` does so for every named agent and teammate.
-- `release` removes from `held` the messages older than `ended`.
-  It returns the newest of them when it is newer than `posted`, and makes it `posted`.
+- `release` removes from `held` the messages older than `endedAt`.
+  It returns the newest of them when it is newer than `postAt`, and makes its start `postAt`.
 - `fail`, no older than the card's start or idle time, ends a card that has not ended `failed`,
   with the reason as its result.
 - `stop`, no older than the card's start or idle time, makes a teammate idle and ends another agent `completed`,

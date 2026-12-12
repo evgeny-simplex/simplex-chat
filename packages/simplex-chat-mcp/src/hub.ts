@@ -589,7 +589,7 @@ export class Session {
     const ended = task === undefined ? undefined : this.agents.task(task, at)
     if (ended?.kind === "workflow") void this.readWorkflow(ended).then(() => this.showCard(ended, Date.now()))
     else if (ended !== undefined) {
-      this.agents.closeTurn(ended.id, at)
+      if (task?.status !== "completed") this.agents.closeTurn(ended.id, at)
       this.showCard(ended, now)
     }
     this.postReleased()

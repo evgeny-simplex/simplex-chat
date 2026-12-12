@@ -170,6 +170,37 @@ describe("agents", () => {
     expect([stopped, failed, agents.release()]).toEqual([[], [{id: "n2", text: "Tests pass."}], [{id: "t1", text: "Late report."}]])
   })
 
+  it("releases a message once, keeps no message older than the newest end, and releases nothing of an earlier turn at a later end without text", () => {
+    const agents = new Agents()
+    agents.start("t1", teammate("reviewer"), 1_000)
+    agents.hold("t1", "Turn one.", 2_000)
+    agents.endTurn("t1", "", 3_000)
+    const one = agents.release()
+    agents.endTurn("t1", "", 6_000)
+    expect([one, agents.release(), agents["turns"].get("t1")?.held]).toEqual([[{id: "t1", text: "Turn one."}], [], []])
+  })
+
+  it("releases a message of the next turn that arrives before the end at the next end", () => {
+    const agents = new Agents()
+    agents.start("t1", teammate("reviewer"), 1_000)
+    agents.hold("t1", "Next.", 8_000)
+    agents.endTurn("t1", "", 7_000)
+    const first = agents.release()
+    agents.endTurn("t1", "", 9_000)
+    expect([first, agents.release()]).toEqual([[], [{id: "t1", text: "Next."}]])
+  })
+
+  it("keeps the agent's newest post across an end without text, so a message of an earlier turn that arrives after that end is dropped", () => {
+    const agents = new Agents()
+    agents.start("t1", teammate("reviewer"), 1_000)
+    agents.endTurn("t1", "Two issues.", 3_000)
+    agents.endTurn("t1", "", 6_000)
+    agents.hold("t1", "Report.", 2_000)
+    const earlier = agents.release()
+    agents.hold("t1", "Second turn's report.", 4_000)
+    expect([earlier, agents.release()]).toEqual([[], [{id: "t1", text: "Second turn's report."}]])
+  })
+
   it("names the working named agents and teammates, then counts the working subagents and the agents of workflows, and names or counts no idle teammate, also not as stalled", () => {
     const agents = new Agents()
     agents.start("t1", teammate("topics-plan"), 0)

@@ -1154,12 +1154,18 @@ Source:
   - SubagentStop posts the turn's result, else its newest held message;
   - the SubagentStop that follows a teammate's approved shutdown has no result;
   - a teammate's StopFailure posts the held message, before its alert;
-  - a task's end, a failed idle notification, the last detach and the hub's stop post it
+  - a task's end other than `completed`, a failed idle notification, the last detach and the hub's stop post it
     for a turn that started after the agent's newest end;
+  - a completed task's end posts nothing, as the agent's own SubagentStop ends its turn;
   - the hub's stop waits for the post, up to 10 s, as for the last edits;
-  - a message older than the newest end of the agent's turns is posted at once when it is newer than that turn's post,
-    the result included, and dropped otherwise;
+  - a message older than the newest end of the agent's turns is posted at once
+    when it is newer than the agent's newest post, a result included, and dropped otherwise;
   - a message of the next turn that arrives before the end is held for the next end.
+- Known limits, from hooks processed in another order than they started:
+  - a message of a turn that ended without a result is dropped
+    when it arrives after the end of the agent's next turn with a result;
+  - a message whose hook started at the same time as its agent's newest end, the agent resumed at that time,
+    stays held and is not posted.
 - An agent's `SendMessage` gets no step on its message. At its PostToolUse with success:
   - a string `message` is its message, in full;
   - a `shutdown_response` with `approve` true, in `message` or in the input, ends a teammate;
