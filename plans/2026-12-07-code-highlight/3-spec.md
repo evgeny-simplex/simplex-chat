@@ -21,7 +21,7 @@ The third line is the sentence of the measurement in 1-people.md, section 1: wit
 The channel instructions reach Claude only through the session server of the Claude Code plugin, after the instructions of the tools (`startSession`). The instructions of `serve` are unchanged.
 
 Docs:
-- `REFERENCE.md`, "Prompts and answers": a line after the one on Claude's live text: the plugin's instructions ask Claude to write the language after the opening backticks of each code block, as ```` ```sh ```` or ```` ```haskell ````, and ```` ```text ```` for output and other text that is not code.
+- `REFERENCE.md`, "Prompts and answers": a line after the one on Claude's live text: Claude is asked, in the plugin's instructions, to write the language after the opening backticks of each code block, as ```` ```sh ```` or ```` ```haskell ````, and ```` ```text ```` for output and other text that is not code.
 - `spec/api.md`, 4.5 Channel, the list of the channel instructions: the language of each code block, after the posts of a turn and of `reply`.
 - `spec/architecture.md`, the row of `channelInstructions`: the line on code blocks.
 
