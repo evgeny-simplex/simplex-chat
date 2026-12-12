@@ -57,8 +57,8 @@ export type NamedAgent = Agent & {role: "named" | "teammate"}
 
 // spec: spec/architecture.md#agents-agents
 interface Turn {
-  held?: {text: string; at: number}
-  ended?: {at: number; answered: boolean}
+  held: {text: string; at: number}[]
+  ended?: {at: number; posted: number}
 }
 
 // spec: spec/architecture.md#agents-agents
@@ -158,30 +158,34 @@ export class Agents {
     return this.newest(id)?.result?.trim() === text.trim()
   }
 
-  hold(id: string, text: string, at: number): string | undefined {
+  hold(id: string, text: string, at: number): void {
     const turn = this.turn(id)
-    if (turn === undefined) return undefined
-    const {held, ended} = turn
-    if (ended !== undefined && at < ended.at) return ended.answered ? undefined : text
-    if (at >= (held?.at ?? -Infinity)) turn.held = {text, at}
-    return undefined
+    if (turn !== undefined) turn.held = [...turn.held, {text, at}].sort((a, b) => a.at - b.at)
   }
 
-  endTurn(id: string, text: string, at: number): string | undefined {
+  endTurn(id: string, text: string, at: number): void {
     const turn = this.turn(id)
-    if (turn === undefined) return undefined
-    const {held, ended} = turn
-    const answered = text.trim() !== ""
-    if (at >= (ended?.at ?? -Infinity)) turn.ended = {at, answered}
-    if (held === undefined || held.at >= at) return undefined
-    delete turn.held
-    return answered ? undefined : held.text
+    if (turn !== undefined && at >= (turn.ended?.at ?? -Infinity)) turn.ended = {at, posted: text.trim() === "" ? -Infinity : at}
   }
 
-  endTurns(at: number): {id: string; text: string}[] {
-    return [...this.turns.keys()].flatMap(id => {
-      const text = this.endTurn(id, "", at)
-      return text === undefined ? [] : [{id, text}]
+  closeTurn(id: string, at: number): void {
+    const agent = this.newest(id)
+    if (agent !== undefined && (this.turns.get(id)?.ended?.at ?? -Infinity) < agent.startedAt) this.endTurn(id, "", at)
+  }
+
+  closeTurns(at: number): void {
+    for (const card of this.cards) if (isNamed(card)) this.closeTurn(card.id, at)
+  }
+
+  release(): {id: string; text: string}[] {
+    return [...this.turns].flatMap(([id, turn]) => {
+      const {held, ended} = turn
+      if (ended === undefined) return []
+      turn.held = held.filter(message => message.at >= ended.at)
+      const newest = held.filter(message => message.at < ended.at).at(-1)
+      if (newest === undefined || newest.at <= ended.posted) return []
+      ended.posted = newest.at
+      return [{id, text: newest.text}]
     })
   }
 
@@ -240,7 +244,7 @@ export class Agents {
   private turn(id: string): Turn | undefined {
     const agent = this.newest(id)
     if (agent === undefined || !isNamed(agent)) return undefined
-    const turn = this.turns.get(id) ?? {}
+    const turn = this.turns.get(id) ?? {held: []}
     this.turns.set(id, turn)
     return turn
   }

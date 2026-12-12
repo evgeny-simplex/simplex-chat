@@ -2308,9 +2308,13 @@ Notes:
   as one interrupted by Esc does, and goes idle.
   One killed while idle runs no hook, and its card stays idle.
 - A message to Claude whose hook started before its turn's end, and that arrives after it,
-  is posted at once when that end had no result.
-  A shutdown, a task's end, a failed idle notification and the hub's stop post the held message too
-  ([`Agents.hold`, `endTurn`, `endTurns`](../src/agents.ts), [`Session.endTurn`, `endLive`](../src/hub.ts)).
+  is posted at once when it is newer than that turn's post, the result included.
+- A teammate's approved shutdown aborts its loop.
+  The SubagentStop that follows has no result and posts the held message.
+- A task's end, a failed idle notification and the hub's stop post the held message of a turn
+  that started after the agent's newest end:
+  - [`Agents.hold`, `endTurn`, `closeTurn`, `release`](../src/agents.ts);
+  - [`Session.postReleased`, `endLive`](../src/hub.ts).
 
 Source:
 - [`agentEvent`, `agentRole`, `agentChange`, `messageOf`, `stepText`, `recipientOf`](../src/hook.ts)

@@ -397,9 +397,11 @@ In step 1, a packed build is laid out in the same way.
     - messages and results are posted as `*@NAME:* TEXT`, each part of a long one marked;
     - a result that repeats the last text is not posted, while a repeated message is;
     - a turn posts its result, else its newest message to Claude, `team-lead` or `main`, silent;
-    - a message to Claude after its turn's end is posted when that end had no result, and dropped otherwise;
-    - a StopFailure, a shutdown, a task's end, a failed idle notification and the hub's stop post the held message;
-    - the hub's stop closes the core after that post;
+    - a message to Claude that arrives after its turn's end is posted when it is newer than the turn's post;
+    - a StopFailure, a task's end, a failed idle notification and the stop after a shutdown post the held message,
+      and the shutdown posts none; a StopFailure posts it before its alert;
+    - a task's end and the last detach keep a turn's final text as its post;
+    - the hub's stop posts the held message and closes the core after that post;
     - a message between agents is posted as `@FROM → @TO: SUMMARY`, also when the recipient has no message;
     - a named agent's peer prompt gets no note.
   - The sign-in tests run a fake `claude`, a Node.js script, and never the real `claude auth login`:
@@ -416,6 +418,7 @@ In step 1, a packed build is laid out in the same way.
   - the cards of agents and workflows;
   - the runs of named agents and teammates;
   - the messages to Claude held until the end of their turns, in the order of the hooks' start;
+  - the turns that an end without the agent's own stop closes;
   - `named`;
   - `agentsLine` with the names of working agents.
 - `test/unit/hook.test.ts`: the hooks.
