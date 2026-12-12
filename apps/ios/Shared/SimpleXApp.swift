@@ -24,16 +24,21 @@ struct SimpleXApp: App {
 
     init() {
         startMeasure.notice("process start")
+        if UserDefaults.standard.bool(forKey: "perfFrames") {
+            _ = LongFrameRecorder()
+        }
         DispatchQueue.global(qos: .background).sync {
             haskell_init()
 //            hs_init(0, nil)
         }
+        startMeasure.notice("haskell init end")
         UserDefaults.standard.register(defaults: appDefaults)
         setGroupDefaults()
         registerGroupDefaults()
         setDbContainer()
         BGManager.shared.register()
         NtfManager.shared.registerCategories()
+        startMeasure.notice("app init end")
     }
 
     var body: some Scene {

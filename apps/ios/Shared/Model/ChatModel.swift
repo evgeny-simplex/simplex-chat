@@ -115,6 +115,7 @@ class ItemsModel: ObservableObject {
 
     // Spec: spec/state.md#loadOpenChat
     func loadOpenChat(_ chatId: ChatId, willNavigate: @escaping () -> Void = {}) {
+        startMeasure.notice("open chat start")
         navigationTimeoutTask?.cancel()
         loadChatTask?.cancel()
         navigationTimeoutTask = Task {

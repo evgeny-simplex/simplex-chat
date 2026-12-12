@@ -572,7 +572,7 @@ struct ChatListView: View {
                                 .onAppear {
                                     if !startRowsMarked {
                                         startRowsMarked = true
-                                        _ = StartRowsMarker(chats: cs.count)
+                                        _ = FrameMarker("rows drawn chats=\(cs.count)")
                                     }
                                 }
                         }
@@ -1311,12 +1311,12 @@ struct TagsView_Previews: PreviewProvider {
 
 private var startRowsMarked = false
 
-private final class StartRowsMarker: NSObject {
+final class FrameMarker: NSObject {
     private var link: CADisplayLink?
-    private let chats: Int
+    private let message: String
 
-    init(chats: Int) {
-        self.chats = chats
+    init(_ message: String) {
+        self.message = message
         super.init()
         link = CADisplayLink(target: self, selector: #selector(frameDrawn))
         link?.add(to: .main, forMode: .common)
@@ -1325,6 +1325,25 @@ private final class StartRowsMarker: NSObject {
     @objc private func frameDrawn() {
         link?.invalidate()
         link = nil
-        startMeasure.notice("rows drawn chats=\(self.chats, privacy: .public)")
+        startMeasure.notice("\(self.message, privacy: .public)")
+    }
+}
+
+final class LongFrameRecorder: NSObject {
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0
+
+    override init() {
+        super.init()
+        link = CADisplayLink(target: self, selector: #selector(frame(_:)))
+        link?.add(to: .main, forMode: .common)
+    }
+
+    @objc private func frame(_ link: CADisplayLink) {
+        let gap = link.timestamp - last
+        if last > 0 && gap > 2 * link.duration {
+            startMeasure.notice("long frame ms=\(Int(gap * 1000), privacy: .public)")
+        }
+        last = link.timestamp
     }
 }

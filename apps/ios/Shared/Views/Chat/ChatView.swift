@@ -989,6 +989,13 @@ struct ChatView: View {
             .onChange(of: im.reversedChatItems) { items in
                 mergedItems.boxedValue = MergedItems.create(im, revealedItems)
                 updateItemsKeepingPosition(scrollView, mergedItems.boxedValue.items, itemAdded: im.itemAdded)
+                let burst = items.prefix(20).compactMap { ci -> Int? in
+                    guard let t = ci.content.msgContent?.text, t.hasPrefix("burst ") else { return nil }
+                    return Int(t.dropFirst(6).prefix { $0.isNumber })
+                }.max()
+                if let burst {
+                    _ = FrameMarker("burst drawn n=\(burst)")
+                }
                 if im.itemAdded {
                     im.itemAdded = false
                 }
@@ -1196,6 +1203,7 @@ struct ChatView: View {
         if let unreadIndex {
             scrollView.scrollToItem(unreadIndex)
         }
+        _ = FrameMarker("chat items drawn items=\(mergedItems.boxedValue.items.count)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             allowLoadMoreItems = true
         }
