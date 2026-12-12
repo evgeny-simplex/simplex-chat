@@ -67,8 +67,10 @@ Only pictures that the user picks are decoded by the callers of this change, so 
   pages are committed as the decode needs them, and guard pages check its accesses.
   On iOS, the reservations need the entitlement `com.apple.developer.kernel.extended-virtual-addressing`
   of the app and the share extension (D16).
-- Each call into the sandbox runs on a worker thread of the package with a stack of 8 MiB;
+- A call into the sandbox runs on the calling thread when at least 4 MiB of its stack remain,
+  and else on a worker thread of the package with a stack of 8 MiB;
   a watchdog thread interrupts it at its deadline.
+  A call is refused when another handler replaced the package's handler of the deadline signal.
 - On Linux, cabal.project compiles the C of `JuicyPixels-sandbox` with clang (`-pgmc clang`).
 - WebP has no file limit of its own: the input is copied into the sandbox's memory, within its limit.
 

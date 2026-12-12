@@ -83,7 +83,7 @@ source-repository-package
 source-repository-package
     type: git
     location: https://github.com/evgeny-simplex/hs-jpeg-turbo.git
-    tag: ac7ea1db11c81a28b37ea53c39667278c053f1b9
+    tag: 49d14e1d10c4d1930761b3cbde4a9fab31f98fa3
     subdir: JuicyPixels-jpeg-turbo JuicyPixels-sandbox JuicyPixels-spng jpeg-turbo
 
 source-repository-package
