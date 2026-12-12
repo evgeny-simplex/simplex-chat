@@ -18,13 +18,91 @@ env:
   GHC_VER: 9.6.3
   CABAL_VER: 3.10.2.0
   CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  BACKEND_PKG: perf-backend.tar.gz
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
   DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
 
 jobs:
+  seed:
+    name: seeded chats
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Artifact names
+        id: names
+        run: echo "backend=perf-backend-${{ hashFiles('src/**', 'apps/simplex-chat/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/android/perf/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find backend
+        id: backend
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/android/perf/find-artifact.sh "${{ steps.names.outputs.backend }}"
+
+      - name: Setup Haskell
+        if: steps.backend.outputs.run-id == ''
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Build backend
+        if: steps.backend.outputs.run-id == ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev
+          scripts/ci/android/perf/build-backend.sh ~/backend/${{ env.BACKEND_PKG }}
+
+      - name: Upload backend
+        if: steps.backend.outputs.run-id == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.names.outputs.backend }}
+          path: ~/backend/${{ env.BACKEND_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Download backend
+        if: steps.backend.outputs.run-id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.names.outputs.backend }}
+          path: ~/backend
+          run-id: ${{ steps.backend.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick ffmpeg sqlite3 fonts-dejavu-core
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Seed chats
+        run: |
+          scripts/ci/android/perf/seed.sh ~/backend/${{ env.BACKEND_PKG }} "$RUNNER_TEMP/work"
+          echo "$RUNNER_TEMP/work" > "$RUNNER_TEMP/work/seed-dir"
+          tar -C "$RUNNER_TEMP/work" -czf "$RUNNER_TEMP/seed.tar.gz" seed-dir state phone media
+
+      - name: Upload seeded chats
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-perf-seed
+          path: ${{ runner.temp }}/seed.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
   measure:
-    name: start in the iOS simulator
+    name: start and scenario in the iOS simulator
+    needs: seed
     runs-on: macos-26
     timeout-minutes: 360
     steps:
@@ -59,6 +137,7 @@ jobs:
           echo "first=$src" >> "$GITHUB_OUTPUT"
           echo "names=$(jq -r '[.builds[].name] | join(" ")' "$config")" >> "$GITHUB_OUTPUT"
           echo "starts=$(jq -r '.starts' "$config")" >> "$GITHUB_OUTPUT"
+          echo "backend=ios-perf-backend-${{ hashFiles('src/**', 'apps/simplex-chat/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/android/perf/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: core
@@ -66,8 +145,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/android/perf/find-artifact.sh "${{ steps.builds.outputs.core }}"
 
+      - name: Find backend
+        id: backend
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/android/perf/find-artifact.sh "${{ steps.builds.outputs.backend }}"
+
       - name: Setup Haskell
-        if: steps.core.outputs.run-id == ''
+        if: steps.core.outputs.run-id == '' || steps.backend.outputs.run-id == ''
         uses: simplex-chat/setup-haskell-action@v2
         with:
           ghc-version: ${{ env.GHC_VER }}
@@ -97,6 +182,31 @@ jobs:
           name: ${{ steps.builds.outputs.core }}
           path: ~/Downloads
           run-id: ${{ steps.core.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Build backend
+        if: steps.backend.outputs.run-id == ''
+        run: |
+          brew install openssl@3 libffi gmp
+          scripts/ci/android/perf/build-backend.sh ~/backend/${{ env.BACKEND_PKG }}
+
+      - name: Upload backend
+        if: steps.backend.outputs.run-id == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.builds.outputs.backend }}
+          path: ~/backend/${{ env.BACKEND_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Download backend
+        if: steps.backend.outputs.run-id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.builds.outputs.backend }}
+          path: ~/backend
+          run-id: ${{ steps.backend.outputs.run-id }}
           github-token: ${{ github.token }}
 
       - name: Build apps
@@ -134,5 +244,44 @@ jobs:
           path: |
             ${{ runner.temp }}/out
             !${{ runner.temp }}/out/snapshot
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Setup Node.js
+        if: ${{ !cancelled() }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download seeded chats
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-perf-seed
+          path: ${{ runner.temp }}/seed-artifact
+
+      - name: Scenario
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/seed" "$RUNNER_TEMP/backend-bin"
+          tar -C "$RUNNER_TEMP/seed" -xzf "$RUNNER_TEMP/seed-artifact/seed.tar.gz"
+          tar -C "$RUNNER_TEMP/backend-bin" -xzf ~/backend/${{ env.BACKEND_PKG }}
+          "$RUNNER_TEMP/backend-bin/simplex-chat" --version
+          scripts/ci/ios-sim/perf/run.sh "$RUNNER_TEMP/apps" "$RUNNER_TEMP/seed" "$RUNNER_TEMP/backend-bin" "$RUNNER_TEMP/scenario" ${{ steps.builds.outputs.names }}
+
+      - name: Scenario report
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/ci/ios-sim/perf/scenario-report.py "$RUNNER_TEMP/scenario" ${{ steps.builds.outputs.names }}
+          cat "$RUNNER_TEMP/scenario/scenario-report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload scenario
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-perf-scenario
+          path: |
+            ${{ runner.temp }}/scenario
+            !${{ runner.temp }}/scenario/snapshot
           retention-days: 14
           if-no-files-found: warn

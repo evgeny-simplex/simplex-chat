@@ -7,6 +7,8 @@ import sys
 LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+\S+\s+SimpleX\[\d+:[0-9a-fA-F]+\]\s+\[chat\.simplex\.app:startmeasure\]\s+(.*)$")
 MARKERS = [
     "process start",
+    "haskell init end",
+    "app init end",
     "db open start",
     "db open end",
     "startChat start",
@@ -23,6 +25,9 @@ MARKERS = [
 PHASES = [
     ("launch to process start", None, "process start"),
     ("process start to database open", "process start", "db open start"),
+    ("of which: Haskell runtime init", "process start", "haskell init end"),
+    ("of which: rest of the app's init", "haskell init end", "app init end"),
+    ("of which: app init to database open", "app init end", "db open start"),
     ("database open and migrations", "db open start", "db open end"),
     ("database open to startChat", "db open end", "startChat start"),
     ("startChat to apiGetChats: network config, users, address, TTL", "startChat start", "apiGetChats start"),
