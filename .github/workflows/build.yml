@@ -719,7 +719,8 @@ jobs:
             :common:desktopTest \
             :desktop:compileKotlinJvm -x :desktop:cmakeBuildAndCopy \
             :android:compileGoogleDebugKotlin \
-            :android:testFossDebugUnitTest
+            :android:testFossDebugUnitTest \
+            :android:minifyFossReleaseWithR8
 
       - name: Compare desktop snapshots
         id: snapshots
