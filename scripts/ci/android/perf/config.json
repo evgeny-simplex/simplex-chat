@@ -1,8 +1,7 @@
 {
   "builds": [
     { "name": "master", "ref": "bc429ec5921ca6420ac029c622d57c40dce9d9bb", "minify": "off" },
-    { "name": "r8", "ref": "3c3f0a004422d85542c28ce4fd77bac8eb763496", "minify": "off" },
-    { "name": "r8-obfuscated", "ref": "2d1d8572d0e31bdbe00295ee0ae1f334dd055b0d", "minify": "off" }
+    { "name": "r8", "ref": "3c3f0a004422d85542c28ce4fd77bac8eb763496", "minify": "off" }
   ],
   "devices": [
     { "name": "api30-armv7a-1", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320, "throttle": 0, "wait_scale": 1, "burst_wait": 60 },
@@ -10,6 +9,6 @@
     { "name": "api30-armv7a-3", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320, "throttle": 0, "wait_scale": 1, "burst_wait": 60 }
   ],
   "abis": ["armeabi-v7a", "arm64-v8a"],
-  "repeat": 1,
+  "repeat": 2,
   "analyze_run": ""
 }
