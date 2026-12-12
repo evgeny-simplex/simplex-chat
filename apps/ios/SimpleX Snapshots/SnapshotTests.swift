@@ -577,6 +577,39 @@ private func physFootprint() -> Int64 {
     return result == KERN_SUCCESS ? Int64(info.phys_footprint) : 0
 }
 
+private func processCPUSeconds() -> Double {
+    var usage = rusage()
+    getrusage(RUSAGE_SELF, &usage)
+    return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
+}
+
+private func threadCPUSeconds() -> [UInt64: (name: String, cpu: Double)] {
+    var threads: thread_act_array_t?
+    var count: mach_msg_type_number_t = 0
+    guard task_threads(mach_task_self_, &threads, &count) == KERN_SUCCESS, let threads else { return [:] }
+    defer {
+        for i in 0..<Int(count) { mach_port_deallocate(mach_task_self_, threads[i]) }
+        vm_deallocate(mach_task_self_, vm_address_t(UInt(bitPattern: threads)), vm_size_t(Int(count) * MemoryLayout<thread_t>.stride))
+    }
+    var result: [UInt64: (name: String, cpu: Double)] = [:]
+    for i in 0..<Int(count) {
+        var info = thread_extended_info_data_t()
+        var infoCount = mach_msg_type_number_t(MemoryLayout<thread_extended_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let infoResult = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(infoCount)) { thread_info(threads[i], thread_flavor_t(THREAD_EXTENDED_INFO), $0, &infoCount) }
+        }
+        var identifier = thread_identifier_info_data_t()
+        var identifierCount = mach_msg_type_number_t(MemoryLayout<thread_identifier_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let identifierResult = withUnsafeMutablePointer(to: &identifier) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(identifierCount)) { thread_info(threads[i], thread_flavor_t(THREAD_IDENTIFIER_INFO), $0, &identifierCount) }
+        }
+        guard infoResult == KERN_SUCCESS, identifierResult == KERN_SUCCESS else { continue }
+        let name = withUnsafeBytes(of: info.pth_name) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+        result[identifier.thread_id] = (name, Double(info.pth_user_time + info.pth_system_time) / 1_000_000_000)
+    }
+    return result
+}
+
 private final class FootprintPeak: @unchecked Sendable {
     private let lock = NSLock()
     private var bytes: Int64 = 0
@@ -1384,6 +1417,19 @@ private let previewQRLink = "https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtK
 
 @MainActor
 private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, fixedQRCode: UIImage?, commands: CoreCommands, in windowScene: UIWindowScene) throws -> UIImage {
+    let started = Date()
+    let cpuBefore = processCPUSeconds()
+    let threadsBefore = threadCPUSeconds()
+    var drawn = false
+    defer {
+        let threadsAfter = threadCPUSeconds()
+        let top = threadsAfter.map { id, thread in (thread.name, thread.cpu - (threadsBefore[id]?.cpu ?? 0)) }
+            .filter { $0.1 > 0.05 }
+            .sorted { $0.1 > $1.1 }
+            .prefix(6)
+            .map { "\($0.0.isEmpty ? "-" : $0.0):\(String(format: "%.2f", $0.1))" }
+        print("diag \(ISO8601DateFormatter().string(from: Date())) scene=\(scene.name) dark=\(dark) drawn=\(drawn) wall=\(String(format: "%.2f", Date().timeIntervalSince(started))) cpu=\(String(format: "%.2f", processCPUSeconds() - cpuBefore)) threads=\(threadsAfter.count) footprintMB=\(megabytes(physFootprint())) state=\(UIApplication.shared.applicationState.rawValue) activation=\(windowScene.activationState.rawValue) top=\(top)")
+    }
     let screen = windowScene.screen
     let width = screen.bounds.width
     let root = VStack(spacing: 0) { scene.view }
@@ -1420,7 +1466,7 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
     format.preferredRange = .standard
     format.opaque = true
     let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-        _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        drawn = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         if scene.device {
             drawStatusBar(dark: dark)
         }
