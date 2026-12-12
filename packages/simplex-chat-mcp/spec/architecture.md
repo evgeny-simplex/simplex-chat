@@ -991,7 +991,7 @@ Data flow of a prompt from the session group:
   - a `stop` and a `shutdown` change its run.
 - The turn of a named agent or a teammate ends:
   - by `Agents.endTurn` at a `stop`, with its text, and without text at a teammate's `stop` with `error`;
-    the stop's text is posted when `Agents.endTurn` makes it the turn's post and `Agents.repeats` is false;
+    the stop's text is posted when `Agents.endTurn` returns true and `Agents.repeats` is false;
   - by `Agents.closeTurn` at a `task` other than `completed` of an agent's card in `onAgents`,
     as a completed run has its own `stop`, and at a teammate's failure in `failTeammate`.
 - `postReleased` posts the messages of `Agents.release`, and returns the promises of the posts:
@@ -1108,7 +1108,7 @@ Data flow of a prompt from the session group:
   - `postAt`, the hook's start of its newest post: the end of a final text, or a released message.
 - `hold` adds a message to `held`.
 - `endTurn` makes its end `endedAt` when no end is newer, and `postAt` too when it has a final text.
-  It returns whether the turn's final text is its post: a text that is not blank, by the test of `newText`.
+  It returns true for a text that is not blank, by the test of `newText`, also at an end older than `endedAt`.
 - `closeTurn` ends a turn without text when it started after `endedAt`, by the `startedAt` of the agent's newest card.
   `closeTurns` does so for every named agent and teammate.
 - `release` removes from `held` the messages older than `endedAt`.
