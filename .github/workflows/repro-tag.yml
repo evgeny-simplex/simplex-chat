@@ -1,0 +1,94 @@
+name: reproduce tag
+
+on:
+  push:
+    branches:
+      - ep/repro-run-914
+  workflow_dispatch:
+
+env:
+  TAG: v7.2.0-ghc914-repro.1
+
+jobs:
+  reproduce:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 358
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x86_64
+            runner: ubuntu-24.04
+            script: x86_64.sh
+            script_timeout: 340
+          - name: aarch64-names
+            runner: ubuntu-24.04-arm
+            script: aarch64-names.sh
+            script_timeout: 40
+          - name: aarch64-images
+            runner: ubuntu-24.04-arm
+            script: aarch64-images.sh
+            script_timeout: 340
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Changes of the copy
+        shell: bash
+        run: |
+          git fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
+          git rev-parse "$TAG^{commit}"
+          git show "$TAG:scripts/simplex-chat-reproduce-builds.sh" > "$RUNNER_TEMP/tag-script.sh"
+          diff "$RUNNER_TEMP/tag-script.sh" "scripts/ci/repro-tag/${{ matrix.script }}" || true
+
+      - name: Machine
+        shell: bash
+        run: |
+          date -u
+          uname -a
+          nproc
+          free -g
+          df -h
+          ls /proc/sys/fs/binfmt_misc
+          docker version
+
+      - name: amd64 image of the script on this runner
+        if: matrix.name == 'aarch64-names'
+        shell: bash
+        run: timeout 300 docker run --rm ubuntu@sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5 uname -m || echo "exit $?"
+
+      - name: Free disk space
+        shell: bash
+        run: ./scripts/ci/linux_util_free_space.sh || echo "exit $?"
+
+      - name: Run the copy of the script
+        timeout-minutes: ${{ matrix.script_timeout }}
+        shell: bash
+        run: |
+          cp "scripts/ci/repro-tag/${{ matrix.script }}" "$RUNNER_TEMP/simplex-chat-reproduce-builds.sh"
+          chmod +x "$RUNNER_TEMP/simplex-chat-reproduce-builds.sh"
+          mkdir "$RUNNER_TEMP/work"
+          cd "$RUNNER_TEMP/work"
+          "$RUNNER_TEMP/simplex-chat-reproduce-builds.sh" "$TAG"
+
+      - name: Hashes
+        if: always()
+        shell: bash
+        run: |
+          date -u
+          cd "$RUNNER_TEMP/work/$TAG-simplex-chat"
+          ls -la from-source prebuilt
+          sha256sum from-source/* prebuilt/*
+          file prebuilt/*
+          cat _sha256sums || echo "no _sha256sums"
+
+      - name: Upload the built files
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: from-source-${{ matrix.name }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/work/${{ env.TAG }}-simplex-chat/from-source
+            ${{ runner.temp }}/work/${{ env.TAG }}-simplex-chat/_sha256sums
+          retention-days: 14
