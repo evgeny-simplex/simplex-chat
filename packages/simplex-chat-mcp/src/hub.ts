@@ -104,6 +104,8 @@ const stoppedState: [string, string] = ["⚪", "stopped"]
 const profileEveryMs = 60_000
 // spec: spec/api.md#agent-messages
 const cardEditMs = 30_000
+// spec: spec/api.md#named-agents
+const claudeRecipients = ["team-lead", "main"]
 // spec: spec/architecture.md#hub-hub-stop
 const lastEditsWaitMs = 10_000
 // spec: spec/api.md#goals
@@ -586,7 +588,10 @@ export class Session {
     if (event !== undefined) this.onAgent(event, at, now)
     const ended = task === undefined ? undefined : this.agents.task(task, at)
     if (ended?.kind === "workflow") void this.readWorkflow(ended).then(() => this.showCard(ended, Date.now()))
-    else if (ended !== undefined) this.showCard(ended, now)
+    else if (ended !== undefined) {
+      this.endTurn(ended.id, "", at)
+      this.showCard(ended, now)
+    }
     return ended !== undefined
   }
 
@@ -614,15 +619,32 @@ export class Session {
       return undefined
     }
     if ("message" in event) {
-      const {toAgent} = event.message
+      const {to, toAgent, text} = event.message
       if (agent.role !== "subagent" && toAgent !== undefined) this.postBetween(agent.name, toAgent, event.message)
-      else this.postMarked(id, event.message.text)
+      else if (!claudeRecipients.includes(to)) this.postMarked(id, text)
+      else {
+        const late = this.agents.hold(id, text, at)
+        if (late !== undefined) this.postMarked(id, late)
+      }
       return undefined
     }
-    if ("shutdown" in event) return this.agents.shutdown(id, at)
-    if (event.error !== undefined && agent.role === "teammate") return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
+    if ("shutdown" in event) {
+      this.endTurn(id, "", at)
+      return this.agents.shutdown(id, at)
+    }
+    if (event.error !== undefined && agent.role === "teammate") {
+      this.endTurn(id, "", at)
+      return this.stopAtError(id, agent.name, shortened(firstLine(event.stop)), event.error, at)
+    }
+    this.endTurn(id, event.stop, at)
     if (!this.agents.repeats(id, event.stop)) this.postMarked(id, event.stop)
     return this.agents.stop(id, event.stop, at)
+  }
+
+  // spec: spec/architecture.md#hub-session-readagents
+  private endTurn(id: string, text: string, at: number): void {
+    const held = this.agents.endTurn(id, text, at)
+    if (held !== undefined) this.postMarked(id, held)
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -639,6 +661,7 @@ export class Session {
   private async failTeammate({name, reason}: TeammateFailure, at: number): Promise<Agent | undefined> {
     const teammate = this.agents.named(name)
     if (teammate?.role !== "teammate") return undefined
+    this.endTurn(teammate.id, "", at)
     if (teammate.run.state === "ended" && teammate.run.end.status === "failed") return teammate
     const error = lastApiError(await tailLines(teammate.transcript))?.error
     if (error === usageLimit) {
@@ -652,11 +675,11 @@ export class Session {
   }
 
   // spec: spec/architecture.md#hub-session-readagents
-  private postMarked(id: string, text: string): void {
+  private async postMarked(id: string, text: string): Promise<void> {
     const said = this.agents.newText(id, text)
     if (said === undefined) return
     const mark = `*@${viewName(said.name)}:* `
-    this.post(textParts(text, undefined, mark).map(part => ({text: `${mark}${part}`, priority: -1}))).catch(error => this.postRefusal(error, textLines.refused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
+    await this.post(textParts(text, undefined, mark).map(part => ({text: `${mark}${part}`, priority: -1}))).catch(error => this.postRefusal(error, textLines.refused, featureOff)).catch(error => logError(`agents of session ${this.number}`, error))
   }
 
   // spec: spec/architecture.md#hub-session-readagents
@@ -1328,8 +1351,9 @@ export class Session {
     this.endSteps()
     this.closeOpenings(() => true)
     const now = Date.now()
+    const held = this.agents.endTurns(now).map(({id, text}) => this.postMarked(id, text))
     for (const card of this.agents.endAll(now)) this.showCard(card, now)
-    return Promise.all([this.endTexts(Infinity), ...this.agents.all().map(({edits}) => edits)]).then(() => this.finalizing)
+    return Promise.all([this.endTexts(Infinity), ...held, ...this.agents.all().map(({edits}) => edits)]).then(() => this.finalizing)
   }
 
   // spec: spec/architecture.md#hub-session-endpermissions

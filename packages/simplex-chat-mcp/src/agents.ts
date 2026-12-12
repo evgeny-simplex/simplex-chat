@@ -56,6 +56,12 @@ export type Agent = Live & AgentStart & {
 export type NamedAgent = Agent & {role: "named" | "teammate"}
 
 // spec: spec/architecture.md#agents-agents
+interface Turn {
+  held?: {text: string; at: number}
+  ended?: {at: number; answered: boolean}
+}
+
+// spec: spec/architecture.md#agents-agents
 export interface JournalEntry {
   state: "started" | "result" | "failed"
   agentId: string
@@ -84,6 +90,7 @@ export type Card = Agent | Workflow
 // spec: spec/architecture.md#agents-agents
 export class Agents {
   private cards: Card[] = []
+  private readonly turns = new Map<string, Turn>()
 
   all(): Card[] {
     return this.cards
@@ -151,6 +158,33 @@ export class Agents {
     return this.newest(id)?.result?.trim() === text.trim()
   }
 
+  hold(id: string, text: string, at: number): string | undefined {
+    const turn = this.turn(id)
+    if (turn === undefined) return undefined
+    const {held, ended} = turn
+    if (ended !== undefined && at < ended.at) return ended.answered ? undefined : text
+    if (at >= (held?.at ?? -Infinity)) turn.held = {text, at}
+    return undefined
+  }
+
+  endTurn(id: string, text: string, at: number): string | undefined {
+    const turn = this.turn(id)
+    if (turn === undefined) return undefined
+    const {held, ended} = turn
+    const answered = text.trim() !== ""
+    if (at >= (ended?.at ?? -Infinity)) turn.ended = {at, answered}
+    if (held === undefined || held.at >= at) return undefined
+    delete turn.held
+    return answered ? undefined : held.text
+  }
+
+  endTurns(at: number): {id: string; text: string}[] {
+    return [...this.turns.keys()].flatMap(id => {
+      const text = this.endTurn(id, "", at)
+      return text === undefined ? [] : [{id, text}]
+    })
+  }
+
   shutdown(id: string, at: number): Agent | undefined {
     const agent = this.newest(id)
     if (agent?.role !== "teammate" || agent.run.state === "ended") return undefined
@@ -201,6 +235,14 @@ export class Agents {
 
   private agent(id: string): Agent | undefined {
     return [...this.cards].reverse().find((card): card is Agent => card.kind === "agent" && card.id === id && card.run.state === "working")
+  }
+
+  private turn(id: string): Turn | undefined {
+    const agent = this.newest(id)
+    if (agent === undefined || !isNamed(agent)) return undefined
+    const turn = this.turns.get(id) ?? {}
+    this.turns.set(id, turn)
+    return turn
   }
 
   private add(card: Card): void {

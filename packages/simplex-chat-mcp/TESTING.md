@@ -396,6 +396,10 @@ In step 1, a packed build is laid out in the same way.
     Texts:
     - messages and results are posted as `*@NAME:* TEXT`, each part of a long one marked;
     - a result that repeats the last text is not posted, while a repeated message is;
+    - a turn posts its result, else its newest message to Claude, `team-lead` or `main`, silent;
+    - a message to Claude after its turn's end is posted when that end had no result, and dropped otherwise;
+    - a StopFailure, a shutdown, a task's end, a failed idle notification and the hub's stop post the held message;
+    - the hub's stop closes the core after that post;
     - a message between agents is posted as `@FROM → @TO: SUMMARY`, also when the recipient has no message;
     - a named agent's peer prompt gets no note.
   - The sign-in tests run a fake `claude`, a Node.js script, and never the real `claude auth login`:
@@ -411,6 +415,7 @@ In step 1, a packed build is laid out in the same way.
 - `test/unit/agents.test.ts`:
   - the cards of agents and workflows;
   - the runs of named agents and teammates;
+  - the messages to Claude held until the end of their turns, in the order of the hooks' start;
   - `named`;
   - `agentsLine` with the names of working agents.
 - `test/unit/hook.test.ts`: the hooks.
@@ -765,7 +770,8 @@ In a session started as in step 2 above:
     Ask Claude to start a teammate `reviewer` that reads a file and reports to Claude.
     The group shows:
     - `🤖 @reviewer · …`, edited with its steps;
-    - its message in full as `@reviewer: …` with the name in bold;
+    - one post at the end of its turn, in full as `@reviewer: …` with the name in bold:
+      its last text, or its message when the turn ends without text after it;
     - then `idle since HH:MM UTC`.
 27. Reply to that message.
     Claude sends it to reviewer, with the step `→ @reviewer: …`.

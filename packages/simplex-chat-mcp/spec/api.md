@@ -1128,14 +1128,15 @@ Posts. Claude updates its posts with priority -1 unless a row names another prio
 <a id="named-agents"></a>Named agents and teammates.
 What they say is Claude's message, marked with the agent's name by the plugin.
 Source:
-- [`Session.onAgent`, `changeAgent`, `postMarked`, `postBetween`](../src/hub.ts)
-- [`Agents.newText`, `Agents.named`](../src/agents.ts)
+- [`Session.onAgent`, `changeAgent`, `endTurn`, `postMarked`, `postBetween`, `claudeRecipients`](../src/hub.ts)
+- [`Agents.newText`, `Agents.named`, `Agents.hold`, `Agents.endTurn`, `Agents.endTurns`](../src/agents.ts)
 - [`agentChange`, `messageOf`, `stepText`](../src/hook.ts)
 
 | Post | Text | Priority |
 |---|---|---|
-| an agent's message to Claude (`team-lead`), to all teammates (`*`), or to a recipient that is no agent of the session | `*@NAME:* TEXT` | -1 |
-| an agent's hand-back, and the result of each of its turns | `*@NAME:* TEXT` | -1 |
+| an agent's message to all teammates (`*`), or to a recipient other than Claude and the session's agents | `*@NAME:* TEXT` | -1 |
+| an agent's hand-back | `*@NAME:* TEXT` | -1 |
+| each turn's post: its result, else its last message to Claude (`team-lead` or `main`) | `*@NAME:* TEXT` | -1 |
 | an agent's message to another agent of the session | `!- @FROM → @TO: SUMMARY!` | -1 |
 | Claude's message to an agent of the session, the step line of the lead's `SendMessage` | `!- → @TO: SUMMARY!` | -1 |
 
@@ -1146,8 +1147,16 @@ Source:
 - Claude's step line shows also when Claude passes on a member's message.
 - A turn's result equal, trimmed, to the agent's last posted text is not posted again,
   so a result that repeats its message is posted once.
-  A message or a report is posted each time.
+  A message that is not held, or a report, is posted each time.
   Blank texts are not posted.
+- A message to Claude is held until its turn ends, in the order of the hooks' start:
+  - the turn's newest message is held;
+  - SubagentStop posts its result, else the held message;
+  - a StopFailure, a shutdown, a task's end and a failed idle notification post the held message;
+  - so do the last detach and the hub's stop, which waits for the post;
+  - a message older than the newest end of the agent's turns is posted at once when that end had no result,
+    and dropped when it had one;
+  - a held message newer than an end is kept for the next end.
 - An agent's `SendMessage` gets no step on its message. At its PostToolUse with success:
   - a string `message` is its message, in full;
   - a `shutdown_response` with `approve` true, in `message` or in the input, ends a teammate;

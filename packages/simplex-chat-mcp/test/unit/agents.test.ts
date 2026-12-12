@@ -110,6 +110,32 @@ describe("agents", () => {
     expect([agents.shutdown("t1", 5_000), agents.shutdown("a1", 5_000)]).toEqual([undefined, undefined])
   })
 
+  it("holds a named agent's newest message to Claude until its turn ends, returns it at an end without a final text, drops it at an end with one, and holds nothing of a subagent", () => {
+    const agents = new Agents()
+    agents.start("t1", teammate("reviewer"), 0)
+    agents.start("a1", start, 0)
+    const held = [agents.hold("t1", "Draft.", 2_000), agents.hold("t1", "Two issues.", 3_000), agents.hold("t1", "Older.", 2_500), agents.hold("a1", "Found it.", 2_000)]
+    const ends = [agents.endTurn("t1", "", 4_000), agents.endTurn("a1", "", 4_000)]
+    agents.hold("t1", "Fixed both.", 5_000)
+    expect([held, ends, agents.endTurn("t1", " Fixed both issues.\n", 6_000), agents.endTurns(7_000)]).toEqual([[undefined, undefined, undefined, undefined], ["Two issues.", undefined], undefined, []])
+  })
+
+  it("returns a message of an ended turn at once when that end had no final text, drops it after one, keeps a message of the next turn that comes before the end, keeps the newest end, and ends every turn at the stop", () => {
+    const agents = new Agents()
+    agents.start("t1", teammate("reviewer"), 0)
+    agents.start("t2", teammate("tester"), 0)
+    agents.endTurn("t1", "", 3_000)
+    const late = agents.hold("t1", "Report.", 2_000)
+    agents.endTurn("t1", "Done.", 5_000)
+    const dropped = agents.hold("t1", "Second report.", 4_000)
+    agents.hold("t1", "Next.", 8_000)
+    const next = agents.endTurn("t1", "", 7_000)
+    agents.endTurn("t1", "Done again.", 6_000)
+    const newest = agents.hold("t1", "Third report.", 6_500)
+    agents.hold("t2", "Tests pass.", 1_000)
+    expect([late, dropped, next, newest, agents.endTurns(9_000)]).toEqual(["Report.", undefined, undefined, "Third report.", [{id: "t1", text: "Next."}, {id: "t2", text: "Tests pass."}]])
+  })
+
   it("names the working named agents and teammates, then counts the working subagents and the agents of workflows, and names or counts no idle teammate, also not as stalled", () => {
     const agents = new Agents()
     agents.start("t1", teammate("topics-plan"), 0)

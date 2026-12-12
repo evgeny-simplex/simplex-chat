@@ -929,7 +929,7 @@ Data flow of a prompt from the session group:
 | <a id="hub-session-onmonitor"></a>`Session.onMonitor`, `dropMonitors` | The monitors of WebSockets that the lead started, by task ID, each with the `at` of its `/turn`, kept in memory in `Session.monitors`. `monitor.start` of `/turn` adds one. `monitor.running` of the Stop hook that started last is kept with its `at` in `Session.listed`, and after each `monitor` each monitor that is not in that list and started no later than its `at` is dropped. So a monitor is kept by the list of a Stop hook that started before the monitor's start, also when that list arrives after the start, and a start that arrives after the list of a later Stop hook without it is dropped at once. A monitor is dropped at the lead's next Stop hook after its socket closed, its time ran out or `TaskStop` stopped it. Claude Code runs no Stop hook for a turn ended with Esc, and StopFailure has no list, so after such a turn the monitor is kept until the next Stop hook. An artifact's watch, which Claude Code lists as a monitor too, is never kept. `dropMonitors` clears the monitors and `Session.listed` when another Claude Code process registers the session, from `Service.onSession`, as a new process runs none; they are kept when the same process attaches again, and lost at a restart of the service. While a monitor is kept, `status` reads Claude Code's `idle` as `shell`, as Claude Code itself does while a background shell task runs, so the session shows `⚙️ working in the background` and `followReminder` holds the goal's reminder with its check-ins. |
 | <a id="hub-session-readclaudecode"></a>`Session.readClaudeCode`, `ClaudeState`, `globalConfig`, `transcript` | the account by `AccountReader` from `globalConfig`, and the goal state, the recap and the title by `TranscriptReader` from `transcript`, each kept when its path is unknown. The values start from `session.json`. When one changes, they and the transcript path are stored in `session.json`, and the group's descriptions are set by `Session.describe`; a failure of that update is logged as `description of session N: ERROR`. |
 | <a id="hub-session-boardsession"></a>`Session.boardSession`, `details`, `describe`, `stoppedState`, `workingStates`, `attentionEmoji` | `boardSession` is the session's number, whether it runs, its state emoji, `working` for a state of `workingStates`, `🟢` or `🤖`, `attention` for an emoji of `attentionEmoji`, `⛔️`, `🟠`, `⏱️`, `🔴` or `⚪`, and the text of its message on the board ([api.md](api.md#session-board)). `details` is the short description: the account, the model, `effort LEVEL` and a given goal part, the known ones joined by ` · `. `goalParts` gives the goal part of the board and of the short description, by the rules of [api.md](api.md#session-board): the group's goal, or Claude Code's `goal STATE` while the group has none or Claude Code's own goal is set. `describe` sets the short description to `details`, none when empty, and the description to the recap, or none, once for each change of either; after an update that changed the profile, the next one waits until `Hub.profileMs`, 1 minute, has passed, with the values at that time, or until the hub's stop. `boardSession` adds the line of `agentsLine` while subagents or workflows work. |
-| <a id="hub-session-readagents"></a>`Session.onAgents`, `onAgent`, `changeAgent`, `stopAtError`, `failTeammate`, `postMarked`, `postBetween`, `readAgents`, `readAgent`, `readWorkflow`, `postCard`, `showCard`, `endDescribing`, `cardEditMs` | the messages of a session's agents and workflows, [below](#hub-session-readagents-details) |
+| <a id="hub-session-readagents"></a>`Session.onAgents`, `onAgent`, `changeAgent`, `endTurn`, `stopAtError`, `failTeammate`, `postMarked`, `postBetween`, `readAgents`, `readAgent`, `readWorkflow`, `postCard`, `showCard`, `endDescribing`, `cardEditMs` | the messages of a session's agents and workflows, [below](#hub-session-readagents-details) |
 | <a id="hub-session-requestmode"></a>`Session.requestMode`, `askMode` | `requests` applies at once. The hub then ends pending `mode` cards and clears `hostDeclined`. `host` is remembered and asked as a `mode` action while an approver is in the group and `hostDeclined` is unset. The request is forgotten after a rejected or expired card, and `hostDeclined` is set after a rejection. |
 | <a id="hub-session-online"></a>`Session.onLine` | the writer of the session's attachments. The approved tools are sent to a new writer, the reminder of the goal is dropped, and the held prompts are woken at each change. |
 | <a id="hub-session-onmessage"></a>`Session.onMessage`, `pass`, `repliedCard`, `replyTo` | A reply of an approver to a pending question or plan card, found by `repliedCard`, answers the card through `Control.reply` and is no prompt; a reply of another member is a prompt. A new message of a member first passes that member's pending live messages by `passLive`. A message typed in live mode is kept by `keepLive` and waits for its final version. Other messages go to `pass`. `pass` answers a `/` command or a `/goal` message from a member who is not an approver with the one refusal, found by `refusesCommand` and posted on the `delivery` chain. A `/goal` message of `User` is dropped, and an approver's goes to `goalCommand` on the `delivery` chain ([api.md](api.md#goals)). The remaining one-line `/` texts go to `Control`, and other messages go to `prompt` on the `delivery` chain, in arrival order. The `replyTo` of a reply is computed here from its quote, with the hub's profile name as Claude's name and Claude's own text without its end line by `withoutEndLine`, and passed with the message and its file. |
@@ -987,7 +987,12 @@ Data flow of a prompt from the session group:
   - what a named agent or a teammate says, its report, message and stop text, goes to `postMarked`,
     a stop text that `Agents.repeats` excepted;
   - its message with `toAgent`, to another agent of the session, with a card or without one, goes to `postBetween`;
+  - its message to Claude, `to` of `claudeRecipients`, goes to `Agents.hold`, and is posted when that returns it;
   - a `stop` and a `shutdown` change its run.
+- `endTurn` ends an agent's turn with `Agents.endTurn` and posts the message it returns:
+  - at a `stop`, with its text;
+  - with no text at a teammate's `stop` with `error`, at a `shutdown`,
+    at the `task` of an agent's card in `onAgents` and at a teammate's failure in `failTeammate`.
 - `stopAtError` takes a teammate's stop with an API error in place of its marked text:
   - `rate_limit` (`usageLimit`) makes it idle and, unless it is `alerted`,
     marks it `alerted` and posts `teammateStopLine` with priority 1;
@@ -1000,6 +1005,7 @@ Data flow of a prompt from the session group:
     so a failure without one keeps the note.
 - `postMarked` posts `*@NAME:* TEXT` in parts of `textParts` with the mark, each with priority -1,
   when `Agents.newText` returns the agent's card.
+  It returns the promise of the post.
 - `postBetween` posts `@FROM → @TO: SUMMARY` small with priority -1.
 - A post the core refuses is replaced by the refusal, as for Claude's texts and notes.
 - `readAgents`, in `readRecord`:
@@ -1014,6 +1020,7 @@ Data flow of a prompt from the session group:
   when `followedByOthers` finds a message after it that is not of an agent or a workflow of the session.
   The edits of one message are chained in order, in `Live.edits`.
 - `endLive` ends every live message with ⏹️.
+  Before that, it posts the messages of `Agents.endTurns`, and its promise includes those posts.
 - `endDescribing` sets a waiting description update at once at the hub's stop.
 
 #### [`main-group.ts`](../src/main-group.ts)
@@ -1064,7 +1071,7 @@ Data flow of a prompt from the session group:
 
 | Symbol | Contents |
 |---|---|
-| <a id="agents-agents"></a>`Agents`, `Card`, `Agent`, `NamedAgent`, `Workflow`, `Live`, `End`, `Run`, `Idle`, `JournalEntry`, `isNamed`, `continues`, `newer`, `stalledFor`, `stallMs`, `stallCallMs`, `maxEnded` | the session's agents and workflows, in memory, [below](#agents-agents-details) |
+| <a id="agents-agents"></a>`Agents`, `Card`, `Agent`, `NamedAgent`, `Turn`, `Workflow`, `Live`, `End`, `Run`, `Idle`, `JournalEntry`, `isNamed`, `continues`, `newer`, `stalledFor`, `stallMs`, `stallCallMs`, `maxEnded` | the session's agents and workflows, in memory, [below](#agents-agents-details) |
 | <a id="agents-applyjournal"></a>`applyJournal`, `journalPath`, `workflowAgentTranscript` | the `started`, `result` and `failed` lines of a workflow's `journal.jsonl`, the last per `key`, with the phase of its first line; phases in the order of their first agent. |
 | <a id="agents-agenttext"></a>`cardText`, `agentText`, `workflowText`, `tokensText`, `clock`, `statusEmoji` | the texts of [api.md](api.md#agent-messages), in small print by `small`. `tokensText`: `850 tokens`, `38.2k tokens` with one decimal rounded down under 100k, `412k tokens`, `1.2M tokens`. `clock`: `M:SS`, `H:MM:SS` from 1 hour; times of live messages in 5 s steps. |
 | <a id="agents-agentsline"></a>`agentsLine` | the line of the session's board message, [below](#agents-agentsline-details) |
@@ -1089,6 +1096,14 @@ Data flow of a prompt from the session group:
 - `report` keeps a working card's hand-back as the result.
 - `newText` keeps a named agent's or a teammate's text as its result, and returns its card when the text is not blank.
 - `repeats` is true for a text equal, trimmed, to the agent's result.
+- `Turn` is the turn of a named agent or a teammate, kept by agent ID for the service's life:
+  - `held`, its newest message to Claude with the hook's start;
+  - `ended`, the newest end of its turns, with whether that end had a final text.
+- `hold` returns a message older than `ended` when that end had no final text, and drops it otherwise.
+  It keeps a newer one as `held` unless `held` is newer.
+- `endTurn` keeps its end as `ended` when no `ended` is newer.
+  It removes a `held` older than the end, and returns it when the end had no final text.
+- `endTurns` ends the turn of every agent with a `Turn` without a final text, and returns the messages of `endTurn`.
 - `fail`, no older than the card's start or idle time, ends a card that has not ended `failed`,
   with the reason as its result.
 - `stop`, no older than the card's start or idle time, makes a teammate idle and ends another agent `completed`,
