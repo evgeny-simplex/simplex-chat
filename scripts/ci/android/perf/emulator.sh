@@ -47,8 +47,16 @@ start() {
   wait_boot "$started"
   echo "booted in $((SECONDS - started)) s"
 
-  adb root
-  adb wait-for-device
+  local deadline=$((SECONDS + 60))
+  until [ "$(adb shell id -u 2> /dev/null | tr -d '\r')" = 0 ]; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "error: adbd is not root $((SECONDS - started)) s after the start"
+      return 1
+    fi
+    adb root || true
+    adb wait-for-device
+    sleep 2
+  done
   wait_boot "$started"
   adb shell id
   adb shell svc power stayon true
