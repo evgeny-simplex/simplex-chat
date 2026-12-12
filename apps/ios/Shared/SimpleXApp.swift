@@ -8,6 +8,7 @@
 
 import SwiftUI
 import OSLog
+import os
 import SimpleXChat
 
 let logger = Logger()
@@ -190,6 +191,23 @@ struct SimpleXApp: App {
 }
 
 #if MEASURE_SHARE_MEMORY
+final class MeasuredDecodes {
+    private let lock = NSLock()
+    private var spans: [(start: Date, end: Date)] = []
+    private(set) var lines: [String] = []
+
+    func add(_ start: Date, _ end: Date, _ line: String) {
+        lock.lock()
+        spans.append((start, end))
+        lines.append("\(line) in \(Int(end.timeIntervalSince(start) * 1000)) ms")
+        lock.unlock()
+    }
+
+    func mostAtOnce() -> Int {
+        spans.map { span in spans.filter { $0.start <= span.start && span.start < $0.end }.count }.max() ?? 0
+    }
+}
+
 struct MeasureShareHostView: View {
     @State private var result = "ready"
     @State private var probeFrom = ""
@@ -205,6 +223,8 @@ struct MeasureShareHostView: View {
             }
             Button("Set up the extension's chat") { share(["setup"]) }
                 .accessibilityIdentifier("measure-setup")
+            Button("Open 5 animations and decode 4 pictures at once") { openSessions() }
+                .accessibilityIdentifier("measure-sessions")
             TextField("Probe slowly from MB", text: $probeFrom)
                 .accessibilityIdentifier("measure-probe-from")
             Button("Probe the memory limit") { share([probeFrom.isEmpty ? "probe" : "probe from \(probeFrom)"]) }
@@ -217,6 +237,57 @@ struct MeasureShareHostView: View {
             }
         }
         .padding()
+    }
+
+    private func openSessions() {
+        result = "opening"
+        let named = { (name: String) in pictures.first { $0.lastPathComponent == name } }
+        let animations = Array(repeating: named("animation-1920.gif"), count: 5).compactMap { $0 }
+        let stills = ["baseline-10mp.jpg", "progressive-12mp.jpg", "progressive-16mp.jpg", "rotated-12mp.jpg"].compactMap(named)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let request = { (url: URL, id: Int) in ImageRequest(.file(url, nil, fileId: Int64(id)), maxWidth: 1290, maxHeight: 2796) }
+            var lines: [String] = []
+            var open: [ImageFrames] = []
+            for (i, url) in animations.enumerated() {
+                switch openImage(request(url, i + 1)) {
+                case let .opened(frames):
+                    let first = frames.nextFrame() != nil
+                    lines.append("animation \(i + 1): \(frames.width)x\(frames.height), \(frames.frameCount) frames, first frame \(first ? "decoded" : "not decoded")")
+                    open.append(frames)
+                case .unsupported: lines.append("animation \(i + 1): unsupported")
+                case .refused: lines.append("animation \(i + 1): refused")
+                }
+            }
+            let decodes = MeasuredDecodes()
+            let start = DispatchSemaphore(value: 0)
+            let group = DispatchGroup()
+            for (i, url) in stills.enumerated() {
+                group.enter()
+                Thread {
+                    start.wait()
+                    let began = Date()
+                    let decoded = decodeImage(request(url, animations.count + i + 1))
+                    decodes.add(began, Date(), "\(url.lastPathComponent): \(decoded.image.map { "decoded \(Int($0.size.width))x\(Int($0.size.height))" } ?? "\(decoded)")")
+                    group.leave()
+                }.start()
+            }
+            for _ in stills { start.signal() }
+            group.wait()
+            lines += decodes.lines
+            let together = decodes.mostAtOnce()
+            var vm = task_vm_info_data_t()
+            var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+            let read = withUnsafeMutablePointer(to: &vm) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+            }
+            let end = read == KERN_SUCCESS ? String(format: "%.3f GiB", Double(vm.max_address) / Double(1 << 30)) : "unknown"
+            let text = "sessions: \(open.count) animations open with up to \(together) decodes at once, \(open.count + together) of 9, address space ends at \(end), available memory \(os_proc_available_memory() >> 20) MiB\n" + lines.joined(separator: "\n")
+            open.removeAll()
+            DispatchQueue.main.async {
+                result = text
+                NSLog("SXMEASURE host %@", text)
+            }
+        }
     }
 
     private func share(_ items: [Any]) {

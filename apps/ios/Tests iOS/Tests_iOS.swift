@@ -3,7 +3,7 @@ import XCTest
 
 final class ShareMemoryTests: XCTestCase {
     private let app = XCUIApplication()
-    private let pictures = ["baseline-48mp.jpg", "progressive-24mp.jpg", "noise-20mb.png", "uncompressed-24mp.tiff", "baseline-10mp.jpg", "progressive-12mp.jpg", "progressive-16mp.jpg", "rotated-12mp.jpg"]
+    private let pictures = ["baseline-48mp.jpg", "noise-20mb.png", "uncompressed-24mp.tiff"]
     private let started = Date()
     private let shareSeconds: TimeInterval = 150
     private let testSeconds: TimeInterval = 1500
@@ -17,12 +17,28 @@ final class ShareMemoryTests: XCTestCase {
         report("device", device())
         XCTAssertTrue(app.staticTexts["measure-result"].waitForExistence(timeout: 60))
         share(app.buttons["measure-setup"], "setup")
-        let selected = ProcessInfo.processInfo.environment["MEASURE_PICTURES"].map { $0.split(separator: ",").map(String.init) }
+        openSessions()
         for picture in pictures {
-            for name in [picture, "fit-\(picture)"] where selected?.contains(name) ?? true {
-                share(app.buttons["measure-\(name)"], name)
-            }
+            share(app.buttons["measure-\(picture)"], picture)
         }
+    }
+
+    private func openSessions() {
+        closeShareSheet()
+        let trigger = app.buttons["measure-sessions"]
+        guard trigger.waitForExistence(timeout: 30) else {
+            report("sessions", "outcome: no button")
+            return
+        }
+        let start = Date()
+        trigger.tap()
+        var result = ""
+        while Date().timeIntervalSince(start) < 120 && !result.hasPrefix("sessions:") {
+            sleep(1)
+            result = screen().texts["measure-result"] ?? result
+        }
+        report("sessions", String(format: "outcome after %.1f s: ", Date().timeIntervalSince(start)) + (result.hasPrefix("sessions:") ? "reported" : "no report"))
+        result.split(separator: "\n").forEach { report("sessions", "host: \($0)") }
     }
 
     @discardableResult

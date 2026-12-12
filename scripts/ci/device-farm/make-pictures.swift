@@ -42,6 +42,18 @@ func writePicture(_ dir: URL, _ name: String, _ width: Int, _ height: Int, _ typ
     print("\(name): \(width)x\(height), \(size) bytes")
 }
 
+func writeAnimation(_ dir: URL, _ name: String, _ side: Int, _ frames: Int) {
+    let url = dir.appendingPathComponent(name)
+    let destination = CGImageDestinationCreateWithURL(url as CFURL, "com.compuserve.gif" as CFString, frames, nil)!
+    CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+    for frame in 0 ..< frames {
+        CGImageDestinationAddImage(destination, noiseImage(side, side, noiseOnly: frame % 2 == 1), [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.1]] as CFDictionary)
+    }
+    guard CGImageDestinationFinalize(destination) else { fatalError("\(name) not written") }
+    let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+    print("\(name): \(side)x\(side), \(frames) frames, \(size) bytes")
+}
+
 let dir = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 let quality = [kCGImageDestinationLossyCompressionQuality: 0.9] as [CFString: Any]
@@ -55,3 +67,4 @@ writePicture(dir, "baseline-10mp.jpg", 3648, 2736, "public.jpeg", quality, noise
 writePicture(dir, "progressive-12mp.jpg", 4000, 3000, "public.jpeg", progressive, noiseOnly: false)
 writePicture(dir, "progressive-16mp.jpg", 4608, 3456, "public.jpeg", progressive, noiseOnly: false)
 writePicture(dir, "rotated-12mp.jpg", 4032, 3024, "public.jpeg", rotated, noiseOnly: false)
+writeAnimation(dir, "animation-1920.gif", 1920, 2)

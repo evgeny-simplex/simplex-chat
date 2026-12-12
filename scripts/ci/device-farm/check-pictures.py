@@ -50,6 +50,7 @@ EXPECTED = {
     "progressive-12mp.jpg": "progressive JPEG 4000x3000",
     "progressive-16mp.jpg": "progressive JPEG 4608x3456",
     "rotated-12mp.jpg": "baseline JPEG 4032x3024",
+    "animation-1920.gif": "GIF 1920x1920",
 }
 
 folder = pathlib.Path(sys.argv[1])
@@ -64,6 +65,8 @@ for name in names:
         details = f", {jpeg_details(data)}"
     elif name.endswith(".png"):
         kind = "PNG %dx%d" % struct.unpack(">II", data[16:24])
+    elif name.endswith(".gif"):
+        kind = "GIF %dx%d" % struct.unpack("<HH", data[6:10])
     else:
         kind = f"TIFF, compression {tiff_tag(data, 259) or 1}"
     print(f"{name}: {len(data)} bytes ({len(data) / 1048576:.1f} MiB), {kind}{details}, sha256 {hashlib.sha256(data).hexdigest()}")

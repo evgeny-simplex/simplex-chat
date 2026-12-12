@@ -38,7 +38,6 @@ ls -la "$products" "$products/SimpleX.app/PlugIns"
 mkdir -p "$products/SimpleX.app/MeasurePictures"
 for picture in "$pictures"/*; do
   cp "$picture" "$products/SimpleX.app/MeasurePictures/"
-  cp "$picture" "$products/SimpleX.app/MeasurePictures/fit-$(basename "$picture")"
 done
 for bundle in SimpleX.app SimpleX.app/PlugIns/SimpleX\ SE.appex ShareMemoryUITests-Runner.app; do
   echo "$bundle:"

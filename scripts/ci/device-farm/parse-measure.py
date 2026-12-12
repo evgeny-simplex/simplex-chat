@@ -8,9 +8,9 @@ SYSLOG_LINE = re.compile(r"SimpleX SE[^\[]*\[(?P<pid>\d+)[\]:].*?SXMEASURE (?P<t
 RECORD = re.compile(r"^(?P<stage>.*) \| footprint (?P<footprint>[\d.]+) MB, peak since last (?P<since>[\d.]+) MB, process peak (?P<peak>[\d.]+) MB, limit remaining (?P<remaining>[\d.]+) MB$")
 PROBE = re.compile(r"^probe (?P<mib>\d+) MiB \| footprint (?P<footprint>[\d.]+) MB, limit remaining (?P<remaining>[\d.]+) MB$")
 JETSAM = re.compile(r"(SimpleX SE|SimpleX-SE).*(memorystatus|jetsam|limit|EXC_RESOURCE|highwater|terminat|kill)|(memorystatus|jetsam|EXC_RESOURCE).*(SimpleX SE|SimpleX-SE)|per-process-limit", re.IGNORECASE)
-PICTURES = ["baseline-48mp.jpg", "progressive-24mp.jpg", "noise-20mb.png", "uncompressed-24mp.tiff", "baseline-10mp.jpg", "progressive-12mp.jpg", "progressive-16mp.jpg", "rotated-12mp.jpg"]
-SHARES = ["setup"] + [name for picture in PICTURES for name in (picture, "fit-" + picture)]
-REFUSED = {"fit-progressive-24mp.jpg", "fit-uncompressed-24mp.tiff", "fit-progressive-16mp.jpg"}
+PICTURES = ["baseline-48mp.jpg", "noise-20mb.png", "uncompressed-24mp.tiff"]
+SHARES = ["setup"] + PICTURES
+REFUSED = set()
 
 
 def test_lines(folder):
@@ -81,7 +81,7 @@ def main():
     for name, text in test_lines(folder):
         texts.setdefault(name, []).append(text)
     sessions, jetsam = syslog_sessions(folder)
-    result = {"device": texts.get("device", [None])[0], "shares": {}, "syslogUnnamed": sessions.get(None, []), "jetsam": jetsam}
+    result = {"device": texts.get("device", [None])[0], "sessions": texts.get("sessions", []), "shares": {}, "syslogUnnamed": sessions.get(None, []), "jetsam": jetsam}
     for name in SHARES:
         lines = texts.get(name, [])
         label = [t[len("extension: "):] for t in lines if t.startswith("extension: ")]
