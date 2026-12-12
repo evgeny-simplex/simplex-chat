@@ -37,6 +37,7 @@ The apps draw every message whole. On a phone, a message of 15,000 characters is
 | U18 | Anyone with a large message, or one in Markdown | Taps the expand icon beside the time and reads it on a screen of its own; copies it with Copy there |
 | U19 | Anyone sending a long text to a contact whose app is older | Is asked "Send as 3 messages?", with the contact named; Send sends the text as several ordinary messages, Cancel keeps it (D48, D50) |
 | U20 | Anyone who opens the info of an edited long message | Sees each version folded, with "Read more" (D37) |
+| U21 | The owner, in a Claude Code session with agents | Sees each agent's message folded to a few lines, and reads it whole with "Read more" or full screen (D51) |
 
 U3, a text sent as a file with one tap, is not built (D7, D17).
 
@@ -51,6 +52,7 @@ U3, a text sent as a file with one tap, is not built (D7, D17).
 | Chat, classic layout | Every message drawn whole (Kotlin `views/chat/item/FramedItemView.kt:488-532`, iOS `Shared/Views/Chat/ChatItem/FramedItemView.swift:422-458`) | Over 24 lines: the first 16 lines, "…" when the cut falls inside a line, "Read more" on a line of its own with the time, and the expand icon beside the time; the app gets only this part from the core (D15, D21, D37, D40, D42, D44) |
 | Chat, terminal layout | As above; Claude Code session groups are created with this layout (`hub.ts:1778`) | As in the classic layout (D46) |
 | Live message | Drawn whole while it is updated | Folded while it is updated (D21) |
+| Silent message, such as an agent's message in a Claude Code session | Drawn whole | Over 8 lines: the first 4, with "Read more" and the expand icon (D51) |
 | "Read more" | Messages are never folded. "Read more" is drawn only after a profile description; a tap on it shows the whole description on a screen of its own, without Copy (Kotlin `views/chat/ChatInfoView.kt:780-815`, `views/chat/item/TextItemView.kt:75-96`; iOS `Shared/Views/Chat/ChatItem/MsgContentView.swift:428-482, 513-549`) | The whole message in place in the chat, with the expand icon beside the time, until the chat is opened again (D41, D44) |
 | The expand icon | None. A Markdown file is shown on a screen of its own, with a copy button in its bar; on desktop over the chat (Kotlin `views/chat/item/MarkdownFileView.kt:85-111, 163-194`; iOS `Shared/Views/Chat/ChatItem/MarkdownFileView.swift:199-249`) | The whole message on a screen of its own, with Copy; on desktop over the chat (D43, D44, D45) |
 | Message menu | Copy, Share, Edit and Forward are applied to the whole message (Kotlin `views/chat/item/ChatItemView.kt:432-484`; iOS `Shared/Views/Chat/ChatView.swift:2666-2678`) | As today; the app gets the whole text from the core for Copy, Share and Edit (D37) |
@@ -178,9 +180,9 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-  M["A message in the chat, in any layout"] --> L{"Over 24 lines"}
+  M["A message in the chat, in any layout"] --> L{"Over 24 lines; a silent one over 8"}
   L -->|"no"| W["Drawn whole"]
-  L -->|"yes"| F["The first 16 lines; '…' when the cut falls inside a line; Read more; the expand icon beside the time"]
+  L -->|"yes"| F["The first 16 lines, of a silent one 4; '…' when the cut falls inside a line; Read more; the expand icon beside the time"]
   F -->|"Read more"| E["The whole message in place; the expand icon beside the time"]
   E -->|"the chat is opened again"| F
   F -->|"expand icon"| V["Full-screen view: the whole message, Copy"]
@@ -208,7 +210,7 @@ flowchart LR
 | P5 | An item includes the number of its parts and is incomplete while parts are on their way; clients that need the whole text wait until none is on its way. | D11, D12, D30 |
 | P6 | A long message keeps the features of a message: signing, partial edits, replies and forwards. | D13, D14, D27 |
 | P7 | Long messages are folded in the chat, against abuse; the whole message is one tap away, in place or full screen. | D15, D21, D41, D43 |
-| P8 | The numbers of the fold are tuned in use; the app tells them to the core, so they change without a change of the core. | D21, D46 |
+| P8 | The numbers of the fold are tuned in use; the app tells them to the core, so they change without a change of the core. | D21, D46, D51 |
 | P9 | An app loads only the part of a long message that it shows; the whole text is loaded when a person asks for it. | D37 |
 
 | | Rule | Source |
@@ -231,7 +233,7 @@ flowchart LR
 | R21 | Parts are received in order: when a later part, an edit or another message of the same author in the same chat scope is received, the parts not received before it are shown as lost. A post made as the channel without a signature has no author, so it does not show the parts of another post as lost. An edit or another message that comes on the members' own connection, while the head came through an admin, does not show them as lost; the author's core also sends the parts to such a member directly when the two connect, and a deleted or removed message is not received again (section 6). A part is placed only with the head of the same author it was sent with, and not when it is received after its place was shown as lost; its copy through another relay is discarded as a duplicate. Parts can be received with messages of other members between them. | D20, D24, D30 |
 | R22 | Every part is valid UTF-8 text on its own: parts are cut between characters, never inside one. | D25 |
 | R23 (U13) | An edit is applied only to the version it was made from, and only when that version is complete; an edit of an earlier version is ignored. Otherwise the text stays at the last version applied, the time line shows a red pencil without text, and a tap on the message shows the alert "Edit skipped": "An edit of this message didn't arrive. Its text may be out of date."; the red pencil and the alert are removed when an edit with the whole text is received. | D28, D31 |
-| R15 (U12) | A message over 24 lines is shown as its first 16 lines. Lines are counted as drawn: text wraps at the line width the app works to, 32 characters on phones and 80 on desktop, a link counts as the text drawn for it, and a line of a code block or a table row is drawn unwrapped and counts as one, or, when it is longer than 4 lines, as one for each 4 lines of its characters, so that a folded message stays small. A message whose text, with the addresses of its links, has more characters than 24 such lines is folded too, and its shown part has at most the characters of 16 such lines, so that a long link address that is not drawn is not loaded whole. When the cut falls inside a line, the last shown line ends with "…". Below it, on a line of its own, in the style of links: "Read more", with the time on that line and a diagonal expand icon beside the time. | D15, D21, D37, D40, D42, D44 |
+| R15 (U12) | A message over 24 lines is shown as its first 16 lines; a silent message at its own numbers (R31). Lines are counted as drawn: text wraps at the line width the app works to, 32 characters on phones and 80 on desktop, a link counts as the text drawn for it, and a line of a code block or a table row is drawn unwrapped and counts as one, or, when it is longer than 4 lines, as one for each 4 lines of its characters, so that a folded message stays small. A message whose text, with the addresses of its links, has more characters than 24 such lines is folded too, and its shown part has at most the characters of 16 such lines, so that a long link address that is not drawn is not loaded whole. When the cut falls inside a line, the last shown line ends with "…". Below it, on a line of its own, in the style of links: "Read more", with the time on that line and a diagonal expand icon beside the time. | D15, D21, D37, D40, D42, D44 |
 | R16 (U9) | Sending in parts is a core setting, off by default, changed by an API command. The apps turn it on when developer tools and the toggle under them, "Send long messages in parts", are both on, also in the iOS share extension; the terminal app and bots can change it with the command; the Claude Code plugin does not change it in this release. | D5, D19, D38 |
 | R17 (U1, U11) | The Claude Code plugin and the bot libraries for Node.js and Python pass a long message on once none of its parts is on its way. For a lost part, the plugin passes the received text with "(a part of this message was lost)" after it, and bots get the received text and the numbers of the lost parts. The plugin does it from the release in which it uses a core with parts. | D11, D30, D47 |
 | R18 | An attachment can be only in part 1, and it is not editable, as now. | D16 |
@@ -242,7 +244,8 @@ flowchart LR
 | R27 (U17) | Chat previews, quotes, the compose context and notifications show the beginning of a message, as now. A quote and the text of a notification contain at most its first 1,000 characters; the chat list and the compose context get the message as the chat has it, folded. | D21, D37 |
 | R28 (U18) | After a tap on the expand icon, the whole message is shown on a screen of its own, drawn as in the chat, with Copy: on Android full screen, on iOS a sheet, on desktop over the chat. | D43, D44, D45 |
 | R29 (U20) | Item info shows each version of a long message folded as in the chat, with "Read more", which shows that version whole in place; Copy and Share of a version get its whole text. | D37 |
-| R30 (U12) | The app gets from the core only the part of a long message that it shows, in chats, items and events; "Read more", the expand icon, Copy, Share and Edit get the whole text from the core when they are tapped. The core folds every chat with the numbers that the app tells it: over how many lines a message is folded, how many it shows, and the line width; a client that tells none, as bots, the plugin and the terminal app, gets whole texts. | D37, D46 |
+| R30 (U12) | The app gets from the core only the part of a long message that it shows, in chats, items and events; "Read more", the expand icon, Copy, Share and Edit get the whole text from the core when they are tapped. The core folds every chat with the numbers that the app tells it: over how many lines a message is folded, how many it shows, the same two for silent messages (R31), and the line width; a client that tells none, as bots, the plugin and the terminal app, gets whole texts. | D37, D46, D51 |
+| R31 (U21) | A message sent without notification, silent, folds at its own numbers: over 8 lines to its first 4, with "…", "Read more" and the expand icon as in R15. A message is silent by the priority its sender set, which every received item keeps; agents' messages in Claude Code sessions are sent silent, as the plugin sends them now. The numbers come from the hub's messages since agents' messages began (2026-12-08 to 12): 583 agents' messages, 57% of the text sent, a median of 62 lines on phones and 90% over 8 lines; 3,247 other silent messages, steps and notes, a median of 2 lines and 1% over 8, so they stay whole. | D51 |
 
 ## 6. System design
 
@@ -438,7 +441,7 @@ data CIMsgParts = CIMsgParts {count :: Int, received :: Int, skipped :: [Skipped
 data SkippedPart = SkippedPart {part :: Int, at :: Int}                              -- at: the place of the lost part in the text
 
 -- The API of the fold (D37, D46): the app sets the numbers of the fold; the whole text of an item or of a version is loaded on request.
-APISetFoldLimits FoldLimits                -- "/_fold 24 16 32": over 24 lines folded to 16, 32 characters a line
+APISetFoldSettings FoldSettings            -- "/_fold 24 16 32 8 4": over 24 lines folded to 16, 32 characters a line; silent over 8 to 4
 APIGetChatItem {chatRef, chatItemId}       -- the whole item
 APIGetChatItemVersion {chatRef, chatItemId, chatItemVersionId}   -- the whole version, for item info
 

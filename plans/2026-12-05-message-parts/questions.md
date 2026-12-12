@@ -14,6 +14,7 @@ The questions of the Read more plan (D36) keep their numbers, named "Read more Q
 6. Full screen of a captioned image shows the text only (part 1, section 3).
 7. A mention in any part notifies (R3).
 8. A deleted message never comes back (R21).
+9. Silent messages, such as agents', fold over 8 lines to 4 (D51; R31).
 
 | Option | What follows |
 |---|---|

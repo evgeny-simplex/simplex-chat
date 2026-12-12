@@ -338,6 +338,14 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Place: the SimpleX group of the session, on line 1 of Q31.
 - Shapes: P8, R15, R24, R30, the API
 - Note: it replaces the terminal layout's numbers of D21, 500 and 400 lines, and the core's choice of numbers by the layout of each chat.
+- Note: silent messages have numbers of their own: D51.
+
+### D51. Silent messages fold at lower limits
+- Decision: a message sent without notification, silent, folds at lower line limits than other messages, which the app sends as numbers of their own, beside those of D46. Agents' messages in Claude Code sessions are sent silent.
+- Date: 2026-12-12.
+- Place: the SimpleX group of the session.
+- Shapes: U21, R31, part 3 sections 1.4, 1.7, 2.7 and 4.8
+- Note: it gives the feature of Claude Code's terminal, which shows an agent's message to the lead as one dim line that expands. The plugin already sends agents' messages silent, with priority -1 (`hub.ts:577` of master e76b323e2). The default numbers, over 8 lines to 4, come from the measured messages of the hub (part 1, R31).
 
 ## Claude Code plugin
 
