@@ -49,13 +49,13 @@ start() {
     sleep 2
   done
   echo "package manager ready after $((SECONDS - started)) s"
-  adb root
-  adb wait-for-device
   until [ "$(adb shell id -u 2> /dev/null)" = 0 ]; do
     if [ "$SECONDS" -ge "$deadline" ]; then
       echo "error: adbd is not root $((SECONDS - started)) s after the start"
       return 1
     fi
+    adb root || true
+    adb wait-for-device
     sleep 2
   done
 
