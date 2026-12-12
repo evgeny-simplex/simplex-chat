@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+#include <dlfcn.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -18,6 +20,17 @@ static void probe_fault(int signal, siginfo_t *info, void *context) {
                  (void *)probe_buffer, (void *)(probe_buffer + probe_size));
     write(1, text, (size_t)n);
     _exit(3);
+}
+
+static void probe_maps(void) {
+    char line[512];
+    FILE *maps = fopen("/proc/self/maps", "r");
+    Dl_info info;
+    void *symbol = dlsym(RTLD_DEFAULT, "chat_image_open_file");
+    if (symbol && dladdr(symbol, &info)) printf("PROBE libsimplex base %p\n", info.dli_fbase);
+    while (maps && fgets(line, sizeof line, maps))
+        if (strstr(line, "libsimplex") || strstr(line, "libsupport") || strstr(line, ".bss")) printf("PROBE map %s", line);
+    if (maps) fclose(maps);
 }
 
 typedef struct {
@@ -139,5 +152,8 @@ int main(int argc, char **argv) {
         chat_image_close(images[i]);
         free(frames[i]);
     }
+    probe_maps();
+    probe_step = "exit";
+    printf("PROBE main returns\n");
     return 0;
 }

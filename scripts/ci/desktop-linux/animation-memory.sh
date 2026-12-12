@@ -18,7 +18,7 @@ ls -la "$out"
 measure() {
   local name=$1 run=$2 box=$3
   echo "### Memory of open animations: $name, frames within $box" | tee -a "$out/summary.md"
-  for gif in small-file large-file; do
+  for gif in small-file small-file small-file large-file large-file; do
     echo "- $gif.gif, $(stat -c %s "$out/$gif.gif") bytes:" | tee -a "$out/summary.md"
     $run "$gif.gif" ${box/x/ } 10 20 40 2>&1 | sed 's/^/  - /' | tee -a "$out/summary.md" || true
   done
