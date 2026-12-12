@@ -24,6 +24,22 @@ measure() {
   done
 }
 
+exit_failed=0
+
+exits() {
+  local name=$1 run=$2 box=$3 calls status
+  echo "### Exit by exit() after an animation closed and while a frame decodes: $name" | tee -a "$out/summary.md"
+  for calls in returned running; do
+    status=0
+    $run exit $calls large-file.gif ${box/x/ } > "$out/exit-$calls.txt" 2>&1 || status=$?
+    sed 's/^/- /' "$out/exit-$calls.txt" | tee -a "$out/summary.md"
+    if [ $status != 0 ] || grep -q FORTIFY "$out/exit-$calls.txt"; then
+      echo "- exit status $status" | tee -a "$out/summary.md"
+      exit_failed=1
+    fi
+  done
+}
+
 run_on_runner() {
   (cd "$out" && ./animation-memory "$@")
 }
@@ -37,6 +53,7 @@ case "$platform" in
     libs=$PWD/apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-$(uname -m)
     gcc -O2 -o "$out/animation-memory" "$here/animation-memory.c" "$libs"/libHSrts*_thr-*.so -L"$libs" -lsimplex -Wl,-rpath,"$libs"
     measure "desktop, Linux x86_64" run_on_runner 500x1165
+    exits "desktop, Linux x86_64" run_on_runner 500x1165
     convert -size 2000x2000 "xc:rgb(230,120,20)" "$out/still.png"
     convert -size 2000x2000 "xc:rgb(230,120,20)" "xc:rgb(20,120,230)" -set delay 10 -loop 0 "$out/outside-bounds.gif"
     echo "### A picked animation outside the bounds of animations, desktop" | tee -a "$out/summary.md"
@@ -51,6 +68,7 @@ case "$platform" in
     adb push "$libs"/*.so "$out/animation-memory" "$out/small-file.gif" "$out/large-file.gif" /data/local/tmp/animation-memory > /dev/null
     adb shell chmod 755 /data/local/tmp/animation-memory/animation-memory
     measure "Android arm64 in the emulator" run_in_emulator 1313x3058
+    exits "Android arm64 in the emulator" run_in_emulator 1313x3058
     ;;
   *)
     echo "usage: $0 desktop|android <output dir>"
@@ -61,3 +79,4 @@ esac
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
 fi
+exit $exit_failed

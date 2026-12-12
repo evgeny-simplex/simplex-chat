@@ -1,7 +1,9 @@
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 typedef struct {
     int32_t width;
@@ -27,6 +29,8 @@ void reallocarray(void) {}
 #endif
 
 extern void hs_init_with_rtsopts(int *argc, char **argv[]);
+extern void hs_exit(void);
+extern void stopTimer(void);
 extern void *chat_image_open_file(const char *path, const char *key, const char *nonce, int max_w, int max_h, chat_image_info *info);
 extern void *chat_image_open_picked_file(const char *path, int max_w, int max_h, chat_image_info *info);
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int format);
@@ -64,17 +68,62 @@ static int open_picked_animation(const char *still, const char *animation, int m
     return info.status == 3 && grown < RECEIVED_MEMORY_MIB / 2 ? 0 : 1;
 }
 
+typedef struct {
+    void *image;
+    uint8_t *pixels;
+    int row_bytes;
+} Playing;
+
+static void *play(void *argument) {
+    Playing *playing = argument;
+    for (;;) chat_image_next_frame(playing->image, playing->pixels, playing->row_bytes, 0);
+    return NULL;
+}
+
+static int exit_with(const char *calls, const char *animation, int max_w, int max_h) {
+    chat_image_info info = {0};
+    Playing playing;
+    pthread_t thread;
+    int running = strcmp(calls, "running") == 0;
+    playing.image = chat_image_open_file(animation, NULL, NULL, max_w, max_h, &info);
+    if (!playing.image) {
+        printf("animation not opened: status %d\n", info.status);
+        return 1;
+    }
+    playing.row_bytes = info.width * 4;
+    playing.pixels = malloc((size_t) playing.row_bytes * info.height);
+    if (chat_image_next_frame(playing.image, playing.pixels, playing.row_bytes, 0) < 0) {
+        printf("first frame not decoded\n");
+        return 1;
+    }
+    if (running) {
+        if (pthread_create(&thread, NULL, play, &playing) != 0) return 1;
+        usleep(200000);
+    } else {
+        chat_image_close(playing.image);
+    }
+    stopTimer();
+    printf("exit by exit() %s, the GHC runtime's timer stopped\n", running ? "while a frame decodes" : "after the animation closed");
+    exit(0);
+}
+
 int main(int argc, char **argv) {
     if (argc < 5) {
         fprintf(stderr, "usage: %s <animation> <box width> <box height> <count>...\n", argv[0]);
         fprintf(stderr, "       %s picked <still> <animation> <box width> <box height>\n", argv[0]);
+        fprintf(stderr, "       %s exit returned|running <animation> <box width> <box height>\n", argv[0]);
         return 2;
     }
     int rts_argc = 5;
     char *rts_argv[] = {"simplex", "+RTS", "-A64m", "-H64m", "-xn", NULL};
     char **rts = rts_argv;
     hs_init_with_rtsopts(&rts_argc, &rts);
-    if (strcmp(argv[1], "picked") == 0) return argc == 6 ? open_picked_animation(argv[2], argv[3], atoi(argv[4]), atoi(argv[5])) : 2;
+    if (strcmp(argv[1], "exit") == 0) return argc == 6 ? exit_with(argv[2], argv[3], atoi(argv[4]), atoi(argv[5])) : 2;
+    if (strcmp(argv[1], "picked") == 0) {
+        int status = argc == 6 ? open_picked_animation(argv[2], argv[3], atoi(argv[4]), atoi(argv[5])) : 2;
+        hs_exit();
+        return status;
+    }
     int max_w = atoi(argv[2]);
     int max_h = atoi(argv[3]);
     int opened = 0;
@@ -108,5 +157,6 @@ int main(int argc, char **argv) {
         chat_image_close(images[i]);
         free(frames[i]);
     }
+    hs_exit();
     return 0;
 }
