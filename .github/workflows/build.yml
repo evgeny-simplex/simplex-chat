@@ -85,6 +85,8 @@ jobs:
 
   maybe-release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       libs_tag: ${{ steps.libs.outputs.tag }}
       core_changed: ${{ steps.changes.outputs.core }}
@@ -1058,6 +1060,8 @@ jobs:
     needs: [maybe-release, variables]
     if: needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true'
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-macos-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -1563,6 +1567,8 @@ jobs:
     needs: [maybe-release, variables]
     if: needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true'
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-windows-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
