@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: jobs to run, of hn-eval hn-patches hn-darwin bytestring-c bytestring-armv7 hs-zstd
+        description: jobs to run, of hn-eval hn-patches hn-darwin bytestring-c bytestring-armv7 bytestring-731 hs-zstd
         type: string
         default: hn-eval hn-patches hn-darwin bytestring-c bytestring-armv7 hs-zstd
       runner:
@@ -32,6 +32,7 @@ env:
   HN_ADDRESS_SPACE: github:evgeny-simplex/haskell.nix/7e93af48fe3099690330f62cd3f355f145a69c5d
   HN_LINK_ORDER: github:evgeny-simplex/haskell.nix/01f93da2c6089cefa1bb0616ba94ab78ae7cfe06
   BYTESTRING_REV: 8e320b4aae8a84d994f43150f7213efa9f4455c9
+  BYTESTRING_731_REV: 4f6298e14b3a62528fd01481d643a8d3c94e58b3
   HS_ZSTD_REV: 48843d992175065a65f8d58b7b5d1e206abb7cb6
 
 jobs:
@@ -221,6 +222,58 @@ jobs:
             ghc --make -pgmc ${{ matrix.cc }} -optc-O2 -fPIC -XHaskell2010 -XBangPatterns -XDeriveDataTypeable -XDeriveGeneric -XDeriveLift -XFlexibleContexts -XFlexibleInstances -XLambdaCase -XMagicHash -XMultiWayIf -XNamedFieldPuns -XPatternSynonyms -XRankNTypes -XScopedTypeVariables -XStandaloneDeriving -XTupleSections -XTypeApplications -XTypeOperators -XUnboxedTuples -optP-Wall -optP-Werror=undef -DPURE_HASKELL=0 -DBYTESTRING_PLUGIN_TESTS=0 -Iinclude -itests:tests/builder -o Main cbits/*.c tests/Main.hs +RTS -s
             echo "ldrd in cbits/is-valid-utf8.o: $(objdump -d cbits/is-valid-utf8.o | grep -c ldrd || true)"
             ./Main +RTS -s
+
+  bytestring-731:
+    name: bytestring#731 armv7 clang -optc-O2, ${{ matrix.version }}
+    if: contains(inputs.jobs, 'bytestring-731')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: master
+            select: ''
+          - version: test
+            select: "-p '/ASCII blocks at every offset/'"
+          - version: fixed
+            select: ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout bytestring
+        uses: actions/checkout@v6
+        with:
+          repository: haskell/bytestring
+          ref: ${{ env.BYTESTRING_731_REV }}
+          path: bytestring
+
+      - name: Regression test
+        if: matrix.version != 'master'
+        run: patch -d bytestring -p1 < scripts/ci/upstream-914/bytestring-test.patch
+
+      - name: Fix
+        if: matrix.version == 'fixed'
+        run: patch -d bytestring -p1 < scripts/ci/upstream-914/bytestring-fix.patch
+
+      - name: Build and run the tests
+        uses: uraimo/run-on-arch-action@v3
+        timeout-minutes: 170
+        with:
+          arch: armv7
+          distro: ubuntu_rolling
+          githubToken: ${{ github.token }}
+          install: |
+            apt-get update -y
+            apt-get install -y ghc libghc-tasty-quickcheck-dev libghc-syb-dev clang
+          run: |
+            cd bytestring
+            ghc --version
+            clang --version
+            ghc --make -pgmc clang -optc-O2 -fPIC -XGHC2021 -XLambdaCase -XMagicHash -XMultiWayIf -XPatternSynonyms -XTypeOperators -XUnboxedTuples -optP-Wall -optP-Werror=undef -DPURE_HASKELL=0 -DBYTESTRING_PLUGIN_TESTS=0 -Iinclude -itests:tests/builder -o Main cbits/*.c tests/Main.hs +RTS -s
+            echo "ldrd in cbits/is-valid-utf8.o: $(objdump -d cbits/is-valid-utf8.o | grep -c ldrd || true)"
+            ./Main ${{ matrix.select }} +RTS -s
 
   hs-zstd:
     name: hs-zstd, exported C symbols
