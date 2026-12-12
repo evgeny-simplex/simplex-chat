@@ -569,6 +569,12 @@ struct ChatListView: View {
                                 .padding(.trailing, -16)
                                 .disabled(chatModel.chatRunning != true || chatModel.deletedChats.contains(chat.chatInfo.id))
                                 .listRowBackground(Color.clear)
+                                .onAppear {
+                                    if !startRowsMarked {
+                                        startRowsMarked = true
+                                        _ = StartRowsMarker(chats: cs.count)
+                                    }
+                                }
                         }
                         .offset(x: -8)
                     } else {
@@ -1300,5 +1306,25 @@ struct TagsView_Previews: PreviewProvider {
         return ScrollView([.horizontal], showsIndicators: false) { TagsView(parentSheet: .constant(nil), searchText: .constant("")) }
             .padding()
             .environmentObject(tagsModel)
+    }
+}
+
+private var startRowsMarked = false
+
+private final class StartRowsMarker: NSObject {
+    private var link: CADisplayLink?
+    private let chats: Int
+
+    init(chats: Int) {
+        self.chats = chats
+        super.init()
+        link = CADisplayLink(target: self, selector: #selector(frameDrawn))
+        link?.add(to: .main, forMode: .common)
+    }
+
+    @objc private func frameDrawn() {
+        link?.invalidate()
+        link = nil
+        startMeasure.notice("rows drawn chats=\(self.chats, privacy: .public)")
     }
 }

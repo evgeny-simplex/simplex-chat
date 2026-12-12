@@ -2449,6 +2449,7 @@ private func chatInitialized(start: Bool, refreshInvitations: Bool) throws {
 
 // Spec: spec/architecture.md#startChat
 func startChat(refreshInvitations: Bool = true, onboarding: Bool = false) throws {
+    startMeasure.notice("startChat start")
     logger.debug("startChat")
     let m = ChatModel.shared
     try setNetworkConfig(getNetCfg())
@@ -2461,7 +2462,9 @@ func startChat(refreshInvitations: Bool = true, onboarding: Bool = false) throws
             Task { try await refreshCallInvitations() }
         }
         (m.savedToken, m.tokenStatus, m.notificationMode, m.notificationServer) = apiGetNtfToken()
+        startMeasure.notice("apiStartChat start")
         _ = try apiStartChat()
+        startMeasure.notice("apiStartChat end")
         // deviceToken is set when AppDelegate.application(didRegisterForRemoteNotificationsWithDeviceToken:) is called,
         // when it is called before startChat
         if let token = m.deviceToken {
@@ -2540,9 +2543,12 @@ func getUserChatData() throws {
     let m = ChatModel.shared
     m.userAddress = try apiGetUserAddress()
     m.chatItemTTL = try getChatItemTTL()
+    startMeasure.notice("apiGetChats start")
     let chats = try apiGetChats()
+    startMeasure.notice("apiGetChats end chats=\(chats.count, privacy: .public)")
     let tags = try apiGetChatTags()
     m.updateChats(chats)
+    startMeasure.notice("chats updated")
     let tm = ChatTagsModel.shared
     tm.activeFilter = nil
     tm.userTags = tags

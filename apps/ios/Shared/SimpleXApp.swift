@@ -23,6 +23,7 @@ struct SimpleXApp: App {
     @State private var enteredBackgroundAuthenticated: TimeInterval? = nil
 
     init() {
+        startMeasure.notice("process start")
         DispatchQueue.global(qos: .background).sync {
             haskell_init()
 //            hs_init(0, nil)

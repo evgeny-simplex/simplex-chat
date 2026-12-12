@@ -13,6 +13,8 @@ import UIKit
 
 let logger = Logger()
 
+public let startMeasure = Logger(subsystem: "chat.simplex.app", category: "startmeasure")
+
 // image file size for complession
 // Spec: spec/services/files.md#MAX_IMAGE_SIZE
 public let MAX_IMAGE_SIZE: Int64 = 261_120 // 255KB

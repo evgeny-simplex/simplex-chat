@@ -50,8 +50,10 @@ public func chatMigrateInit(_ useKey: String? = nil, confirmMigrations: Migratio
     var cKey = dbKey.cString(using: .utf8)!
     var cConfirm = confirm.rawValue.cString(using: .utf8)!
     // the last parameter of chat_migrate_init is used to return the pointer to chat controller
+    startMeasure.notice("db open start")
     let cjson = chat_migrate_init_key(&cPath, &cKey, 1, &cConfirm, backgroundMode ? 1 : 0, &chatController)!
     let dbRes = dbMigrationResult(dataFromCString(cjson))
+    startMeasure.notice("db open end ok=\(dbRes == .ok, privacy: .public)")
     let encrypted = dbKey != ""
     let keychainErr = dbRes == .ok && useKeychain && encrypted && !kcDatabasePassword.set(dbKey)
     let result = (encrypted, keychainErr ? .errorKeychain : dbRes)
@@ -118,10 +120,16 @@ public func resetChatCtrl() {
 // Spec: spec/api.md#sendSimpleXCmd
 @inline(__always)
 public func sendSimpleXCmd<R: ChatAPIResult>(_ cmd: ChatCmdProtocol, _ ctrl: chat_ctrl? = nil, retryNum: Int32 = 0) -> APIResult<R> {
-    if let d = sendSimpleXCmdStr(cmd.cmdString, ctrl, retryNum) {
-        decodeAPIResult(d)
+    let cmdString = cmd.cmdString
+    let getChats = cmdString.hasPrefix("/_get chats")
+    if getChats { startMeasure.notice("core apiGetChats start") }
+    if let d = sendSimpleXCmdStr(cmdString, ctrl, retryNum) {
+        if getChats { startMeasure.notice("core apiGetChats end bytes=\(d.count, privacy: .public)") }
+        let r: APIResult<R> = decodeAPIResult(d)
+        if getChats { startMeasure.notice("apiGetChats decoded") }
+        return r
     } else {
-        APIResult.error(.invalidJSON(json: nil))
+        return APIResult.error(.invalidJSON(json: nil))
     }
 }
 
