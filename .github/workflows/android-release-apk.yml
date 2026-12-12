@@ -1,0 +1,123 @@
+name: android-release-apk
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build
+        type: string
+        required: true
+      core-run:
+        description: android-emu run with the cores of the tag
+        type: string
+        required: true
+      core:
+        description: arm64-v8a core artifact
+        type: string
+        required: true
+      core32:
+        description: armeabi-v7a core artifact
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  apk:
+    name: release APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          submodules: recursive
+
+      - name: Show runner
+        run: |
+          git log -1 --format='%H %s'
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+          locale
+          date
+          echo "TZ=${TZ:-unset} LANG=${LANG:-unset} LC_ALL=${LC_ALL:-unset}"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/build-tools" "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake" || true
+          zip -v | head -n 2
+          unzip -v | head -n 1
+          sort --version | head -n 1
+
+      - name: Download arm64-v8a core
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.core }}
+          path: ~/core
+          run-id: ${{ inputs.core-run }}
+          github-token: ${{ github.token }}
+
+      - name: Download armeabi-v7a core
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.core32 }}
+          path: ~/core
+          run-id: ${{ inputs.core-run }}
+          github-token: ${{ github.token }}
+
+      - name: Install cores
+        run: |
+          scripts/ci/android/install-core.sh ~/core/android-core-arm64-v8a.tar.gz arm64-v8a
+          scripts/ci/android/install-core.sh ~/core/android-core-armeabi-v7a.tar.gz armeabi-v7a
+          sha256sum apps/multiplatform/common/src/commonMain/cpp/android/libs/*/*
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+
+      - name: Make test signing key
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test-release.jks" -storetype PKCS12 \
+            -storepass test-release -keypass test-release -alias key0 \
+            -keyalg RSA -keysize 4096 -validity 10000 -dname 'CN=SimpleX reproduction test'
+          keytool -list -v -keystore "$RUNNER_TEMP/test-release.jks" -storepass test-release | grep -E 'Alias|SHA256'
+
+      - name: Build release APKs
+        working-directory: apps/multiplatform
+        run: |
+          printf 'compression.level=5\n' > local.properties
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/test-release.jks" \
+            -Pandroid.injected.signing.store.password=test-release \
+            -Pandroid.injected.signing.key.alias=key0 \
+            -Pandroid.injected.signing.key.password=test-release \
+            :android:assembleFossRelease
+          ls -la android/build/outputs/apk/foss/release
+
+      - name: Name and check APKs
+        run: |
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          src=apps/multiplatform/android/build/outputs/apk/foss/release
+          cp "$src/simplex.apk" "$out/simplex-aarch64.apk"
+          cp "$src/simplex-armv7a.apk" "$out/simplex-armv7a.apk"
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -n 1)apksigner
+          echo "apksigner: $apksigner"
+          for apk in "$out"/*.apk; do
+            "$apksigner" verify --verbose --print-certs "$apk"
+          done
+          sha256sum "$out"/*.apk
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-release-apks
+          path: ${{ runner.temp }}/release/*.apk
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
