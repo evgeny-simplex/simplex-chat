@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # The app's data on the emulator, which runs adbd as root (emulator.sh):
-#   device.sh onboard <apk> <out dir>      installs and starts the app (smoke-test.sh start) and goes through onboarding
+#   device.sh onboard <apk> <out dir>      installs and starts the app with its default settings and goes through onboarding
 #   device.sh swap <phone dir>             replaces the app's databases and files with the seeded ones (seed.sh); the
 #                                          seeded databases are not encrypted, so the stored passphrase is removed
 #   device.sh prep <out dir> <chat name>   starts the app, answers what it asks until the chat list shows the chat
@@ -67,11 +67,13 @@ answer_until() {
   echo "\"$text\" shows; answered:${answered:- nothing}"
 }
 
-# smoke-test.sh's start, then onboarding with the alerts of this Android version, which differ from API 34's
+# the app started with its default settings, as installed, then onboarding with the alerts of this Android version,
+# which differ from API 34's
 onboard() {
   local ui=$here/../ui
-  "$here/../smoke-test.sh" "$1" "$2" start
   export UI_OUT=$2
+  "$ui" start "$1"
+  answer_until "Get started" $((180 * ${WAIT_SCALE:-1}))
   "$ui" click-text "Get started"
   "$ui" click-text "Enter profile name" 30
   "$ui" type citester
