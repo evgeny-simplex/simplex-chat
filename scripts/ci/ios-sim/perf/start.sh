@@ -34,11 +34,13 @@ stop_app() {
 
 logs_to() {
   mkdir -p "$1"
-  xcrun simctl spawn "$SIM_UDID" log stream --level debug --style compact \
+  xcrun simctl spawn "$SIM_UDID" log stream --level default --style compact \
     --predicate 'subsystem == "chat.simplex.app" AND category == "startmeasure"' > "$1/markers.log" 2>&1 &
   echo $! > "$1/logs.pids"
-  xcrun simctl spawn "$SIM_UDID" log stream --level debug --style compact --predicate 'process == "SimpleX"' > "$1/app.log" 2>&1 &
-  echo $! >> "$1/logs.pids"
+  if [ "${2:-}" = app ]; then
+    xcrun simctl spawn "$SIM_UDID" log stream --level debug --style compact --predicate 'process == "SimpleX"' > "$1/app.log" 2>&1 &
+    echo $! >> "$1/logs.pids"
+  fi
   sleep 1
 }
 
@@ -75,9 +77,11 @@ wait_rows() {
 
 failed_start() {
   local dir=$1 f
-  echo "::group::app log, last 200 lines"
-  tail -n 200 "$dir/app.log"
-  echo "::endgroup::"
+  if [ -f "$dir/app.log" ]; then
+    echo "::group::app log, last 200 lines"
+    tail -n 200 "$dir/app.log"
+    echo "::endgroup::"
+  fi
   for f in "$dir"/sample-*.txt; do
     [ -f "$f" ] || continue
     echo "::group::$(basename "$f"), main thread"
@@ -137,7 +141,7 @@ swap_database() {
 
 settle() {
   local dir=$out/prep/settle pid status=0
-  logs_to "$dir"
+  logs_to "$dir" app
   pid=$(launch_app "$dir")
   echo "settle: pid $pid"
   wait_rows "$dir" "$pid" 600 || status=$?
@@ -173,18 +177,25 @@ restore() {
 }
 
 start() {
-  local dir=$1 pid status=0
+  local dir=$1 mode=${2:-timing} pid sampler status=0
   stop_app
   sync
   sudo purge
   sleep 2
   logs_to "$dir"
   pid=$(launch_app "$dir")
+  if [ "$mode" = profile ]; then
+    sample "$pid" 30 -mayDie -file "$dir/sample.txt" > /dev/null 2>&1 &
+    sampler=$!
+  fi
   wait_rows "$dir" "$pid" 600 || status=$?
   if [ "$status" -ne 0 ]; then
     failed_start "$dir"
   fi
   sleep 5
+  if [ "$mode" = profile ]; then
+    wait "$sampler" || true
+  fi
   UI_OUT=$dir "$ui" shot screen > /dev/null || true
   stop_app
   stop_logs "$dir"
@@ -218,5 +229,6 @@ for build in "${builds[@]}"; do
   for i in $(seq "$starts"); do
     start "$out/$build/start-$i" || echo "::error::$build start $i failed"
   done
+  start "$out/$build/profile" profile || echo "::error::$build profile start failed"
   echo "::endgroup::"
 done
