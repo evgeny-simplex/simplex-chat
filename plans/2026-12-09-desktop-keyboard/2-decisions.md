@@ -38,6 +38,45 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
 - Place: the plan's page on pagehost, option C of Q3, saved at 13:07 UTC
 - Shapes: R9, R11
 
+### D12 (Q10). In the file, `ctrl` means ⌘ on macOS, as Telegram's file
+- Decision:
+  - The key names of the file are Claude Code's, except that `ctrl` means ⌘ on macOS and Ctrl elsewhere, as in Telegram Desktop's file.
+  - So one file works on every system.
+- Date: 2026-12-12
+- Place: the plan's page on pagehost, option C of Q10, saved at 23:41 UTC
+- Shapes: R11
+
+### D13 (Q12). Enter on someone else's selected message replies
+- Decision: Enter on a selected message edits it when it is one's own, and starts a reply to it otherwise.
+- Date: 2026-12-12
+- Place: the plan's page on pagehost, option A of Q12, saved at 23:39 UTC
+- Shapes: R6
+
+### D14 (Q13). ⌘R and ⌘D act only on a selected message
+- Decision: with no message selected, ⌘R and ⌘D do nothing; ⌘↑ selects a message first.
+- Date: 2026-12-12
+- Place: the plan's page on pagehost, option A of Q13, saved at 23:40 UTC
+- Shapes: R13
+
+### D15 (Q14). The map on Control+M on macOS
+- Decision: on macOS the keyboard map opens with Control+M, and ⌘M stays Minimize; elsewhere it is Ctrl+M.
+- Date: 2026-12-12
+- Place: the plan's page on pagehost, option A of Q14, saved at 23:40 UTC
+- Shapes: R9, R10
+
+### D16 (Q11). All of three people's work without the mouse
+- Decision:
+  - The keys are designed from the workflows of three kinds of people:
+    - a casual user
+    - a professional user with many active chats
+    - a community moderator with many chats, who replies to members in the chats with admins
+  - Each of them does all of their work without the mouse.
+  - Moving from chat to chat in the chat list, and between the open chats, such as a group and its chat with admins, has its own keys.
+  - Chat info, links, the chat with admins, and blocking and unblocking members have their keys.
+- Date: 2026-12-12
+- Place: the plan's page on pagehost, option B of Q11 with a note, saved at 23:39 UTC; and the session's SimpleX group
+- Shapes: the workflows of part 1, R3, R14
+
 ### D6 (Q6). Replaced by D7 to D11
 - The answer to Q6, the shortcuts of the area design, was replaced on the same day by D7 to D11; its text is in the history of this file.
 
@@ -78,7 +117,7 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
 - Decision: ⌘M / Ctrl+M shows a map of the keyboard with what each key does.
 - Date: 2026-12-12
 - Place: the session's SimpleX group
-- Shapes: R9; the macOS key: Q14
+- Shapes: R9; the macOS key: D15
 
 ### D11. Every chat, and every open chat, from the keyboard
 - Decision:

@@ -10,61 +10,38 @@ Answered:
 | Q4 | D5 |
 | Q5 | D7: no areas |
 | Q6 | D6, replaced by D7 to D11 |
-| Q7, Q8, Q9 | merged into Q11: the map replaces the list of shortcuts |
+| Q7, Q8, Q9 | merged into Q11 |
+| Q10 | D12 |
+| Q11 | D16: the workflows of three people |
+| Q12 | D13 |
+| Q13 | D14 |
+| Q14 | D15 |
 
-The table of today: [1-people.md](1-people.md#1-problem).
+The workflows and their code today: [1-people.md](1-people.md#3-product-surface).
 
-### Q11. The keys and the map, as drawn
-- Today: no shortcuts beyond Enter, ↑, ⌘V, ⌘C, Esc.
-- Decided around it: D7 to D11, the owner's keys.
-- Drawn: [1-11-keyboard-map.svg](images/1-11-keyboard-map.svg), [1-12-selected-message.svg](images/1-12-selected-message.svg), the key table of 1-people.md.
-- Also in it:
-  - the map opens over the chat, with "Edit in file", and a red box for lines of the file not used
-  - a selected message's letters show in the box
-  - a chat that opens has the cursor in its box
-  - Tab leaves the box
+### Q15. The key between open chats
+- Today: a group and its chat with admins, a member's chat or its reports can be open side by side ([MemberSupportChatView.kt:162](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/MemberSupportChatView.kt#L162), [GroupReportsView.kt:82](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupReportsView.kt#L82)); moving between them is a click.
+- Decided around it: D11, moving between open chats.
+- Options:
+  - A, recommended: ⌃Tab, ⌃⇧Tab, as browser tabs.
+    - Consequence: free in the message box; Control on macOS too.
+  - B: ⌥← ⌥→, left and right, as they sit.
+    - Consequence: on macOS, ⌥← ⌥→ no longer move a word in the box ([KeyMapping.skikoMain.kt:146-147](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/skikoMain/kotlin/androidx/compose/foundation/text/KeyMapping.skikoMain.kt#L146-L147)).
+
+### Q16. ⌘1 to ⌘9
+- Today: the lists above the chat list are clicked: Favorites, Contacts, Groups, Channels, Business, Notes, Reports, own lists ([ChatListView.kt:63-69](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L63-L69), [1330-1380](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1330-L1380)).
+- Decided around it: D11, every chat from the keyboard.
+- Options:
+  - A, recommended: the lists, as Telegram's folders.
+    - Consequence: the moderator's Reports, the professional's own lists: one key.
+  - B: chat 1 to 9 of the list, as Signal.
+    - Consequence: the places change as messages arrive.
+
+### Q17. The workflows, the letters on panels and the map, as drawn
+- Today: the mouse for all but sending.
+- Decided around it: D7 to D16.
+- Drawn: [1-13-workflows.svg](images/1-13-workflows.svg), [1-14-panel-letters.svg](images/1-14-panel-letters.svg), [1-11-keyboard-map.svg](images/1-11-keyboard-map.svg).
 - Options:
   - A, recommended: confirm.
     - Consequence: the spec is written from it.
   - B: change, with a note.
-
-### Q12. Enter on someone else's selected message
-- Today: no selection; Enter sends.
-- Decided around it: D9, Enter edits one's own.
-- Options:
-  - A, recommended: reply.
-    - Consequence: as Telegram's ⌃↑, which starts a reply.
-  - B: full screen.
-    - Consequence: the same as V.
-  - C: its menu.
-    - Consequence: the same as Space.
-
-### Q13. ⌘R and ⌘D with no message selected
-- Today: they do nothing.
-- Decided around it: D9, they act on the selected message.
-- Options:
-  - A, recommended: nothing; ⌘↑ selects first.
-    - Consequence: one rule: these keys act only on a selection.
-  - B: the newest message.
-    - Consequence: one press less for a reply; ⌘V and ⌘F still paste and search.
-
-### Q14. ⌘M on macOS
-- Today: in macOS apps, ⌘M minimizes the window ([Apple](https://support.apple.com/en-us/102650)).
-- Decided around it: D3, ⌘ for Ctrl; D10, the map on Ctrl+M.
-- Options:
-  - A, recommended: Control+M on macOS.
-    - Consequence: ⌘M stays free for Minimize, as in other Mac apps; one more exception, as ⌃Tab.
-  - B: ⌘M.
-    - Consequence: as the other keys; in this app, ⌘M is not Minimize.
-
-### Q10. The key names in the file
-- Today: there is no file.
-- Decided around it: D3; D4, as Claude Code's file, where `ctrl` is Ctrl and `cmd` is ⌘ ([docs](https://code.claude.com/docs/en/keybindings)).
-- Drawn: [1-10-file-keys.svg](images/1-10-file-keys.svg).
-- Options:
-  - A, recommended: Claude Code's names, plus `mod` for ⌘ or Ctrl; no chords.
-    - Consequence: one file on every system.
-  - B: exactly Claude Code's, chords too.
-    - Consequence: macOS and Windows lines both needed.
-  - C: `ctrl` means ⌘ on macOS, as Telegram's file.
-    - Consequence: one file; unlike Claude Code.
