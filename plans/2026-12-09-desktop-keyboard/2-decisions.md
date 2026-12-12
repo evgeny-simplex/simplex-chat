@@ -36,19 +36,57 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
   - The app has no settings screen for changing them.
 - Date: 2026-12-12
 - Place: the plan's page on pagehost, option C of Q3, saved at 13:07 UTC
-- Shapes: R11, R12
+- Shapes: R9, R11
 
-### D6 (Q6). The proposed shortcuts
+### D6 (Q6). Replaced by D7 to D11
+- The answer to Q6, the shortcuts of the area design, was replaced on the same day by D7 to D11; its text is in the history of this file.
+
+### D7 (Q5). No active areas
 - Decision:
-  - The shortcuts as proposed: the list of keys anywhere, in the message box, on a chosen message, and in lists, menus and pickers, with the message keys and the finding of a chat as drawn.
-  - Today's keys stay.
-  - Opening a chat, also by a click, puts the cursor in its message box.
-  - Tab leaves the message box and types no tab character.
-  - On macOS, ⌥↑ and ⌥↓ move between chats also in the message box.
-  - The key that moves between areas is not decided by this answer: it is Q5.
+  - The window has no keyboard areas and no key to move between them; F6 is not used.
+  - Telegram and Signal have no such model.
+  - ↑ in an empty message box keeps editing the last own message; it never moves into the messages, as Slack's changed ↑ did.
 - Date: 2026-12-12
-- Place: the plan's page on pagehost, option A of Q6, saved at 13:09 UTC
+- Place: the session's SimpleX group
+- It answers Q5 and replaces the areas of part 1, with their rule R2.
+
+### D8. The obvious key for each common action
+- Decision:
+  - The keys follow what people do in the app most, not the layout of the window and not the mouse.
+  - Each common action is one key press, with no menu to read; opening the menu may be one key, for the rare actions.
+  - Letters are used heavily, not only Ctrl combinations, and they are mnemonic.
+  - It works like a game: the whole app from the keyboard; new people find the keys obvious, and frequent users learn them and go fast.
+  - Superhuman is the reference for the use of letters; Telegram and Signal for chats.
+- Date: 2026-12-12
+- Place: the session's SimpleX group
 - Shapes: R3 to R8
+
+### D9. The owner's keys for messages
+- Decision:
+  - ⌘D / Ctrl+D deletes the message.
+  - ⌘R / Ctrl+R replies to it.
+  - ⌘V / Ctrl+V shows it full screen, whatever the message is.
+  - ⌘F / Ctrl+F forwards it.
+  - ↑ edits the last own message, as today.
+  - ⌘↑ / Ctrl+↑ moves the selection into the messages, so that ⌘D, ⌘R and ⌘V act on the selected message.
+  - Enter on a selected message edits it, when it is one's own.
+- Date: 2026-12-12
+- Place: the session's SimpleX group
+- Shapes: R5, R6, R13
+
+### D10. The keyboard map on ⌘M / Ctrl+M
+- Decision: ⌘M / Ctrl+M shows a map of the keyboard with what each key does.
+- Date: 2026-12-12
+- Place: the session's SimpleX group
+- Shapes: R9; the macOS key: Q14
+
+### D11. Every chat, and every open chat, from the keyboard
+- Decision:
+  - People move fluidly between all chats, whatever the layout.
+  - People move between the open chats: two can be open today, and more are coming.
+- Date: 2026-12-12
+- Place: the session's SimpleX group
+- Shapes: R3
 
 ## Look
 
@@ -58,4 +96,4 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
   - A mouse click hides it, so people using the mouse see no change.
 - Date: 2026-12-12
 - Place: the plan's page on pagehost, option A of Q4, saved at 13:08 UTC
-- Shapes: R1, R9
+- Shapes: R1
