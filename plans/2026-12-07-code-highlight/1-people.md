@@ -62,8 +62,8 @@ Real use, from the Claude Code transcripts of the owner's agent machine:
 |---|---|---|
 | A code block with a language tag, in a message, in the classic and terminal layouts | One colour | Its tokens in colours (R1; colours: D2; languages: Q6) |
 | A code block of Claude's | Mostly untagged | Tagged: the language for code and commands, `text` for output (R7) |
-| A code block without a tag | One colour | Strings and comments in colour (R5; Q7 A, recommended) |
-| Inline code | Monospace, one colour | Strings and comments in colour (R5; Q7 A, recommended) |
+| A code block without a tag | One colour | Strings and comments in colour (R5, D15) |
+| Inline code | Monospace, one colour | Strings and comments in colour (R5, D15) |
 | Message versions in item info, the profile description, the welcome message | The same card as in messages | The same as in messages (R3) |
 | The card: its colour, corners, padding, font, size, sideways scroll and copy button | As in section 1 | Unchanged (R2) |
 | The message of an Edit or a Write of Claude's own steps | The line `✏️ Edit PATH 29 ms` | The line, then the diff of the change in a `diff` block, in the same message (R8, R9) |
@@ -78,7 +78,7 @@ On iOS, in GitHub's colours (D2):
 
 ![iOS](images/1-07-ios.svg)
 
-Claude's tags and the options for untagged blocks (D5, Q7):
+Claude's tags, and a block without a tag (D5, D15):
 
 ![Untagged blocks](images/1-02-untagged.svg)
 
@@ -104,7 +104,7 @@ flowchart LR
   F -->|"no"| P["Drawn as today"]
   F -->|"yes"| L{"Its tag names a highlighted language? (Q6)"}
   L -->|"another language"| C["Card in one colour, as today"]
-  L -->|"no tag"| G["Card with strings and comments in colours (Q7 A)"]
+  L -->|"no tag"| G["Card with strings and comments in colours (D15)"]
   L -->|"yes"| H["Card with its tokens in colours of the light or dark theme (D2)"]
 ```
 
@@ -129,7 +129,7 @@ flowchart LR
 | R2. Only the colour of the code changes. The card's colour, corners, padding, font, size, sideways scroll and copy button are unchanged; Copy copies the text without colours. | U1, U3 | D1 |
 | R3. The code card is highlighted wherever it is drawn: messages in both layouts, sent and received, message versions in item info, the profile description and the welcome message. | U3 | D1; the card is drawn there by the same view (section 1) |
 | R4. The colours depend on whether the theme is light or dark, so they are the same on every card colour of that kind, the user's own theme colours included. | U1, U3 | D2 |
-| R5. In a block without a tag and in inline code, only strings and comments are coloured, by rules that most languages share: a string is `"…"` within a line, or `'…'` within a line that neither starts nor ends inside a word; a comment runs to the line end from `#` followed by a space or from `//`, at a line start or after a space, and from `#!` or from `--` followed by a space, at a line start; a comment is also `/* … */` that starts at a line start or after a space. A block in a language that is not highlighted is drawn as today. | U1, U3 | Q7, Q6 |
+| R5. In a block without a tag and in inline code, only strings and comments are coloured, by rules that most languages share: a string is `"…"` within a line, or `'…'` within a line that neither starts nor ends inside a word; a comment runs to the line end from `#` followed by a space or from `//`, at a line start or after a space, and from `#!` or from `--` followed by a space, at a line start; a comment is also `/* … */` that starts at a line start or after a space. A block in a language that is not highlighted is drawn as today. | U1, U3 | D15; languages: Q6 |
 | R6. The same rules on iOS, Android and desktop. | U1, U3 | D1 |
 | R7. The plugin asks Claude to write a language tag on every code block: the language for code and commands, `text` for output and other text. | U1 | D5 |
 | R8. When an Edit or a Write of Claude's own steps ends, its line is completed with its duration, and the diff of its change is added below it, in the same message. A subagent's edits, NotebookEdit and commands that change files are shown as today, without diffs. | U4 | D7, D9, D13 |
@@ -188,7 +188,7 @@ data CodeToken
   | HunkHeader
 ```
 
-A block without a tag and inline code use only `Comment` and `StringLiteral` (Q7 A, recommended). How a code segment of the formatted text is marked with its class is decided in part 3.
+A block without a tag and inline code use only `Comment` and `StringLiteral` (D15). How a code segment of the formatted text is marked with its class is decided in part 3.
 
 The type that crosses the plugin's hook and service is unchanged; the final `text` of a step contains the diff ([src/protocol.ts:171-175](../../packages/simplex-chat-mcp/src/protocol.ts#L171-L175)):
 

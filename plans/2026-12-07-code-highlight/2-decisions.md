@@ -35,13 +35,19 @@ The owner's decisions. D7 to D13 were made in the diffs plan (branch `ep/plugin-
 - Decision: colouring only the code blocks that have a language tag, with every untagged block in one colour, is rejected.
 - Date: 2026-12-09
 - Place: the decision page of this plan, the note on Q5.
-- Shapes: Q7
+- Shapes: D15
 
 ### D5 (Q5). Claude is asked to tag its code blocks
 - Decision: the plugin asking Claude to write a language tag on every code block, as option B of Q5 proposed, is tried.
 - Date: 2026-12-09
 - Place: the decision page of this plan, the note on Q5.
-- Shapes: R7, Q7
+- Shapes: R7
+
+### D15 (Q7). Without a tag, strings and comments only
+- Decision: in a code block without a tag and in inline code, only strings and comments are coloured, by rules that most languages share.
+- Date: 2026-12-12
+- Place: the decision page of this plan, Q7 answered A at 12:58 UTC.
+- Shapes: R5
 
 ## Look
 
