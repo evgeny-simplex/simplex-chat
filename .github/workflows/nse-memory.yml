@@ -69,7 +69,7 @@ on:
         type: string
         default: "mac963=mac963;mac914=mac914;mac914nse=mac914nse;mackc0=mackc0;mackc=mackc;mackcpin=mackcpin"
       keep_cafs_app:
-        description: Build the iOS app of app_ref with the core of CORE_KC and run the ios-sim smoke test
+        description: Build the iOS app of app_ref with the core of CORE_KC, in Release also with the GHC 9.14.1 core, and run the ios-sim smoke test
         type: boolean
         default: false
       app_ref:
@@ -850,6 +850,14 @@ jobs:
       - name: Use the macOS 26 SDK
         run: scripts/ci/ios-sim/use-macos26-sdk.sh
 
+      - name: Optimization settings of SimpleXChat
+        working-directory: core-src
+        run: |
+          for conf in Release Debug; do
+            echo "== $conf"
+            xcodebuild -showBuildSettings -project apps/ios/SimpleX.xcodeproj -target SimpleXChat -configuration "$conf" | grep -E ' (GCC_OPTIMIZATION_LEVEL|LLVM_LTO|EXPORTED_SYMBOLS_FILE) = '
+          done
+
       - name: Download core with --keep-cafs
         uses: actions/download-artifact@v8
         with:
@@ -858,21 +866,33 @@ jobs:
           run-id: ${{ needs.find.outputs.runkc || github.run_id }}
           github-token: ${{ github.token }}
 
+      - name: Download GHC 9.14.1 core
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-ghc914-${{ env.CORE_914 }}
+          path: ${{ runner.temp }}/cores/ghc914
+          run-id: ${{ needs.find.outputs.run914 }}
+          github-token: ${{ github.token }}
+
       - name: Build app, Release
         working-directory: core-src
         run: ../scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/simkc-release" Release
+
+      - name: Build app with GHC 9.14.1 core, Release
+        working-directory: core-src
+        run: ../scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/sim914-release" Release
 
       - name: Build app, Debug
         working-directory: core-src
         run: ../scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/simkc" Debug
 
-      - name: rtsSupportsKeepCAFs in the frameworks
+      - name: haskell_init_nse in the frameworks
         run: |
-          for conf in simkc-release simkc; do
+          for conf in simkc-release sim914-release simkc; do
             fw="$RUNNER_TEMP/apps/$conf/SimpleX.app/Frameworks/SimpleXChat.framework/SimpleXChat"
             echo "== $conf"
-            nm -m "$fw" | grep -E '_rtsSupportsKeepCAFs$|_keepCAFs$|_haskell_init_nse$'
-            otool -tV -p _rtsSupportsKeepCAFs "$fw" | head -n 4
+            nm -m "$fw" | grep -E '_rtsSupportsKeepCAFs$|_keepCAFs$|_haskell_init_nse$' || true
+            xcrun objdump -d --no-show-raw-insn --disassemble-symbols=_haskell_init_nse,_rtsSupportsKeepCAFs "$fw"
           done
 
       - name: Install AXe
