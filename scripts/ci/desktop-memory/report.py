@@ -176,7 +176,7 @@ def main():
             return [s["snapshots"][st]["jvm_heap"][key] for s in observe if st in s["snapshots"] and s["snapshots"][st]["jvm_heap"]]
 
         def gv(st, key):
-            return [s["snapshots"][st]["ghc"][key] for s in observe if st in s["snapshots"] and s["snapshots"][st]["ghc"]]
+            return [s["snapshots"][st]["ghc"] if key is None else s["snapshots"][st]["ghc"][key] for s in observe if st in s["snapshots"] and s["snapshots"][st]["ghc"]]
 
         for label, key in [("JVM heap used", "used"), ("JVM heap committed", "committed")]:
             print("| %s | %s |" % (label, " | ".join(cell(jv(st, key)) for st in STATES)))
@@ -185,12 +185,17 @@ def main():
                            ("GHC nonmoving live blocks", "nonmoving_live_block_bytes"), ("GHC allocation area (-A)", "alloc_area"),
                            ("GHC peak held (HEAP_SIZE max)", "max_heap_size"), ("GHC peak live (HEAP_LIVE max)", "max_heap_live")]:
             print("| %s | %s |" % (label, " | ".join(cell(gv(st, key)) for st in STATES)))
-        ratios = []
-        for st in STATES:
-            rs = [s["snapshots"][st]["table"]["GHC heap"] / s["snapshots"][st]["ghc"]["heap_live"]
+        print("| GHC held beyond the allocation area (HEAP_SIZE − -A) | %s |" % " | ".join(
+            cell([g["heap_size"] - g["alloc_area"] for g in gv(st, None) if g["heap_size"] is not None and g["alloc_area"]]) for st in STATES))
+
+        def ratio(st, f):
+            rs = [f(s["snapshots"][st]) / s["snapshots"][st]["ghc"]["heap_live"]
                   for s in observe if st in s["snapshots"] and s["snapshots"][st]["ghc"] and s["snapshots"][st]["ghc"]["heap_live"]]
-            ratios.append("%.2f (%.2f–%.2f)" % (statistics.median(rs), min(rs), max(rs)) if rs else "")
-        print("| GHC resident / live | %s |" % " | ".join(ratios))
+            return "%.2f (%.2f–%.2f)" % (statistics.median(rs), min(rs), max(rs)) if rs else ""
+
+        print("| GHC resident / live | %s |" % " | ".join(ratio(st, lambda b: b["table"]["GHC heap"]) for st in STATES))
+        print("| GHC held beyond the allocation area / live | %s |" % " | ".join(
+            ratio(st, lambda b: b["ghc"]["heap_size"] - b["ghc"]["alloc_area"]) for st in STATES))
         print("| GHC resident, lazily freed (MADV_FREE, LazyFree) | %s |" % " | ".join(cell([s["snapshots"][st].get("ghc_lazyfree") for s in observe if st in s["snapshots"]]) for st in STATES))
         print("| all lazily freed (LazyFree) | %s |" % " | ".join(cell([s["snapshots"][st].get("lazyfree") for s in observe if st in s["snapshots"]]) for st in STATES))
         print()

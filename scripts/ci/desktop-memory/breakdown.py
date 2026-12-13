@@ -6,8 +6,8 @@ import sys
 # Splits the resident memory of one snapshot of the app's process so that every resident page is in one row:
 #   - file-backed mappings by the file they map: the core's libraries, the JVM's, Skia's, VLC's, fonts, system ones;
 #   - shared memory;
-#   - anonymous memory, page by page (residency.json), by the address range that holds the page: the Java heap
-#     (GC.heap_info), the GHC heap (the RTS reserves its heap from 0x4200000000, rts/posix/OSMem.c), the JVM's other
+#   - anonymous memory, page by page (residency.json), the zero page excluded, by the address range that holds the
+#     page: the Java heap (GC.heap_info), the GHC heap (the RTS reserves its heap from 0x4200000000, rts/posix/OSMem.c), the JVM's other
 #     reservations by Native Memory Tracking category (VM.native_memory detail), the stacks of the other threads
 #     (their stack pointers in /proc/<pid>/task/<tid>/syscall), glibc's malloc arenas, and the rest.
 # The JVM's own mallocs (NMT malloc and arena) are inside the malloc arenas and the rest of anonymous memory; their
@@ -220,6 +220,7 @@ def breakdown(snap, heap_events):
 
     swapped = 0
     resident_anon = 0
+    zero_pages = 0
     for r in residency:
         i = vma_index.get((r["start"], r["end"]))
         if r["path"] == "[heap]":
@@ -235,6 +236,9 @@ def breakdown(snap, heap_events):
         for start, npages, kind in r["runs"]:
             if kind == "s":
                 swapped += npages * PAGE
+                continue
+            if kind == "z":
+                zero_pages += npages * PAGE
                 continue
             resident_anon += npages * PAGE
             for size, label in split_run(start, npages * PAGE, jvm_ranges):
@@ -258,6 +262,7 @@ def breakdown(snap, heap_events):
         "ghc_lazyfree": ghc_lazyfree,
         "anon_resident_from_pagemap": resident_anon,
         "anon_swapped_from_pagemap": swapped,
+        "anon_zero_page_from_pagemap": zero_pages,
         "rows": rows,
         "jvm_malloc": jvm_malloc,
         "jvm_heap": heap,

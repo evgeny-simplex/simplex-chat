@@ -2,7 +2,7 @@
 
 # Takes a snapshot of the app's memory into <out dir>/<label>:
 #   status.txt, smaps_rollup.txt, smaps.txt   the kernel's view of the process
-#   residency.json                            resident and swapped page runs of its anonymous mappings (residency.py)
+#   residency.json                            resident, swapped and zero page runs of its anonymous mappings (residency.py)
 #   threads.txt                               "tid<TAB>name<TAB>syscall", with each thread's stack pointer
 #   nmt.txt                                   VM.native_memory detail: NMT categories and the JVM's address ranges
 #   heap-info.txt, histogram-all.txt          GC.heap_info, and GC.class_histogram -all, which counts unreachable objects
