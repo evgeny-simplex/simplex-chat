@@ -1,0 +1,101 @@
+name: core-size-ios
+
+on:
+  workflow_dispatch:
+    inputs:
+      core-run:
+        description: run whose artifact ghc9142-ios-core holds the Nix iOS core
+        type: string
+        default: '49041150505'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  archive:
+    name: iOS app archive for devices and its sizes
+    runs-on: macos-26
+    timeout-minutes: 150
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      CORE_PKG: pkg-ios-aarch64-swift-json.zip
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ghc9142-ios-core
+          path: ~/Downloads
+          run-id: ${{ inputs.core-run }}
+          github-token: ${{ github.token }}
+
+      - name: Prepare libraries
+        run: |
+          shasum -a 256 ~/Downloads/$CORE_PKG
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+          ls -la apps/ios/Libraries/ios
+
+      - name: Archive the app
+        run: |
+          xcodebuild -version
+          status=0
+          xcodebuild archive \
+            -project apps/ios/SimpleX.xcodeproj \
+            -scheme "SimpleX (iOS)" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/SimpleX.xcarchive" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/archive.log" 2>&1 || status=$?
+          grep -n -E 'error:|\*\* ARCHIVE' "$RUNNER_TEMP/archive.log" | head -40 || true
+          grep -n -E '^Strip|/strip ' "$RUNNER_TEMP/archive.log" | head -40 || true
+          [ "$status" -eq 0 ]
+
+      - name: Sizes
+        run: |
+          app="$RUNNER_TEMP/SimpleX.xcarchive/Products/Applications/SimpleX.app"
+          out="$RUNNER_TEMP/sizes.txt"
+          {
+            echo "== files over 100 KB"
+            find "$app" -type f -size +100k -exec stat -f '%z %N' {} + | sort -rn
+            echo "== bundle total bytes"
+            find "$app" -type f -exec stat -f '%z' {} + | awk '{s += $1} END {print s}'
+            for bin in "$app/SimpleX" "$app/Frameworks/SimpleXChat.framework/SimpleXChat" "$app/Frameworks/WebRTC.framework/WebRTC" "$app/PlugIns/SimpleX NSE.appex/SimpleX NSE" "$app/PlugIns/SimpleX SE.appex/SimpleX SE"; do
+              echo "== $bin"
+              stat -f '%z bytes' "$bin"
+              size -m "$bin"
+              otool -l "$bin" | grep -A5 -E 'cmd LC_SYMTAB|cmd LC_DYSYMTAB' | grep -E 'nsyms|strsize|nlocalsym|nextdefsym|nundefsym'
+              otool -L "$bin" | grep -E '@rpath' || true
+            done
+            echo "== dSYMs"
+            ls -la "$RUNNER_TEMP/SimpleX.xcarchive/dSYMs" || true
+          } | tee "$out"
+          pkg=$(mktemp -d)
+          mkdir "$pkg/Payload"
+          cp -R "$app" "$pkg/Payload/"
+          (cd "$pkg" && zip -qry "$RUNNER_TEMP/SimpleX-archive.ipa" Payload)
+          ls -la "$RUNNER_TEMP/SimpleX-archive.ipa" | tee -a "$out"
+
+      - name: Upload the archive's app and sizes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-ios-archive
+          path: |
+            ${{ runner.temp }}/SimpleX-archive.ipa
+            ${{ runner.temp }}/sizes.txt
+            ${{ runner.temp }}/archive.log
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: warn
