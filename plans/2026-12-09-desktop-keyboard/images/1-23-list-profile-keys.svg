@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <rect width="1000" height="420" fill="#ffffff"/>
+  <text x="20" y="30" font-size="16" font-weight="700" fill="#1c1c1e">Q22. Previous, next list and profile: arrows with one more modifier</text>
+  <text x="20" y="52" font-size="13" fill="#5d6878">The arrows move through what is open; a modifier more, a level up. ⌘ is Ctrl and ⌥ is Alt on Windows and Linux (D3).</text>
+
+  <g font-size="13" fill="#1c1c1e">
+    <rect x="20" y="68" width="300" height="182" rx="10" fill="#f4f5f7" stroke="#dde2ea"/>
+    <text x="34" y="92" font-weight="700">Decided and proposed</text>
+    <text x="34" y="118"><tspan font-weight="700">⌥ ↑ ↓</tspan>  chats in the list</text>
+    <text x="34" y="142"><tspan font-weight="700">⌘ ↑ ↓</tspan>  messages (D9)</text>
+    <text x="34" y="166"><tspan font-weight="700">⌘ ← →</tspan>  open chats (D21)</text>
+    <text x="34" y="196" fill="#0a64d6"><tspan font-weight="700">A  ⌘⇧ ← →</tspan>  lists · <tspan font-weight="700">⌘⇧ ↑ ↓</tspan>  profiles</text>
+    <text x="34" y="222" fill="#8a2f9e"><tspan font-weight="700">B  ⌘⌥ ← →</tspan>  lists · <tspan font-weight="700">⌘⌥⇧ ← →</tspan>  profiles</text>
+    <text x="34" y="242" font-size="11.5" fill="#5d6878">A, ⌘←→: in an empty box or on a selected message</text>
+  </g>
+
+  <g font-size="12.5" fill="#1c1c1e">
+    <text x="340" y="92" font-weight="700">Who receives the keys</text>
+    <text x="510" y="118" font-weight="700" text-anchor="middle">macOS</text>
+    <text x="610" y="118" font-weight="700" text-anchor="middle">Windows</text>
+    <text x="720" y="118" font-weight="700" text-anchor="middle">Linux GNOME</text>
+    <text x="830" y="118" font-weight="700" text-anchor="middle">Linux KDE</text>
+    <text x="930" y="118" font-weight="700" text-anchor="middle">mockup, Chrome</text>
+
+    <text x="340" y="148" fill="#0a64d6" font-weight="700">A ⌘⇧←→ lists</text>
+    <rect x="465" y="132" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="510" y="149" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="565" y="132" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="610" y="149" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="665" y="132" width="110" height="24" rx="6" fill="#e5f4eb"/><text x="720" y="149" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="785" y="132" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="830" y="149" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="885" y="132" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="930" y="149" text-anchor="middle" fill="#2f7d4f">the page</text>
+
+    <text x="340" y="182" fill="#0a64d6" font-weight="700">A ⌘⇧↑↓ profiles</text>
+    <rect x="465" y="166" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="510" y="183" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="565" y="166" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="610" y="183" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="665" y="166" width="110" height="24" rx="6" fill="#e5f4eb"/><text x="720" y="183" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="785" y="166" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="830" y="183" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="885" y="166" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="930" y="183" text-anchor="middle" fill="#2f7d4f">the page</text>
+
+    <text x="340" y="216" fill="#8a2f9e" font-weight="700">B ⌘⌥←→ lists</text>
+    <rect x="465" y="200" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="510" y="217" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="565" y="200" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="610" y="217" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="665" y="200" width="110" height="24" rx="6" fill="#fdeaea"/><text x="720" y="217" text-anchor="middle" fill="#c22d32">workspaces</text>
+    <rect x="785" y="200" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="830" y="217" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="885" y="200" width="90" height="24" rx="6" fill="#fff1e0"/><text x="930" y="217" text-anchor="middle" fill="#a4511a">macOS: tabs</text>
+
+    <text x="340" y="250" fill="#8a2f9e" font-weight="700" font-size="11.5">B ⌘⌥⇧←→ profiles</text>
+    <rect x="465" y="234" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="510" y="251" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="565" y="234" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="610" y="251" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="665" y="234" width="110" height="24" rx="6" fill="#fdeaea"/><text x="720" y="251" text-anchor="middle" fill="#c22d32">move a window</text>
+    <rect x="785" y="234" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="830" y="251" text-anchor="middle" fill="#2f7d4f">the app</text>
+    <rect x="885" y="234" width="90" height="24" rx="6" fill="#e5f4eb"/><text x="930" y="251" text-anchor="middle" fill="#2f7d4f">the page</text>
+  </g>
+
+  <g font-size="12" fill="#5d6878">
+    <text x="20" y="290">With text in the box, ⌘⇧ arrows select text today: to the line's or the text's start and end on macOS, by word or paragraph on Windows and Linux.</text>
+    <text x="20" y="310">A: they keep doing that while the box has text, as ⌘ ← → under D21. B: they act also with text in the box.</text>
+    <text x="20" y="336">GNOME's defaults: Ctrl+Alt+arrows switch workspaces; Ctrl+Shift+Alt+arrows move the window to one. KDE uses Ctrl+Meta+arrows.</text>
+    <text x="20" y="356">Chrome on macOS keeps ⌘⌥← → for its tabs: the mockup takes ⌃⌘← → in their place.</text>
+    <text x="20" y="382">A modifier pressed twice also reaches the app, as Shift twice in IntelliJ IDEA; it has no direction, so it cannot mean previous or next.</text>
+    <text x="20" y="402">Every combination of modifiers with an arrow reaches the app unless the system keeps it.</text>
+  </g>
+</svg>

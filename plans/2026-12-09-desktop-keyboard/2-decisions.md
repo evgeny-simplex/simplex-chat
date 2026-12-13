@@ -105,6 +105,14 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
 - Place: the plan's page on pagehost, option A of Q18 with a note, saved at 14:26 UTC
 - Shapes: R6
 
+### D21 (Q15). ⌘← ⌘→ between open chats
+- Decision:
+  - ⌘← ⌘→ / Ctrl+← → move between the open chats, as they sit: the group, its chat with admins or a member's chat, its reports.
+  - They act in an empty message box or on a selected message; with text in the box they move the cursor, as today.
+- Date: 2026-12-13
+- Place: the session's SimpleX group, after playing the mockup; option A of Q15
+- Shapes: R3
+
 ### D6 (Q6). Replaced by D7 to D11
 - The answer to Q6, the shortcuts of the area design, was replaced on the same day by D7 to D11; its text is in the history of this file.
 
