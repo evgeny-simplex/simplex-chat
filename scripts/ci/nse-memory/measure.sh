@@ -39,7 +39,6 @@ for i in "${!labels[@]}"; do
       -o "$bin/harness-${labels[$i]}/nse-harness" "$here/harness.c"
   fi
 done
-harness0=$bin/harness-${labels[0]}/nse-harness
 
 runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
 SIM_UDID=$(xcrun simctl create nse-memory com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
@@ -58,14 +57,15 @@ run_harness() {
 }
 
 data=$out/data
-mkdir -p "$data/a" "$data/b"
-db_a=$data/a/simplex_v1
-db_b=$data/b/simplex_v1
-run_harness "$harness0" setup "$db_a" "$db_b" > "$out/setup.log" 2>&1 || {
-  cat "$out/setup.log"
-  exit 1
-}
-grep -E 'REQ|SETUP|FAIL' "$out/setup.log"
+for label in "${labels[@]}"; do
+  mkdir -p "$data/$label/a" "$data/$label/b"
+  run_harness "$bin/harness-$label/nse-harness" setup "$data/$label/a/simplex_v1" "$data/$label/b/simplex_v1" > "$out/setup-$label.log" 2>&1 || {
+    cat "$out/setup-$label.log"
+    exit 1
+  }
+  echo "setup $label:"
+  grep -E 'REQ|SETUP|FAIL' "$out/setup-$label.log"
+done
 
 now_ms() {
   python3 -c 'import time; print(int(time.time() * 1000))'
@@ -91,7 +91,7 @@ snapshot() {
 }
 
 measure() {
-  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler harness status=ok full=summary run seen= dump= received
+  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler harness db_a status=ok full=summary run seen= dump= received
   dir=$out/runs/$label/$round
   mkdir -p "$dir"
   [ "$round" = 1 ] && full=full
@@ -102,7 +102,8 @@ measure() {
     rts="${rts:-$nse_rts} -S$dir/rts-stats.txt -l-ag -ol$dir/rts.eventlog --eventlog-flush-interval=1"
   fi
   echo "${rts:-haskell_init_nse}" > "$dir/rts.txt"
-  run_harness "$harness0" send "$db_b" "round $round $label" "$notifications" > "$dir/send.log" 2>&1 || status="message not sent"
+  db_a=$data/$label/a/simplex_v1
+  run_harness "$harness" send "$data/$label/b/simplex_v1" "round $round $label" "$notifications" > "$dir/send.log" 2>&1 || status="message not sent"
   "$sample" "harness-$label/" "/nse-harness" 40 300 "$dir/samples.csv" > "$dir/pid" 2> "$dir/sample.err" &
   sampler=$!
   NSE_PAGES=$dir NSE_DUMP=$dump NSE_NOTIFICATIONS=$notifications run_harness "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
