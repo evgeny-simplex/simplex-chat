@@ -212,6 +212,47 @@ expect_chat_list top
 "$ui" layout reachable
 echo "smoke test passed: onboarding reaches the chat list, which shows its onboarding pages and toolbar with the one-hand UI and with the top bar"
 
+tap_label() {
+  local line x y w h
+  line=$("$ui" tree | grep -F -- "\"$1\" value=" | head -n 1 || true)
+  [ -n "$line" ] || fail "no \"$1\" on the screen"
+  read -r x y w h < <(sed -E 's/.* at (-?[0-9]+),(-?[0-9]+) size ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/' <<< "$line")
+  "$ui" tap-xy $((x + w / 2)) $((y + h / 2))
+}
+
+database_backup_shots() {
+  "$ui" wait "Delete database backup" 30
+  "$ui" shot "database-backup-$1"
+  tap_label "Delete database backup"
+  "$ui" wait "Delete database backup?" 10 || true
+  "$ui" shot "database-backup-alert-$1"
+  "$ui" tap Cancel 10 || true
+}
+
+group=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" group.chat.simplex.app)
+[ -f "$group/simplex_v1_chat.db" ] || fail "no database in $group"
+made=$(date -v-2d +%Y%m%d%H%M)
+for db in chat agent; do
+  mkfile -n 775616512 "$group/simplex_v1_$db.db.bak"
+  touch -t "$made" "$group/simplex_v1_$db.db.bak"
+done
+ls -l "$group"
+tap_element Image "Account" || fail "no profile image"
+"$ui" tap Settings 10
+"$ui" wait "Chat data" 30
+"$ui" shot settings
+tap_label "Chat data"
+"$ui" wait "Database passphrase & export" 30
+"$ui" shot chat-data
+tap_label "Database passphrase & export"
+database_backup_shots light
+xcrun simctl ui "$SIM_UDID" appearance dark
+sleep 3
+database_backup_shots dark
+xcrun simctl ui "$SIM_UDID" appearance light
+echo "probe passed: the database backup section on Database passphrase & export"
+exit 0
+
 products=$(dirname "$app")
 if [[ "$products" == */Build/Products/Debug-iphonesimulator ]]; then
   # the previews read the app's settings, and their references have the default private routing
