@@ -16,57 +16,55 @@ Answered:
 | Q12 | D13 |
 | Q13 | D14 |
 | Q14 | D15 |
+| Q16 | D17: lists at fixed keys; the other lists: Q20 |
+| Q18 | D18: mentions and replies to you |
+| Q19 | D19: outside this plan |
 
 The workflows and their code today: [1-people.md](1-people.md#3-product-surface).
+Every proposed key works in a mockup: https://app.simplex.chat/artifacts/p/ep/desktop-keyboard-play (D20).
 
-### Q15. The key between open chats
-- Today: a group and its chat with admins, a member's chat or its reports can be open side by side ([MemberSupportChatView.kt:162](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/MemberSupportChatView.kt#L162), [GroupReportsView.kt:82](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupReportsView.kt#L82)); moving between them is a click.
-- Decided around it: D11, moving between open chats.
-- Options:
-  - A, recommended: ⌃Tab, ⌃⇧Tab, as browser tabs.
-    - Consequence: free in the message box; Control on macOS too.
-  - B: ⌥← ⌥→, left and right, as they sit.
-    - Consequence: on macOS, ⌥← ⌥→ no longer move a word in the box ([KeyMapping.skikoMain.kt:146-147](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/skikoMain/kotlin/androidx/compose/foundation/text/KeyMapping.skikoMain.kt#L146-L147)).
+### Q15. ⌃← ⌃→ between open chats
+- Today:
 
-### Q16. ⌘1 to ⌘9
-- Today: the lists above the chat list are clicked: Favorites, Contacts, Groups, Channels, Business, Notes, Reports, own lists ([ChatListView.kt:63-69](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L63-L69), [1330-1380](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1330-L1380)).
-- Decided around it: D11, every chat from the keyboard.
-- Options:
-  - A, recommended: the lists, as Telegram's folders.
-    - Consequence: the moderator's Reports, the professional's own lists: one key.
-  - B: chat 1 to 9 of the list, as Signal.
-    - Consequence: the places change as messages arrive.
+  | | ⌃← ⌃→ (Control) | Ctrl+← → as ⌘ (D3) |
+  |---|---|---|
+  | macOS | macOS switches Spaces on them ([Apple](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac)); the app receives them only after people turn this off ([Apple](https://support.apple.com/guide/mac-help/keyboard-shortcuts-mchlp2262/mac)); in the box: nothing ([KeyMapping.skikoMain.kt:120-134](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/skikoMain/kotlin/androidx/compose/foundation/text/KeyMapping.skikoMain.kt#L120-L134), [KeyMapping.kt:84](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/KeyMapping.kt#L84)) | ⌘← ⌘→: the start, end of the line in the box ([KeyMapping.skikoMain.kt:81-84](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/skikoMain/kotlin/androidx/compose/foundation/text/KeyMapping.skikoMain.kt#L81-L84), [Apple](https://support.apple.com/en-us/102650)) |
+  | Windows | the previous, next word in the box ([KeyMapping.kt:137-140](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/KeyMapping.kt#L137-L140), [Microsoft](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows)); Windows switches desktops with the Windows key added | as ⌃ |
+  | Linux | the previous, next word in the box, the same mapping ([KeyMapping.desktop.kt:33-37](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/desktopMain/kotlin/androidx/compose/foundation/text/KeyMapping.desktop.kt#L33-L37)); GNOME switches workspaces with Super+Page Up, Page Down ([GNOME](https://help.gnome.org/gnome-help/shell-keyboard-shortcuts.html)) | as ⌃ |
 
-### Q17. The workflows, the letters on panels and the map, as drawn
-- Today: the mouse for all but sending.
-- Decided around it: D7 to D16.
-- Drawn: [1-13-workflows.svg](images/1-13-workflows.svg), [1-14-panel-letters.svg](images/1-14-panel-letters.svg), [1-11-keyboard-map.svg](images/1-11-keyboard-map.svg), [1-15-in-messages.svg](images/1-15-in-messages.svg), [1-16-search.svg](images/1-16-search.svg), [1-17-connect.svg](images/1-17-connect.svg).
+  - Outside the box the app does nothing on them: at the window level it handles only Esc ([DesktopApp.kt:126-131](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/DesktopApp.kt#L126-L131)).
+  - ⌃Tab reaches the app on every system, as Compose receives Tab itself ([ComposeSceneMediator.desktop.kt:386](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/ComposeSceneMediator.desktop.kt#L386)); today Compose moves the focus on it, as on Tab ([RootNodeOwner.skiko.kt:588-590](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/ui/ui/src/skikoMain/kotlin/androidx/compose/ui/node/RootNodeOwner.skiko.kt#L588-L590)).
+- Decided around it: D3, one list with ⌘ for Ctrl; D11, moving between open chats.
+- Options, both in the mockup:
+  - A, recommended: ⌘← ⌘→ (Ctrl+← → on Windows, Linux), in an empty box or on a selected message.
+    - Consequence: with text in the box, the cursor moves on them, as today; the same rule as for ↑, which edits only in an empty box.
+    - Consequence: with a draft, ⌘↑ first.
+  - B: ⌃Tab, ⌃⇧Tab, always.
+    - Consequence: with a draft too; no left and right.
+
+### Q20. The keys of the other lists
+- Today:
+  - The app shows a preset list in the row only while it has chats, Reports only while a group has reports; with more than three lists, it folds the presets into ☰ ([ChatListView.kt:1330-1354](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1330-L1354)).
+  - After them: your own lists, in the order you set ([ChatListView.kt:1356](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1356), [TagListView.kt:361-373](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/TagListView.kt#L361-L373)).
+  - Telegram: ⌃1 all chats, ⌃2 to ⌃7 folders 1 to 6, ⌃8 the last; ⌃⇧↓ ⌃⇧↑ the next, previous folder ([shortcuts.cpp:604-613](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/core/shortcuts.cpp#L604-L613), [shortcuts.h:101-110](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/core/shortcuts.h#L101-L110)).
+- Decided around it: D17, lists at fixed keys, every list from the keyboard.
+- Drawn: [1-21-list-keys.svg](images/1-21-list-keys.svg).
 - Options:
-  - A, recommended: confirm.
+  - A, recommended, in the mockup: ⌘1 to ⌘9 your lists 1 to 9; ⌘⇧ and a letter for the others: R Reports, F Favorites, C Contacts, G Groups, H Channels, B Business; ⌘K finds any list by its name, after the chats.
+    - Consequence: a key never moves; Reports and Favorites are one press.
+  - B: ⌘1 to ⌘9 your lists 1 to 9; the others only by name with ⌘K.
+    - Consequence: fewer keys; Reports is ⌘K, “rep”, Enter.
+
+### Q17. The workflows, the letters on panels and the map, played
+- Played in the mockup: every key of [1-people.md](1-people.md#3-product-surface); beside it, each key's uses are counted, and the keys not used yet are marked.
+- These details are filled in the mockup:
+  - Tab in the box does nothing; today it types a tab ([TextFieldKeyInput.kt:184-188](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/TextFieldKeyInput.kt#L184-L188)); in a pending member's chat, Tab reaches Accept.
+  - @ on a selected message goes up, to older messages.
+  - The delete and confirm dialogs: ↑ ↓, Enter, Esc; their rows have no letters yet.
+  - ⌘N: letters act; ↑ goes into the contact search.
+  - Esc after message info or member info returns to the selected message.
+- Decided around it: D7 to D20.
+- Options:
+  - A, recommended: confirm, the details included.
     - Consequence: the spec is written from it.
   - B: change, with a note.
-
-### Q18. Reaching the mentions of you
-- Today:
-  - A chat with unread mentions of you has the @ mark in the list ([ChatPreviewView.kt:470-499](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatPreviewView.kt#L470-L499)).
-  - In the chat the mention is in the accent colour ([TextItemView.kt:373](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TextItemView.kt#L373)); nothing jumps to it ([ChatView.kt:2645-2793](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2645-L2793)).
-- Decided around it: D8, D16.
-- Drawn: [1-18-mentions.svg](images/1-18-mentions.svg).
-- Options:
-  - A, recommended: ⌘↑, then @ selects the next message that mentions you; across chats, the @ mark and ⌥⇧↓, as today.
-    - Consequence: one key; no new screen.
-  - B: A, and a Mentions list in the tags row, on ⌘1 to ⌘9 with Q16 A: the chats with unread mentions of you, shown only while there are some, as Reports.
-    - Consequence: one more list in the tags row ([ChatListView.kt:1641-1668](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1641-L1668)).
-
-### Q19. What ⌘K finds across chats
-- Today:
-  - The list's search matches chat names only ([ChatListView.kt:1603-1631](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1603-L1631)).
-  - The core already searches the text of all chats ([Commands.hs:753-755](../../src/Simplex/Chat/Library/Commands.hs#L753-L755), [Messages.hs:2491-2502](../../src/Simplex/Chat/Store/Messages.hs#L2491-L2502)); the app does not call it.
-- Decided around it: D16.
-- Drawn: [1-19-search-all.svg](images/1-19-search-all.svg).
-- Options:
-  - A, recommended: chats, then messages, as Signal ([LeftPaneSearchHelper.dom.tsx:35-37](https://github.com/signalapp/Signal-Desktop/blob/main/ts/components/leftPane/LeftPaneSearchHelper.dom.tsx#L35-L37)).
-    - Consequence: Enter on a message opens its chat at it.
-    - Consequence: the core reads every message's text per search (`LIKE '%…%'`); it is timed on a large database before it is built.
-  - B: chats by name, as today.
-    - Consequence: messages are searched one chat at a time, with ⌘F.

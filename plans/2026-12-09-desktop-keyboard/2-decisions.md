@@ -20,6 +20,17 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
 - Place: the plan's page on pagehost, https://app.simplex.chat/artifacts/p/ep/desktop-keyboard, option A of Q1, saved at 13:07 UTC
 - Shapes: the order of work in part 3
 
+### D19 (Q19). Search in the messages of all chats is outside this plan
+- Decision: finding messages across all chats is not a keyboard matter, and it needs the apps to use a core API; it is not part of this plan.
+- Date: 2026-12-13
+- Place: the plan's page on pagehost, a note on Q19, saved at 14:26 UTC
+
+### D20. The keys are confirmed by playing them
+- Decision: the proposed keys are reviewed in a web mockup of the desktop app where every proposed key works and the uses of each key are counted, so that the keys not used yet are visible.
+- Date: 2026-12-13
+- Place: the plan's page on pagehost, a note on Q17, saved at 14:24 UTC
+- Shapes: Q17
+
 ## Keys
 
 ### D3 (Q2). One list of keys on all systems
@@ -76,6 +87,23 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
 - Date: 2026-12-12
 - Place: the plan's page on pagehost, option B of Q11 with a note, saved at 23:39 UTC; and the session's SimpleX group
 - Shapes: the workflows of part 1, R3, R14
+
+### D17 (Q16). Lists at fixed keys
+- Decision:
+  - ⌘1 to ⌘9 / Ctrl+1 to Ctrl+9 choose lists, as Telegram's folders.
+  - A list's key never changes: lists that appear or hide in the row do not move the others' keys.
+  - Every list is reached from the keyboard, also beyond the ninth.
+- Date: 2026-12-13
+- Place: the plan's page on pagehost, option A of Q16 with a note, saved at 14:23 UTC
+- Shapes: R3; the keys of the other lists: Q20
+
+### D18 (Q18). The next mention of you includes replies to your messages
+- Decision:
+  - ⌘↑, then @, selects the next message that mentions you or replies to one of your messages.
+  - Mentions and replies count alike here, as they do for a chat's unread mentions.
+- Date: 2026-12-13
+- Place: the plan's page on pagehost, option A of Q18 with a note, saved at 14:26 UTC
+- Shapes: R6
 
 ### D6 (Q6). Replaced by D7 to D11
 - The answer to Q6, the shortcuts of the area design, was replaced on the same day by D7 to D11; its text is in the history of this file.

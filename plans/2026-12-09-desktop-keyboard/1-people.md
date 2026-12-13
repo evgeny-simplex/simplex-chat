@@ -5,10 +5,13 @@ Part 1 of the plan, for people.
 - Open questions: [questions.md](questions.md)
 
 Status: a proposal for the owner.
-- Decided: D1 to D5, D7 to D16.
+- Decided: D1 to D5, D7 to D20.
 - Proposed under them: every key below that is not the owner's own; Q17 confirms them.
-- Open: Q15 to Q19.
+- Open: Q15, Q17, Q20.
+- Every proposed key works in a mockup that counts each key's uses (D20): https://app.simplex.chat/artifacts/p/ep/desktop-keyboard-play
 - ⌘ is Ctrl on Windows and Linux (D3); ⌥ is Alt; the map is Control+M on macOS (D15).
+
+![The mockup: a group and a member's chat beside it](images/1-20-play.jpg)
 
 ## 1. Problem
 
@@ -82,7 +85,7 @@ Links and connecting:
 |---|---|---|---|
 | Unread only | ⌘⇧U | the list shows unread chats; again: all | filter button ([ChatListView.kt:776-790](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L776-L790)) |
 | Through them | ⌥↓, ⌥↑ | the next, previous chat of the shown list opens | click each |
-| A list | ⌘1 to ⌘9 | Favorites, Groups, Contacts, own lists; again: all | the tags row ([ChatListView.kt:1330-1380](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1330-L1380), kinds at [63-69](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L63-L69)) |
+| A list | ⌘1 to ⌘9; ⌘⇧R, F, C, G, H, B; ⌘K, its name (Q20) | your lists 1 to 9, at fixed keys (D17); Reports, Favorites, Contacts, Groups, Channels, Business; any list; again: all | the tags row ([ChatListView.kt:1330-1380](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1330-L1380), kinds at [63-69](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L63-L69)) |
 | Forward | ⌘↑, F; type the chat, Enter | sent | right-click, Forward ([ChatItemView.kt:481-484](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L481-L484)), [ShareListView.kt:25](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ShareListView.kt#L25) |
 | Several messages | ⌘↑, X, ⇧↑ ⇧↑; F or D | selected; forwarded or deleted | right-click, Select ([ChatItemView.kt:504-507](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L504-L507)) |
 | Copy | ⌘↑, C | the text is copied | right-click, Copy ([ChatItemView.kt:452-455](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L452-L455)) |
@@ -99,8 +102,12 @@ Search:
 | Through the results | ↑ ↓; Enter | the next found message; Enter shows it in the chat, selected, and the search closes | the button beside a found message ([ChatItemView.kt:290-298](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L290-L298)) closes the search ([ChatView.kt:1852-1857](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1852-L1857)); the field has no keys ([SearchTextField.kt:87-144](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/helpers/SearchTextField.kt#L87-L144)) |
 | One kind only | Tab to the media button, Enter; I, V, A, F or L | images, videos, voice messages, files or links | the media button ([ChatView.kt:1358-1373](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1358-L1373)), its kinds ([ChatView.kt:4246-4264](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L4246-L4264)) |
 | Close | Esc | the search closes | the back arrow ([ChatView.kt:1234-1242](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1234-L1242)); Esc closes it only on Android ([ChatView.kt:1243-1245](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1243-L1245)) |
-| Search all chats | ⌘K, type; ↑ ↓, Enter; Esc | chats by name; with Q19 A, messages too; Enter opens the chat, or the chat at the message | the list's search ([ChatListView.kt:846-872](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L846-L872)) matches names only ([1603-1631](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1603-L1631)); Esc clears it ([870-872](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L870-L872)) |
+| Find a chat or a list | ⌘K, type; ↑ ↓, Enter; Esc | chats by name, then lists (Q20); Enter opens the chat or shows the list | the list's search ([ChatListView.kt:846-872](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L846-L872)) matches names only ([1603-1631](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1603-L1631)); Esc clears it ([870-872](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L870-L872)) |
 | Connect by a name | ⌘K, @name; ↓, Enter | “Connect to @name”, then as a link | its row ([ChatListView.kt:1254-1283](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1254-L1283)) |
+
+- Messages in all chats are outside this plan (D19).
+- The core finds them already: with `/_get items <pagination> search=<text>` ([Commands.hs:6950](../../src/Simplex/Chat/Library/Commands.hs#L6950), [753-755](../../src/Simplex/Chat/Library/Commands.hs#L753-L755)), it matches the text of every chat of the active profile ([Store/Messages.hs:2472-2502](../../src/Simplex/Chat/Store/Messages.hs#L2472-L2502)).
+- The apps do not send it; it is among the undocumented commands of the bots' API ([API/Docs/Commands.hs:400](../../bots/src/API/Docs/Commands.hs#L400)).
 
 In messages:
 
@@ -116,10 +123,10 @@ In messages:
 
 | Step | Keys | What happens | Today |
 |---|---|---|---|
-| Groups with reports | ⌘1 to ⌘9: Reports | the list of groups with reports | the tags row, Reports ([ChatListView.kt:63](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L63)) |
+| Groups with reports | ⌘⇧R (Q20) | the list of groups with reports | the tags row, Reports ([ChatListView.kt:63](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L63)) |
 | Reports | ⌘I, R | the reports open beside the group | the reports bar ([ChatView.kt:1696-1723](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1696-L1723)), info ([GroupChatInfoView.kt:793-800](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupChatInfoView.kt#L793-L800)), [GroupReportsView.kt:82](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupReportsView.kt#L82) |
 | Act on a report | ⌘↑; D, A or B | the message deleted for all; the report archived; the author blocked | report menu ([ChatItemView.kt:399-407](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L399-L407)) |
-| Back to the group | ⌃Tab | the cursor in the group's box | click the group |
+| Back to the group | ⌘← (Q15) | the cursor in the group's box | click the group |
 | Chats with members | ⌘I, A; ↓, Enter | the list; a member's chat opens beside the group | the bar ([ChatView.kt:1725-1753](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1725-L1753)), info ([GroupChatInfoView.kt:789-792](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupChatInfoView.kt#L789-L792)), [MemberSupportView.kt:134-152](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/MemberSupportView.kt#L134-L152) |
 | Reply to the member | type, Enter; or ⌘↑, R | sent in the chat with admins | its box ([MemberSupportChatView.kt:162](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/MemberSupportChatView.kt#L162)) |
 | Accept a pending member | in the list: A; in their chat: Tab, Enter | accepted | row menu ([MemberSupportView.kt:273](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/MemberSupportView.kt#L273)), bar ([ComposeContextPendingMemberActionsView.kt:43-69](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeContextPendingMemberActionsView.kt#L43-L69)) |
@@ -138,8 +145,11 @@ Mentions:
 |---|---|---|---|
 | Mention a member | @, letters; ↑ ↓; Enter or Tab | the member is mentioned and notified | the members list over the box ([GroupMentions.kt:124-136](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupMentions.kt#L124-L136)), by role ([78](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupMentions.kt#L78)), by the letters ([80-84](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupMentions.kt#L80-L84)); a click chooses ([232-249](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupMentions.kt#L232-L249)); Enter sends “@al” as text, not a mention ([PlatformTextField.desktop.kt:154-165](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/PlatformTextField.desktop.kt#L154-L165), [ComposeView.kt:138-144](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L138-L144)) |
 | Close the list | Esc | the typed text stays | a click outside the list ([GroupMentions.kt:204-210](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupMentions.kt#L204-L210)) |
-| The next mention of you | ⌘↑, @ (Q18) | the next message that mentions you, selected | nothing jumps to it; the chat's buttons go to unread and to the end ([ChatView.kt:2645-2793](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2645-L2793)); the mention of you is in the accent colour ([TextItemView.kt:373](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TextItemView.kt#L373)) |
-| Chats that mention you | ⌥⇧↓; with Q18 B, the Mentions list | the next unread chat; @ marks those that mention you | the @ mark ([ChatPreviewView.kt:470-499](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatPreviewView.kt#L470-L499)) |
+| The next mention of you | ⌘↑, @ (D18) | the next message that mentions you or replies to one of yours, selected | nothing jumps to it; the chat's buttons go to unread and to the end ([ChatView.kt:2645-2793](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2645-L2793)); the mention of you is in the accent colour ([TextItemView.kt:373](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TextItemView.kt#L373)) |
+| Chats that mention you | ⌥⇧↓ | the next unread chat; @ marks those that mention you or reply to you | the @ mark ([ChatPreviewView.kt:470-499](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatPreviewView.kt#L470-L499)) |
+| Find @name in search | outside this plan, a separate request | – | the core matches the search against the text as written ([Store/Messages.hs:1630](../../src/Simplex/Chat/Store/Messages.hs#L1630)); the app shows a mention with the member's current name or alias ([TextItemView.kt:362-375](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TextItemView.kt#L362-L375)) |
+
+- A reply to your message counts as a mention of you today: the core marks both ([Internal.hs:3140-3149](../../src/Simplex/Chat/Library/Internal.hs#L3140-L3149), [Messages.hs:294-296](../../src/Simplex/Chat/Messages.hs#L294-L296)), and the app counts both in the @ mark ([Store/Messages.hs:1765-1769](../../src/Simplex/Chat/Store/Messages.hs#L1765-L1769), [ChatPreviewView.kt:470-499](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatPreviewView.kt#L470-L499)).
 
 ### In messages, search, connecting
 
@@ -188,10 +198,10 @@ Mentions:
 
 | Where | Keys |
 |---|---|
-| Chats | ⌥↓ ⌥↑ next, previous · ⌥⇧↓ ⌥⇧↑ unread · ⌘K find (Q19) · ⌘K, ⌘V a link: connect · ⌘1 to ⌘9 lists · ⌘⇧U unread only · ⌃Tab open chats |
+| Chats | ⌥↓ ⌥↑ next, previous · ⌥⇧↓ ⌥⇧↑ unread · ⌘K find chats, then lists · ⌘K, ⌘V a link: connect · ⌘1 to ⌘9 your lists, ⌘⇧R F C G H B the others (Q20) · ⌘⇧U unread only · ⌘← ⌘→ open chats (Q15) |
 | The open chat | ⌘I info · ⌘L link · ⌘T lists · ⌘U unread · ⌘F search: ↑ ↓, Enter, Esc · ⌘O attach · ⌘E emoji · ⌘P its profile, before connecting |
 | The message box | @ members, / commands: ↑ ↓, Enter or Tab |
-| Messages | ⌘↑ ⌘↓ select · then R reply, E react, C copy, V view, F forward, D delete, I info, S save, P play, X select, Space menu, Tab its quote, links, commands, @ next mention of you (Q18); B block, M member (moderators) |
+| Messages | ⌘↑ ⌘↓ select · then R reply, E react, C copy, V view, F forward, D delete, I info, S save, P play, X select, Space menu, Tab its quote, links, commands, @ next mention of you or reply to you (D18); B block, M member (moderators) |
 | Enter | send; on a selected message: edit one's own, reply to others' (D13); on a part reached with Tab: as a click; in a list: open, choose |
 | Esc | the @ or / list; a reply or edit; the link preview; the search; back to typing; close what is open |
 | App | ⌘N new chat · ⌘P profiles · ⌘, settings · ⌘= ⌘− ⌘0 zoom · map: Ctrl+M |
@@ -211,7 +221,8 @@ Mentions:
 | ⌘S | save its file | nothing |
 | ⌘R, ⌘D | reply, delete | nothing (D14) |
 | Letters | act on it | type |
-| @ | the next mention of you (Q18) | types @; in a group, the members list |
+| @ | the next mention of you or reply to you (D18) | types @; in a group, the members list |
+| ⌘← ⌘→ | the other open chat (Q15) | in an empty box: the other open chat; with text: the start, end of the line on macOS, a word elsewhere, as today |
 
 - ⌘ with other letters (K, L, T, U, P, N, 1 to 9) always acts on the chat.
 - ⌘P in a chat not yet connected opens its “Your profile” list; that list also switches the app's profile today ([ComposeContextProfilePickerView.kt:99-104](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeContextProfilePickerView.kt#L99-L104)). Elsewhere ⌘P opens the profiles.
@@ -219,7 +230,8 @@ Mentions:
 - Enter in the search field shows the found message; ⌘↑ selects it for the letters, and Enter on it is then D13's.
 - ⌘↑ in a box with text selects; it no longer moves the cursor to the start (macOS) or a paragraph up ([KeyMapping.skikoMain.kt:85](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/skikoMain/kotlin/androidx/compose/foundation/text/KeyMapping.skikoMain.kt#L85), [KeyMapping.kt:141](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/KeyMapping.kt#L141)).
 - ⌥↑ ⌥↓ switch chats; on macOS they no longer move by paragraph ([KeyMapping.skikoMain.kt:144-149](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/skikoMain/kotlin/androidx/compose/foundation/text/KeyMapping.skikoMain.kt#L144-L149)).
-- ⌃Tab is Control on macOS too: ⌘Tab is the app switcher ([Apple](https://support.apple.com/en-us/102650)).
+- ⌃Tab is Control on macOS too: ⌘Tab is the app switcher ([Apple](https://support.apple.com/en-us/102650)); it is Q15's option B.
+- ⌃← ⌃→ with Control switch Spaces on macOS ([Apple](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac)); Q15 has the facts on every system.
 
 ### The shortcuts file (D4, D12)
 
@@ -250,9 +262,9 @@ As Claude Code's keybindings file ([docs](https://code.claude.com/docs/en/keybin
 | Search in the chat | ⌘F | Ctrl+F | ⌘⇧F | – |
 | Mention a member | @; ↑ ↓; Enter or Tab | ↑ ↓; Enter or Tab | ↑ ↓; Enter or Tab; Esc | – |
 | Remove the link preview | Esc | – | ⌘P | – |
-| Lists | ⌘1 to ⌘9 | Ctrl+1 to 8, folders or pinned chats | ⌘1 to ⌘9, chats | ⌘1 to ⌘9, tabs |
+| Lists | ⌘1 to ⌘9 your lists; ⌘⇧ and a letter the others (Q20) | Ctrl+1 to 8, folders or pinned chats; Ctrl+Shift+↓ ↑ the next, previous folder | ⌘1 to ⌘9, chats | ⌘1 to ⌘9, tabs |
 | Unread only | ⌘⇧U | – | – | Shift+U |
-| Open chats | ⌃Tab | Ctrl+Tab, switcher | Ctrl+Tab, next chat | – |
+| Open chats | ⌘← ⌘→ or ⌃Tab (Q15) | Ctrl+Tab, switcher | Ctrl+Tab, next chat | – |
 | Select a message | ⌘↑ | Ctrl+↑, reply to it | ⌘J | X |
 | Reply, forward | R, F | – | ⌘⇧R, ⌘⇧S | R, F |
 | Links, commands, quote in a message | Tab, Enter | – | – | Tab |
@@ -264,6 +276,7 @@ As Claude Code's keybindings file ([docs](https://code.claude.com/docs/en/keybin
 Sources:
 - Telegram Desktop: [shortcuts.cpp](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/core/shortcuts.cpp), [history_widget.cpp](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/history/history_widget.cpp), [keys_legend.cpp](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/boxes/keys_legend.cpp).
   - Ctrl+F in an open chat searches in it: [history_widget.cpp:2859-2860](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/history/history_widget.cpp#L2859-L2860).
+  - Folders: [shortcuts.cpp:604-613](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/core/shortcuts.cpp#L604-L613), [shortcuts.h:101-110](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/core/shortcuts.h#L101-L110); on macOS with Control ([shortcuts.cpp:560](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/core/shortcuts.cpp#L560)).
   - Mentions and commands: ↑ ↓ and Enter at [field_autocomplete.cpp:1070-1076](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/chat_helpers/field_autocomplete.cpp#L1070-L1076), Tab at [2101-2104](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/chat_helpers/field_autocomplete.cpp#L2101-L2104).
 - Signal Desktop: [ShortcutGuide.dom.tsx](https://github.com/signalapp/Signal-Desktop/blob/main/ts/components/ShortcutGuide.dom.tsx), [menu.std.ts](https://github.com/signalapp/Signal-Desktop/blob/main/app/menu.std.ts).
   - Search and search in the chat: [ShortcutGuide.dom.tsx:134-141](https://github.com/signalapp/Signal-Desktop/blob/main/ts/components/ShortcutGuide.dom.tsx#L134-L141); messages among the results: [LeftPaneSearchHelper.dom.tsx:35-37](https://github.com/signalapp/Signal-Desktop/blob/main/ts/components/leftPane/LeftPaneSearchHelper.dom.tsx#L35-L37).
@@ -282,7 +295,7 @@ sequenceDiagram
   M->>A: ⌘I, A: chats with members
   M->>A: ↓, Enter: alice's chat opens beside the group
   M->>A: types, Enter: sent to alice and the admins
-  M->>A: ⌃Tab: back to the group
+  M->>A: ⌘← (Q15): back to the group
   M->>A: ⌘↑ ⌘↑, B: alice's spam message, its author blocked
 ```
 
@@ -320,9 +333,9 @@ sequenceDiagram
 
 ### R3 (U2, U3, U13, U17). Chats
 - ⌥↓ ⌥↑ open the next, previous chat of the shown list; with ⇧: unread.
-- ⌘K find; ⌘1 to ⌘9 lists (Q16); ⌘⇧U unread only.
-- ⌃Tab the next open chat: the group, its chat with admins or a member's chat, its reports (Q15).
-- Decisions: D8, D11, D16.
+- ⌘K finds chats, then lists; ⌘1 to ⌘9 your lists at fixed keys (D17); the other lists: Q20; ⌘⇧U unread only.
+- ⌘← ⌘→ or ⌃Tab: the other open chat: the group, its chat with admins or a member's chat, its reports (Q15).
+- Decisions: D8, D11, D16, D17.
 
 ### R4 (U5). The cursor follows the open chat
 - A chat that opens has the cursor in its box.
@@ -334,8 +347,8 @@ sequenceDiagram
 ### R6 (U6, U14, U15, U18). A selected message
 - ⌘↑ selects; letters act, as section 3; Enter edits one's own, replies to others' (D13).
 - Tab moves through its parts: the quote or “Forwarded from”, then each link, command, name, secret or invitation; Enter acts as a click.
-- @ selects the next message that mentions you (Q18).
-- Decisions: D8, D9, D13.
+- @ selects the next message that mentions you or replies to one of yours (D18).
+- Decisions: D8, D9, D13, D18.
 
 ### R7 (U8). The app
 - ⌘N, ⌘P, ⌘, , zoom; calls: ⌘↵, ⌘⌫, Esc.
@@ -371,8 +384,9 @@ sequenceDiagram
 ### R16 (U17). Search
 - ⌘F in a chat: type; ↑ ↓ the found messages; Enter shows one in the chat, selected; Esc closes.
 - Tab, Enter on the media button; a letter: one kind.
-- ⌘K: chats by name, and messages with Q19 A; ↑ ↓, Enter; Esc clears.
-- Decisions: D8, D16.
+- ⌘K: chats by name, then lists; ↑ ↓, Enter; Esc clears.
+- Messages in all chats: outside this plan (D19).
+- Decisions: D8, D16, D19.
 
 ### R17 (U16). Connecting
 - ⌘K, ⌘V, or ⌘N, P: the link's dialog, as today; Enter opens; letters on its rows.
