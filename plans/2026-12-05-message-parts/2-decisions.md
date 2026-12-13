@@ -242,7 +242,7 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Place: the decision page, Q29, a note.
 - Shapes: R13, R14, sections 7 and 8
 - Note: it replaces the red line in place of a lost part of D29, and with it Q29, where the time of a folded message goes when such a line follows "Read more". The alert: D47.
-- Note: on 2026-12-08, in a note on Q31, the owner found two icons in the meta too close to tap and the place of the warning bad; its place is asked in Q34.
+- Note: on 2026-12-08, in a note on Q31, the owner found two icons in the meta too close to tap and the place of the warning bad; its place was asked in Q34. D52: the warning stays beside the time, and the expand icon moves to the top right corner.
 
 ### D47 (Q30). A lost part: the alert, and what copies get
 - Decision: a tap on the warning icon of a lost part shows the alert "Message part lost", "A part of this message didn't arrive. The text has a gap where it was." Copy and Forward give the received text; Claude gets it with "(a part of this message was lost)" after it; bots get the received text and the numbers of the lost parts.
@@ -318,13 +318,14 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Date: 2026-12-07.
 - Place: the SimpleX group of the session, items 40725 and 40748.
 - Shapes: P7, R28
-- Note: the control is the expand icon beside the time (D44); on desktop the view is shown over the chat (D45). Copy is also in the message menu, as now.
+- Note: the control is the expand icon, in the message's top right corner (D44, D52); on desktop the view is shown over the chat (D45). Copy is also in the message menu, as now.
 
 ### D44 (Read more Q5). "Read more", and an expand icon beside the time
 - Decision: the fold line has "Read more", which shows the whole message in place. An expand icon beside the time opens the full-screen view; it is shown on folded messages and on messages extended in place. An extended message is folded again only when the chat is opened again. The icon is diagonal, the common expand symbol, not a vertical arrow.
 - Date: 2026-12-07.
 - Place: the decision page of the Read more plan, Q5, option B, with the note on the diagonal icon.
 - Shapes: R15, R24, R25, R28
+- Note: the icon is in the message's top right corner since D52.
 
 ### D45 (Read more Q6). The full-screen view over the chat on desktop
 - Decision: on desktop, the full-screen view is shown over the chat, as a Markdown file is.
@@ -346,6 +347,20 @@ The Read more plan, `plans/2026-12-07-read-more/` on the branch `ep/read-more`, 
 - Place: the SimpleX group of the session.
 - Shapes: U21, R31, part 3 sections 1.4, 1.7, 2.7 and 4.8
 - Note: it gives the feature of Claude Code's terminal, which shows an agent's message to the lead as one dim line that expands. The plugin already sends agents' messages silent, with priority -1 (`hub.ts:577` of master e76b323e2). The default numbers, over 8 lines to 4, come from the measured messages of the hub (part 1, R31).
+
+### D52 (Q34). The expand icon at the top right, the warning beside the time
+- Decision: the expand icon, which opens the full-screen view, is in the message's top right corner, in place of beside the time (D44, D7 of the Read more plan). The warning icon of a lost part is beside the time.
+- Date: 2026-12-12.
+- Place: the decision page: a note on Q34, the warning next to the time, and a later note in "Anything else".
+- Shapes: R14, R15, R25, part 3 section 4.8 and the tests
+- Note: the two icons are at the two ends of the message, each with a full touch area. The expand icon is on a line of its own above the text, so that it covers no text; a quote, an image or a link card above the text stays above it (part 3, section 4.8).
+
+### D53 (Q31). The premises confirmed, but one
+- Decision: the premises of Q31 are confirmed, except line 8, that the parts of a long message wait at the author for a member who connects later, so that a deleted message never comes back; that line is asked again as Q35.
+- Date: 2026-12-12.
+- Place: the decision page, Q31, option B with a note.
+- Shapes: part 1 and part 3 as they stand; line 8: R21 and part 1, section 6, pending Q35
+- Note: the confirmed lines: the app loads only the shown lines; item info folds; long lines and links count as several lines; after Read more the screen stays put; search finds text below the fold; full screen of a captioned image shows its text; a mention in any part notifies; silent messages fold over 8 lines to 4.
 
 ## Claude Code plugin
 
