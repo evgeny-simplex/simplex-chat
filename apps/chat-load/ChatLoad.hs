@@ -35,7 +35,7 @@ import Simplex.Chat.Messages.CIContent (SMsgDirection (..))
 import Simplex.Chat.Operators (GroupRelay (..))
 import Simplex.Chat.Options (chatOptsP)
 import Simplex.Chat.Protocol (MsgContent (..), MsgPriority (..))
-import Simplex.Chat.Types (BoolDef (..), Contact (..), GroupInfo (..), GroupLink (..), GroupMember (..), GroupMemberStatus (..), NewUser (..), Profile (..), User (..), UserId)
+import Simplex.Chat.Types (BoolDef (..), Contact (..), GroupInfo (..), GroupLink (..), GroupMember (..), GroupMemberStatus (..), NewUser (..), Profile (..), User (..))
 import Simplex.Chat.Types.Shared (GroupMemberRole (..), RelayStatus (..))
 import Simplex.Messaging.Agent.Protocol (ACreatedConnLink (..), CreatedConnLink (..), SConnectionMode (..))
 import Simplex.Messaging.Agent.Store.Shared (MigrationConfirmation (..))
@@ -47,6 +47,8 @@ import System.FilePath ((</>))
 import System.IO
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
+
+type UserId = Int64
 
 data Env = Env
   { kv :: M.Map String String,
@@ -324,7 +326,7 @@ relaySubs env = do
   logL env ["USERS", tshow total]
   writeFileAtomic (out env </> ("ready-" <> shard)) (show total)
   statsLoop env [("started", started), ("joined", joined), ("received", received)]
-  link <- waitReadFile (out env </> "link")
+  link <- trim <$> waitReadFile (out env </> "link")
   limiter <- newLimiter (read $ arg env "rate")
   forConcurrently_ nodes $ \(n, us) -> forM_ us $ \u -> do
     limiter
