@@ -1,0 +1,18 @@
+{
+  "checkpoints": [["c1", 1, 0], ["c300g50", 300, 50], ["c1000g50", 1000, 50]],
+  "runs": [
+    {"name": "hT-c1", "checkpoint": "c1", "rts": ["-A64m", "-H64m"], "profile": true},
+    {"name": "hT-c300g50", "checkpoint": "c300g50", "rts": ["-A64m", "-H64m"], "profile": true},
+    {"name": "hT-c1000g50", "checkpoint": "c1000g50", "rts": ["-A64m", "-H64m"], "profile": true},
+    {"name": "app", "checkpoint": "c300g50", "rts": ["-A64m", "-H64m", "-xn"]},
+    {"name": "app-al4", "checkpoint": "c300g50", "rts": ["-A64m", "-H64m", "-xn", "-AL4m"]},
+    {"name": "app-cache512", "checkpoint": "c300g50", "rts": ["-A64m", "-H64m", "-xn"], "commands": ["/sql chat PRAGMA cache_size = -512", "/sql agent PRAGMA cache_size = -512"]},
+    {"name": "a4n", "checkpoint": "c300g50", "rts": ["-A4m", "-xn"]},
+    {"name": "a4n-cache512", "checkpoint": "c300g50", "rts": ["-A4m", "-xn"], "commands": ["/sql chat PRAGMA cache_size = -512", "/sql agent PRAGMA cache_size = -512"]},
+    {"name": "a2n", "checkpoint": "c300g50", "rts": ["-A2m", "-xn"]},
+    {"name": "a4n-F1.5", "checkpoint": "c300g50", "rts": ["-A4m", "-xn", "-F1.5"]},
+    {"name": "a4n-I0", "checkpoint": "c300g50", "rts": ["-A4m", "-xn", "-I0"]},
+    {"name": "a4n-c1000g50", "checkpoint": "c1000g50", "rts": ["-A4m", "-xn"]},
+    {"name": "app-c1000g50", "checkpoint": "c1000g50", "rts": ["-A64m", "-H64m", "-xn"]}
+  ]
+}
