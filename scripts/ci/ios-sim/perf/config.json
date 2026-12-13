@@ -1,6 +1,7 @@
 {
   "builds": [
-    { "name": "master", "ref": "cf886b5298bff346d8b12e53f81db58628242ebc" }
+    { "name": "master", "ref": "cf886b5298bff346d8b12e53f81db58628242ebc" },
+    { "name": "pasteboard", "ref": "d34dc83674e65ed3077232c1f3bc077b3bf30a85" }
   ],
   "starts": 4
 }

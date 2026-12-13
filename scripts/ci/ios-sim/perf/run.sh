@@ -101,6 +101,7 @@ pass() {
   backend start
   BIG=$big "$here/scenario.sh" "$mode" "$dir" "$work/state/state.json" 6002 || status=$?
   backend stop
+  cp "$work"/state/*.log "$dir/" 2> /dev/null || true
   echo "::endgroup::"
   if [ "$status" -ne 0 ]; then
     echo "::error::$build $mode failed"

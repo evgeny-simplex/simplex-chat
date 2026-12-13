@@ -43,24 +43,31 @@ settle() {
 }
 
 start() {
-  local dir=$1 mode=${2:-timing} pid sampler status=0
+  local dir=$1 mode=${2:-timing} pid tracer status=0
   stop_app
   sync
   sudo purge
   sleep 2
   logs_to "$dir"
-  pid=$(launch_app "$dir")
   if [ "$mode" = profile ]; then
-    sample "$pid" 30 -mayDie -file "$dir/sample.txt" > /dev/null 2>&1 &
-    sampler=$!
+    xcrun xctrace record --template 'Time Profiler' --all-processes --time-limit 60s --output "$dir/start.trace" > "$dir/xctrace.log" 2>&1 &
+    tracer=$!
+    sleep 15
+    cat "$dir/xctrace.log"
   fi
+  pid=$(launch_app "$dir")
   wait_rows "$dir" "$pid" 600 || status=$?
   if [ "$status" -ne 0 ]; then
     failed_start "$dir"
   fi
   sleep 5
   if [ "$mode" = profile ]; then
-    wait "$sampler" || true
+    wait "$tracer" || true
+    cat "$dir/xctrace.log"
+    xcrun xctrace export --input "$dir/start.trace" --toc > "$dir/trace-toc.xml" 2>> "$dir/xctrace.log" || true
+    xcrun xctrace export --input "$dir/start.trace" --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' 2>> "$dir/xctrace.log" | gzip > "$dir/time-profile.xml.gz" || true
+    ls -la "$dir"
+    rm -rf "$dir/start.trace"
   fi
   UI_OUT=$dir "$ui" shot screen > /dev/null || true
   stop_app
