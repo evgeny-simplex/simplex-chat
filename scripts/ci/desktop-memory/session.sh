@@ -3,8 +3,8 @@
 # One measured session of the desktop app on the data of prepare.sh, after one start that settles it (the first start
 # of the app on these data), in three states, each ending with a snapshot (snapshot.sh):
 #   s1  the chat list shown, then 60 s idle;
-#   s2  ten chats opened one after another, each scrolled up by a few pages: nine of the generated chats nearest the
-#       top of the chat list, then the group Live, which stays open; then 30 s idle;
+#   s2  ten chats opened one after another through the chat list's search, each scrolled up by a few pages: the nine
+#       most recent generated groups that search finds alone, then the group Live, which stays open; then 30 s idle;
 #   s3  <minutes> of the peers' messages (traffic.mjs): in Live every <group period> s, directly every <direct period> s;
 #       then 30 s idle.
 # A sampler records the resident size, the CPU time and the JVM's heap (jstat) every 10 s.
@@ -129,56 +129,52 @@ snapshot() {
   "$here/snapshot.sh" "$(app_pid)" "$out/snapshots" "$1" "$mode" 2>&1 | tee -a "$out/session.log"
 }
 
-# Opens the chat of the list row at y, and scrolls its messages up by three rounds of the mouse wheel.
+# Finds the chat by the chat list's search field, opens it, and scrolls its messages up by three rounds of the wheel.
 open_chat() {
-  local y=$1 name=$2
-  "$ui" click 150 "$y"
+  local name=$1 n=$2 x y
+  "$ui" click-text "Search or paste" 10
+  "$ui" key ctrl+a
+  "$ui" type "$name"
+  sleep 2
+  if ! read -r x y < <("$ui" text | python3 "$here/find-row.py" "$name"); then
+    "$ui" shot "not-found-$n"
+    log "error: no row of \"$name\""
+    return 1
+  fi
+  "$ui" click "$x" "$y"
   sleep 3
-  "$ui" shot "open-$name"
+  "$ui" shot "open-$n"
   for _ in 1 2 3; do
     "$ui" scroll 880 350 up 10
     sleep 2
   done
-  "$ui" shot "scrolled-$name"
+  "$ui" shot "scrolled-$n"
+  log "chat $n: \"$name\" at $x,$y"
 }
 
+# nine generated groups, the most recent with names that search finds alone (pick-chats.py), then Live, which stays open
 open_chats() {
-  local opened=" " count=0 y kind title key rounds=0
-  while [ "$count" -lt 9 ] && [ "$rounds" -lt 12 ]; do
-    rounds=$((rounds + 1))
-    "$ui" text | python3 "$here/rows.py" > "$out/rows-$rounds.txt" || true
-    while IFS=$'\t' read -r y kind title; do
-      key=$(tr -cd '[:alnum:]' <<< "$title" | tr '[:upper:]' '[:lower:]')
-      [ "$kind" = older ] && [ -n "$key" ] || continue
-      case "$opened" in *" $key "*) continue ;; esac
-      [ "$count" -lt 9 ] || break
-      count=$((count + 1))
-      opened="$opened$key "
-      log "chat $count: \"$title\" at y $y"
-      open_chat "$y" "$count-$key" < /dev/null
-    done < "$out/rows-$rounds.txt"
-    [ "$count" -lt 9 ] || break
-    "$ui" scroll 195 400 down 5
-    sleep 2
-  done
-  log "opened $count generated chats"
-  "$ui" scroll 195 400 up 60
+  local n=0 name
+  while read -r name; do
+    n=$((n + 1))
+    open_chat "$name" "$n" < /dev/null || true
+  done < "$out/chats.txt"
+  open_chat Live 10 || true
+  "$ui" click-text "Search or paste" 10 || true
+  "$ui" key ctrl+a BackSpace Escape
   sleep 2
-  "$ui" shot list-top
-  read -r _ y _ < <("$ui" find Live) || {
-    log "error: no Live in the chat list"
-    return 1
-  }
-  log "chat 10: Live at y $y"
-  open_chat "$y" "10-live"
+  "$ui" shot chats-opened
 }
 
 java_measure="-XX:+StartAttachListener -Xlog:gc*:file=$out/gc.log:time,uptimemillis,level,tags:filecount=0"
 ghc_rts="-T -S$out/ghc-gc.txt -l-agn -ol$out/core.eventlog --eventlog-flush-interval=1"
 
-if [ "$mode" = copying ]; then
-  "$here/copying-lib.sh" "$app" 2>&1 | tee -a "$out/session.log"
-fi
+case "$mode" in
+  observe | inspect) "$here/measurement-lib.sh" "$app" 2>&1 | tee -a "$out/session.log" ;;
+  copying) "$here/measurement-lib.sh" "$app" copying 2>&1 | tee -a "$out/session.log" ;;
+esac
+python3 "$here/pick-chats.py" "$UI_STATE/data/simplex/simplex_v1_chat.db" 9 > "$out/chats.txt"
+log "chats to open: $(tr '\n' ' ' < "$out/chats.txt")"
 
 # the prompts that a user of the app has answered long ago: delivery receipts (SimpleXAPI.kt:741) and update checks
 mkdir -p "$UI_STATE/config/simplex"
