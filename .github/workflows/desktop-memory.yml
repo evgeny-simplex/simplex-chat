@@ -207,8 +207,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.sessions) }}
     env:
-      WORK: ${{ github.workspace }}/../work
-      OUT: ${{ github.workspace }}/../out/${{ matrix.variant }}-${{ matrix.mode }}-${{ matrix.repeat }}
+      WORK: /home/runner/memory/work
+      OUT: /home/runner/memory/out/${{ matrix.variant }}-${{ matrix.mode }}-${{ matrix.repeat }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -292,6 +292,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cp "$WORK"/*.log "$WORK/state.json" "$OUT/" 2> /dev/null || true
+          cp hs_err_pid*.log "$OUT/" 2> /dev/null || true
 
       - name: Upload results
         if: ${{ !cancelled() }}

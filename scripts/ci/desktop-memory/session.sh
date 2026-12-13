@@ -9,9 +9,8 @@
 #       then 30 s idle.
 # A sampler records the resident size, the CPU time and the JVM's heap (jstat) every 10 s.
 # Measurement options of the session, and none of the settling start:
-#   JVM   -XX:NativeMemoryTracking=detail (with NMT_LEVEL_<pid>, which JDK 17 requires of a launcher other than java),
-#         -XX:+StartAttachListener (the GHC runtime's SIGQUIT handler replaces the JVM's, by which jcmd attaches
-#         otherwise), -Xlog:gc* to gc.log
+#   JVM   -XX:NativeMemoryTracking=detail in the launcher's simplex.cfg (measured_start), -XX:+StartAttachListener
+#         (the GHC runtime's SIGQUIT handler replaces the JVM's, by which jcmd attaches otherwise), -Xlog:gc* to gc.log
 #   GHC   GHCRTS="-T -S<ghc-gc.txt> -l-agn -ol<core.eventlog> --eventlog-flush-interval=1": statistics, a line per GC, and
 #         the eventlog of GC, heap and nonmoving census events
 # Modes: observe and inspect (snapshot.sh); heaptrack: the app under heaptrack without NMT, states s1 and s2, then killed,
@@ -62,11 +61,13 @@ start_app() {
     LD_LIBRARY_PATH="$app/lib/app/resources" \
     setsid sh -c "$wrapper" sh "$app/bin/simplex" < /dev/null >> "$out/app.log" 2>&1 &
   echo $! > "$UI_STATE/app.pid"
-  if ! timeout 180 xdotool search --sync --onlyvisible --name '^SimpleX$' > "$UI_STATE/window"; then
-    log "error: no app window after 180 s"
+  if ! timeout 120 xdotool search --sync --onlyvisible --name '^SimpleX$' > "$UI_STATE/window"; then
+    log "error: no app window after 120 s"
+    tail -n 100 "$out/app.log"
     return 1
   fi
 }
+
 
 # the app's process: the launcher's, or with heaptrack the child it starts
 app_pid() {
@@ -75,6 +76,20 @@ app_pid() {
   else
     cat "$UI_STATE/app.pid"
   fi
+}
+
+# waits for the chat list, answering the prompts that can cover it
+wait_chat_list() {
+  local secs=$1 deadline=$((SECONDS + $1))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    "$ui" wait Live 60 && return 0
+    "$ui" shot no-chat-list || true
+    "$ui" click-text "Don't enable" 2 || true
+    "$ui" click-text Disable 2 || true
+    "$ui" key Escape || true
+  done
+  log "no chat list after $secs s"
+  return 1
 }
 
 cpu_ticks() {
@@ -165,10 +180,14 @@ if [ "$mode" = copying ]; then
   "$here/copying-lib.sh" "$app" 2>&1 | tee -a "$out/session.log"
 fi
 
+# the prompts that a user of the app has answered long ago: delivery receipts (SimpleXAPI.kt:741) and update checks
+mkdir -p "$UI_STATE/config/simplex"
+printf '%s\n' PrivacyDeliveryReceiptsSet=true AppUpdateNoticeShown=true >> "$UI_STATE/config/simplex/settings.properties"
+
 log "settling start"
 mkdir -p "$out/settle"
 UI_OUT=$out/settle start_app "" "" 'exec "$1"'
-"$ui" wait Live 600 || "$ui" shot settle-no-live
+UI_OUT=$out/settle wait_chat_list 600 || true
 settle_pid=$(cat "$UI_STATE/app.pid")
 UI_OUT=$out/settle "$ui" shot settle-chat-list
 # whether jcmd attaches to the app as released: the GHC runtime installs its SIGQUIT handler when the core starts
@@ -180,13 +199,35 @@ UI_OUT=$out/settle "$ui" shot settle-idle
 "$ui" stop
 cp -r "$UI_STATE/config" "$out/settle/config"
 
+# NMT through the launcher's configuration, as jpackage passes its java-options to JLI_Launch, which sets NMT_LEVEL_<pid>
+# itself; detail first, then summary, then none, each attempt recorded in nmt-level.txt
+measured_start() {
+  local rts=$1 level cfg=$app/lib/app/simplex.cfg
+  cp "$cfg" "$out/simplex.cfg.orig"
+  for level in detail summary off; do
+    cp "$out/simplex.cfg.orig" "$cfg"
+    [ "$level" = off ] || echo "java-options=-XX:NativeMemoryTracking=$level" >> "$cfg"
+    if [ "$level" != off ]; then
+      "$app/lib/runtime/bin/java" "-XX:NativeMemoryTracking=$level" -version 2>&1 | tee -a "$out/session.log" || true
+    fi
+    if start_app "$java_measure" "$rts" 'exec "$1"'; then
+      echo "$level" > "$out/nmt-level.txt"
+      log "started with NMT $level"
+      return 0
+    fi
+    log "no start with NMT $level"
+    "$ui" stop || true
+  done
+  return 1
+}
+
 log "measured start, mode $mode"
 case "$mode" in
   observe | inspect)
-    start_app "-XX:NativeMemoryTracking=detail $java_measure" "$ghc_rts" 'export NMT_LEVEL_$$=detail; exec "$1"'
+    measured_start "$ghc_rts"
     ;;
   copying)
-    start_app "-XX:NativeMemoryTracking=detail $java_measure" "$ghc_rts -hT -i60 -po$out/core" 'export NMT_LEVEL_$$=detail; exec "$1"'
+    measured_start "$ghc_rts -hT -i60 -po$out/core"
     ;;
   heaptrack)
     start_app "$java_measure" "$ghc_rts" 'exec heaptrack -o "'"$out"'/heaptrack" "$1"'
@@ -196,7 +237,7 @@ pid=$(app_pid)
 log "app pid $pid"
 sampler "$pid" &
 sampler_pid=$!
-"$ui" wait Live 600
+wait_chat_list 600
 "$ui" shot chat-list
 log "state 1: chat list shown, 60 s idle"
 sleep 60
