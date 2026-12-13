@@ -1,29 +1,13 @@
 name: desktop-memory
 
-# Measures where the desktop app's memory goes (scripts/ci/desktop-memory/README.md). Started by hand.
+# Measures where the desktop app's memory goes (scripts/ci/desktop-memory/README.md), on each push to its branches,
+# with the sessions of scripts/ci/desktop-memory/config.json; a workflow only on a fork branch cannot be dispatched.
 
 on:
-  workflow_dispatch:
-    inputs:
-      variants:
-        description: Data variants, space-separated (no-files, files)
-        default: no-files files
-      repeats:
-        description: Observe sessions per variant
-        default: "3"
-      inspect:
-        description: Also one inspect and one heaptrack session per variant
-        type: boolean
-        default: true
-      minutes:
-        description: Minutes of messages in state 3
-        default: "30"
-      group_period:
-        description: Seconds between the peers' group messages
-        default: "5"
-      direct_period:
-        description: Seconds between the direct messages
-        default: "30"
+  push:
+    branches:
+      - ep/desktop-memory
+      - ep/desktop-memory-*
 
 permissions:
   contents: read
@@ -51,6 +35,11 @@ jobs:
       backend: ${{ steps.names.outputs.backend }}
       backend-run: ${{ steps.backend.outputs.run-id }}
       sessions: ${{ steps.sessions.outputs.sessions }}
+      minutes: ${{ steps.sessions.outputs.minutes }}
+      group-period: ${{ steps.sessions.outputs.group_period }}
+      direct-period: ${{ steps.sessions.outputs.direct_period }}
+      inspect: ${{ steps.sessions.outputs.inspect }}
+      mat-run: ${{ steps.sessions.outputs.mat_run }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -75,25 +64,25 @@ jobs:
 
       - name: Sessions
         id: sessions
-        env:
-          VARIANTS: ${{ inputs.variants }}
-          REPEATS: ${{ inputs.repeats }}
-          INSPECT: ${{ inputs.inspect }}
         run: |
-          sessions=$(python3 -c '
-          import json, os
+          python3 - << 'EOF' | tee -a "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open("scripts/ci/desktop-memory/config.json"))
           out = []
-          for v in os.environ["VARIANTS"].split():
-              out += [{"variant": v, "mode": "observe", "repeat": r} for r in range(1, int(os.environ["REPEATS"]) + 1)]
-              if os.environ["INSPECT"] == "true":
+          for v in c["variants"]:
+              out += [{"variant": v, "mode": "observe", "repeat": r} for r in range(1, c["repeats"] + 1)]
+              if c["inspect"]:
                   out += [{"variant": v, "mode": m, "repeat": 1} for m in ("inspect", "heaptrack")]
-          print(json.dumps(out))')
-          echo "sessions=$sessions" | tee -a "$GITHUB_OUTPUT"
+          print("sessions=" + json.dumps(out))
+          for k in ("minutes", "group_period", "direct_period", "mat_run"):
+              print("%s=%s" % (k, c[k]))
+          print("inspect=%s" % ("true" if c["inspect"] or c["mat_run"] else "false"))
+          EOF
 
   backend:
     name: CLI and SMP server
     needs: plan
-    if: needs.plan.outputs.backend-run == ''
+    if: needs.plan.outputs.backend-run == '' && needs.plan.outputs.mat-run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -126,7 +115,7 @@ jobs:
   core:
     name: core library for Linux
     needs: plan
-    if: needs.plan.outputs.core-run == ''
+    if: needs.plan.outputs.core-run == '' && needs.plan.outputs.mat-run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -159,7 +148,7 @@ jobs:
   app:
     name: desktop app
     needs: [plan, core]
-    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && needs.core.result != 'cancelled' }}
+    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && needs.core.result != 'cancelled' && needs.plan.outputs.mat-run == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -279,7 +268,7 @@ jobs:
           mkdir -p "$OUT"
           printf '{"variant": "%s", "mode": "%s", "repeat": %s, "run_url": "%s"}\n' ${{ matrix.variant }} ${{ matrix.mode }} ${{ matrix.repeat }} \
             "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}" > "$OUT/session.json"
-          scripts/ci/desktop-memory/session.sh "$RUNNER_TEMP/app/simplex" "$WORK" "$OUT" ${{ matrix.mode }} ${{ inputs.minutes }} ${{ inputs.group_period }} ${{ inputs.direct_period }}
+          scripts/ci/desktop-memory/session.sh "$RUNNER_TEMP/app/simplex" "$WORK" "$OUT" ${{ matrix.mode }} ${{ needs.plan.outputs.minutes }} ${{ needs.plan.outputs.group-period }} ${{ needs.plan.outputs.direct-period }}
 
       - name: Heaptrack output
         if: ${{ !cancelled() && matrix.mode == 'heaptrack' }}
@@ -326,8 +315,8 @@ jobs:
 
   report:
     name: report
-    needs: measure
-    if: ${{ !cancelled() }}
+    needs: [plan, measure]
+    if: ${{ !cancelled() && needs.plan.outputs.mat-run == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -355,8 +344,8 @@ jobs:
 
   heap-dumps:
     name: heap dumps in Eclipse MAT
-    needs: measure
-    if: ${{ !cancelled() && inputs.inspect }}
+    needs: [plan, measure]
+    if: ${{ !cancelled() && needs.plan.outputs.inspect == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -374,6 +363,8 @@ jobs:
         with:
           pattern: heap-dumps-*
           path: ${{ runner.temp }}/dumps
+          run-id: ${{ needs.plan.outputs.mat-run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Analyse
         run: scripts/ci/desktop-memory/mat.sh "$RUNNER_TEMP/dumps" "$RUNNER_TEMP/mat"

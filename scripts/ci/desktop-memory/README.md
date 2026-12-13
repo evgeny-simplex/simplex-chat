@@ -1,6 +1,6 @@
 # Desktop app memory by component
 
-`.github/workflows/desktop-memory.yml`, started by hand, measures the desktop app's resident memory on Linux and splits it into rows that add up to the resident size.
+`.github/workflows/desktop-memory.yml` runs on each push to `ep/desktop-memory` and `ep/desktop-memory-*`, with the sessions of `config.json`, and measures the desktop app's resident memory on Linux, split into rows that add up to the resident size. With `mat_run` set to an earlier run's id, it only analyses that run's heap dumps.
 
 | Job | Does |
 |---|---|
@@ -9,7 +9,7 @@
 | `app` | `:desktop:createDistributable`, as the Linux releases are built |
 | `measure` | per session: `prepare.sh`, `session.sh`, `report.py` for the session |
 | `report` | `report.py` over all sessions |
-| `heap-dumps` | `mat.sh`: Eclipse MAT on the inspect sessions' heap dumps; `desktop-memory-mat.yml` repeats it for an earlier run |
+| `heap-dumps` | `mat.sh`: Eclipse MAT on the inspect sessions' heap dumps, of this run or of `mat_run` |
 
 Data (`prepare.sh`): the chat database of `gen-large.py` (785 chats, 1,000,000 items, profile images) on the branch's schema; with the variant `files`, a photo for every image item; the generated user connected through the CLI with two CLI peers on a local SMP server, in the group Live.
 

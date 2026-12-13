@@ -1,0 +1,9 @@
+{
+  "variants": ["files"],
+  "repeats": 1,
+  "inspect": true,
+  "minutes": 4,
+  "group_period": 5,
+  "direct_period": 30,
+  "mat_run": ""
+}
