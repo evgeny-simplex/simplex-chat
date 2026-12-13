@@ -119,7 +119,16 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
   - Enter on a selected message keeps editing one's own and replying to others' (D13); it is not used for going to a message.
 - Date: 2026-12-13
 - Place: the session's SimpleX group
-- Shapes: R6, R16; the quote and a report's message: Q21
+- Shapes: R6, R16; the keys: D23
+
+### D23 (Q21). G to the message, Q to the quoted message
+- Decision:
+  - G on a selected message goes to the message itself: a found message's place in the chat, or a forwarded message's source.
+  - Q on a selected message goes to the message it quotes: the quoted message, or a report's reported message.
+  - The two keys are separate because a found message can also quote one.
+- Date: 2026-12-13
+- Place: the plan's page on pagehost, a note on Q21, saved at 23:30 UTC
+- Shapes: R6, R16; ⌘Q on a selected message: Q23
 
 ### D6 (Q6). Replaced by D7 to D11
 - The answer to Q6, the shortcuts of the area design, was replaced on the same day by D7 to D11; its text is in the history of this file.

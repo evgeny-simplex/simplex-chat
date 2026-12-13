@@ -20,24 +20,33 @@ Answered:
 | Q16 | D17: lists at fixed keys; the other lists: Q20 |
 | Q18 | D18: mentions and replies to you |
 | Q19 | D19: outside this plan |
+| Q21 | D23: G to the message, Q to the quoted message |
 
 The workflows and their code today: [1-people.md](1-people.md#3-product-surface).
 Every proposed key works in a mockup: https://app.simplex.chat/artifacts/p/ep/desktop-keyboard-play (D20).
 
-### Q21. G also to the quoted message and a report's message
+### Q23. ⌘Q on a selected message
 - Today:
-  - Both apps show one go-to button beside a message: in a search, a magnifier that opens the chat at the found message; otherwise, on a message you forwarded, an arrow that opens its source ([ChatItemView.kt:289-307](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L289-L307), [ChatView.swift:3047-3063](../../apps/ios/Shared/Views/Chat/ChatView.swift#L3047-L3063)). The search wins when both apply.
-  - The quote has no such button: a click on the quote itself shows the quoted message ([FramedItemView.kt:342-356](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L342-L356), [FramedItemView.swift:92-107](../../apps/ios/Shared/Views/Chat/ChatItem/FramedItemView.swift#L92-L107)).
-  - A report quotes the reported message; the core sends it in the reporter's chat with admins ([Commands.hs:814-819](../../src/Simplex/Chat/Library/Commands.hs#L814-L819)). A click on its quote, there or in Reports, scrolls the group beside them ([FramedItemView.kt:349-350](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L349-L350), [ChatView.kt:1918-1927](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1918-L1927)).
-  - A message never has both a quote and a source: forwards are composed without a quote ([Commands.hs:1163](../../src/Simplex/Chat/Library/Commands.hs#L1163), [1185](../../src/Simplex/Chat/Library/Commands.hs#L1185), [1198](../../src/Simplex/Chat/Library/Commands.hs#L1198)), and both apps draw either the quote or “Forwarded from” ([FramedItemView.kt:342, 366](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L342-L366), [FramedItemView.swift:92, 108](../../apps/ios/Shared/Views/Chat/ChatItem/FramedItemView.swift#L92-L108)).
-- Decided around it: D13, Enter edits or replies; D22, one key to a found message's place and a forward's source.
-- G, for “go to”, is that key, ⌘G too; on a found message it goes to its place.
-- Drawn: [1-22-go-to.jpg](images/1-22-go-to.jpg).
+  - ⌘Q, Quit in the menu and the Dock run Java's default quit, which exits at once ([DesktopApp.kt:240-241](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/DesktopApp.kt#L240-L241); [_AppEventHandler.java:117](https://github.com/openjdk/jdk17u/blob/fc0500fdcd9a31d4c7292a2fc98a5e68ade21e4a/src/java.desktop/macosx/classes/com/apple/eawt/_AppEventHandler.java#L117), [170-175](https://github.com/openjdk/jdk17u/blob/fc0500fdcd9a31d4c7292a2fc98a5e68ade21e4a/src/java.desktop/macosx/classes/com/apple/eawt/_AppEventHandler.java#L170-L175), [547-548](https://github.com/openjdk/jdk17u/blob/fc0500fdcd9a31d4c7292a2fc98a5e68ade21e4a/src/java.desktop/macosx/classes/com/apple/eawt/_AppEventHandler.java#L547-L548)).
+  - The menu's Quit comes from Java's default macOS menu, not from Compose ([NSApplicationAWT.m:111-123](https://github.com/openjdk/jdk17u/blob/fc0500fdcd9a31d4c7292a2fc98a5e68ade21e4a/src/java.desktop/macosx/native/libosxapp/NSApplicationAWT.m#L111-L123)).
+  - On a selected message, letters act with ⌘ too (D9). A ⌘ still held after ⌘↑ turns Q (D23) into ⌘Q.
+- What the app can do:
+  - macOS gives the window the ⌘Q key press first; then the menu's Quit asks the app to quit ([AWTView.m:317-339](https://github.com/openjdk/jdk17u/blob/fc0500fdcd9a31d4c7292a2fc98a5e68ade21e4a/src/java.desktop/macosx/native/libawt_lwawt/awt/AWTView.m#L317-L339), [ApplicationDelegate.m:408-411](https://github.com/openjdk/jdk17u/blob/fc0500fdcd9a31d4c7292a2fc98a5e68ade21e4a/src/java.desktop/macosx/native/libawt_lwawt/awt/ApplicationDelegate.m#L408-L411)). Both reach the app's event thread in that order ([LWWindowPeer.java:1046-1051](https://github.com/openjdk/jdk17u/blob/fc0500fdcd9a31d4c7292a2fc98a5e68ade21e4a/src/java.desktop/macosx/classes/sun/lwawt/LWWindowPeer.java#L1046-L1051), [_AppEventHandler.java:550-554](https://github.com/openjdk/jdk17u/blob/fc0500fdcd9a31d4c7292a2fc98a5e68ade21e4a/src/java.desktop/macosx/classes/com/apple/eawt/_AppEventHandler.java#L550-L554)).
+  - A quit handler, set with `java.awt.Desktop.setQuitHandler`, receives each quit request and cancels or performs it ([CDesktopPeer.java:122-123](https://github.com/openjdk/jdk17u/blob/fc0500fdcd9a31d4c7292a2fc98a5e68ade21e4a/src/java.desktop/macosx/classes/sun/lwawt/macosx/CDesktopPeer.java#L122-L123), [_AppEventHandler.java:165-168](https://github.com/openjdk/jdk17u/blob/fc0500fdcd9a31d4c7292a2fc98a5e68ade21e4a/src/java.desktop/macosx/classes/com/apple/eawt/_AppEventHandler.java#L165-L168), [425-431](https://github.com/openjdk/jdk17u/blob/fc0500fdcd9a31d4c7292a2fc98a5e68ade21e4a/src/java.desktop/macosx/classes/com/apple/eawt/_AppEventHandler.java#L425-L431)). A cancel also cancels a log-out, restart or shutdown ([MacQuitResponse.java:62](https://github.com/openjdk/jdk17u/blob/fc0500fdcd9a31d4c7292a2fc98a5e68ade21e4a/src/java.desktop/macosx/classes/com/apple/eawt/MacQuitResponse.java#L62)).
+  - So the app can cancel only the quit that follows its own ⌘Q key press on a selected message.
+- Other apps:
+  - Chrome on macOS asks to hold ⌘Q, only when the key quits it; on by default ([app_controller_mac.mm:1020-1024](https://github.com/chromium/chromium/blob/3d239c796f2c86421a2d3a44a4665058ee811230/chrome/browser/app_controller_mac.mm#L1020-L1024), [confirm_quit.cc:18](https://github.com/chromium/chromium/blob/3d239c796f2c86421a2d3a44a4665058ee811230/chrome/browser/ui/cocoa/confirm_quit.cc#L18)).
+  - Firefox asks when its quit key quits it; on by default, except on Windows ([firefox.js:379-384](https://github.com/mozilla-firefox/firefox/blob/fe174cf273ba9ec243633da2d4f32cebae81fdbd/browser/app/profile/firefox.js#L379-L384)).
+- Windows and Linux: Ctrl+Q acts as Q in every option. Ctrl+Q does nothing in the app today; Windows keeps only Win+Ctrl+Q ([Microsoft](https://support.microsoft.com/en-us/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec)); GNOME logs out on Ctrl+Alt+Delete ([media-keys gschema:202-205](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/blob/main/data/org.gnome.settings-daemon.plugins.media-keys.gschema.xml.in#L202-205)).
+- Decided around it: D3, one list of keys; D9, ⌘ letters on a selected message; D23.
+- Drawn: [1-24-cmd-q.svg](images/1-24-cmd-q.svg).
 - Options:
-  - A, recommended, in the mockup: G also to the quoted message and to a report's message, in the group beside.
-    - Consequence: one letter for every place a message points to; no message has two.
-  - B: G for the go-to button only; the quote and a report's message keep their own letter, O.
-    - Consequence: two letters, as the apps' two kinds of click.
+  - A, recommended, in the mockup: ⌘Q on a selected message acts as Q, and the app cancels that one quit. ⌘Q with no message selected, Quit in the menu and the Dock, log-out and shutdown quit, as today.
+    - Consequence: a held ⌘ never quits; to quit from a selected message, Esc, then ⌘Q.
+  - B: ⌘Q on a selected message asks “Quit SimpleX?”, as Firefox; Q acts only without ⌘.
+    - Consequence: quitting there takes one press more; a held ⌘ meets a dialog.
+  - C: ⌘Q quits, as today; Q acts only without ⌘.
+    - Consequence: a held ⌘ after ⌘↑ quits the app.
 
 ### Q22. Previous, next list and profile
 - Today: lists are chosen in the row above the chats; profiles with a click in the profile menu ([UserPicker.kt:163-177](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/UserPicker.kt#L163-L177)).
@@ -82,9 +91,9 @@ Every proposed key works in a mockup: https://app.simplex.chat/artifacts/p/ep/de
   - The delete and confirm dialogs: ↑ ↓, Enter, Esc; their rows have no letters yet.
   - ⌘N: letters act; ↑ goes into the contact search.
   - Esc after message info or member info returns to the selected message.
-  - Esc after G returns where you were; after a found message, to the search with its text. Today going to a found message closes the search and clears it ([ChatView.kt:819-825](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L819-L825), [1852-1857](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1852-L1857)).
-  - In the search field ⌘↑ selects the found messages, for G and the other letters.
-- Decided around it: D7 to D22.
+  - Esc after G or Q returns where you were; after a found message, to the search with its text. Today going to a found message closes the search and clears it ([ChatView.kt:819-825](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L819-L825), [1852-1857](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1852-L1857)).
+  - In the search field ⌘↑ selects the found messages, for G, Q and the other letters.
+- Decided around it: D7 to D23.
 - Options:
   - A, recommended: confirm, the details included.
     - Consequence: the spec is written from it.
