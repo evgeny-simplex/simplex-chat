@@ -422,6 +422,7 @@ struct ComposeView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var showChooseSource = false
+    @State private var pasteboardHasImages = false
     @State private var showMediaPicker = false
     @State private var showTakePhoto = false
     @State var chosenMedia: [UploadContent] = []
@@ -665,7 +666,7 @@ struct ComposeView: View {
             Button("Choose from library") {
                 showMediaPicker = true
             }
-            if UIPasteboard.general.hasImages {
+            if pasteboardHasImages {
                 Button("Paste image") {
                     UIPasteboard.general.itemProviders.forEach { p in
                         if p.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
@@ -1188,6 +1189,7 @@ struct ComposeView: View {
 
     @ViewBuilder private func attachmentButton() -> some View {
         let b = Button {
+            pasteboardHasImages = UIPasteboard.general.hasImages
             showChooseSource = true
         } label: {
             Image(systemName: "paperclip")
