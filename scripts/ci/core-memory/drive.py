@@ -75,7 +75,7 @@ class Chat:
             try:
                 self.ws = await websockets.connect(f"ws://127.0.0.1:{self.port}", max_size=None, ping_interval=None)
                 break
-            except OSError:
+            except (OSError, websockets.exceptions.WebSocketException):
                 if time.time() > deadline:
                     raise
                 await asyncio.sleep(0.2)

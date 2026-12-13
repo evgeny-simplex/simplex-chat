@@ -54,7 +54,7 @@ jobs:
           export SMP_SERVER_CFG_PATH="$RUNNER_TEMP/smp/etc" SMP_SERVER_LOG_PATH="$RUNNER_TEMP/smp/var"
           mkdir -p "$SMP_SERVER_CFG_PATH" "$SMP_SERVER_LOG_PATH"
           "$RUNNER_TEMP/bin/smp-server" init --yes --ip 127.0.0.1 --no-password --disable-web > "$RUNNER_TEMP/smp/init.log" 2>&1
-          python3 -c 'import pathlib, re, sys; p = pathlib.Path(sys.argv[1]); p.write_text(re.sub(r"^port: .*$", "port: 5223", p.read_text(), flags=re.M))' "$SMP_SERVER_CFG_PATH/smp-server.ini"
+          python3 -c 'import pathlib, re, sys; p = pathlib.Path(sys.argv[1]); p.write_text(re.sub(r"^port = .*$", "port = 5223", p.read_text(), flags=re.M))' "$SMP_SERVER_CFG_PATH/smp-server.ini"
           grep -n "^port" "$SMP_SERVER_CFG_PATH/smp-server.ini"
           nohup "$RUNNER_TEMP/bin/smp-server" start > "$RUNNER_TEMP/smp/server.log" 2>&1 &
           for _ in $(seq 1 100); do
