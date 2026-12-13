@@ -1,0 +1,48 @@
+name: desktop-memory-mat
+
+# Analyses the heap dumps of an earlier desktop-memory run again, with this branch's mat-queries.txt.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The desktop-memory run whose heap dumps are analysed
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  heap-dumps:
+    name: heap dumps in Eclipse MAT
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+
+      - name: Download heap dumps
+        uses: actions/download-artifact@v8
+        with:
+          pattern: heap-dumps-*
+          path: ${{ runner.temp }}/dumps
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Analyse
+        run: scripts/ci/desktop-memory/mat.sh "$RUNNER_TEMP/dumps" "$RUNNER_TEMP/mat"
+
+      - name: Upload analysis
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mat
+          path: ${{ runner.temp }}/mat
+          retention-days: 30
