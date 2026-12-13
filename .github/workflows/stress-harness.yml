@@ -1,0 +1,98 @@
+name: stress-harness
+
+on:
+  push:
+    branches:
+      - ep/client-stress-builds
+    paths:
+      - .github/workflows/stress-harness.yml
+      - apps/chat-load/**
+
+jobs:
+  build:
+    name: harness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+          git log --oneline -2
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: "9.14.2"
+          cabal-version: "3.16.1.0"
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev
+
+      - name: Restore cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cabal/store
+            ~/.cabal/packages
+            ~/.local/state/cabal/store
+            ~/.cache/cabal/packages
+            dist-newstyle
+          key: stress-h-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: |
+            stress-h-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-
+
+      - name: Build
+        run: |
+          cat > cabal.project.local << EOF
+          ignore-project: False
+          packages: apps/chat-load
+
+          package direct-sqlcipher
+              flags: +openssl
+          EOF
+          cabal update
+          cabal build -j --enable-tests exe:chat-load
+
+      - name: Save cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cabal/store
+            ~/.cabal/packages
+            ~/.local/state/cabal/store
+            ~/.cache/cabal/packages
+            dist-newstyle
+          key: stress-h-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}-${{ github.sha }}-${{ github.run_attempt }}
+
+      - name: Collect
+        run: |
+          mkdir out
+          bin=$(find dist-newstyle -path "*/build/chat-load/chat-load" -type f -executable)
+          cp "$bin" out/chat-load.unstripped
+          cp "$bin" out/chat-load
+          strip out/chat-load
+          out/chat-load +RTS --info -RTS > out/chat-load.rts-info
+          cp dist-newstyle/cache/plan.json out/plan.json
+          git rev-parse HEAD > out/commit
+          ghc --version > out/toolchain
+          cabal --version >> out/toolchain
+          ldd out/chat-load > out/ldd
+          (cd out && sha256sum chat-load chat-load.unstripped > SHA256SUMS)
+          cat out/commit out/toolchain out/SHA256SUMS
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: stress-H
+          path: out
+          retention-days: 14
+          if-no-files-found: error
