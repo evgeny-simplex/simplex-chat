@@ -296,6 +296,7 @@
                   packages.process.configureFlags = [ "--configure-option=ac_cv_func_posix_spawnp=no" ];
                   packages.unix-time.configureFlags = [ "--configure-option=ac_cv_func_strptime_l=no" ];
                   packages.entropy.package.buildType = pkgs.lib.mkForce "Simple";
+                  configureFlags = pkgs.lib.mkForce [ ];
                 }];
               }).simplex-chat.components.library.override (p: {
                 smallAddressSpace = true; enableShared = false;
