@@ -269,7 +269,7 @@ relayOwner env = do
         forM_ sl_ $ \sl -> atomically $ void $ tryPutTMVar linkVar (TE.decodeLatin1 $ strEncode sl)
     CEvtJoinedGroupMemberConnecting {} -> do
       c <- incr intros
-      when (c `mod` 500 == 0) $ logL env ["INTRO", tshow c]
+      logL env ["I", tshow c]
     e -> commonEvent env e
   statsLoop env [("intros", intros)]
   let User {userId = uid} = nFirst n
