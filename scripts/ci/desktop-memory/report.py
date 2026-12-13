@@ -49,6 +49,71 @@ def mb(v):
     return "" if v is None else "%.0f" % (v / MB)
 
 
+def read_samples(path):
+    """samples.csv of session.sh: epoch, VmRSS, RssAnon, RssFile, RssShmem, VmSwap (kB), threads, CPU ticks, jstat -gc."""
+    rows = []
+    p = os.path.join(path, "samples.csv")
+    if not os.path.exists(p):
+        return rows
+    with open(p) as f:
+        next(f, None)
+        for line in f:
+            parts = line.strip().split(",")
+            if len(parts) < 9 or not parts[0].isdigit() or not parts[1].isdigit():
+                continue
+            row = {"epoch": int(parts[0]), "rss": int(parts[1]) * 1024}
+            j = parts[8].split()
+            if len(j) >= 8:
+                s0c, s1c, s0u, s1u, ec, eu, oc, ou = (float(x) * 1024 for x in j[:8])
+                row["jvm_committed"] = s0c + s1c + ec + oc
+                row["jvm_used"] = s0u + s1u + eu + ou
+            rows.append(row)
+    return rows
+
+
+def slope(points):
+    """Least-squares slope of (epoch, bytes) points, in MB per minute."""
+    if len(points) < 3:
+        return None
+    n = len(points)
+    mx = sum(p[0] for p in points) / n
+    my = sum(p[1] for p in points) / n
+    sxx = sum((p[0] - mx) ** 2 for p in points)
+    if sxx == 0:
+        return None
+    return sum((p[0] - mx) * (p[1] - my) for p in points) / sxx * 60 / MB
+
+
+def growth(session, minutes=10):
+    """The last <minutes> of state 3's messages: they end 30 s before the s3 snapshot."""
+    s3 = session["snapshots"].get("s3")
+    if not s3:
+        return None
+    end = s3["epoch"] - 35
+    start = end - minutes * 60
+    rows = [r for r in session["samples"] if start <= r["epoch"] <= end]
+    out = {"rss_start": rows[0]["rss"] if rows else None, "rss_end": rows[-1]["rss"] if rows else None,
+           "rss": slope([(r["epoch"], r["rss"]) for r in rows]),
+           "jvm_used": slope([(r["epoch"], r["jvm_used"]) for r in rows if "jvm_used" in r]),
+           "jvm_committed": slope([(r["epoch"], r["jvm_committed"]) for r in rows if "jvm_committed" in r])}
+    events = session.get("heap_events")
+    if events:
+        out["ghc_held"] = slope([(e["epoch"], e["bytes"]) for e in events["events"] if e["type"] == "heap_size" and e["epoch"] and start <= e["epoch"] <= end])
+    return out
+
+
+def census(heap_events):
+    """The samples of the heap census by closure type (-hT), from the eventlog."""
+    samples = []
+    for e in (heap_events or {}).get("events", []):
+        if e["type"] == "census_begin":
+            samples.append({"epoch": e["epoch"], "types": {}})
+        elif e["type"] == "census" and samples:
+            t = samples[-1]["types"]
+            t[e["label"]] = t.get(e["label"], 0) + e["bytes"]
+    return samples
+
+
 def load_session(path):
     meta = json.load(open(os.path.join(path, "session.json")))
     eventlog = os.path.join(path, "core.eventlog")
@@ -66,6 +131,10 @@ def load_session(path):
             snaps[s] = b
     meta["snapshots"] = snaps
     meta["dir"] = os.path.basename(path)
+    meta["samples"] = read_samples(path)
+    meta["heap_events"] = json.load(open(events_path)) if os.path.exists(events_path) else None
+    meta["census"] = census(meta["heap_events"])
+    meta["growth"] = growth(meta)
     return meta
 
 
@@ -81,7 +150,7 @@ def cell(values):
 def main():
     root = sys.argv[1]
     sessions = [load_session(os.path.join(root, d)) for d in sorted(os.listdir(root)) if os.path.exists(os.path.join(root, d, "session.json"))]
-    json.dump(sessions, open(os.path.join(root, "report.json"), "w"), indent=1, default=str)
+    json.dump([{k: v for k, v in s.items() if k != "heap_events"} for s in sessions], open(os.path.join(root, "report.json"), "w"), indent=1, default=str)
     variants = sorted({s["variant"] for s in sessions})
     for variant in variants:
         observe = [s for s in sessions if s["variant"] == variant and s["mode"] == "observe"]
@@ -125,6 +194,15 @@ def main():
         print("| GHC resident, lazily freed (MADV_FREE, LazyFree) | %s |" % " | ".join(cell([s["snapshots"][st].get("ghc_lazyfree") for s in observe if st in s["snapshots"]]) for st in STATES))
         print("| all lazily freed (LazyFree) | %s |" % " | ".join(cell([s["snapshots"][st].get("lazyfree") for s in observe if st in s["snapshots"]]) for st in STATES))
         print()
+        print("Growth over the last 10 minutes of messages (samples every 10 s; MB per minute, least squares).\n")
+        print("| session | resident at start, MB | resident at end, MB | resident | JVM heap used | JVM heap committed | GHC held |")
+        print("|---|---|---|---|---|---|---|")
+        for s in observe:
+            g = s.get("growth")
+            if g:
+                f = lambda v: "" if v is None else "%+.2f" % v  # noqa: E731
+                print("| %s | %s | %s | %s | %s | %s | %s |" % (s["dir"], mb(g["rss_start"]), mb(g["rss_end"]), f(g["rss"]), f(g["jvm_used"]), f(g["jvm_committed"]), f(g.get("ghc_held"))))
+        print()
     for s in sessions:
         if s["mode"] == "observe":
             continue
@@ -134,7 +212,24 @@ def main():
         for name in table_rows({"rows": {}, "jvm_malloc": 0, "nmt_categories": {}}).keys():
             print("| %s | %s |" % (name, " | ".join(mb(s["snapshots"][st]["table"][name]) for st in STATES if st in s["snapshots"])))
         print("| **resident size** | %s |" % " | ".join(mb(s["snapshots"][st]["rss"]) for st in STATES if st in s["snapshots"]))
+        print("| GHC live at the last major GC | %s |" % " | ".join(mb((s["snapshots"][st]["ghc"] or {}).get("heap_live")) for st in STATES if st in s["snapshots"]))
+        print("| GHC held (HEAP_SIZE) | %s |" % " | ".join(mb((s["snapshots"][st]["ghc"] or {}).get("heap_size")) for st in STATES if st in s["snapshots"]))
         print()
+        if s["census"]:
+            print("Heap census by closure type, the last sample before each snapshot, MB:\n")
+            picks = []
+            for st in STATES:
+                if st in s["snapshots"]:
+                    before = [c for c in s["census"] if c["epoch"] <= s["snapshots"][st]["epoch"]]
+                    if before:
+                        picks.append((st, before[-1]))
+            top = sorted({t for _, c in picks for t in c["types"]}, key=lambda t: -max(c["types"].get(t, 0) for _, c in picks))[:25]
+            print("| closure type | " + " | ".join(STATE_NAMES[st] for st, _ in picks) + " |")
+            print("|---|" + "---|" * len(picks))
+            for t in top:
+                print("| %s | %s |" % (t.replace("|", "\\|"), " | ".join("%.1f" % (c["types"].get(t, 0) / MB) for _, c in picks)))
+            print("| **total** | %s |" % " | ".join("%.1f" % (sum(c["types"].values()) / MB) for _, c in picks))
+            print()
 
 
 if __name__ == "__main__":

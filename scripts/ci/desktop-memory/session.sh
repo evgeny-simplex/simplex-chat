@@ -15,7 +15,9 @@
 #   GHC   GHCRTS="-T -S<ghc-gc.txt> -l-agn -ol<core.eventlog> --eventlog-flush-interval=1": statistics, a line per GC, and
 #         the eventlog of GC, heap and nonmoving census events
 # Modes: observe and inspect (snapshot.sh); heaptrack: the app under heaptrack without NMT, states s1 and s2, then killed,
-# so that heaptrack's output holds the allocations live at s2.
+# so that heaptrack's output holds the allocations live at s2; copying: as observe, with the core's oldest generation
+# on the copying collector, as on Windows (copying-lib.sh), and a heap census by closure type every 60 s
+# (-hT -i60, core.hp), which the RTS refuses with the nonmoving collector.
 # Usage: scripts/ci/desktop-memory/session.sh <app dir> <work dir> <out dir> <mode> <minutes> <group period> <direct period>
 
 set -euo pipefail
@@ -159,6 +161,10 @@ open_chats() {
 java_measure="-XX:+StartAttachListener -Xlog:gc*:file=$out/gc.log:time,uptimemillis,level,tags:filecount=0"
 ghc_rts="-T -S$out/ghc-gc.txt -l-agn -ol$out/core.eventlog --eventlog-flush-interval=1"
 
+if [ "$mode" = copying ]; then
+  "$here/copying-lib.sh" "$app" 2>&1 | tee -a "$out/session.log"
+fi
+
 log "settling start"
 mkdir -p "$out/settle"
 UI_OUT=$out/settle start_app "" "" 'exec "$1"'
@@ -178,6 +184,9 @@ log "measured start, mode $mode"
 case "$mode" in
   observe | inspect)
     start_app "-XX:NativeMemoryTracking=detail $java_measure" "$ghc_rts" 'export NMT_LEVEL_$$=detail; exec "$1"'
+    ;;
+  copying)
+    start_app "-XX:NativeMemoryTracking=detail $java_measure" "$ghc_rts -hT -i60 -po$out/core" 'export NMT_LEVEL_$$=detail; exec "$1"'
     ;;
   heaptrack)
     start_app "$java_measure" "$ghc_rts" 'exec heaptrack -o "'"$out"'/heaptrack" "$1"'

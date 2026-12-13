@@ -11,3 +11,7 @@ skia-images	oql "SELECT c.@retainedHeapSize AS retained FROM org.jetbrains.skia.
 slot-tables	oql "SELECT c.@retainedHeapSize AS retained FROM INSTANCEOF androidx.compose.runtime.SlotTable c"
 large-strings	oql "SELECT s.@retainedHeapSize AS retained, s.value.@length AS bytes, toString(s) AS text FROM java.lang.String s WHERE s.@retainedHeapSize > 100000"
 large-arrays	oql "SELECT a.@retainedHeapSize AS retained, a.@length AS length FROM byte[] a WHERE a.@length > 100000"
+group-members	oql "SELECT c.@retainedHeapSize AS retained FROM chat.simplex.common.model.GroupMember c"
+local-profiles	oql "SELECT c.@retainedHeapSize AS retained FROM chat.simplex.common.model.LocalProfile c"
+model-fields	oql "SELECT c.chatsContext.@retainedHeapSize AS chats_context, c.terminalBuffer.@retainedHeapSize AS terminal_buffer, c.terminalItems.@retainedHeapSize AS terminal_items, c.secondaryChatsContext.@retainedHeapSize AS secondary FROM chat.simplex.common.model.ChatModel c"
+static-roots	oql "SELECT c.@displayName AS class, c.@retainedHeapSize AS retained FROM java.lang.Class c WHERE c.@retainedHeapSize > 1000000"

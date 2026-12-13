@@ -10,6 +10,8 @@ import sys
 
 HEAP_INFO_GHC, GC_STATS_GHC, HEAP_SIZE, HEAP_LIVE, BLOCKS_SIZE, MEM_RETURN = 52, 53, 50, 51, 91, 90
 WALL_CLOCK_TIME, GC_START, GC_END, CONC_MARK_BEGIN, CONC_MARK_END, NONMOVING_HEAP_CENSUS = 43, 9, 10, 200, 201, 207
+# the census of -hT, which the RTS writes to the eventlog whenever it is enabled (rts/Trace.c, traceHeapProfSample*)
+HEAP_PROF_SAMPLE_BEGIN, HEAP_PROF_SAMPLE_STRING = 162, 164
 DESCRIPTIONS = {
     HEAP_SIZE: "Current heap size (number of allocated mblocks)",
     HEAP_LIVE: "Current heap live data",
@@ -79,6 +81,12 @@ def parse(data):
         elif num == NONMOVING_HEAP_CENSUS:
             log_size, active, filled, live = struct.unpack(">BIII", p)
             events.append({"ts": ts, "type": "nonmoving_census", "block_size": 1 << log_size, "active_segments": active, "filled_segments": filled, "live_blocks": live})
+        elif num == HEAP_PROF_SAMPLE_BEGIN:
+            (era,) = struct.unpack(">Q", p)
+            events.append({"ts": ts, "type": "census_begin", "era": era})
+        elif num == HEAP_PROF_SAMPLE_STRING:
+            _, residency = struct.unpack_from(">BQ", p)
+            events.append({"ts": ts, "type": "census", "label": p[9:].split(b"\0", 1)[0].decode(errors="replace"), "bytes": residency})
         elif num in (GC_START, GC_END, CONC_MARK_BEGIN, CONC_MARK_END):
             events.append({"ts": ts, "type": {GC_START: "gc_start", GC_END: "gc_end", CONC_MARK_BEGIN: "mark_begin", CONC_MARK_END: "mark_end"}[num]})
     events.sort(key=lambda e: e["ts"])
