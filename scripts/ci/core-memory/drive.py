@@ -355,6 +355,8 @@ async def measure_run(snap, run_dir, run):
     await b.start()
     await a.start()
     try:
+        for c in run.get("commands", []):
+            result.setdefault("command_results", []).append(await a.cmd(c))
         await asyncio.sleep(10)
         result["samples"].append(sample(a, "started"))
         await asyncio.sleep(max(0, REST_S - 10))
