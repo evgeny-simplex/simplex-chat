@@ -359,7 +359,7 @@ async def measure_run(snap, run_dir, run):
         result["samples"].append(sample(a, "started"))
         await asyncio.sleep(max(0, REST_S - 10))
         result["samples"].append(sample(a, "rest"))
-        if not profile and names["contacts"] > 0:
+        if names["contacts"] > 0:
             sends = [(bside.names[0], f"r1 {i}") for i in range(R1_MESSAGES)]
             result["r1"] = await receive(a, b, "r1", sends, R1_MESSAGES)
             await asyncio.sleep(AFTER_S)

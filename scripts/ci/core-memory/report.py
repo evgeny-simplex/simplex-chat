@@ -58,7 +58,13 @@ def main():
     profiles = [r for r in results if r.get("heap_profile")]
     if profiles:
         print("\n## Heap by closure type at the last census (-hT), KiB\n")
-        last = {r["name"]: r["heap_profile"][-1]["types"] for r in profiles}
+        last = {}
+        for r in profiles:
+            rest = at(r, "rest")
+            before = [p for p in r["heap_profile"] if rest and p["t"] <= rest["t"]]
+            if before:
+                last[f"{r['name']} rest"] = before[-1]["types"]
+            last[f"{r['name']} end"] = r["heap_profile"][-1]["types"]
         totals = {}
         for types in last.values():
             for k, v in types.items():
