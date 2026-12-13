@@ -181,6 +181,10 @@ def breakdown(snap, heap_events):
 
     total_rss = sum(v.get("Rss", 0) for v in smaps)
     total_swap = sum(v.get("Swap", 0) for v in smaps)
+    # the GHC runtime returns memory with MADV_FREE (rts/posix/OSMem.c, osDecommitMemory): such pages stay resident,
+    # counted as LazyFree, until the kernel needs them
+    ghc_lazyfree = sum(v.get("LazyFree", 0) for v in smaps if GHC_HEAP_START <= v["start"] < GHC_HEAP_END)
+    lazyfree = sum(v.get("LazyFree", 0) for v in smaps)
     files = {}
     for v in smaps:
         p = v["path"]
@@ -249,6 +253,8 @@ def breakdown(snap, heap_events):
         "rss": total_rss,
         "status_rss": meta.get("status_rss"),
         "swap": total_swap,
+        "lazyfree": lazyfree,
+        "ghc_lazyfree": ghc_lazyfree,
         "anon_resident_from_pagemap": resident_anon,
         "anon_swapped_from_pagemap": swapped,
         "rows": rows,

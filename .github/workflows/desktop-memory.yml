@@ -342,6 +342,50 @@ jobs:
             ${{ runner.temp }}/results/report.json
           retention-days: 30
 
+  # The owner's command (app-memory.sh) on macOS, with the latest release, which starts at onboarding without data.
+  mac-check:
+    name: owner's command on macOS
+    needs: plan
+    if: ${{ needs.plan.outputs.mat-run == '' }}
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Install the latest release
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/simplex.dmg" https://github.com/simplex-chat/simplex-chat/releases/latest/download/simplex-desktop-macos-aarch64.dmg
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/simplex.dmg"
+          mkdir -p "$RUNNER_TEMP/apps"
+          cp -R "$RUNNER_TEMP/dmg/SimpleX.app" "$RUNNER_TEMP/apps/"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          defaults read "$RUNNER_TEMP/apps/SimpleX.app/Contents/Info.plist" CFBundleShortVersionString
+
+      - name: Launch and snapshot
+        env:
+          SIMPLEX_APP: ${{ runner.temp }}/apps/SimpleX.app
+        run: |
+          scripts/ci/desktop-memory/app-memory.sh launch "$RUNNER_TEMP/mem"
+          sleep 90
+          screencapture -x "$RUNNER_TEMP/mem/screen.png" || true
+          scripts/ci/desktop-memory/app-memory.sh snapshot "$RUNNER_TEMP/mem"
+          tail -n 30 "$RUNNER_TEMP/mem/app.log"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mac-check
+          path: ${{ runner.temp }}/mem
+          retention-days: 14
+
   heap-dumps:
     name: heap dumps in Eclipse MAT
     needs: [plan, measure]

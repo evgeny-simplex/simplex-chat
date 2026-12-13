@@ -121,6 +121,8 @@ def main():
                   for s in observe if st in s["snapshots"] and s["snapshots"][st]["ghc"] and s["snapshots"][st]["ghc"]["heap_live"]]
             ratios.append("%.2f (%.2f–%.2f)" % (statistics.median(rs), min(rs), max(rs)) if rs else "")
         print("| GHC resident / live | %s |" % " | ".join(ratios))
+        print("| GHC resident, lazily freed (MADV_FREE, LazyFree) | %s |" % " | ".join(cell([s["snapshots"][st].get("ghc_lazyfree") for s in observe if st in s["snapshots"]]) for st in STATES))
+        print("| all lazily freed (LazyFree) | %s |" % " | ".join(cell([s["snapshots"][st].get("lazyfree") for s in observe if st in s["snapshots"]]) for st in STATES))
         print()
     for s in sessions:
         if s["mode"] == "observe":
