@@ -1,0 +1,88 @@
+name: stress-services
+
+on:
+  push:
+    branches:
+      - ep/client-stress-builds
+    paths:
+      - .github/workflows/stress-services.yml
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: A
+            ref: b4f0822b9d6408db3bbe284aa4be18755b38a4ae
+            ghc: "9.6.3"
+            cabal: "3.10.2.0"
+          - name: B
+            ref: 6cd82f6e967abf0d201f049e16037296c11249a6
+            ghc: "9.14.2"
+            cabal: "3.16.1.0"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+          git log --oneline -1
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ matrix.ghc }}
+          cabal-version: ${{ matrix.cabal }}
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev libpq-dev
+
+      - name: Build
+        run: |
+          cat > cabal.project.local << EOF
+          ignore-project: False
+
+          package direct-sqlcipher
+              flags: +openssl
+          EOF
+          cabal update
+          cabal build -j --enable-tests --constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres' exe:simplex-chat exe:simplex-directory-service
+
+      - name: Collect
+        run: |
+          mkdir out
+          for e in simplex-chat simplex-directory-service; do
+            bin=$(find dist-newstyle -path "*/build/$e/$e" -type f -executable)
+            cp "$bin" "out/$e.unstripped"
+            cp "$bin" "out/$e"
+            strip "out/$e"
+            "out/$e" +RTS --info -RTS > "out/$e.rts-info"
+            "out/$e" --version > "out/$e.version"
+          done
+          cp dist-newstyle/cache/plan.json out/plan.json
+          git rev-parse HEAD > out/commit
+          ghc --version > out/toolchain
+          cabal --version >> out/toolchain
+          ldd out/simplex-chat > out/ldd
+          (cd out && sha256sum simplex-chat simplex-directory-service simplex-chat.unstripped simplex-directory-service.unstripped > SHA256SUMS)
+          cat out/commit out/toolchain out/SHA256SUMS out/*.rts-info out/*.version
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: stress-${{ matrix.name }}
+          path: out
+          retention-days: 14
+          if-no-files-found: error
