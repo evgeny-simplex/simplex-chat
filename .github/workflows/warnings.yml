@@ -1,0 +1,96 @@
+name: warnings
+
+on:
+  push:
+    branches:
+      - ep/ghc-914-warnings-measure-963
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: sqlite
+            args: --enable-tests all
+          - name: postgres
+            args: --enable-tests --constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres' all
+          - name: client-library
+            args: --constraint 'simplexmq +client_library' --constraint 'simplex-chat +client_library' lib:simplex-chat
+          - name: client-library-postgres
+            args: --constraint 'simplexmq +client_library +client_postgres' --constraint 'simplex-chat +client_library +client_postgres' lib:simplex-chat
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+        with:
+          submodules: recursive
+
+      - name: Get UID and GID
+        id: ids
+        run: |
+          echo "uid=$(id -u)" >> $GITHUB_OUTPUT
+          echo "gid=$(id -g)" >> $GITHUB_OUTPUT
+
+      - name: Set up Docker Buildx
+        uses: simplex-chat/docker-setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: simplex-chat/docker-build-push-action@v6
+        with:
+          context: .
+          load: true
+          file: Dockerfile.build
+          tags: build/22.04:latest
+          build-args: |
+            TAG=22.04
+            HASH=sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5
+            GHC=9.6.3
+            USER_UID=${{ steps.ids.outputs.uid }}
+            USER_GID=${{ steps.ids.outputs.gid }}
+
+      - name: Start container
+        run: |
+          mkdir -p ~/.cabal
+          docker run -t -d \
+            --name builder \
+            -e CABAL_DIR=/home/builder/.cabal \
+            -v ~/.cabal:/home/builder/.cabal \
+            -v /home/runner/work/_temp:/home/runner/work/_temp \
+            -v ${{ github.workspace }}:/project \
+            build/22.04:latest
+
+      - name: Restore dependencies from cache
+        id: restore-deps
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cabal/store
+          key: warnings-963-deps-${{ matrix.name }}-${{ github.sha }}
+          restore-keys: warnings-963-deps-${{ matrix.name }}-
+
+      - name: Prepare cabal.project.local
+        run: |
+          echo "ignore-project: False"    >> cabal.project.local
+          echo "package direct-sqlcipher" >> cabal.project.local
+          echo "    flags: +openssl"      >> cabal.project.local
+
+      - name: Build
+        shell: docker exec -t builder bash -eo pipefail {0}
+        run: |
+          cabal update
+          cabal build -j --ghc-options=-O0 ${{ matrix.args }} 2>&1 | tee warnings-${{ matrix.name }}.log
+
+      - name: Save dependencies to cache
+        if: ${{ !cancelled() && steps.restore-deps.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cabal/store
+          key: warnings-963-deps-${{ matrix.name }}-${{ github.sha }}
+
+      - name: Upload log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: warnings-${{ matrix.name }}
+          path: warnings-${{ matrix.name }}.log
