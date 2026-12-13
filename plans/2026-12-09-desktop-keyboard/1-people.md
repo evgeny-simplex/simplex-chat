@@ -7,7 +7,7 @@ Part 1 of the plan, for people.
 Status: a proposal for the owner.
 - Decided: D1 to D5, D7 to D16.
 - Proposed under them: every key below that is not the owner's own; Q17 confirms them.
-- Open: Q15 to Q17.
+- Open: Q15 to Q19.
 - ⌘ is Ctrl on Windows and Linux (D3); ⌥ is Alt; the map is Control+M on macOS (D15).
 
 ## 1. Problem
@@ -31,9 +31,9 @@ Three people, each doing all their work without the mouse (D16).
 
 | | Who | Their day |
 |---|---|---|
-| U16 | A casual user, a few chats | Reads new messages, replies, reacts, sends a file or an image, starts and finds a chat, answers a call |
-| U17 | A professional, many active chats | Triages unread first, jumps between chats and lists, searches, forwards, copies, adds to lists, mutes, marks unread |
-| U18 | A moderator, many groups and channels | Handles reports and members' chats with admins beside the group, replies to members, deletes, blocks, changes roles, manages links and settings |
+| U16 | A casual user, a few chats | Reads new messages, replies, reacts, sends a file or an image, starts and finds a chat, answers a call; opens links; connects via a link, accepts requests and invitations, shares their address |
+| U17 | A professional, many active chats | Triages unread first, jumps between chats and lists, forwards, copies, adds to lists, mutes, marks unread; searches in a chat and across chats; follows quotes; uses bots' commands |
+| U18 | A moderator, many groups and channels | Handles reports and members' chats with admins beside the group, replies to members, deletes, blocks, changes roles, manages links and settings; mentions members; finds where they are mentioned |
 
 The stories of earlier drafts stay: U1 approve a Claude request; U2 to U15 as the steps below.
 
@@ -53,13 +53,28 @@ The stories of earlier drafts stay: U1 approve a Claude request; U2 to U15 as th
 | React | ⌘↑, E; ← →, Enter | the reactions row; one is set | right-click, reactions ([ChatItemView.kt:411-413](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L411-L413)) |
 | Send a file | ⌘O | the file picker; or ⌘V a copied file | attach button ([ComposeView.kt:1339-1370](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L1339-L1370)) |
 | See an image | ⌘↑ to it, V; ← →; Esc | full screen; other images; back | click the image ([ImageFullScreenView.kt:35-45](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ImageFullScreenView.kt#L35-L45)) |
-| Save a file | ⌘↑ to it, S | the save dialog | right-click, Save ([ChatItemView.desktop.kt:34-35](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.desktop.kt#L34-L35)) |
+| Save a file | ⌘↑ to it, S | received first when needed; the save dialog | right-click, Save ([ChatItemView.desktop.kt:34-35](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.desktop.kt#L34-L35)); click the file ([CIFileView.kt:79-133](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIFileView.kt#L79-L133)) |
 | Play a voice message | ⌘↑ to it, P | plays; P again pauses | its play button ([CIVoiceView.kt:38](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIVoiceView.kt#L38)) |
 | Start a chat | ⌘N; L, P, G or C | a one-time link to send; paste a link; a new group or channel | pencil button ([ChatListView.kt:614-617](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L614-L617)), [NewChatSheet.kt:189-204](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/newchat/NewChatSheet.kt#L189-L204) |
 | Find a chat | ⌘K, type, ↑ ↓, Enter | the chat opens | the search field ([ChatListView.kt:846-872](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L846-L872)) |
 | A call | ⌘↵ accept; ⌘⌫ reject; Esc ignore | the call starts in the browser, as today | its buttons ([IncomingCallAlertView.kt:66-68](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/call/IncomingCallAlertView.kt#L66-L68), [CallView.desktop.kt:169-184](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/views/call/CallView.desktop.kt#L169-L184)) |
 | Call someone | ⌘I, C or V | audio or video call | info buttons ([ChatInfoView.kt:566-567](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatInfoView.kt#L566-L567)) |
 | Profile, address, settings | ⌘P; ⌘, | the profile menu; Settings | avatar button ([ChatListView.kt:653-655](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L653-L655)), [UserPicker.kt:223-296](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/UserPicker.kt#L223-L296) |
+
+Links and connecting:
+
+| Step | Keys | What happens | Today |
+|---|---|---|---|
+| Open a link | ⌘↑ to its message, Tab, Enter | Tab moves through its quote, links and commands; Enter acts as a click: a web link after “Open web link?”, a SimpleX link in the connect dialog | click the link ([TextItemView.kt:512-545](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TextItemView.kt#L512-L545)); the alert ([TextItemView.kt:711-755](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TextItemView.kt#L711-L755)) |
+| A link preview | as its link: Tab, Enter | the card itself does nothing, as today | the card is not clickable ([LinkPreviews.kt:203-229](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/helpers/LinkPreviews.kt#L203-L229)) |
+| Connect via a link | ⌘K, ⌘V; Enter | who it is; Enter opens the new chat; Esc cancels | paste in the search ([ChatListView.kt:892-903](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L892-L903)); the alert ([ConnectPlan.kt:874-978](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/newchat/ConnectPlan.kt#L874-L978)) focuses its confirm button after 200 ms ([AlertManager.kt:397-409](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/helpers/AlertManager.kt#L397-L409)) |
+| Or from New chat | ⌘N, P | the copied link connects, as today | [NewChatSheet.kt:192-196](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/newchat/NewChatSheet.kt#L192-L196), [NewChatView.kt:671-699](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/newchat/NewChatView.kt#L671-L699) |
+| Profile, then connect | ⌘P; ↑ ↓, Enter; Enter | a profile or Incognito for this chat; connected or joined | “Your profile” above the box ([ComposeContextProfilePickerView.kt:224-302](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeContextProfilePickerView.kt#L224-L302)); Connect, Join ([ComposeView.kt:1600-1636](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L1600-L1636), [1812-1865](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L1812-L1865)) |
+| An older full link | P or I; Esc | your profile or a new incognito one; cancelled | the dialog ([ConnectPlan.kt:622-678](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/newchat/ConnectPlan.kt#L622-L678)) |
+| A contact request | ⌥↓ to it; A, I or R | accepted, accepted incognito, rejected | the dialog ([ChatListNavLinkView.kt:125-142](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListNavLinkView.kt#L125-L142), [713-740](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListNavLinkView.kt#L713-L740)); the bar in its chat ([ComposeContextContactRequestActionsView.kt:61-113](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeContextContactRequestActionsView.kt#L61-L113), [136-165](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeContextContactRequestActionsView.kt#L136-L165)) |
+| A group invitation | ⌘↑ to it, Tab, Enter; in the list: ⌥↓ to it, Enter | joined | click the invitation ([CIGroupInvitationView.kt:90-93](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIGroupInvitationView.kt#L90-L93)); the group in the list ([ChatListNavLinkView.kt:196-198](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListNavLinkView.kt#L196-L198), [917-933](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListNavLinkView.kt#L917-L933)) |
+| Your address | ⌘P, A; C or S | the link copied; the chats to send it to | [UserPicker.kt:223-237](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/UserPicker.kt#L223-L237), [UserAddressView.kt:351-365](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/usersettings/UserAddressView.kt#L351-L365); sharing copies on desktop ([Share.desktop.kt:24-27](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/Share.desktop.kt#L24-L27)) |
+| A one-time link | ⌘N, L; C; P | the link copied; a profile or Incognito for it | [NewChatSheet.kt:186-191](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/newchat/NewChatSheet.kt#L186-L191), [NewChatView.kt:500-575](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/newchat/NewChatView.kt#L500-L575), copy ([751-756](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/newchat/NewChatView.kt#L751-L756)) |
 
 #### Professional (U17)
 
@@ -68,8 +83,6 @@ The stories of earlier drafts stay: U1 approve a Claude request; U2 to U15 as th
 | Unread only | ⌘⇧U | the list shows unread chats; again: all | filter button ([ChatListView.kt:776-790](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L776-L790)) |
 | Through them | ⌥↓, ⌥↑ | the next, previous chat of the shown list opens | click each |
 | A list | ⌘1 to ⌘9 | Favorites, Groups, Contacts, own lists; again: all | the tags row ([ChatListView.kt:1330-1380](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1330-L1380), kinds at [63-69](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L63-L69)) |
-| Jump by name | ⌘K | as above | |
-| Search in the chat | ⌘F, type; Esc | matches; closed | menu, Search ([ChatView.kt:1315-1320](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1315-L1320)) |
 | Forward | ⌘↑, F; type the chat, Enter | sent | right-click, Forward ([ChatItemView.kt:481-484](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L481-L484)), [ShareListView.kt:25](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ShareListView.kt#L25) |
 | Several messages | ⌘↑, X, ⇧↑ ⇧↑; F or D | selected; forwarded or deleted | right-click, Select ([ChatItemView.kt:504-507](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L504-L507)) |
 | Copy | ⌘↑, C | the text is copied | right-click, Copy ([ChatItemView.kt:452-455](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L452-L455)) |
@@ -77,6 +90,27 @@ The stories of earlier drafts stay: U1 approve a Claude request; U2 to U15 as th
 | Mark unread | ⌘U | the open chat is unread; again: read | chat menu ([ChatListNavLinkView.kt:372-395](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListNavLinkView.kt#L372-L395)) |
 | Mute | ⌘I, N | muted; N again: on | menu ([ChatView.kt:1375-1392](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1375-L1392)) |
 | Another profile | ⌘P; ↑ ↓, Enter | switched | avatar button, as above |
+
+Search:
+
+| Step | Keys | What happens | Today |
+|---|---|---|---|
+| Search in the chat | ⌘F, type | the chat shows the found messages, as today | menu, Search ([ChatView.kt:1315-1320](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1315-L1320), [1345-1350](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1345-L1350)); [ChatView.kt:283-294](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L283-L294) |
+| Through the results | ↑ ↓; Enter | the next found message; Enter shows it in the chat, selected, and the search closes | the button beside a found message ([ChatItemView.kt:290-298](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L290-L298)) closes the search ([ChatView.kt:1852-1857](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1852-L1857)); the field has no keys ([SearchTextField.kt:87-144](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/helpers/SearchTextField.kt#L87-L144)) |
+| One kind only | Tab to the media button, Enter; I, V, A, F or L | images, videos, voice messages, files or links | the media button ([ChatView.kt:1358-1373](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1358-L1373)), its kinds ([ChatView.kt:4246-4264](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L4246-L4264)) |
+| Close | Esc | the search closes | the back arrow ([ChatView.kt:1234-1242](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1234-L1242)); Esc closes it only on Android ([ChatView.kt:1243-1245](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1243-L1245)) |
+| Search all chats | ⌘K, type; ↑ ↓, Enter; Esc | chats by name; with Q19 A, messages too; Enter opens the chat, or the chat at the message | the list's search ([ChatListView.kt:846-872](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L846-L872)) matches names only ([1603-1631](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1603-L1631)); Esc clears it ([870-872](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L870-L872)) |
+| Connect by a name | ⌘K, @name; ↓, Enter | “Connect to @name”, then as a link | its row ([ChatListView.kt:1254-1283](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1254-L1283)) |
+
+In messages:
+
+| Step | Keys | What happens | Today |
+|---|---|---|---|
+| The quoted message | ⌘↑ to the reply, Tab, Enter | the quoted message, selected | click the quote ([FramedItemView.kt:342-358](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L342-L358)) |
+| The original of a forwarded message | ⌘↑ to it, Tab, Enter | the original, in its chat | click “Forwarded from” ([FramedItemView.kt:379-394](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L379-L394)) or its arrow ([ChatItemView.kt:299-306](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L299-L306)) |
+| A bot's command | /; ↑ ↓; Enter or Tab | sent; or put in the box with its parameters | the commands list ([CommandsMenuView.kt:77-87](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/CommandsMenuView.kt#L77-L87), [145-213](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/CommandsMenuView.kt#L145-L213)) |
+| A command in a message | ⌘↑ to it, Tab, Enter | sent | click it ([TextItemView.kt:538-540](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TextItemView.kt#L538-L540)) |
+| Remove the link preview | Esc | the preview goes; the link stays | ✕ on the preview ([LinkPreviews.kt:187-196](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/helpers/LinkPreviews.kt#L187-L196)) |
 
 #### Moderator (U18)
 
@@ -98,6 +132,23 @@ The stories of earlier drafts stay: U1 approve a Claude request; U2 to U15 as th
 | Group settings | ⌘I; P, W, E | preferences, welcome, profile | [GroupChatInfoView.kt:811-821](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupChatInfoView.kt#L811-L821) |
 | A member's own view | ⌘I, A | the chat with admins, beside the group | [GroupChatInfoView.kt:801-804](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupChatInfoView.kt#L801-L804), [ChatView.kt:508-519](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L508-L519) |
 
+Mentions:
+
+| Step | Keys | What happens | Today |
+|---|---|---|---|
+| Mention a member | @, letters; ↑ ↓; Enter or Tab | the member is mentioned and notified | the members list over the box ([GroupMentions.kt:124-136](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupMentions.kt#L124-L136)), by role ([78](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupMentions.kt#L78)), by the letters ([80-84](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupMentions.kt#L80-L84)); a click chooses ([232-249](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupMentions.kt#L232-L249)); Enter sends “@al” as text, not a mention ([PlatformTextField.desktop.kt:154-165](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/PlatformTextField.desktop.kt#L154-L165), [ComposeView.kt:138-144](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L138-L144)) |
+| Close the list | Esc | the typed text stays | a click outside the list ([GroupMentions.kt:204-210](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/group/GroupMentions.kt#L204-L210)) |
+| The next mention of you | ⌘↑, @ (Q18) | the next message that mentions you, selected | nothing jumps to it; the chat's buttons go to unread and to the end ([ChatView.kt:2645-2793](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2645-L2793)); the mention of you is in the accent colour ([TextItemView.kt:373](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TextItemView.kt#L373)) |
+| Chats that mention you | ⌥⇧↓; with Q18 B, the Mentions list | the next unread chat; @ marks those that mention you | the @ mark ([ChatPreviewView.kt:470-499](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatPreviewView.kt#L470-L499)) |
+
+### In messages, search, connecting
+
+![In messages](images/1-15-in-messages.svg)
+
+![Search](images/1-16-search.svg)
+
+![Connecting](images/1-17-connect.svg)
+
 ### Letters on panels
 
 ![Letters on panels](images/1-14-panel-letters.svg)
@@ -116,6 +167,18 @@ The stories of earlier drafts stay: U1 approve a Claude request; U2 to U15 as th
 | Group link (⌘L) | C copy, S share in a chat, D delete the link |
 | New chat (⌘N) | L one-time link, P paste a link, G group, C channel; typing searches contacts |
 | Profiles (⌘P) | ↑ ↓ profiles, A address, P preferences, S settings |
+| Your address (⌘P, A) | C copy, S share in a chat, B business address, A address settings, N SimpleX name, L one-time link, ? learn more, D delete; with no address, Enter creates it |
+| One-time link (⌘N, L) | C copy, P profile or Incognito |
+| “Open new chat” | Enter open, Esc cancel |
+| An older link's dialog | P your profile, I incognito, Esc cancel |
+| Contact request | A accept, I accept incognito, R reject |
+| “Join group?” | J join, D delete |
+| “Open web link?” | F full link, C clean link, Esc cancel |
+| Kinds (⌘F, Tab) | I images, V videos, A voice messages, F files, L links |
+| The @ and / lists | ↑ ↓, Enter or Tab chooses, Esc closes; letters type in the box |
+
+- Today two-button alerts and “Open new chat” focus their confirm button after 200 ms, so Enter confirms there ([AlertManager.kt:151-164](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/helpers/AlertManager.kt#L151-L164), [397-409](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/helpers/AlertManager.kt#L397-L409)).
+- Dialogs with a column of choices focus nothing today ([AlertManager.kt:75-126](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/helpers/AlertManager.kt#L75-L126)); their letters are new.
 
 ### The keyboard map
 
@@ -125,11 +188,12 @@ The stories of earlier drafts stay: U1 approve a Claude request; U2 to U15 as th
 
 | Where | Keys |
 |---|---|
-| Chats | ⌥↓ ⌥↑ next, previous · ⌥⇧↓ ⌥⇧↑ unread · ⌘K find · ⌘1 to ⌘9 lists · ⌘⇧U unread only · ⌃Tab open chats |
-| The open chat | ⌘I info · ⌘L link · ⌘T lists · ⌘U unread · ⌘F search · ⌘O attach · ⌘E emoji |
-| Messages | ⌘↑ ⌘↓ select · then R reply, E react, C copy, V view, F forward, D delete, I info, S save, P play, X select, Space menu, Tab links; B block, M member (moderators) |
-| Enter | send; on a selected message: edit one's own, reply to others' (D13) |
-| Esc | back to typing; cancel a reply or edit; close what is open |
+| Chats | ⌥↓ ⌥↑ next, previous · ⌥⇧↓ ⌥⇧↑ unread · ⌘K find (Q19) · ⌘K, ⌘V a link: connect · ⌘1 to ⌘9 lists · ⌘⇧U unread only · ⌃Tab open chats |
+| The open chat | ⌘I info · ⌘L link · ⌘T lists · ⌘U unread · ⌘F search: ↑ ↓, Enter, Esc · ⌘O attach · ⌘E emoji · ⌘P its profile, before connecting |
+| The message box | @ members, / commands: ↑ ↓, Enter or Tab |
+| Messages | ⌘↑ ⌘↓ select · then R reply, E react, C copy, V view, F forward, D delete, I info, S save, P play, X select, Space menu, Tab its quote, links, commands, @ next mention of you (Q18); B block, M member (moderators) |
+| Enter | send; on a selected message: edit one's own, reply to others' (D13); on a part reached with Tab: as a click; in a list: open, choose |
+| Esc | the @ or / list; a reply or edit; the link preview; the search; back to typing; close what is open |
 | App | ⌘N new chat · ⌘P profiles · ⌘, settings · ⌘= ⌘− ⌘0 zoom · map: Ctrl+M |
 | Calls | ⌘↵ accept · ⌘⌫ reject · Esc ignore |
 
@@ -147,8 +211,12 @@ The stories of earlier drafts stay: U1 approve a Claude request; U2 to U15 as th
 | ⌘S | save its file | nothing |
 | ⌘R, ⌘D | reply, delete | nothing (D14) |
 | Letters | act on it | type |
+| @ | the next mention of you (Q18) | types @; in a group, the members list |
 
 - ⌘ with other letters (K, L, T, U, P, N, 1 to 9) always acts on the chat.
+- ⌘P in a chat not yet connected opens its “Your profile” list; that list also switches the app's profile today ([ComposeContextProfilePickerView.kt:99-104](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeContextProfilePickerView.kt#L99-L104)). Elsewhere ⌘P opens the profiles.
+- With the @ or / list open, ↑ ↓ move in it; ↑ edits the last message only in an empty box, as today ([PlatformTextField.desktop.kt:166-168](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/PlatformTextField.desktop.kt#L166-L168)).
+- Enter in the search field shows the found message; ⌘↑ selects it for the letters, and Enter on it is then D13's.
 - ⌘↑ in a box with text selects; it no longer moves the cursor to the start (macOS) or a paragraph up ([KeyMapping.skikoMain.kt:85](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/skikoMain/kotlin/androidx/compose/foundation/text/KeyMapping.skikoMain.kt#L85), [KeyMapping.kt:141](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/KeyMapping.kt#L141)).
 - ⌥↑ ⌥↓ switch chats; on macOS they no longer move by paragraph ([KeyMapping.skikoMain.kt:144-149](https://github.com/JetBrains/compose-multiplatform-core/blob/v1.8.2/compose/foundation/foundation/src/skikoMain/kotlin/androidx/compose/foundation/text/KeyMapping.skikoMain.kt#L144-L149)).
 - ⌃Tab is Control on macOS too: ⌘Tab is the app switcher ([Apple](https://support.apple.com/en-us/102650)).
@@ -167,7 +235,7 @@ As Claude Code's keybindings file ([docs](https://code.claude.com/docs/en/keybin
 ```
 
 - `keybindings.json` beside `settings.properties` ([Resources.desktop.kt:44](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/Resources.desktop.kt#L44)): `~/.config/simplex/` on macOS and Linux ([Platform.desktop.kt:7](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/Platform.desktop.kt#L7)), `%AppData%\SimpleX\` on Windows ([Platform.desktop.kt:16](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/Platform.desktop.kt#L16)).
-- Contexts: `Global`, `MessageBox`, `Message`, `Panel` (info, members, menus, dialogs).
+- Contexts: `Global`, `MessageBox`, `Message`, `Panel` (info, members, menus, dialogs, the @ and / lists, search results).
 - "Edit in file" on the map creates and opens it; a line not used shows in red on the map.
 
 ![File problems](images/1-09-file-problems.svg)
@@ -178,13 +246,16 @@ As Claude Code's keybindings file ([docs](https://code.claude.com/docs/en/keybin
 |---|---|---|---|---|
 | Next, previous chat | ⌥↓ ⌥↑ | Alt+↓ ↑ | ⌥↓ ⌥↑ | J, K |
 | Unread chat | ⌥⇧↓ ⌥⇧↑ | – | ⌥⇧↓ ⌥⇧↑ | – |
-| Find a chat | ⌘K | Ctrl+F | ⌘F | / |
+| Find chats | ⌘K | Ctrl+F | ⌘F, messages too | / |
+| Search in the chat | ⌘F | Ctrl+F | ⌘⇧F | – |
+| Mention a member | @; ↑ ↓; Enter or Tab | ↑ ↓; Enter or Tab | ↑ ↓; Enter or Tab; Esc | – |
+| Remove the link preview | Esc | – | ⌘P | – |
 | Lists | ⌘1 to ⌘9 | Ctrl+1 to 8, folders or pinned chats | ⌘1 to ⌘9, chats | ⌘1 to ⌘9, tabs |
 | Unread only | ⌘⇧U | – | – | Shift+U |
 | Open chats | ⌃Tab | Ctrl+Tab, switcher | Ctrl+Tab, next chat | – |
 | Select a message | ⌘↑ | Ctrl+↑, reply to it | ⌘J | X |
 | Reply, forward | R, F | – | ⌘⇧R, ⌘⇧S | R, F |
-| Links in a message | Tab | – | – | Tab |
+| Links, commands, quote in a message | Tab, Enter | – | – | Tab |
 | Its menu | Space | Ctrl+Space | ⇧F10 | ⌘K |
 | Mark unread | ⌘U | – | – | U |
 | All keys | Ctrl+M | a list in the app | ⌘/ | ?, ⌘K |
@@ -192,7 +263,12 @@ As Claude Code's keybindings file ([docs](https://code.claude.com/docs/en/keybin
 
 Sources:
 - Telegram Desktop: [shortcuts.cpp](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/core/shortcuts.cpp), [history_widget.cpp](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/history/history_widget.cpp), [keys_legend.cpp](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/boxes/keys_legend.cpp).
+  - Ctrl+F in an open chat searches in it: [history_widget.cpp:2859-2860](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/history/history_widget.cpp#L2859-L2860).
+  - Mentions and commands: ↑ ↓ and Enter at [field_autocomplete.cpp:1070-1076](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/chat_helpers/field_autocomplete.cpp#L1070-L1076), Tab at [2101-2104](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/chat_helpers/field_autocomplete.cpp#L2101-L2104).
 - Signal Desktop: [ShortcutGuide.dom.tsx](https://github.com/signalapp/Signal-Desktop/blob/main/ts/components/ShortcutGuide.dom.tsx), [menu.std.ts](https://github.com/signalapp/Signal-Desktop/blob/main/app/menu.std.ts).
+  - Search and search in the chat: [ShortcutGuide.dom.tsx:134-141](https://github.com/signalapp/Signal-Desktop/blob/main/ts/components/ShortcutGuide.dom.tsx#L134-L141); messages among the results: [LeftPaneSearchHelper.dom.tsx:35-37](https://github.com/signalapp/Signal-Desktop/blob/main/ts/components/leftPane/LeftPaneSearchHelper.dom.tsx#L35-L37).
+  - Removing the link preview: [ShortcutGuide.dom.tsx:272-274](https://github.com/signalapp/Signal-Desktop/blob/main/ts/components/ShortcutGuide.dom.tsx#L272-L274).
+  - Mentions: ↑ ↓ at [completion.dom.tsx:114-116](https://github.com/signalapp/Signal-Desktop/blob/main/ts/quill/mentions/completion.dom.tsx#L114-L116); Enter, Tab, Esc at [CompositionInput.dom.tsx:503-580](https://github.com/signalapp/Signal-Desktop/blob/main/ts/components/CompositionInput.dom.tsx#L503-L580).
 - Superhuman: [help](https://help.superhuman.com/hc/en-us/articles/46005701270541-Keyboard-Shortcuts-in-Superhuman-Mail); its letters from a [third-party list](https://tutorialtactic.com/wp-content/uploads/2023/08/Superhuman-Shortcuts-PDF.pdf).
 
 ## 4. Flows
@@ -208,6 +284,32 @@ sequenceDiagram
   M->>A: types, Enter: sent to alice and the admins
   M->>A: ⌃Tab: back to the group
   M->>A: ⌘↑ ⌘↑, B: alice's spam message, its author blocked
+```
+
+A casual user connects via a link incognito:
+
+```mermaid
+sequenceDiagram
+  participant U as Casual user
+  participant A as App
+  U->>A: ⌘K, ⌘V: a SimpleX link
+  A->>U: who it is; “Open new chat” focused, as today
+  U->>A: Enter: the new chat opens
+  U->>A: ⌘P, ↓, Enter: Incognito
+  U->>A: Enter: Connect
+```
+
+A professional finds a message and forwards it:
+
+```mermaid
+sequenceDiagram
+  participant P as Professional
+  participant A as App
+  P->>A: ⌘F, “invoice”
+  A->>P: the found messages, the newest marked
+  P->>A: ↑: an older one
+  P->>A: Enter: the chat around it, the message selected; the search closes
+  P->>A: F, “alice”, Enter: forwarded
 ```
 
 ## 5. Principles and rules
@@ -226,10 +328,13 @@ sequenceDiagram
 - A chat that opens has the cursor in its box.
 
 ### R5 (U5). The message box
-- Enter, ⇧Enter, ↑ as today; ⌘E, ⌘O, ⌘F; Esc cancels a reply or edit; PgUp, PgDn scroll; Tab leaves the box.
+- Enter, ⇧Enter, ↑ as today; ⌘E, ⌘O, ⌘F; PgUp, PgDn scroll; Tab leaves the box.
+- Esc closes the @ or / list; else cancels a reply or edit; else removes the link preview.
 
 ### R6 (U6, U14, U15, U18). A selected message
 - ⌘↑ selects; letters act, as section 3; Enter edits one's own, replies to others' (D13).
+- Tab moves through its parts: the quote or “Forwarded from”, then each link, command, name, secret or invitation; Enter acts as a click.
+- @ selects the next message that mentions you (Q18).
 - Decisions: D8, D9, D13.
 
 ### R7 (U8). The app
@@ -259,6 +364,22 @@ sequenceDiagram
 ### R14 (U16, U17, U18). Every step of the three workflows has keys
 - Decision: D16.
 
+### R15 (U17, U18). The @ and / lists
+- ↑ ↓ move; Enter or Tab chooses; Esc closes; letters type in the box.
+- Decisions: D8, D16.
+
+### R16 (U17). Search
+- ⌘F in a chat: type; ↑ ↓ the found messages; Enter shows one in the chat, selected; Esc closes.
+- Tab, Enter on the media button; a letter: one kind.
+- ⌘K: chats by name, and messages with Q19 A; ↑ ↓, Enter; Esc clears.
+- Decisions: D8, D16.
+
+### R17 (U16). Connecting
+- ⌘K, ⌘V, or ⌘N, P: the link's dialog, as today; Enter opens; letters on its rows.
+- ⌘P in a chat not yet connected: its profile; Enter: Connect or Join.
+- Requests, invitations, your address, one-time links: their letters, as section 3.
+- Decisions: D8, D16.
+
 ## 6. System design
 
 ```mermaid
@@ -266,8 +387,10 @@ flowchart TD
   K["key press"] --> W["window: ⌘ keys of chats and the app, ⌃Tab, Ctrl+M"]
   W -- "not one of them" --> P{"a panel, menu or dialog open?"}
   P -- "yes" --> L["its letters, ↑ ↓, Enter, Esc"]
-  P -- "no" --> S{"a message selected?"}
-  S -- "yes" --> M["message letters"]
+  P -- "no" --> Q{"the @ or / list, or a search field?"}
+  Q -- "yes" --> R["↑ ↓ move, Enter chooses, Esc closes; letters type"]
+  Q -- "no" --> S{"a message selected?"}
+  S -- "yes" --> M["message letters; Tab its parts"]
   S -- "no" --> B["message box"]
   F["keybindings.json and defaults"] --> W
 ```
@@ -277,7 +400,7 @@ flowchart TD
 ```kotlin
 sealed class KeySelection {
   object Typing : KeySelection()
-  data class Messages(val itemIds: List<Long>, val link: Int?) : KeySelection()
+  data class Messages(val itemIds: List<Long>, val part: Int?) : KeySelection()
 }
 
 enum class KeyContext { Global, MessageBox, Message, Panel }

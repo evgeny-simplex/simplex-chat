@@ -40,8 +40,33 @@ The workflows and their code today: [1-people.md](1-people.md#3-product-surface)
 ### Q17. The workflows, the letters on panels and the map, as drawn
 - Today: the mouse for all but sending.
 - Decided around it: D7 to D16.
-- Drawn: [1-13-workflows.svg](images/1-13-workflows.svg), [1-14-panel-letters.svg](images/1-14-panel-letters.svg), [1-11-keyboard-map.svg](images/1-11-keyboard-map.svg).
+- Drawn: [1-13-workflows.svg](images/1-13-workflows.svg), [1-14-panel-letters.svg](images/1-14-panel-letters.svg), [1-11-keyboard-map.svg](images/1-11-keyboard-map.svg), [1-15-in-messages.svg](images/1-15-in-messages.svg), [1-16-search.svg](images/1-16-search.svg), [1-17-connect.svg](images/1-17-connect.svg).
 - Options:
   - A, recommended: confirm.
     - Consequence: the spec is written from it.
   - B: change, with a note.
+
+### Q18. Reaching the mentions of you
+- Today:
+  - A chat with unread mentions of you has the @ mark in the list ([ChatPreviewView.kt:470-499](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatPreviewView.kt#L470-L499)).
+  - In the chat the mention is in the accent colour ([TextItemView.kt:373](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TextItemView.kt#L373)); nothing jumps to it ([ChatView.kt:2645-2793](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2645-L2793)).
+- Decided around it: D8, D16.
+- Drawn: [1-18-mentions.svg](images/1-18-mentions.svg).
+- Options:
+  - A, recommended: ⌘↑, then @ selects the next message that mentions you; across chats, the @ mark and ⌥⇧↓, as today.
+    - Consequence: one key; no new screen.
+  - B: A, and a Mentions list in the tags row, on ⌘1 to ⌘9 with Q16 A: the chats with unread mentions of you, shown only while there are some, as Reports.
+    - Consequence: one more list in the tags row ([ChatListView.kt:1641-1668](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1641-L1668)).
+
+### Q19. What ⌘K finds across chats
+- Today:
+  - The list's search matches chat names only ([ChatListView.kt:1603-1631](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListView.kt#L1603-L1631)).
+  - The core already searches the text of all chats ([Commands.hs:753-755](../../src/Simplex/Chat/Library/Commands.hs#L753-L755), [Messages.hs:2491-2502](../../src/Simplex/Chat/Store/Messages.hs#L2491-L2502)); the app does not call it.
+- Decided around it: D16.
+- Drawn: [1-19-search-all.svg](images/1-19-search-all.svg).
+- Options:
+  - A, recommended: chats, then messages, as Signal ([LeftPaneSearchHelper.dom.tsx:35-37](https://github.com/signalapp/Signal-Desktop/blob/main/ts/components/leftPane/LeftPaneSearchHelper.dom.tsx#L35-L37)).
+    - Consequence: Enter on a message opens its chat at it.
+    - Consequence: the core reads every message's text per search (`LIKE '%…%'`); it is timed on a large database before it is built.
+  - B: chats by name, as today.
+    - Consequence: messages are searched one chat at a time, with ⌘F.
