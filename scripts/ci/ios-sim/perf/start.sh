@@ -43,7 +43,7 @@ settle() {
 }
 
 start() {
-  local dir=$1 mode=${2:-timing} pid tracer status=0
+  local dir=$1 mode=${2:-timing} pid tracer trace status=0
   stop_app
   sync
   sudo purge
@@ -53,7 +53,7 @@ start() {
     xcrun xctrace record --template 'Time Profiler' --all-processes --time-limit 60s --output "$dir/start.trace" > "$dir/xctrace.log" 2>&1 &
     tracer=$!
     sleep 15
-    cat "$dir/xctrace.log"
+    head -n 5 "$dir/xctrace.log"
   fi
   pid=$(launch_app "$dir")
   wait_rows "$dir" "$pid" 600 || status=$?
@@ -63,11 +63,16 @@ start() {
   sleep 5
   if [ "$mode" = profile ]; then
     wait "$tracer" || true
-    cat "$dir/xctrace.log"
-    xcrun xctrace export --input "$dir/start.trace" --toc > "$dir/trace-toc.xml" 2>> "$dir/xctrace.log" || true
-    xcrun xctrace export --input "$dir/start.trace" --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' 2>> "$dir/xctrace.log" | gzip > "$dir/time-profile.xml.gz" || true
+    trace=$dir/start.trace
+    xcrun xctrace symbolicate --input "$trace" --dsym "$apps/$build/dSYMs" --output "$dir/start-symbolicated.trace" >> "$dir/xctrace.log" 2>&1 || true
+    if [ -d "$dir/start-symbolicated.trace" ]; then
+      trace=$dir/start-symbolicated.trace
+    fi
+    grep -v -E '^(Timeline modification failed|    0x)' "$dir/xctrace.log" | head -n 40 || true
+    xcrun xctrace export --input "$trace" --toc > "$dir/trace-toc.xml" 2>> "$dir/xctrace.log" || true
+    xcrun xctrace export --input "$trace" --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' 2>> "$dir/xctrace.log" | gzip > "$dir/time-profile.xml.gz" || true
     ls -la "$dir"
-    rm -rf "$dir/start.trace"
+    rm -rf "$dir/start.trace" "$dir/start-symbolicated.trace"
   fi
   UI_OUT=$dir "$ui" shot screen > /dev/null || true
   stop_app

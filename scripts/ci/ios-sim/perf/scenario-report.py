@@ -5,7 +5,7 @@ import sys
 
 MARK = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+\S+\s+SimpleX\[\d+:[0-9a-fA-F]+\]\s+\[chat\.simplex\.app:startmeasure\]\s+(.*)$")
 STEP = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+) (begin|end) (\S+)$")
-STEPS = ["cold_start", "list_scroll", "open_chat", "chat_scroll", "burst"]
+STEPS = ["cold_start", "list_scroll", "open_chat", "chat_scroll", "burst", "burst_app_stopped"]
 
 
 def stamp(s):
@@ -51,6 +51,13 @@ def fmt(v, unit="s"):
     return "%.2f %s" % (v, unit) if unit == "s" else "%d %s" % (v, unit)
 
 
+def sender(pass_dir, step):
+    path = os.path.join(pass_dir, step + ".log")
+    if not os.path.exists(path):
+        return "no sender log"
+    return " ".join(line.strip() for line in open(path) if line.strip())
+
+
 def frames(marks, a, b):
     gaps = [int(msg.split("=", 1)[1]) for t, msg in marks if msg.startswith("long frame ms=") and a <= t <= b]
     return len(gaps), sum(gaps), max(gaps) if gaps else 0
@@ -72,7 +79,9 @@ def report(pass_dir):
             opened = first(marks, "open chat start", a)
             detail = "tap to open %s, open to items drawn %s" % (fmt(secs(a, opened)), fmt(secs(opened, first(marks, "chat items drawn", opened or a))))
         elif step == "burst":
-            detail = "to first burst item drawn %s, to the 100th %s" % (fmt(secs(a, first(marks, "burst drawn", a))), fmt(secs(a, first(marks, "burst drawn n=100", a))))
+            detail = "to first burst item drawn %s, to the 100th %s; %s" % (fmt(secs(a, first(marks, "burst drawn", a))), fmt(secs(a, first(marks, "burst drawn n=100", a))), sender(pass_dir, step))
+        elif step == "burst_app_stopped":
+            detail = "app stopped; %s" % sender(pass_dir, step)
         n, total, longest = frames(marks, a, b)
         lines.append("| %s | %s | %s | %d | %s | %s |" % (step, fmt(secs(a, b)), detail, n, fmt(total, "ms"), fmt(longest, "ms")))
     return lines

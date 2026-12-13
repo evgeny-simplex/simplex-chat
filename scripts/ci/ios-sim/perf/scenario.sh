@@ -138,8 +138,21 @@ sleep 2
 sleep 2
 begin burst 40
 since=$(stamp)
-node "$android/burst.mjs" "$peers_port" "$state" 100 5 | tee "$out/burst.log"
+top -l 0 -s 2 -o cpu -n 15 -stats pid,command,cpu,threads > "$out/burst.top.txt" 2>&1 &
+topper=$!
+BURST_TIMES=$out/burst-times.csv node "$android/burst.mjs" "$peers_port" "$state" 100 5 | tee "$out/burst.log"
 sleep "${BURST_WAIT:-20}"
+kill "$topper" 2> /dev/null || true
 end burst
 "$ui" shot burst > /dev/null
+
+if [ "$mode" = timing ]; then
+  stop_app
+  begin burst_app_stopped
+  top -l 0 -s 2 -o cpu -n 15 -stats pid,command,cpu,threads > "$out/burst_app_stopped.top.txt" 2>&1 &
+  topper=$!
+  BURST_TIMES=$out/burst_app_stopped-times.csv node "$android/burst.mjs" "$peers_port" "$state" 100 5 | tee "$out/burst_app_stopped.log"
+  kill "$topper" 2> /dev/null || true
+  end burst_app_stopped
+fi
 check marker_after "burst drawn n=100" "$since"

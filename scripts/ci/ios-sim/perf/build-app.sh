@@ -23,6 +23,9 @@ xcodebuild build -quiet \
   CODE_SIGN_IDENTITY=- \
   DEVELOPMENT_TEAM= \
   PROVISIONING_PROFILE_SPECIFIER=
-rm -rf "$out/SimpleX.app"
+rm -rf "$out/SimpleX.app" "$out/dSYMs"
 cp -R "$derived/Build/Products/Release-iphonesimulator/SimpleX.app" "$out/"
 du -sh "$out/SimpleX.app"
+mkdir -p "$out/dSYMs"
+find "$derived/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.dSYM' -exec cp -R {} "$out/dSYMs/" \;
+ls -la "$out/dSYMs"
