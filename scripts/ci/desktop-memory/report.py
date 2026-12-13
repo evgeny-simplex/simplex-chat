@@ -22,7 +22,8 @@ FILE_ROWS = [
     ("files: system libraries and data", ["files: system libraries and data"]),
     ("files: other (VLC, databases, jars, other)", ["files: VLC", "files: databases", "files: app jars", "files: other"]),
 ]
-JVM_MMAP_NAMED = {"Class": "JVM metaspace and class space", "Code": "JVM code cache", "GC": "JVM GC structures", "Thread Stack": "JVM thread stacks"}
+JVM_MMAP_NAMED = {"Class": "JVM metaspace and class space", "Metaspace": "JVM metaspace and class space", "Code": "JVM code cache",
+                  "GC": "JVM GC structures", "Thread Stack": "JVM thread stacks"}
 
 
 def table_rows(b):
@@ -30,7 +31,7 @@ def table_rows(b):
     rows = {}
     rows["JVM heap"] = r.get("JVM heap", 0)
     for cat, name in JVM_MMAP_NAMED.items():
-        rows[name] = r.get("JVM mmap: " + cat, 0)
+        rows[name] = rows.get(name, 0) + r.get("JVM mmap: " + cat, 0)
     rows["JVM other reservations"] = sum(v for k, v in r.items() if k.startswith("JVM mmap: ") and k[10:] not in JVM_MMAP_NAMED)
     native = r.get("malloc: main arena ([heap])", 0) + r.get("malloc: thread arenas", 0) + r.get("other anonymous", 0)
     jvm_malloc = b["jvm_malloc"] if b["nmt_categories"] else 0

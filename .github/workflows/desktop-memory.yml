@@ -274,7 +274,8 @@ jobs:
         if: ${{ !cancelled() && matrix.mode == 'heaptrack' }}
         run: |
           f=$(ls "$OUT"/heaptrack*.zst | head -n 1)
-          heaptrack_print -f "$f" --print-leaks yes --print-peaks no --print-allocators no --print-temporary no --print-histogram "$OUT/heaptrack-histogram.txt" > "$OUT/heaptrack-leaks.txt" 2>&1 || true
+          heaptrack_print -f "$f" -n 1000 -s 20 --print-leaks yes --print-peaks no --print-allocators no --print-temporary no --print-histogram "$OUT/heaptrack-histogram.txt" > "$OUT/heaptrack-leaks.txt" 2>&1 || true
+          heaptrack_print -f "$f" -n 1000 -s 20 --merge-backtraces no --print-leaks yes --print-peaks no --print-allocators no --print-temporary no > "$OUT/heaptrack-leaks-unmerged.txt" 2>&1 || true
           heaptrack_print -f "$f" --print-leaks no --print-peaks no --print-allocators no --print-temporary no --print-flamegraph "$OUT/heaptrack-leaked.folded" --flamegraph-cost-type leaked > /dev/null 2>&1 || true
           ls -la "$OUT"
           head -c 3000 "$OUT/heaptrack-leaks.txt"
@@ -363,6 +364,7 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/simplex.dmg" https://github.com/simplex-chat/simplex-chat/releases/latest/download/simplex-desktop-macos-aarch64.dmg
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/simplex.dmg"
+          ls -la "$RUNNER_TEMP/dmg"
           mkdir -p "$RUNNER_TEMP/apps"
           cp -R "$RUNNER_TEMP/dmg/SimpleX.app" "$RUNNER_TEMP/apps/"
           hdiutil detach "$RUNNER_TEMP/dmg"

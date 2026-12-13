@@ -82,9 +82,10 @@ def parse_nmt(text):
             m = re.search(r"\(tracking overhead=(\d+)KB", line)
             if m:
                 current["tracking_overhead"] = kb(m.group(1))
-        m = re.match(r"^\[0x([0-9a-f]+) - 0x([0-9a-f]+)\] reserved(?: and committed)? (\d+)KB for (.+?) from", line)
+        # memReporter.cpp: "[base - end] reserved[ and committed] <size> for <category>[ from]", a stack following " from"
+        m = re.match(r"^\[0x([0-9a-f]+) - 0x([0-9a-f]+)\] reserved(?: and committed)? \d+[KMG]?B for (.+?)(?: from)?\s*$", line)
         if m:
-            regions.append((int(m.group(1), 16), int(m.group(2), 16), m.group(4)))
+            regions.append((int(m.group(1), 16), int(m.group(2), 16), m.group(3)))
     total = re.search(r"Total: reserved=(\d+)KB, committed=(\d+)KB", text)
     return {"categories": categories, "regions": sorted(regions), "total_committed": kb(total.group(2)) if total else None}
 
@@ -102,7 +103,7 @@ def parse_threads(text):
 
 def file_category(path):
     base = os.path.basename(path.replace(" (deleted)", ""))
-    if path.startswith(("/SYSV", "/memfd:", "/dev/shm")) or path.endswith("(deleted)") and "/memfd" in path:
+    if path.startswith(("/SYSV", "/memfd:", "/dev/shm", "/dev/zero")):
         return "shared memory"
     if base.startswith("simplex_v1_"):
         return "files: databases"
