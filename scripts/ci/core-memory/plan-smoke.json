@@ -1,0 +1,11 @@
+{
+  "rest_s": 15,
+  "after_s": 10,
+  "r1_messages": 50,
+  "checkpoints": [["c3", 3, 0], ["c3g1", 3, 1]],
+  "runs": [
+    {"name": "app-c3g1", "checkpoint": "c3g1", "rts": ["-A64m", "-H64m", "-xn"]},
+    {"name": "hT-c3g1", "checkpoint": "c3g1", "rts": ["-A64m", "-H64m", "-xn"], "profile": true},
+    {"name": "nse-c3", "checkpoint": "c3", "rts": ["-A256k", "-H512k", "-F0.5", "-Fd0.3", "-c"]}
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "checkpoints": [["c1", 1, 0], ["c300g50", 300, 50]],
+  "runs": [
+    {"name": "app", "checkpoint": "c300g50", "rts": ["-A64m", "-H64m", "-xn"]},
+    {"name": "a64", "checkpoint": "c300g50", "rts": ["-A64m", "-H64m"]},
+    {"name": "a16n", "checkpoint": "c300g50", "rts": ["-A16m", "-xn"]},
+    {"name": "a8n", "checkpoint": "c300g50", "rts": ["-A8m", "-xn"]},
+    {"name": "a4n", "checkpoint": "c300g50", "rts": ["-A4m", "-xn"]},
+    {"name": "a1n", "checkpoint": "c300g50", "rts": ["-A1m", "-xn"]},
+    {"name": "a4", "checkpoint": "c300g50", "rts": ["-A4m"]},
+    {"name": "a4c", "checkpoint": "c300g50", "rts": ["-A4m", "-c"]},
+    {"name": "a1c", "checkpoint": "c300g50", "rts": ["-A1m", "-c"]},
+    {"name": "se", "checkpoint": "c300g50", "rts": ["-A1m", "-H1m", "-F0.5", "-Fd1", "-c"]},
+    {"name": "nse", "checkpoint": "c300g50", "rts": ["-A256k", "-H512k", "-F0.5", "-Fd0.3", "-c"]},
+    {"name": "app-c1", "checkpoint": "c1", "rts": ["-A64m", "-H64m", "-xn"]},
+    {"name": "a4n-c1", "checkpoint": "c1", "rts": ["-A4m", "-xn"]},
+    {"name": "se-c1", "checkpoint": "c1", "rts": ["-A1m", "-H1m", "-F0.5", "-Fd1", "-c"]},
+    {"name": "nse-c1", "checkpoint": "c1", "rts": ["-A256k", "-H512k", "-F0.5", "-Fd0.3", "-c"]},
+    {"name": "app-repeat", "checkpoint": "c300g50", "rts": ["-A64m", "-H64m", "-xn"]}
+  ]
+}

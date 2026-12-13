@@ -1,0 +1,97 @@
+name: core-memory
+
+on:
+  push:
+    branches:
+      - ep/core-memory
+    paths:
+      - .github/workflows/core-memory.yml
+      - scripts/ci/core-memory/**
+  workflow_dispatch:
+    inputs:
+      plans:
+        description: Plans to run, as a JSON list of names of scripts/ci/core-memory/plan-<name>.json
+        type: string
+        default: '["scale", "options"]'
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Core memory, ${{ matrix.plan }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        plan: ${{ fromJSON(inputs.plans || '["smoke"]') }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download the CLI and the SMP server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          gh release download v7.2.0-beta.914 -R evgeny-simplex/simplex-chat -p simplex-chat-ubuntu-24_04-aarch64 -D "$RUNNER_TEMP/bin"
+          gh release download v7.1.0 -R simplex-chat/simplexmq -p smp-server-ubuntu-24_04-aarch64 -D "$RUNNER_TEMP/bin"
+          mv "$RUNNER_TEMP/bin/simplex-chat-ubuntu-24_04-aarch64" "$RUNNER_TEMP/bin/simplex-chat"
+          mv "$RUNNER_TEMP/bin/smp-server-ubuntu-24_04-aarch64" "$RUNNER_TEMP/bin/smp-server"
+          chmod +x "$RUNNER_TEMP/bin/simplex-chat" "$RUNNER_TEMP/bin/smp-server"
+          sha256sum "$RUNNER_TEMP/bin/simplex-chat" "$RUNNER_TEMP/bin/smp-server"
+          ldd "$RUNNER_TEMP/bin/simplex-chat"
+          "$RUNNER_TEMP/bin/simplex-chat" +RTS --info -RTS
+          "$RUNNER_TEMP/bin/simplex-chat" --version
+          uname -a
+          nproc
+          free -m
+          getconf PAGESIZE
+
+      - name: Start the SMP server
+        run: |
+          export SMP_SERVER_CFG_PATH="$RUNNER_TEMP/smp/etc" SMP_SERVER_LOG_PATH="$RUNNER_TEMP/smp/var"
+          mkdir -p "$SMP_SERVER_CFG_PATH" "$SMP_SERVER_LOG_PATH"
+          "$RUNNER_TEMP/bin/smp-server" init --yes --ip 127.0.0.1 --no-password --disable-web > "$RUNNER_TEMP/smp/init.log" 2>&1
+          nohup "$RUNNER_TEMP/bin/smp-server" start > "$RUNNER_TEMP/smp/server.log" 2>&1 &
+          for _ in $(seq 1 100); do
+            if nc -z 127.0.0.1 5223; then break; fi
+            sleep 0.2
+          done
+          nc -z 127.0.0.1 5223
+          echo "SMP_SERVER=smp://$(cat "$SMP_SERVER_CFG_PATH/fingerprint")@127.0.0.1:5223" >> "$GITHUB_ENV"
+
+      - name: Install the websocket client
+        run: pip install websockets==15.0.1
+
+      - name: Measure
+        env:
+          CLI: ${{ runner.temp }}/bin/simplex-chat
+        run: python3 scripts/ci/core-memory/drive.py "$RUNNER_TEMP/cm" "scripts/ci/core-memory/plan-${{ matrix.plan }}.json"
+
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/ci/core-memory/report.py "$RUNNER_TEMP/cm/results.json" > "$RUNNER_TEMP/cm/report.md"
+          cat "$RUNNER_TEMP/cm/report.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/cm/report.md"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-memory-${{ matrix.plan }}
+          path: |
+            ${{ runner.temp }}/cm/results.json
+            ${{ runner.temp }}/cm/report.md
+            ${{ runner.temp }}/cm/runs/*/result.json
+            ${{ runner.temp }}/cm/runs/*/a/gc.txt
+            ${{ runner.temp }}/cm/runs/*/a/cmd.txt
+            ${{ runner.temp }}/cm/runs/*/a/stdout.txt
+            ${{ runner.temp }}/cm/runs/*/a/*.hp
+            ${{ runner.temp }}/cm/runs/*/a/rts.eventlog
+            ${{ runner.temp }}/cm/setup/*/stdout.txt
+            ${{ runner.temp }}/smp/*.log
+          retention-days: 14
+          if-no-files-found: warn
