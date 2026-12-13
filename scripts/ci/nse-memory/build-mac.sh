@@ -28,6 +28,10 @@ if [[ "$variants" == *" order "* ]]; then
   order=$here/order-ghc${ghc%.a}.txt
 fi
 
+ffi=("$out/lib/libffi.a")
+if [ "${HARNESS_FFI:-core}" = system ]; then ffi=(-lffi); fi
+echo "libffi: ${ffi[*]}"
+
 exported=(chat_migrate_init_key chat_send_cmd_retry chat_recv_msg_wait chat_close_store chat_reopen_store)
 undefined=()
 for s in "${exported[@]}"; do undefined+=("-Wl,-u,_$s"); done
@@ -38,7 +42,7 @@ xcrun clang -dynamiclib -flto -arch arm64 -mmacosx-version-min=13.0 \
   "${undefined[@]}" \
   -Wl,-exported_symbols_list,"$repo/apps/ios/SimpleXChat/exported_symbols.txt" -Wl,-exported_symbol,_keepCAFs \
   -Wl,-dead_strip ${order:+"-Wl,-order_file,$order"} \
-  "$ghc_lib" "$out/lib/libffi.a" "$out/lib/libgmp.a" \
+  "$ghc_lib" "${ffi[@]}" "$out/lib/libgmp.a" \
   -liconv -lz -lc++ -lcharset -framework Security -framework CoreFoundation \
   -o "$out/libsimplexcore.dylib"
 

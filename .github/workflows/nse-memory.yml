@@ -67,7 +67,7 @@ on:
       keep_cafs_labels:
         description: Labels of the keep-cafs measurement, as labels
         type: string
-        default: "mac963=mac963;mac914=mac914;mac914nse=mac914nse;mackc0=mackc0;mackc=mackc;mackcpin=mackcpin"
+        default: "mac963=mac963;mac9142=mac9142;mac9142nse=mac9142nse;mackc0=mackc0;mackc=mackc"
       keep_cafs_app:
         description: Build the iOS app of app_ref with the core of CORE_KC, in Release also with the GHC 9.14.1 core, and run the ios-sim smoke test
         type: boolean
@@ -88,6 +88,14 @@ on:
         description: Link hs_init.c of CORE_KC with LTO against the cores with --keep-cafs and of GHC 9.14.1 on an Intel runner, and inspect rtsSupportsKeepCAFs
         type: boolean
         default: false
+      ffi_check:
+        description: Run the setup of the macOS harness with the core's libffi under lldb, then with the system libffi
+        type: boolean
+        default: false
+      harness_ffi:
+        description: libffi of the keep-cafs macOS harnesses, core (the core's libffi.a) or system (macOS libffi)
+        type: string
+        default: core
 
 permissions:
   contents: read
@@ -97,8 +105,9 @@ env:
   CORE_963: 01a92ed5845169d7eaf354b6b5b19078152b5366
   CORE_914: e79a4ef37f5d1c0beed94e2966d5c93091baec30
   CORE_9142_RUN: "47657098157"
-  CORE_KC: ${{ inputs.core_ref || '508df716068dd9e555cf7e3a65ed06e258e5e4f3' }}
-  KC_GHC: 508df716068dd9e555cf7e3a65ed06e258e5e4f3
+  CORE_9142: abb31835cdebac5f86da106b6ed83de1d56be0e1
+  CORE_KC: ${{ inputs.core_ref || '24639f6bd33667cf4b6c2817c54b430ba1a241ef' }}
+  KC_GHC: 24639f6bd33667cf4b6c2817c54b430ba1a241ef
   NSE_RTS_KC: "-A256k -H512k -F0.5 -Fd0.3 -c --keep-cafs"
   CACHES: |
     substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
@@ -113,6 +122,7 @@ jobs:
     outputs:
       run963: ${{ steps.c963.outputs.run-id }}
       run914: ${{ steps.c914.outputs.run-id }}
+      run9142: ${{ steps.c9142.outputs.run-id }}
       runkc: ${{ steps.ckc.outputs.run-id }}
       runkcghc: ${{ steps.gkc.outputs.run-id }}
       runkcghcx: ${{ steps.gkcx.outputs.run-id }}
@@ -131,6 +141,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/ios-sim/earlier-run.sh "nse-core-ghc914-$CORE_914"
+
+      - name: GHC 9.14.2 core
+        id: c9142
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/ios-sim/earlier-run.sh "nse-core-ghc9142-$CORE_9142"
 
       - name: Core with --keep-cafs
         id: ckc
@@ -247,6 +263,51 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: nse-core-ghc914-${{ env.CORE_914 }}
+          path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  core-9142:
+    name: GHC 9.14.2 iOS core, as on master-914
+    needs: find
+    if: inputs.keep_cafs && needs.find.outputs.run9142 == ''
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          repository: simplex-chat/simplex-chat
+          ref: ${{ env.CORE_9142 }}
+          path: core-src
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Build core library
+        run: scripts/ci/nse-memory/build-core.sh core-src "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip"
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-core-ghc9142-${{ env.CORE_9142 }}
           path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
           compression-level: 0
           retention-days: 30
@@ -507,7 +568,7 @@ jobs:
           if-no-files-found: warn
 
   compiler-kc:
-    name: GHC 9.14.1 for darwin with --keep-cafs
+    name: GHC of CORE_KC for darwin with --keep-cafs
     needs: find
     if: (inputs.keep_cafs || inputs.keep_cafs_tests) && needs.find.outputs.runkcghc == ''
     runs-on: ${{ inputs.kc_runner || 'macos-26' }}
@@ -731,8 +792,8 @@ jobs:
 
   measure-kc:
     name: NSE footprint with --keep-cafs, ${{ matrix.name }}
-    needs: [find, core-kc]
-    if: ${{ !cancelled() && inputs.keep_cafs && inputs.core_ref == '' && (needs.core-kc.result == 'success' || needs.find.outputs.runkc != '') }}
+    needs: [find, core-kc, core-9142]
+    if: ${{ !cancelled() && inputs.keep_cafs && inputs.core_ref == '' && (needs.core-kc.result == 'success' || needs.find.outputs.runkc != '') && (needs.core-9142.result == 'success' || needs.find.outputs.run9142 != '') }}
     runs-on: macos-26
     timeout-minutes: 300
     strategy:
@@ -776,12 +837,12 @@ jobs:
           run-id: ${{ needs.find.outputs.run963 }}
           github-token: ${{ github.token }}
 
-      - name: Download GHC 9.14.1 core
+      - name: Download GHC 9.14.2 core
         uses: actions/download-artifact@v8
         with:
-          name: nse-core-ghc914-${{ env.CORE_914 }}
-          path: ${{ runner.temp }}/cores/ghc914
-          run-id: ${{ needs.find.outputs.run914 }}
+          name: nse-core-ghc9142-${{ env.CORE_9142 }}
+          path: ${{ runner.temp }}/cores/ghc9142
+          run-id: ${{ needs.find.outputs.run9142 || github.run_id }}
           github-token: ${{ github.token }}
 
       - name: Download core with --keep-cafs
@@ -793,14 +854,15 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Build macOS harnesses
+        env:
+          HARNESS_FFI: ${{ inputs.harness_ffi }}
         run: |
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac963"
-          scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914"
+          scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc9142/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac9142"
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackc0"
-          HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c" scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc914/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac914nse"
+          HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c" scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc9142/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac9142nse"
           export HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c" NSE_RTS="$NSE_RTS_KC"
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackc"
-          scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackcpin" pinned
 
       - name: Measure
         env:
@@ -948,6 +1010,59 @@ jobs:
           status=0
           xcrun simctl spawn "$udid" "$RUNNER_TEMP/nse-init" || status=$?
           echo "exit status $status"
+
+  ffi-check:
+    name: libffi closures in the macOS harness
+    needs: find
+    if: inputs.ffi_check
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download core with --keep-cafs of 508df716
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-kc-508df716068dd9e555cf7e3a65ed06e258e5e4f3
+          path: ${{ runner.temp }}/cores/kc
+          run-id: 48341517100
+          github-token: ${{ github.token }}
+
+      - name: Download GHC 9.6.3 core
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-ghc963-${{ env.CORE_963 }}
+          path: ${{ runner.temp }}/cores/ghc963
+          run-id: ${{ needs.find.outputs.run963 }}
+          github-token: ${{ github.token }}
+
+      - name: libffi of the GHC 9.6.3 core
+        run: |
+          mkdir -p "$RUNNER_TEMP/lib963"
+          unzip -o -q "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" libffi.a -d "$RUNNER_TEMP/lib963"
+          grep -a -o -E '/[[:alnum:]/._-]*libffi-trampolines\.dylib' "$RUNNER_TEMP/lib963/libffi.a" | sort -u
+
+      - name: Check
+        run: scripts/ci/nse-memory/ffi-check.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/ffi"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-ffi-check
+          path: |
+            ${{ runner.temp }}/ffi/*.log
+          retention-days: 14
+          if-no-files-found: warn
 
   lto-link:
     name: LTO link of hs_init.c of CORE_KC with the --keep-cafs and 9.14.1 cores
