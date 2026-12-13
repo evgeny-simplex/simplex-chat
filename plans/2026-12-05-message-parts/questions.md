@@ -10,7 +10,8 @@ Admins forward it until the member connects to the author, then stop (`Library/S
 
 | Option | What follows |
 |---|---|
-| A. Send the parts only. | A deleted message never comes back; rarely, one stays on its way. |
-| B. Send the whole message again. | Always complete; a message the member deleted can come back. |
+| C. The parts only, kept until the head arrives. | None stays on its way; a deleted message never comes back. |
+| A. The parts only. | Rarely, one stays on its way. |
+| B. The whole message again. | A message the member deleted can come back. |
 
-Recommendation: A.
+Recommendation: C.
