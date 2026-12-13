@@ -1,6 +1,9 @@
 name: core-size-ios
 
 on:
+  push:
+    branches:
+      - ep/core-size-ios-archive
   workflow_dispatch:
     inputs:
       core-run:
@@ -32,7 +35,7 @@ jobs:
         with:
           name: ghc9142-ios-core
           path: ~/Downloads
-          run-id: ${{ inputs.core-run }}
+          run-id: ${{ inputs.core-run || '49041150505' }}
           github-token: ${{ github.token }}
 
       - name: Prepare libraries
