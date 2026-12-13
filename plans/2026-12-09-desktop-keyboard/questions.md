@@ -24,19 +24,20 @@ Answered:
 The workflows and their code today: [1-people.md](1-people.md#3-product-surface).
 Every proposed key works in a mockup: https://app.simplex.chat/artifacts/p/ep/desktop-keyboard-play (D20).
 
-### Q21. One letter to the quoted message
+### Q21. G also to the quoted message and a report's message
 - Today:
-  - A click on a quote shows the quoted message in the same chat; the app loads it first when needed ([FramedItemView.kt:342-356](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L342-L356), [ChatView.kt:3277-3305](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L3277-L3305)).
-  - The core sends a report in the reporter's chat with admins ([Commands.hs:814-819](../../src/Simplex/Chat/Library/Commands.hs#L814-L819)), so it shows there and in Reports. A click on a report's quote, in either, scrolls the group beside them to the reported message ([FramedItemView.kt:349-350](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L349-L350), [ChatView.kt:1918-1927](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1918-L1927)).
-  - A click on “Forwarded from” opens the source chat at the message ([FramedItemView.kt:380-385](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L380-L385)).
-  - Proposed so far: ⌘↑ to the message, Tab to its quote, Enter.
-- Decided around it: D8, one press for a common action, mnemonic letters; D9, the message letters also with ⌘.
-- Drawn: [1-22-original.jpg](images/1-22-original.jpg).
+  - Both apps show one go-to button beside a message: in a search, a magnifier that opens the chat at the found message; otherwise, on a message you forwarded, an arrow that opens its source ([ChatItemView.kt:289-307](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/ChatItemView.kt#L289-L307), [ChatView.swift:3047-3063](../../apps/ios/Shared/Views/Chat/ChatView.swift#L3047-L3063)). The search wins when both apply.
+  - The quote has no such button: a click on the quote itself shows the quoted message ([FramedItemView.kt:342-356](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L342-L356), [FramedItemView.swift:92-107](../../apps/ios/Shared/Views/Chat/ChatItem/FramedItemView.swift#L92-L107)).
+  - A report quotes the reported message; the core sends it in the reporter's chat with admins ([Commands.hs:814-819](../../src/Simplex/Chat/Library/Commands.hs#L814-L819)). A click on its quote, there or in Reports, scrolls the group beside them ([FramedItemView.kt:349-350](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L349-L350), [ChatView.kt:1918-1927](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1918-L1927)).
+  - A message never has both a quote and a source: forwards are composed without a quote ([Commands.hs:1163](../../src/Simplex/Chat/Library/Commands.hs#L1163), [1185](../../src/Simplex/Chat/Library/Commands.hs#L1185), [1198](../../src/Simplex/Chat/Library/Commands.hs#L1198)), and both apps draw either the quote or “Forwarded from” ([FramedItemView.kt:342, 366](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt#L342-L366), [FramedItemView.swift:92, 108](../../apps/ios/Shared/Views/Chat/ChatItem/FramedItemView.swift#L92-L108)).
+- Decided around it: D13, Enter edits or replies; D22, one key to a found message's place and a forward's source.
+- G, for “go to”, is that key, ⌘G too; on a found message it goes to its place.
+- Drawn: [1-22-go-to.jpg](images/1-22-go-to.jpg).
 - Options:
-  - A, recommended, in the mockup: O, the original: on a reply, the quoted message; on a report, the reported one in the group beside; on a forwarded message, its source. ⌘O too on a selected message; without one, ⌘O attaches, as proposed.
-    - Consequence: one letter for the three; it leads the hint under a selected message, the message menu and the map's O key.
-  - B: Q, the quote.
-    - Consequence: Q alone only: ⌘Q quits the app on macOS ([DesktopApp.kt:240-241](../../apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/DesktopApp.kt#L240-L241)), so ⌘↑ and then Q with ⌘ still held would quit.
+  - A, recommended, in the mockup: G also to the quoted message and to a report's message, in the group beside.
+    - Consequence: one letter for every place a message points to; no message has two.
+  - B: G for the go-to button only; the quote and a report's message keep their own letter, O.
+    - Consequence: two letters, as the apps' two kinds of click.
 
 ### Q22. Previous, next list and profile
 - Today: lists are chosen in the row above the chats; profiles with a click in the profile menu ([UserPicker.kt:163-177](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/UserPicker.kt#L163-L177)).
@@ -81,7 +82,9 @@ Every proposed key works in a mockup: https://app.simplex.chat/artifacts/p/ep/de
   - The delete and confirm dialogs: ↑ ↓, Enter, Esc; their rows have no letters yet.
   - ⌘N: letters act; ↑ goes into the contact search.
   - Esc after message info or member info returns to the selected message.
-- Decided around it: D7 to D21.
+  - Esc after G returns where you were; after a found message, to the search with its text. Today going to a found message closes the search and clears it ([ChatView.kt:819-825](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L819-L825), [1852-1857](../../apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1852-L1857)).
+  - In the search field ⌘↑ selects the found messages, for G and the other letters.
+- Decided around it: D7 to D22.
 - Options:
   - A, recommended: confirm, the details included.
     - Consequence: the spec is written from it.

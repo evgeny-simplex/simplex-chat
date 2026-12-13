@@ -113,6 +113,14 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
 - Place: the session's SimpleX group, after playing the mockup; option A of Q15
 - Shapes: R3
 
+### D22. One key to a found message's place and to a forward's source
+- Decision:
+  - On a selected message, one key goes to a found message's place in the chat and to a forwarded message's source, as the apps show both as the same go-to button.
+  - Enter on a selected message keeps editing one's own and replying to others' (D13); it is not used for going to a message.
+- Date: 2026-12-13
+- Place: the session's SimpleX group
+- Shapes: R6, R16; the quote and a report's message: Q21
+
 ### D6 (Q6). Replaced by D7 to D11
 - The answer to Q6, the shortcuts of the area design, was replaced on the same day by D7 to D11; its text is in the history of this file.
 
