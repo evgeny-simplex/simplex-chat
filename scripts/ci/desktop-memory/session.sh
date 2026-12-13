@@ -129,10 +129,11 @@ snapshot() {
   "$here/snapshot.sh" "$(app_pid)" "$out/snapshots" "$1" "$mode" 2>&1 | tee -a "$out/session.log"
 }
 
-# Finds the chat by the chat list's search field, opens it, and scrolls its messages up by three rounds of the wheel.
+# Finds the chat by the chat list's search field, at search_x, search_y, opens it, and scrolls its messages up by three
+# rounds of the wheel. The list also keeps the open chat in search results (filteredChats, ChatListView.kt:1603-1630).
 open_chat() {
   local name=$1 n=$2 x y
-  "$ui" click-text "Search or paste" 10
+  "$ui" click "$search_x" "$search_y"
   "$ui" key ctrl+a
   "$ui" type "$name"
   sleep 2
@@ -155,12 +156,16 @@ open_chat() {
 # nine generated groups, the most recent with names that search finds alone (pick-chats.py), then Live, which stays open
 open_chats() {
   local n=0 name
+  read -r search_x search_y _ < <("$ui" find "Search or paste") || {
+    log "error: no search field"
+    return 1
+  }
   while read -r name; do
     n=$((n + 1))
     open_chat "$name" "$n" < /dev/null || true
   done < "$out/chats.txt"
   open_chat Live 10 || true
-  "$ui" click-text "Search or paste" 10 || true
+  "$ui" click "$search_x" "$search_y"
   "$ui" key ctrl+a BackSpace Escape
   sleep 2
   "$ui" shot chats-opened
