@@ -13,12 +13,22 @@ env:
   LABEL: master-914
   CORE_RUN: "49104026764"
   AGAIN_RUN: "49104028450"
+  APK_RUN: "49198015191"
   JAVA_VER: 17
   NDK_BIN: toolchains/llvm/prebuilt/linux-x86_64/bin
   NDK_STUBS: toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib
   CORE_KT: apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/platform/Core.kt
 
 jobs:
+  plan:
+    name: build the APKs or reuse them
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - id: plan
+        run: echo "build=$([ -z "$APK_RUN" ] && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
+
   cores:
     name: cores of two runs, compared and read
     runs-on: ubuntu-24.04
@@ -78,6 +88,8 @@ jobs:
 
   apk:
     name: release APKs and the armeabi-v7a debug APK
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -191,6 +203,8 @@ jobs:
 
   build-android:
     name: APKs of build-android.sh in the container of Dockerfile.build
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -317,7 +331,7 @@ jobs:
   emulator:
     name: ${{ matrix.name }} in the API ${{ matrix.api }} emulator
     needs: [apk, build-android]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -339,6 +353,12 @@ jobs:
             artifact: core-size-apks
             apk: android-foss-armeabi-v7a-debug.apk
             cases: layouts
+          - name: armeabi-v7a debug APK of master-914
+            api: 30
+            artifact: core-size-apks
+            apk: android-foss-armeabi-v7a-debug.apk
+            cases: layouts
+            run: "49198015191"
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -354,6 +374,8 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: ${{ runner.temp }}/apk
+          run-id: ${{ matrix.run || env.APK_RUN || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Install emulator and system image
         run: scripts/ci/core-size-checks/install-sdk.sh "$RUNNER_TEMP/android-sdk" ${{ matrix.api }}

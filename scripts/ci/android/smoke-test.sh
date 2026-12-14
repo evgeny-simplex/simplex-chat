@@ -295,10 +295,14 @@ send_image() {
   "$ui" click-text Image 10
   sleep 3
   "$ui" shot "picker-$ext"
-  "$ui" click-text "$folder" 30 || fail "no $folder folder in the image picker"
-  sleep 2
-  "$ui" shot "picker-folder-$ext"
-  "$ui" click-text Photo 30 || fail "no photo in the $folder folder of the image picker"
+  if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -lt 33 ]; then
+    "$ui" click-text "$folder.$ext" 60 || fail "no $folder.$ext in the document picker"
+  else
+    "$ui" click-text "$folder" 30 || fail "no $folder folder in the image picker"
+    sleep 2
+    "$ui" shot "picker-folder-$ext"
+    "$ui" click-text Photo 30 || fail "no photo in the $folder folder of the image picker"
+  fi
   if ! "$ui" wait "Cancel image preview" 10; then
     "$ui" shot "picker-selected-$ext"
     "$ui" click-text Done 5 || "$ui" click-text Add 5 || true
@@ -313,6 +317,11 @@ send_image() {
 
 send_images() {
   add_images
+  if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -lt 33 ]; then
+    adb shell pm query-activities --brief -a android.intent.action.PICK -t 'image/*' || true
+    adb shell pm disable-user --user 0 com.google.android.apps.photos || true
+    adb shell pm query-activities --brief -a android.intent.action.PICK -t 'image/*' || true
+  fi
   "$ui" click-text "$local_chat" 10
   "$ui" wait Attach 10
   send_image test-card jpg
