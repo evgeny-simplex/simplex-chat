@@ -1,0 +1,10 @@
+{
+  "variants": ["no-files"],
+  "repeats": 1,
+  "repeat_mode": "untraced",
+  "modes": [],
+  "minutes": 30,
+  "group_period": 5,
+  "direct_period": 30,
+  "mat_run": ""
+}

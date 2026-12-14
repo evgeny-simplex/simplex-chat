@@ -1,0 +1,424 @@
+name: desktop-memory
+
+# Measures where the desktop app's memory goes (scripts/ci/desktop-memory/README.md), on each push to its branches,
+# with the sessions of scripts/ci/desktop-memory/config.json; a workflow only on a fork branch cannot be dispatched.
+
+on:
+  push:
+    branches:
+      - ep/desktop-memory
+      - ep/desktop-memory-*
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: desktop-memory-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GHC_VER: 9.6.3
+  CABAL_VER: 3.10.2.0
+  JAVA_VER: 17
+  CORE_PKG: desktop-core-linux-x86_64.tar.gz
+  BACKEND_PKG: desktop-linux-backend.tar.gz
+
+jobs:
+  plan:
+    name: choose sessions, find earlier builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      core: ${{ steps.names.outputs.core }}
+      core-run: ${{ steps.core.outputs.run-id }}
+      backend: ${{ steps.names.outputs.backend }}
+      backend-run: ${{ steps.backend.outputs.run-id }}
+      sessions: ${{ steps.sessions.outputs.sessions }}
+      minutes: ${{ steps.sessions.outputs.minutes }}
+      group-period: ${{ steps.sessions.outputs.group_period }}
+      direct-period: ${{ steps.sessions.outputs.direct_period }}
+      inspect: ${{ steps.sessions.outputs.inspect }}
+      mat-run: ${{ steps.sessions.outputs.mat_run }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Artifact names
+        id: names
+        run: |
+          echo "core=desktop-linux-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh', 'scripts/ci/desktop-linux/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "backend=desktop-linux-backend-${{ hashFiles('src/**', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/desktop-linux/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core }}"
+
+      - name: Find backend
+        id: backend
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.backend }}"
+
+      - name: Sessions
+        id: sessions
+        run: |
+          python3 - << 'EOF' | tee -a "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open("scripts/ci/desktop-memory/config.json"))
+          out = []
+          for v in c["variants"]:
+              out += [{"variant": v, "mode": c.get("repeat_mode", "observe"), "repeat": r} for r in range(1, c["repeats"] + 1)]
+              out += [{"variant": v, "mode": m, "repeat": c["modes"][:i].count(m) + 1} for i, m in enumerate(c["modes"])]
+          print("sessions=" + json.dumps(out))
+          for k in ("minutes", "group_period", "direct_period", "mat_run"):
+              print("%s=%s" % (k, c[k]))
+          print("inspect=%s" % ("true" if "inspect" in c["modes"] or c["mat_run"] else "false"))
+          EOF
+
+  backend:
+    name: CLI and SMP server
+    needs: plan
+    if: needs.plan.outputs.backend-run == '' && needs.plan.outputs.mat-run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev
+
+      - name: Build backend
+        run: scripts/ci/desktop-linux/build-backend.sh ~/backend/${{ env.BACKEND_PKG }}
+
+      - name: Upload backend
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.plan.outputs.backend }}
+          path: ~/backend/${{ env.BACKEND_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  core:
+    name: core library for Linux
+    needs: plan
+    if: needs.plan.outputs.core-run == '' && needs.plan.outputs.mat-run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev patchelf
+
+      - name: Build core library
+        run: scripts/ci/desktop-linux/build-core.sh ~/core/${{ env.CORE_PKG }}
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.plan.outputs.core }}
+          path: ~/core/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  app:
+    name: desktop app
+    needs: [plan, core]
+    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && needs.core.result != 'cancelled' && needs.plan.outputs.mat-run == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core }}
+          path: ~/core
+          run-id: ${{ needs.plan.outputs.core-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Install core library
+        run: scripts/ci/desktop-linux/install-core.sh ~/core/${{ env.CORE_PKG }}
+
+      - name: Prepare VLC
+        run: scripts/desktop/prepare-vlc-linux.sh
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Build app
+        working-directory: apps/multiplatform
+        run: |
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable
+          java -version 2>&1 | tee release/main/app/simplex/build-java-version.txt
+          cat release/main/app/simplex/lib/app/simplex.cfg
+
+      - name: Pack app
+        run: tar -czf "$RUNNER_TEMP/desktop-app.tar.gz" -C apps/multiplatform/release/main/app simplex
+
+      - name: Upload app
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-memory-app
+          path: ${{ runner.temp }}/desktop-app.tar.gz
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  measure:
+    name: ${{ matrix.variant }} ${{ matrix.mode }} ${{ matrix.repeat }}
+    needs: [plan, backend, app]
+    if: ${{ !cancelled() && !failure() && needs.app.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.sessions) }}
+    env:
+      WORK: /home/runner/memory/work
+      OUT: /home/runner/memory/out/${{ matrix.variant }}-${{ matrix.mode }}-${{ matrix.repeat }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+          uname -r
+
+      - name: Install tools
+        run: |
+          sudo apt-get update || true
+          sudo apt-get install -y xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 gdb heaptrack fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
+          dpkg-query -W xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 gdb heaptrack
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Download app
+        uses: actions/download-artifact@v8
+        with:
+          name: desktop-memory-app
+          path: ${{ runner.temp }}
+
+      - name: Download backend
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.backend }}
+          path: ~/backend
+          run-id: ${{ needs.plan.outputs.backend-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack app
+        run: |
+          mkdir -p "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP/desktop-app.tar.gz" -C "$RUNNER_TEMP/app"
+          cat "$RUNNER_TEMP/app/simplex/build-java-version.txt"
+          "$RUNNER_TEMP/app/simplex/lib/runtime/bin/java" -version 2>&1 || true
+          java -version
+
+      - name: Prepare data
+        run: scripts/ci/desktop-memory/prepare.sh ~/backend/${{ env.BACKEND_PKG }} "$WORK" ${{ matrix.variant }}
+
+      - name: Session
+        run: |
+          mkdir -p "$OUT"
+          printf '{"variant": "%s", "mode": "%s", "repeat": %s, "run_url": "%s"}\n' ${{ matrix.variant }} ${{ matrix.mode }} ${{ matrix.repeat }} \
+            "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}" > "$OUT/session.json"
+          scripts/ci/desktop-memory/session.sh "$RUNNER_TEMP/app/simplex" "$WORK" "$OUT" ${{ matrix.mode }} ${{ needs.plan.outputs.minutes }} ${{ needs.plan.outputs.group-period }} ${{ needs.plan.outputs.direct-period }}
+
+      - name: Heaptrack output
+        if: ${{ !cancelled() && matrix.mode == 'heaptrack' }}
+        run: |
+          f=$(ls "$OUT"/heaptrack*.zst | head -n 1)
+          heaptrack_print -f "$f" -n 1000 -s 20 --print-leaks yes --print-peaks no --print-allocators no --print-temporary no --print-histogram "$OUT/heaptrack-histogram.txt" > "$OUT/heaptrack-leaks.txt" 2>&1 || true
+          heaptrack_print -f "$f" -n 1000 -s 20 --merge-backtraces no --print-leaks yes --print-peaks no --print-allocators no --print-temporary no > "$OUT/heaptrack-leaks-unmerged.txt" 2>&1 || true
+          heaptrack_print -f "$f" --print-leaks no --print-peaks no --print-allocators no --print-temporary no --print-flamegraph "$OUT/heaptrack-leaked.folded" --flamegraph-cost-type leaked > /dev/null 2>&1 || true
+          ls -la "$OUT"
+          head -c 3000 "$OUT/heaptrack-leaks.txt"
+
+      - name: Breakdown
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/one"
+          ln -s "$OUT" "$RUNNER_TEMP/one/"
+          python3 scripts/ci/desktop-memory/report.py "$RUNNER_TEMP/one" | tee "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
+          tail -n 40 "$OUT/session.log" || true
+
+      - name: Pack work state
+        if: ${{ !cancelled() }}
+        run: |
+          cp "$WORK"/*.log "$WORK/state.json" "$OUT/" 2> /dev/null || true
+          cp hs_err_pid*.log "$OUT/" 2> /dev/null || true
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: memory-${{ matrix.variant }}-${{ matrix.mode }}-${{ matrix.repeat }}
+          path: |
+            ${{ env.OUT }}
+            !${{ env.OUT }}/snapshots/*.hprof.gz
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload heap dumps
+        if: ${{ !cancelled() && matrix.mode == 'inspect' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: heap-dumps-${{ matrix.variant }}
+          path: ${{ env.OUT }}/snapshots/*.hprof.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: warn
+
+  report:
+    name: report
+    needs: [plan, measure]
+    if: ${{ !cancelled() && needs.plan.outputs.mat-run == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: memory-*
+          path: ${{ runner.temp }}/results
+
+      - name: Report
+        run: |
+          python3 scripts/ci/desktop-memory/report.py "$RUNNER_TEMP/results" | tee "$RUNNER_TEMP/results/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        uses: actions/upload-artifact@v7
+        with:
+          name: report
+          path: |
+            ${{ runner.temp }}/results/report.md
+            ${{ runner.temp }}/results/report.json
+          retention-days: 30
+
+  # The owner's command (app-memory.sh) on macOS, with the latest release, which starts at onboarding without data.
+  mac-check:
+    name: owner's command on macOS
+    needs: plan
+    if: ${{ needs.plan.outputs.mat-run == '' && github.ref_name == 'ep/desktop-memory' }}
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Install the latest release
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/simplex.dmg" https://github.com/simplex-chat/simplex-chat/releases/latest/download/simplex-desktop-macos-aarch64.dmg
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/simplex.dmg"
+          ls -la "$RUNNER_TEMP/dmg"
+          mkdir -p "$RUNNER_TEMP/apps"
+          cp -R "$RUNNER_TEMP/dmg/SimpleX.app" "$RUNNER_TEMP/apps/"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          defaults read "$RUNNER_TEMP/apps/SimpleX.app/Contents/Info.plist" CFBundleShortVersionString
+
+      - name: Launch and snapshot
+        env:
+          SIMPLEX_APP: ${{ runner.temp }}/apps/SimpleX.app
+        run: |
+          scripts/ci/desktop-memory/app-memory.sh launch "$RUNNER_TEMP/mem"
+          sleep 90
+          screencapture -x "$RUNNER_TEMP/mem/screen.png" || true
+          scripts/ci/desktop-memory/app-memory.sh snapshot "$RUNNER_TEMP/mem"
+          tail -n 30 "$RUNNER_TEMP/mem/app.log"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mac-check
+          path: ${{ runner.temp }}/mem
+          retention-days: 14
+
+  heap-dumps:
+    name: heap dumps in Eclipse MAT
+    needs: [plan, measure]
+    if: ${{ !cancelled() && needs.plan.outputs.inspect == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Download heap dumps
+        uses: actions/download-artifact@v8
+        with:
+          pattern: heap-dumps-*
+          path: ${{ runner.temp }}/dumps
+          run-id: ${{ needs.plan.outputs.mat-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Analyse
+        run: scripts/ci/desktop-memory/mat.sh "$RUNNER_TEMP/dumps" "$RUNNER_TEMP/mat"
+
+      - name: Upload analysis
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mat
+          path: ${{ runner.temp }}/mat
+          retention-days: 30
