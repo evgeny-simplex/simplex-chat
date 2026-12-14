@@ -60,6 +60,7 @@ start_app() {
     XDG_CONFIG_HOME="$UI_STATE/config" \
     JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$UI_STATE/tmp -Dskiko.renderApi=SOFTWARE $java_opts" \
     GHCRTS="$ghc_rts" \
+    SIMPLEX_DB_TRACE="${db_trace:-}" \
     LD_LIBRARY_PATH="$app/lib/app/resources" \
     setsid sh -c "$wrapper" sh "$app/bin/simplex" < /dev/null >> "$out/app.log" 2>&1 &
   echo $! > "$UI_STATE/app.pid"
@@ -241,6 +242,12 @@ case "$mode" in
   heaptrack)
     start_app "$java_measure" "$ghc_rts" 'exec heaptrack -o "'"$out"'/heaptrack" "$1"'
     ;;
+  trace)
+    db_trace=$out/db-trace start_app "$java_measure" "$ghc_rts" 'exec "$1"'
+    ;;
+  untraced)
+    start_app "$java_measure" "$ghc_rts" 'exec "$1"'
+    ;;
 esac
 pid=$(app_pid)
 log "app pid $pid"
@@ -261,6 +268,22 @@ if [ "$mode" = heaptrack ]; then
   log "heaptrack: the app killed at s2"
   kill -KILL "$pid"
   sleep 10
+elif [ "$mode" = trace ] || [ "$mode" = untraced ]; then
+  log "state 3: $minutes min of messages, bursts of 100 group messages every 120 s, chats opened meanwhile"
+  node "$here/traffic.mjs" 6002 "$work/state.json" "$minutes" "$group_period" "$direct_period" "$work/media/image-1.txt" 120 100 > "$out/traffic.log" 2>&1 &
+  traffic=$!
+  n=0
+  while kill -0 "$traffic" 2> /dev/null; do
+    while read -r name && kill -0 "$traffic" 2> /dev/null; do
+      n=$((n + 1))
+      open_chat "$name" "s3-$n" < /dev/null || true
+    done < <(cat "$out/chats.txt"; echo Live)
+  done
+  wait "$traffic" || log "traffic: status $?"
+  cat "$out/traffic.log"
+  sleep 30
+  "$ui" shot state-3
+  snapshot s3
 else
   log "state 3: $minutes min of messages"
   node "$here/traffic.mjs" 6002 "$work/state.json" "$minutes" "$group_period" "$direct_period" "$work/media/image-1.txt" > "$out/traffic.log" 2>&1 &

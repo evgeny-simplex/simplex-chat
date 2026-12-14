@@ -1,7 +1,8 @@
 {
-  "variants": ["no-files", "files"],
-  "repeats": 0,
-  "modes": ["census", "trim"],
+  "variants": ["no-files"],
+  "repeats": 3,
+  "repeat_mode": "trace",
+  "modes": ["untraced"],
   "minutes": 30,
   "group_period": 5,
   "direct_period": 30,

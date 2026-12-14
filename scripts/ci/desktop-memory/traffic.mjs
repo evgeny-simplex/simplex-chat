@@ -1,13 +1,15 @@
 // Sends the peers' messages that the app receives in state 3: in the group Live, the app's open chat, a message from
 // Bob or Carol every <group period> seconds; to the app's user directly, a message from Bob every <direct period>
 // seconds. Texts of one to several sentences; every 8th group message is a photo preview and every 12th a link with a
-// preview, as received photos and links carry them. Stops after <minutes>.
+// preview, as received photos and links carry them. With <burst period>, also a burst of <burst count> group messages,
+// sent in batches of 10, every <burst period> seconds from the middle of the first period. Stops after <minutes>.
 // Usage: node traffic.mjs <peers port> <state .json> <minutes> <group period> <direct period> <preview .txt>
+//          [<burst period> <burst count>]
 
 import fs from "node:fs";
 import { ChatClient, random, sleep } from "./chat-ws.mjs";
 
-const [peersPort, stateFile, minutes, groupPeriod, directPeriod, previewFile] = process.argv.slice(2);
+const [peersPort, stateFile, minutes, groupPeriod, directPeriod, previewFile, burstPeriod = "0", burstCount = "0"] = process.argv.slice(2);
 const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
 const preview = fs.readFileSync(previewFile, "utf8").trim();
 const rnd = random(20261213);
@@ -51,10 +53,23 @@ const started = Date.now();
 const end = started + Number(minutes) * 60_000;
 let nextGroup = started;
 let nextDirect = started + (Number(directPeriod) * 1000) / 2;
+let nextBurst = Number(burstPeriod) > 0 ? started + (Number(burstPeriod) * 1000) / 2 : Infinity;
 let sentGroup = 0;
 let sentDirect = 0;
+let bursts = 0;
 while (Date.now() < end) {
   const now = Date.now();
+  if (now >= nextBurst) {
+    bursts++;
+    const burstStart = Date.now();
+    for (let i = 0; i < Number(burstCount); i += 10) {
+      const batch = Array.from({ length: Math.min(10, Number(burstCount) - i) }, () => groupContent(++sentGroup));
+      const sender = sentGroup % 2 === 0 ? "Carol" : "Bob";
+      await asPeer(sender, `/_send #${state.peers.groups[sender]} json ${JSON.stringify(batch)}`);
+    }
+    console.log(`burst ${bursts}: ${burstCount} messages from ${new Date(burstStart).toISOString()} in ${((Date.now() - burstStart) / 1000).toFixed(1)} s`);
+    nextBurst += Number(burstPeriod) * 1000;
+  }
   if (now >= nextGroup) {
     sentGroup++;
     const sender = sentGroup % 2 === 0 ? "Carol" : "Bob";
@@ -66,7 +81,7 @@ while (Date.now() < end) {
     await asPeer("Bob", `/_send @${state.peers.contacts.Bob.alice} json ${JSON.stringify([{ msgContent: { type: "text", text: text() } }])}`);
     nextDirect += Number(directPeriod) * 1000;
   }
-  await sleep(Math.max(0, Math.min(nextGroup, nextDirect, end) - Date.now()));
+  await sleep(Math.max(0, Math.min(nextGroup, nextDirect, nextBurst, end) - Date.now()));
 }
 console.log(`sent ${sentGroup} group and ${sentDirect} direct messages in ${((Date.now() - started) / 1000).toFixed(0)} s`);
 peers.close();
