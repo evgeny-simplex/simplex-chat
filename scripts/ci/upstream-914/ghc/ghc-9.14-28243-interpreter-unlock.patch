@@ -1,0 +1,54 @@
+From 420562c0db6e6fd1ffff02fe9024fb8d30a676d5 Mon Sep 17 00:00:00 2001
+From: Evgeny Poberezkin <evgeny@simplexchat.com>
+Date: Mon, 14 Dec 2026 17:28:54 +0000
+Subject: [PATCH] Release the interpreter lock when a read or write fails
+
+When the external interpreter dies during a splice, the read or write
+made under the interpreter lock throws and the lock stays taken, so the
+next splice waits for it forever. The four functions that read or write
+under the lock now release it when the read or write throws, and the
+next request fails at once with "External interpreter terminated".
+
+See #28243. On master, !16802 replaces this code.
+---
+ compiler/GHC/Runtime/Interpreter/Process.hs | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/compiler/GHC/Runtime/Interpreter/Process.hs b/compiler/GHC/Runtime/Interpreter/Process.hs
+index 142fda0..eb4a6c2 100644
+--- a/compiler/GHC/Runtime/Interpreter/Process.hs
++++ b/compiler/GHC/Runtime/Interpreter/Process.hs
+@@ -55,14 +55,14 @@ sendMessage i m = withLock i $ callInterpProcess (instProcess i) m
+ sendMessageDelayedResponse :: ExtInterpInstance d -> Message a -> IO (DelayedResponse a)
+ sendMessageDelayedResponse i m = do
+   lock i
+-  writeInterpProcess (instProcess i) (putMessage m)
++  writeInterpProcess (instProcess i) (putMessage m) `onException` unlock i
+   pure DelayedResponse
+ 
+ -- | Expect a delayed result to be received now
+ receiveDelayedResponse :: Binary a => ExtInterpInstance d -> DelayedResponse a -> IO a
+ receiveDelayedResponse i DelayedResponse = do
+   ensureLocked i
+-  r <- readInterpProcess (instProcess i) get
++  r <- readInterpProcess (instProcess i) get `onException` unlock i
+   unlock i
+   pure r
+ 
+@@ -71,11 +71,11 @@ receiveDelayedResponse i DelayedResponse = do
+ 
+ -- | Send any value (requires locked interpreter)
+ sendAnyValue :: Binary a => ExtInterpInstance d -> a -> IO ()
+-sendAnyValue i m = ensureLocked i >> writeInterpProcess (instProcess i) (put m)
++sendAnyValue i m = ensureLocked i >> writeInterpProcess (instProcess i) (put m) `onException` unlock i
+ 
+ -- | Expect a value to be received (requires locked interpreter)
+ receiveAnyValue :: ExtInterpInstance d -> Get a -> IO a
+-receiveAnyValue i get = ensureLocked i >> readInterpProcess (instProcess i) get
++receiveAnyValue i get = ensureLocked i >> readInterpProcess (instProcess i) get `onException` unlock i
+ 
+ -- | Wait for a Template Haskell message (requires locked interpreter)
+ receiveTHMessage :: ExtInterpInstance d -> IO THMsg
+-- 
+2.43.0
+

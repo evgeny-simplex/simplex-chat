@@ -1,0 +1,48 @@
+From 6391be7673c378420f531b13d9448cae8c917175 Mon Sep 17 00:00:00 2001
+From: Ilias Tsitsimpis <iliastsi@debian.org>
+Date: Thu, 29 Jan 2026 21:34:53 +0200
+Subject: [PATCH] Fix determinism of linker arguments
+
+The switch from Data.Map to UniqMap in 3b5be05ac29 introduced
+non-determinism in the order of packages passed to the linker.
+
+This resulted in non-reproducible builds where the DT_NEEDED entries in
+dynamic libraries were ordered differently across builds.
+
+Fix the regression by explicitly sorting the package list derived from
+UniqMap.
+
+Fixes #26838
+
+(cherry picked from commit a8aa18688d2aba09dede9f1f1b82a83265351ae5)
+---
+ compiler/GHC/Unit/State.hs | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/compiler/GHC/Unit/State.hs b/compiler/GHC/Unit/State.hs
+index 5a2a91a..96e7fa1 100644
+--- a/compiler/GHC/Unit/State.hs
++++ b/compiler/GHC/Unit/State.hs
+@@ -120,7 +120,7 @@ import GHC.Utils.Logger
+ 
+ import Control.Monad
+ import Data.Graph (SCC (..))
+-import Data.List (intersperse, partition, sortOn)
++import Data.List (intersperse, partition, sortOn, sort)
+ import Data.Monoid (First (..))
+ import Data.Set (Set)
+ import Data.Set qualified as Set
+@@ -937,7 +937,9 @@ mkUnitState logger unit_index cfg = do
+   -- NB: preload IS important even for type-checking, because we
+   -- need the correct include path to be set.
+   --
+-  let preload1 = nonDetKeysUniqMap (filterUniqMap (isJust . uv_explicit) vis_map)
++  -- NB: Sorting keys here to ensure a deterministic order for the linker.
++  --
++  let preload1 = sort $ nonDetKeysUniqMap (filterUniqMap (isJust . uv_explicit) vis_map)
+ 
+       -- add default preload units if they can be found in the db
+       basicLinkedUnits = fmap (RealUnit . Definite)
+-- 
+2.43.0
+

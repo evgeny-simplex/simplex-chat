@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: jobs to run, of hn-eval hn-patches hn-darwin bytestring-c bytestring-armv7 bytestring-731 hs-zstd
+        description: jobs to run, of hn-eval hn-patches hn-darwin hn-linux-darwin bytestring-c bytestring-armv7 bytestring-731 hs-zstd
         type: string
         default: hn-eval hn-patches hn-darwin bytestring-c bytestring-armv7 hs-zstd
       runner:
@@ -134,6 +134,44 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: hn-eval-${{ matrix.system }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  hn-linux-darwin:
+    name: haskell.nix, derivations, ${{ matrix.system }}, evaluated on x86_64-linux
+    if: contains(inputs.jobs, 'hn-linux-darwin')
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ aarch64-darwin, x86_64-darwin ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Derivations
+        env:
+          EVAL_SYSTEM: x86_64-linux
+        run: >-
+          scripts/ci/upstream-914/eval.sh ${{ matrix.system }} "$RUNNER_TEMP/out/eval"
+          master="$HN_MASTER" iserv="$HN_ISERV" keep-cafs="$HN_KEEP_CAFS"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: hn-eval-${{ matrix.system }}-on-linux
           path: ${{ runner.temp }}/out
           retention-days: 14
           if-no-files-found: warn

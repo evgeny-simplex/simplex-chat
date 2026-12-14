@@ -1,4 +1,4 @@
-{ haskellNix, system }:
+{ haskellNix, system, evalSystem ? system }:
 let
   pkgs = haskellNix.legacyPackages.${system};
   cross = crossSystem: import pkgs.path {
@@ -21,5 +21,5 @@ in {
       else { native = pkgs; };
   ghc = p: name:
     let g = p.buildPackages.haskell-nix.compiler.${name};
-    in g.evalWith.${system} or (g.override { evalSystem = system; });
+    in g.evalWith.${evalSystem} or (g.override { inherit evalSystem; });
 }
