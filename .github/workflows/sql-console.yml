@@ -147,7 +147,7 @@ jobs:
         run: scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/app/SimpleX.app" "$RUNNER_TEMP/smoke-test"
 
       - name: Run /sql in the chat console
-        run: scripts/ci/ios-sim/sql-console.sh "/sql chat select count(*) as users from users" "/sql agent select count(*) as users from users"
+        run: scripts/ci/ios-sim/sql-console.sh "/sql chat select count(*) as users from users" "/sql agent select count(*) as users from users" "/sql chat select x'ff' as b"
 
       - name: Upload results
         if: ${{ !cancelled() }}
