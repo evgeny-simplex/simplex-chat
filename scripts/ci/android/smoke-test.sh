@@ -296,12 +296,16 @@ send_image() {
   sleep 3
   "$ui" shot "picker-$ext"
   if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -lt 33 ]; then
-    "$ui" click-text Search 10
-    "$ui" type "$folder"
-    "$ui" key ENTER
+    "$ui" click-text "Show roots" 10
+    sleep 2
+    "$ui" shot "picker-roots-$ext"
+    "$ui" click-text Images 10
     sleep 3
-    "$ui" shot "picker-search-$ext"
-    "$ui" click-text "$folder.$ext" 60 || fail "no $folder.$ext in the document picker"
+    "$ui" shot "picker-images-$ext"
+    "$ui" click-text "$folder" 30 || fail "no $folder folder in the document picker"
+    sleep 3
+    "$ui" shot "picker-folder-$ext"
+    "$ui" click-text "$folder.$ext" 30 || fail "no $folder.$ext in the document picker"
   else
     "$ui" click-text "$folder" 30 || fail "no $folder folder in the image picker"
     sleep 2
@@ -326,6 +330,7 @@ send_images() {
     adb shell pm query-activities --brief -a android.intent.action.PICK -t 'image/*' || true
     adb shell pm disable-user --user 0 com.google.android.apps.photos || true
     adb shell pm query-activities --brief -a android.intent.action.PICK -t 'image/*' || true
+    adb shell content query --uri content://media/external/images/media --projection _display_name:_data:date_modified || true
   fi
   "$ui" click-text "$local_chat" 10
   "$ui" wait Attach 10
