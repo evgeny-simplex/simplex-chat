@@ -216,9 +216,10 @@ esac
 python3 "$here/pick-chats.py" "$UI_STATE/data/simplex/simplex_v1_chat.db" 9 > "$out/chats.txt"
 log "chats to open: $(tr '\n' ' ' < "$out/chats.txt")"
 
-# the prompts that a user of the app has answered long ago: delivery receipts (SimpleXAPI.kt:741) and update checks
+# the prompts that a user of the app has answered long ago: delivery receipts (SimpleXAPI.kt:741), update checks and
+# SimpleX Lock's notice
 mkdir -p "$UI_STATE/config/simplex"
-printf '%s\n' PrivacyDeliveryReceiptsSet=true AppUpdateNoticeShown=true >> "$UI_STATE/config/simplex/settings.properties"
+printf '%s\n' PrivacyDeliveryReceiptsSet=true AppUpdateNoticeShown=true LANoticeShown=true >> "$UI_STATE/config/simplex/settings.properties"
 # trace and untraced: the chat console in its own window (DesktopApp.kt:215), to send the commands of state 3
 if [ "$mode" = trace ] || [ "$mode" = untraced ]; then
   printf '%s\n' DeveloperTools=true TerminalAlwaysVisible=true >> "$UI_STATE/config/simplex/settings.properties"
