@@ -480,6 +480,7 @@ class Ios:
         (out / f"footprint-{mark}.txt").write_text(text)
         vmmap = run("sudo", "vmmap", "-summary", self.pid, check=False).stdout
         (out / f"vmmap-{mark}.txt").write_text(vmmap)
+        (out / f"threads-{mark}.txt").write_text(run("ps", "-M", "-p", self.pid, check=False).stdout)
         return {"footprint_categories": footprint_categories(text), "vmmap_regions": vmmap_regions(vmmap)}
 
     def shot(self, out, name):
