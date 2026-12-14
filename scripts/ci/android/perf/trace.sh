@@ -63,12 +63,21 @@ for line in sys.stdin:
 sys.exit(1)' "$1" "$field_y"
 }
 
+# the on-screen keyboard covers the rows of the search's result, which the tree lists with their bounds all the same
+hide_keyboard() {
+  if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then
+    "$ui" key BACK
+    sleep 1
+  fi
+}
+
 open_chat() {
   local name=$1 n=$2 x y up up_end
   "$ui" click "$field_x" "$field_y"
   adb shell input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 40))
   "$ui" type "$name"
   sleep 2
+  hide_keyboard
   if ! read -r x y < <(find_row "$name"); then
     "$ui" shot "not-found-$n" > /dev/null
     log "error: no row of \"$name\""
@@ -105,15 +114,15 @@ console_cmd() {
   read -r fx fy < <("$ui" tree | python3 -c '
 import re, sys
 for line in sys.stdin:
-    if "android.widget.EditText" in line:
-        m = re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", line)
-        if m:
-            l, t, r, b = map(int, m.groups())
-            print((l + r) // 2, (t + b) // 2)
-            sys.exit(0)
+    m = re.match(r"^EditText .* at (\d+),(\d+) size (\d+)x(\d+)", line)
+    if m:
+        l, t, w, h = map(int, m.groups())
+        print(l + w // 2, t + h // 2)
+        sys.exit(0)
 sys.exit(1)')
   "$ui" click "$fx" "$fy"
   "$ui" type "$1"
+  hide_keyboard
   if ! "$ui" click-text "Send" 3 2> /dev/null; then
     "$ui" key ENTER
   fi
@@ -147,17 +156,17 @@ while read -r name; do
 done < <(cat "$out/chats.txt"; echo Live)
 sleep 30
 
-# the profile image of the chat list's toolbar opens the menu with Settings
-read -r avatar_x avatar_y < <("$ui" tree | python3 -c '
+# the profile image of the chat list's toolbar opens the menu with Settings: the user has no image, and the toolbar
+# is at the bottom (the reachable toolbar, the default), below the rows' images
+read -r avatar_x avatar_y < <("$ui" text | python3 -c '
 import re, sys
+found = []
 for line in sys.stdin:
-    if "clickable" in line and re.search(r"\[0,\d+\]", line):
-        m = re.search(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", line)
-        l, t, r, b = map(int, m.groups())
-        if r - l < 200 and b - t < 200:
-            print((l + r) // 2, (t + b) // 2)
-            sys.exit(0)
-print(60, 1540)')
+    m = re.match(r"^(\d+),(\d+) profile image placeholder$", line.rstrip("\n"))
+    if m:
+        found.append((int(m.group(2)), int(m.group(1))))
+y, x = max(found) if found else (1540, 60)
+print(x, y)')
 log "toolbar profile image at $avatar_x,$avatar_y"
 
 log "state 3: $minutes min of messages, bursts of 100 group messages every 120 s, chats opened meanwhile, from the second burst on a console command 1 s into each burst"

@@ -162,6 +162,9 @@ jobs:
           python3 scripts/ci/android/perf/prefs-edit.py "$tmp" boolean:DeveloperTools=true > "$tmp.new"
           adb shell "cat > /data/data/chat.simplex.app/shared_prefs/chat.simplex.app.SIMPLEX_APP_PREFS.xml" < "$tmp.new"
           adb shell 'chown -R $(stat -c %u /data/data/chat.simplex.app):$(stat -c %u /data/data/chat.simplex.app) /data/data/chat.simplex.app/shared_prefs && restorecon -RF /data/data/chat.simplex.app/shared_prefs'
+          # a first start that settles the data, as the desktop sessions' settling start; its trace removed
+          WAIT_SCALE=1 scripts/ci/android/perf/device.sh prep "$OUT/prep" Live
+          adb shell rm -rf /data/data/chat.simplex.app/files/db-trace
 
       - name: Session
         env:
