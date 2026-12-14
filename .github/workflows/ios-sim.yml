@@ -126,7 +126,7 @@ jobs:
 
       - name: Install libraries
         if: env.BUILD_CORE == 'true'
-        run: brew install openssl@3 libffi gmp
+        run: brew install openssl@3 libffi gmp llvm@19
 
       - name: Build core library
         if: env.BUILD_CORE == 'true'

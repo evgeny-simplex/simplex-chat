@@ -1,9 +1,6 @@
 name: core-size-ios-llvm
 
 on:
-  push:
-    branches:
-      - ep/core-size-ios-llvm
   workflow_dispatch:
 
 permissions:

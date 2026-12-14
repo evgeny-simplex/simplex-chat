@@ -13,6 +13,22 @@ version=$(sed -n 's/^version: *//p' simplex-chat.cabal)
 openssl_dir=$(brew --prefix openssl@3)
 ffi_dir=$(brew --prefix libffi)
 gmp_dir=$(brew --prefix gmp)
+llvm_dir=$(brew --prefix llvm@19)/bin
+llc=$(mktemp -d)/llc-apple-a7
+
+cat > "$llc" <<EOF
+#!/bin/bash
+args=()
+for arg in "\$@"; do
+  case "\$arg" in
+    -mcpu=*|-mattr=*) ;;
+    *) args+=("\$arg") ;;
+  esac
+done
+exec $llvm_dir/llc "\${args[@]}" -mcpu=apple-a7
+EOF
+chmod +x "$llc"
+"$llc" --version
 
 ghc --version
 cabal --version
@@ -22,6 +38,9 @@ find "$(ghc --print-libdir)" -name 'lib*ffi*.a' -o -name 'libgmp*.a' -o -name 'l
 
 cat > cabal.project.local <<EOF
 ignore-project: False
+
+package *
+    ghc-options: -fllvm -dno-llvm-mangler -pgmlo$llvm_dir/opt -pgmlc$llc -pgmlas$llvm_dir/clang
 
 package simplex-chat
     flags: +swift +client_library
@@ -45,6 +64,7 @@ cabal build -j lib:simplex-chat
 
 build_dir=dist-newstyle/build/aarch64-osx/ghc-$ghc_ver/simplex-chat-$version/build
 ls -la "$build_dir"/libHSsimplex-chat-*
+otool -hv "$build_dir"/Simplex/Chat/Markdown.o
 
 ghc_lib=$(ls "$build_dir"/libHSsimplex-chat-*-ghc"$ghc_ver".a)
 echo "Selected symbols defined in $ghc_lib:"
