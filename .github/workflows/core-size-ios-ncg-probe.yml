@@ -2,6 +2,10 @@ name: core-size-ios-ncg-probe
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS arm64 runner label
+        default: macos-26
 
 permissions:
   contents: read
@@ -17,7 +21,7 @@ env:
 jobs:
   probe:
     name: NCG objects with subsections via symbols, small program
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 90
     steps:
       - name: Checkout code
