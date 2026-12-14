@@ -169,7 +169,15 @@ jobs:
       - name: Session
         env:
           WAIT_SCALE: 1
-        run: scripts/ci/android/perf/trace.sh "$OUT" "$WORK" "$WORK/phone/files_chat.db" ${{ needs.plan.outputs.minutes }}
+        run: |
+          adb logcat -c
+          adb logcat -v threadtime '*:E' > "$OUT/logcat-errors.txt" 2> /dev/null &
+          logcat=$!
+          status=0
+          scripts/ci/android/perf/trace.sh "$OUT" "$WORK" "$WORK/phone/files_chat.db" ${{ needs.plan.outputs.minutes }} || status=$?
+          kill "$logcat" 2> /dev/null || true
+          echo "app crashes: $(grep -c 'App crashed' "$OUT/logcat-errors.txt" || true), duplicate keys: $(grep -c 'was already used' "$OUT/logcat-errors.txt" || true)"
+          exit "$status"
 
       - name: Analyse
         if: ${{ !cancelled() }}
