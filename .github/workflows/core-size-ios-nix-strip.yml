@@ -35,6 +35,33 @@ jobs:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
           extra_nix_config: ${{ env.CACHES }}
 
+      - name: OpenSSL of the iOS core, with the CFLAGS attribute of flake.nix and with CFLAGS in env
+        run: |
+          cat > "$RUNNER_TEMP/openssl.nix" <<'EOF'
+          { repo }:
+          let
+            pkgs = (builtins.getFlake "git+file://${repo}").inputs.haskellNix.legacyPackages.aarch64-darwin;
+            flags = "-mcpu=apple-a7 -march=armv8-a+norcpc";
+            static = pkgs.openssl.override { static = true; };
+          in {
+            attribute = static.overrideDerivation (old: { CFLAGS = flags; });
+            env = static.overrideAttrs (old: { env = (old.env or { }) // { CFLAGS = flags; }; });
+          }
+          EOF
+          mkdir -p "$RUNNER_TEMP/out/openssl"
+          for variant in attribute env; do
+            log="$RUNNER_TEMP/out/openssl/$variant.log"
+            nix eval --impure --raw --file "$RUNNER_TEMP/openssl.nix" --argstr repo "$GITHUB_WORKSPACE" "$variant.drvPath"
+            echo
+            out=$(nix build -L --impure --no-link --print-out-paths --file "$RUNNER_TEMP/openssl.nix" --argstr repo "$GITHUB_WORKSPACE" "$variant.out" 2> "$log")
+            echo "== $variant: $out"
+            echo "log lines with apple-a7: $(grep -c 'apple-a7' "$log" || true)"
+            grep -m 1 'threads_pthread\.c' "$log" || true
+            xcrun otool -tv "$out/lib/libcrypto.a" > "$RUNNER_TEMP/libcrypto.txt"
+            echo "ARMv8.1 and later atomics, RCpc: $(grep -c -E '\s(ld(add|clr|eor|set|smax|smin|umax|umin)[a-z]*|st(add|clr|eor|set|smax|smin|umax|umin)[a-z]*|swp[a-z]*|cas[a-z]*|ldapr[a-z]*|ldapur[a-z]*|stlur[a-z]*)\s' "$RUNNER_TEMP/libcrypto.txt" || true)"
+            grep -o -E '\s(ld(add|clr|eor|set|smax|smin|umax|umin)[a-z]*|st(add|clr|eor|set|smax|smin|umax|umin)[a-z]*|swp[a-z]*|cas[a-z]*|ldapr[a-z]*|ldapur[a-z]*|stlur[a-z]*)\s' "$RUNNER_TEMP/libcrypto.txt" | sort | uniq -c || true
+          done
+
       - name: Download core library
         uses: actions/download-artifact@v8
         with:
