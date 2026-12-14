@@ -287,6 +287,15 @@ core_returned_no_image() {
   grep -c "core returned no image" "$UI_OUT/app.log" || true
 }
 
+picker_open() {
+  for _ in 1 2 3 4 5; do
+    "$ui" click-text "$1" 10 || return 1
+    sleep 3
+    "$ui" find "$2" > /dev/null 2>&1 && return 0
+  done
+  return 1
+}
+
 send_image() {
   local folder=$1 ext=$2 sent no_image
   sent=$(sent_files "$ext")
@@ -302,11 +311,9 @@ send_image() {
     "$ui" click-text "$(adb shell getprop ro.product.model | tr -d '\r')" 10
     sleep 3
     "$ui" shot "picker-storage-$ext"
-    "$ui" click-text Pictures 30 || fail "no Pictures folder in the document picker"
-    sleep 3
+    picker_open Pictures "$folder" || fail "no $folder folder in Pictures of the document picker"
     "$ui" shot "picker-pictures-$ext"
-    "$ui" click-text "$folder" 30 || fail "no $folder folder in the document picker"
-    sleep 3
+    picker_open "$folder" "$folder.$ext" || fail "no $folder.$ext in the document picker"
     "$ui" shot "picker-folder-$ext"
     "$ui" click-text "$folder.$ext" 30 || fail "no $folder.$ext in the document picker"
   else
