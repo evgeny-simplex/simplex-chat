@@ -109,7 +109,7 @@ send_command() {
   read -r x y w h <<< "$f"
   "$ui" long-press $((x - 120)) $((y + h / 2))
   "$ui" shot "console-menu"
-  "$ui" tap Paste 10 || fail "no Paste menu"
+  tap_centre '^(GenericElement|Button|MenuItem) "Paste"'
   "$ui" find "${cmd:0:12}" || fail "the console field does not show the command"
   "$ui" shot "console-typed"
   f=$(frame "$send_button") || fail "no send button in the console"
