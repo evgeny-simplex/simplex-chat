@@ -140,17 +140,19 @@
           ((pkgs.openssl.override { static = true; }).overrideDerivation (old: { CFLAGS = "-mcpu=apple-a7 -march=armv8-a+norcpc" ;}))
         ];
       }; in
-      let ncgSubsections = mode: { config, lib, ... }: {
-        packages = lib.genAttrs (map (p: p.pkg-name) config.plan-json.install-plan) (_: {
+      let ncgSubsections = mode: unchanged: { config, lib, ... }: {
+        packages = lib.genAttrs (lib.subtractLists unchanged (map (p: p.pkg-name) config.plan-json.install-plan)) (_: {
           preConfigure = ''
             bash ${./scripts/ci/core-size-ios/ncg-ghc.sh} settings "$(ghc --print-libdir)/settings" ${mode} "$NIX_BUILD_TOP/ncg"
           '';
         });
       }; in
-      let iosNcgJob = mode: (drv' {
+      let buildTools = [ "alex" "happy" "happy-lib" "c2hs" "language-c" ]; in
+      let iosNcgProject = mode: unchanged: drv' {
         pkgs' = pkgs;
-        extra-modules = [ iosSwiftJsonModule (ncgSubsections mode) ];
-      }).simplex-chat.components.library.override (
+        extra-modules = [ iosSwiftJsonModule (ncgSubsections mode unchanged) ];
+      }; in
+      let iosNcgJob = mode: unchanged: (iosNcgProject mode unchanged).simplex-chat.components.library.override (
         iosOverrides "pkg-ios-aarch64-swift-json" // {
           postInstall = iosPostInstall "pkg-ios-aarch64-swift-json" false;
         }
@@ -540,8 +542,12 @@
                 iosOverrides "pkg-ios-aarch64-swift-json"
               );
               "aarch64-darwin-ios-ghc" = (drv pkgs).pkg-set.config.ghc.package;
-              "aarch64-darwin-ios-ncg-svs:lib:simplex-chat" = iosNcgJob "svs";
-              "aarch64-darwin-ios-ncg-alt:lib:simplex-chat" = iosNcgJob "alt";
+              "aarch64-darwin-ios-ncg-svs:lib:simplex-chat" = iosNcgJob "svs" buildTools;
+              "aarch64-darwin-ios-ncg-alt:lib:simplex-chat" = iosNcgJob "alt" [ ];
+              "aarch64-darwin-ios-ncg-svs:exe:happy" = (iosNcgProject "svs" [ ]).happy.components.exes.happy;
+              "aarch64-darwin-ios-ncg-svs:exe:alex" = (iosNcgProject "svs" [ ]).alex.components.exes.alex;
+              "aarch64-darwin-ios-ncg-alt:exe:happy" = (iosNcgProject "alt" [ ]).happy.components.exes.happy;
+              "aarch64-darwin-ios-ncg-alt:exe:alex" = (iosNcgProject "alt" [ ]).alex.components.exes.alex;
 	            # aarch64-darwin build with tagged JSON format (for Mac & Flutter)
               "aarch64-darwin:lib:simplex-chat" = (drv' {
                 pkgs' = pkgs;

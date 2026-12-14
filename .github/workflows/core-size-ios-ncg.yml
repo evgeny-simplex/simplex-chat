@@ -61,12 +61,34 @@ jobs:
           echo "JOB_DRV=$drv" >> "$GITHUB_ENV"
           nix build --dry-run "$drv^out" 2>&1 | tee "$OUT/dry-run.txt"
 
+      - name: Build tools compiled with the variant's settings
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          for tool in happy alex; do
+            path=$(nix build --no-link --print-out-paths ".#hydraJobs.aarch64-darwin.\"aarch64-darwin-ios-ncg-${{ matrix.variant }}:exe:$tool\"" 2>&1 | tail -n 1)
+            echo "== $tool: $path"
+            exe=$path/bin/$tool
+            [ -x "$exe" ] || continue
+            otool -hv "$exe" | tail -n 1
+            "$exe" --version
+            echo "$tool --version exit code: $?"
+          done
+          happy=$(nix path-info ".#hydraJobs.aarch64-darwin.\"aarch64-darwin-ios-ncg-${{ matrix.variant }}:exe:happy\"")/bin/happy
+          "$happy" scripts/ci/core-size-ios/probe/Calc.y -o "$OUT/Calc.hs"
+          echo "happy Calc.y exit code: $?"
+          alex=$(nix path-info ".#hydraJobs.aarch64-darwin.\"aarch64-darwin-ios-ncg-${{ matrix.variant }}:exe:alex\"")/bin/alex
+          "$alex" scripts/ci/core-size-ios/probe/Lex.x -o "$OUT/Lex.hs"
+          echo "alex Lex.x exit code: $?"
+          ls -la "$OUT"
+
       - name: Build core library
         shell: bash
         run: |
           started=$SECONDS
           if ! nix build --no-link --print-out-paths "$JOB_DRV^out" 2>&1 | while IFS= read -r line; do printf '%s %s\n' "$(date -u +%H:%M:%S)" "$line"; done | tee "$OUT/build.log"; then
-            for failed in $(grep -oE "builder for '/nix/store/[^']+\.drv'" "$OUT/build.log" | cut -d "'" -f 2 | sort -u); do
+            for failed in $(grep -oE "(builder for|Cannot build) '/nix/store/[^']+\.drv'" "$OUT/build.log" | cut -d "'" -f 2 | sort -u); do
               echo "== $failed"
               nix log "$failed" | tail -300
             done
