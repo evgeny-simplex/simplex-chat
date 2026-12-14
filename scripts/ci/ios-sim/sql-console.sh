@@ -68,7 +68,7 @@ go_back() {
   line=""
   while read -r l; do
     read -r x y w h <<< "$(frame_of "$l")"
-    if [ "$y" -lt 130 ] && [ "$x" -lt 120 ]; then
+    if [ "$y" -ge 40 ] && [ "$y" -lt 130 ] && [ "$x" -lt 120 ] && [ "$w" -lt 200 ]; then
       line="$x $y $w $h"
       break
     fi
