@@ -565,7 +565,7 @@ async def watch_peak(platform, stop, series, t0):
     return peak
 
 
-async def receive(platform, b, out, label, sends, t0):
+async def receive(platform, b, out, label, sends, t0, window=None):
     await asyncio.to_thread(platform.reset_peak)
     stop = asyncio.Event()
     series = []
@@ -573,7 +573,9 @@ async def receive(platform, b, out, label, sends, t0):
     cpu0 = await asyncio.to_thread(platform.cpu)
     rcvd0 = b.rcvd
     started = time.time()
-    for contact, text in sends:
+    for i, (contact, text) in enumerate(sends):
+        while window and i - (b.rcvd - rcvd0) >= window and time.time() - started < 900:
+            await asyncio.sleep(0.1)
         await b.cmd(f"@{contact} {text}")
     sent_s = time.time() - started
     expect = len(sends)
@@ -590,7 +592,7 @@ async def receive(platform, b, out, label, sends, t0):
     peak = await watcher
     status = await asyncio.to_thread(platform.status)
     cpu1 = await asyncio.to_thread(platform.cpu)
-    r = {"messages": expect, "receipts": b.rcvd - rcvd0, "sent_s": round(sent_s, 1), "received_s": round(received_s, 1), "idle_after_s": idle,
+    r = {"messages": expect, "window": window, "receipts": b.rcvd - rcvd0, "peer_statuses": dict(b.statuses), "sent_s": round(sent_s, 1), "received_s": round(received_s, 1), "idle_after_s": idle,
          "peak_rss_sampled": peak, "status": status, "cpu_s": round(cpu1 - cpu0, 2), "rss_series": series}
     log(f"{label}: {r['receipts']} of {expect} receipts in {received_s:.1f} s, peak {peak / 2**20:.1f} MiB, HWM {status.get('VmHWM', 0) / 2**20:.1f} MiB, CPU {r['cpu_s']} s")
     return r
@@ -614,7 +616,7 @@ async def session(platform, server, work, out, k, variant, app, names):
         result["samples"].append(await sample(platform, sout, "started", t0))
         await asyncio.sleep(REST_S)
         result["samples"].append(await sample(platform, sout, "rest", t0))
-        result["r1"] = await receive(platform, b, sout, "r1", [(names[0], f"r1 {i}") for i in range(MESSAGES)], t0)
+        result["r1"] = await receive(platform, b, sout, "r1", [(names[0], f"r1 {i}") for i in range(MESSAGES)], t0, window=100)
         result["samples"].append(await sample(platform, sout, "r1 end", t0))
         await asyncio.sleep(AFTER_S)
         result["samples"].append(await sample(platform, sout, "after r1", t0))
