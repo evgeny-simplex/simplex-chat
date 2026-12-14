@@ -1,0 +1,136 @@
+name: ios-core-device
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: branch or commit whose iOS release core is built
+        default: ep/ios-core-llvm
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+  HOMEBREW_NO_AUTO_UPDATE: 1
+
+jobs:
+  llvm:
+    name: Nix iOS release core of the branch, app archive and sizes
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Checkout tools
+        uses: actions/checkout@v6
+
+      - name: Checkout the commit of the core
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+          path: head
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Build core library
+        shell: bash
+        run: |
+          commit=$(git -C head rev-parse HEAD)
+          drv=$(nix path-info --derivation './head#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"')
+          echo "commit: $commit"
+          echo "derivation: $drv"
+          started=$SECONDS
+          if ! nix build -L --no-link "$drv^out" 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+            for failed in $(grep -oE "builder for '/nix/store/[^']+\.drv'" "$RUNNER_TEMP/build.log" | cut -d "'" -f 2 | sort -u); do
+              echo "== $failed"
+              nix log "$failed" | tail -300
+            done
+            exit 1
+          fi
+          echo "built in $(((SECONDS - started) / 60)) min"
+          out=$(nix path-info "$drv^out")
+          mkdir -p ~/Downloads "$RUNNER_TEMP/core"
+          cp "$out/$CORE_PKG" ~/Downloads/
+          chmod u+w ~/Downloads/$CORE_PKG
+          cp ~/Downloads/$CORE_PKG "$RUNNER_TEMP/core/"
+          {
+            echo "commit: $commit"
+            echo "derivation: $drv"
+            echo "output: $out"
+            shasum -a 256 ~/Downloads/$CORE_PKG
+            unzip -l ~/Downloads/$CORE_PKG
+          } | tee "$RUNNER_TEMP/core/core.txt"
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-core-release
+          path: ${{ runner.temp }}/core
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Archive the app with the core
+        run: scripts/ci/core-size-ios/archive.sh "$RUNNER_TEMP/out/llvm"
+
+      - name: Upload sizes and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-core-sizes-llvm
+          path: |
+            ${{ runner.temp }}/out
+            ${{ runner.temp }}/build.log
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: warn
+
+  ncg:
+    name: release core of master-914, app archive and sizes
+    runs-on: macos-26
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ghc9142-ios-core
+          path: ~/Downloads
+          run-id: '49104030548'
+          github-token: ${{ github.token }}
+
+      - name: Archive the app with the core
+        run: scripts/ci/core-size-ios/archive.sh "$RUNNER_TEMP/out/ncg"
+
+      - name: Upload sizes and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-core-sizes-ncg
+          path: ${{ runner.temp }}/out
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: warn
