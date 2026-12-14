@@ -1,0 +1,159 @@
+name: sql-console
+
+on:
+  push:
+    branches:
+      - ep/sql-console-check
+    paths:
+      - .github/workflows/sql-console.yml
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: simplex-chat commit of the Nix iOS core
+        type: string
+        required: true
+      core_run:
+        description: run with the core artifact, empty to build the core
+        type: string
+        default: ""
+      core_artifact:
+        description: name of the core artifact of that run
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: sql-console-${{ inputs.core_ref }}
+  cancel-in-progress: true
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
+jobs:
+  core:
+    name: Nix iOS core
+    if: github.event_name == 'workflow_dispatch' && inputs.core_run == ''
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.core_ref }}
+          path: core-src
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Build core library
+        working-directory: core-src
+        run: |
+          git log -1 --format='source: %H %s'
+          job='.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"'
+          drv=$(nix path-info --derivation "$job")
+          echo "job: $drv"
+          echo "compiler: $(nix-store -q --references "$drv" | grep -E -- '-ghc-[0-9.]+\.drv$' | head -1)"
+          started=$SECONDS
+          if ! result=$(nix build --no-link --print-out-paths "$drv^out"); then
+            nix log "$drv" | tail -300 || true
+            exit 1
+          fi
+          echo "built in $(((SECONDS - started) / 60)) min: $result"
+          mkdir -p "$RUNNER_TEMP/core"
+          cp "$result/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/core/"
+          shasum -a 256 "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip"
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: sql-console-core-${{ inputs.core_ref }}
+          path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  app:
+    name: /sql in the chat console
+    needs: core
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.core.result != 'failure' }}
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.core_artifact || format('sql-console-core-{0}', inputs.core_ref) }}
+          path: ~/Downloads
+          run-id: ${{ inputs.core_run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Prepare libraries
+        run: |
+          shasum -a 256 ~/Downloads/pkg-ios-aarch64-swift-json.zip
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+
+      - name: Build app
+        run: |
+          xcodebuild build -quiet \
+            -project apps/ios/SimpleX.xcodeproj \
+            -scheme "SimpleX (iOS)" \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            ARCHS=arm64 \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER=
+          mkdir -p "$RUNNER_TEMP/app"
+          cp -R "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SimpleX.app" "$RUNNER_TEMP/app/"
+
+      - name: Install AXe
+        run: scripts/ci/ios-sim/install-axe.sh
+
+      - name: Run smoke test
+        run: scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/app/SimpleX.app" "$RUNNER_TEMP/smoke-test"
+
+      - name: Run /sql in the chat console
+        run: scripts/ci/ios-sim/sql-console.sh "/sql chat select count(*) as users from users" "/sql agent select count(*) as users from users"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: sql-console-${{ inputs.core_ref }}
+          path: ${{ runner.temp }}/smoke-test
+          retention-days: 14
+          if-no-files-found: warn

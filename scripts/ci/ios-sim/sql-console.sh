@@ -1,0 +1,143 @@
+#!/bin/bash
+
+set -euo pipefail
+
+: "${SIM_UDID:?}" "${UI_OUT:?}"
+ui=$(dirname "$0")/ui
+bundle_id=chat.simplex.app
+passcode=(1 2 3 4)
+
+fail() {
+  echo "error: $*"
+  "$ui" shot failed || true
+  exit 1
+}
+
+frame() {
+  local line
+  line=$("$ui" tree | grep -E -- "$1" | tail -n 1)
+  [ -n "$line" ] || return 1
+  sed -E 's/.* at (-?[0-9]+),(-?[0-9]+) size ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/' <<< "$line"
+}
+
+tap_centre() {
+  local f x y w h
+  f=$(frame "$1") || fail "no element matches $1"
+  read -r x y w h <<< "$f"
+  "$ui" tap-xy $((x + w / 2)) $((y + h / 2))
+}
+
+tap_switch() {
+  local f x y w h
+  f=$(frame "$1") || fail "no switch matches $1"
+  read -r x y w h <<< "$f"
+  "$ui" tap-xy $((x + w - 30)) $((y + h / 2))
+}
+
+enter_passcode() {
+  local d
+  for d in "${passcode[@]}"; do
+    "$ui" tap "$d" 10
+  done
+  "$ui" tap "$1" 10
+}
+
+go_back() {
+  "$ui" swipe 2 450 320 450
+  sleep 1
+}
+
+app_running() {
+  xcrun simctl spawn "$SIM_UDID" launchctl list | grep -q "UIKitApplication:$bundle_id"
+}
+
+report_stop() {
+  echo "RESULT $1: the app stopped"
+  echo "::group::app stderr"
+  cat "$UI_OUT/sql-app-stderr.log" || true
+  echo "::endgroup::"
+  find ~/Library/Logs/DiagnosticReports -name 'SimpleX*' -newer "$UI_OUT/sql-start" 2> /dev/null | while read -r report; do
+    cp "$report" "$UI_OUT/"
+    echo "::group::crash report $report"
+    grep -E -i 'assert|abort|trampoline|ffi_|createAdjustor|exception|termination' "$report" | head -n 40 || true
+    echo "::endgroup::"
+  done
+}
+
+send_command() {
+  local cmd=$1 f x y w h
+  "$ui" clipboard "$cmd"
+  f=$(frame '^Button "[^"]*arrow[^"]*"') || fail "no send button in the console"
+  read -r x y w h <<< "$f"
+  "$ui" tap-xy $((x - 120)) $((y + h / 2))
+  f=$(frame '^Button "[^"]*arrow[^"]*"') || fail "no send button in the console"
+  read -r x y w h <<< "$f"
+  "$ui" long-press $((x - 120)) $((y + h / 2))
+  "$ui" tap Paste 10 || fail "no Paste menu"
+  "$ui" find "${cmd:0:12}" || fail "the console field does not show the command"
+  "$ui" shot "console-typed"
+  f=$(frame '^Button "[^"]*arrow[^"]*"') || fail "no send button in the console"
+  read -r x y w h <<< "$f"
+  "$ui" tap-xy $((x + w / 2)) $((y + h / 2))
+  if "$ui" wait sqlResult 60; then
+    "$ui" shot "console-result"
+    echo "RESULT $cmd: sqlResult shown"
+    tap_centre '"[^"]*sqlResult[^"]*"'
+    "$ui" shot "console-result-details"
+    "$ui" tree | grep -F rows || true
+    go_back
+  else
+    sleep 5
+    if app_running; then
+      "$ui" shot "console-no-result"
+      fail "$cmd: no sqlResult in the console, the app is running"
+    fi
+    report_stop "$cmd"
+    exit 1
+  fi
+}
+
+data=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" data)
+prefs=$data/Library/Preferences/$bundle_id
+xcrun simctl terminate "$SIM_UDID" "$bundle_id" 2> /dev/null || true
+xcrun simctl spawn "$SIM_UDID" defaults write "$prefs" localAuthenticationMode -string passcode
+xcrun simctl spawn "$SIM_UDID" defaults write "$prefs" developerTools -bool true
+touch "$UI_OUT/sql-start"
+xcrun simctl launch --stdout="$UI_OUT/sql-app-stdout.log" --stderr="$UI_OUT/sql-app-stderr.log" "$SIM_UDID" "$bundle_id"
+"$ui" wait Compose 90
+"$ui" shot sql-app-started
+
+tap_centre '^Image "Account"'
+"$ui" tap Settings 10
+"$ui" shot settings
+tap_centre '"[^"]*Your privacy[^"]*"'
+"$ui" shot privacy
+tap_centre '"[^"]*SimpleX Lock[^"]*"'
+"$ui" wait "Enable lock" 10
+"$ui" shot simplex-lock
+tap_switch '"Enable lock"'
+"$ui" wait "New Passcode" 15 || fail "no passcode sheet after the switch"
+"$ui" shot new-passcode
+enter_passcode Save
+"$ui" wait "Confirm Passcode" 15
+enter_passcode Confirm
+"$ui" tap OK 15 || true
+"$ui" shot lock-on
+go_back
+go_back
+"$ui" shot settings-again
+"$ui" swipe 200 650 200 150
+"$ui" swipe 200 650 200 150
+tap_centre '"v[0-9]+\.[0-9]'
+"$ui" tap Developer 10
+"$ui" shot developer
+tap_centre '"[^"]*Chat console[^"]*"'
+"$ui" wait "Enter Passcode" 20 || fail "the console asked for no passcode"
+enter_passcode Submit
+"$ui" wait "Chat console" 20
+"$ui" shot console
+
+for cmd in "$@"; do
+  send_command "$cmd"
+done
+echo "sql console passed: $*"
