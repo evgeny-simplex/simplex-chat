@@ -296,6 +296,11 @@ send_image() {
   sleep 3
   "$ui" shot "picker-$ext"
   if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -lt 33 ]; then
+    "$ui" click-text Search 10
+    "$ui" type "$folder"
+    "$ui" key ENTER
+    sleep 3
+    "$ui" shot "picker-search-$ext"
     "$ui" click-text "$folder.$ext" 60 || fail "no $folder.$ext in the document picker"
   else
     "$ui" click-text "$folder" 30 || fail "no $folder folder in the image picker"
