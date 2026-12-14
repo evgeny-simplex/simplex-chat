@@ -24,11 +24,12 @@ env:
     trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
     max-jobs = auto
     cores = 0
-  HN_MASTER: github:ican-group/haskell.nix/ce7a4a41c2e03fdd49524d01aee71b59dff76c28
+  HN_MASTER: github:ican-group/haskell.nix/a7084262f02ee105b3127edb878bb9e975e944c0
+  HN_KEEP_CAFS: github:evgeny-simplex/haskell.nix/11fe12548529d04d0c4fad23290d3538432808e4
   HN_PLATFORM: github:evgeny-simplex/haskell.nix/e6ed2bc1c7752743026bc3a9f08d3106e005a64f
   HN_INIT_ARRAY: github:evgeny-simplex/haskell.nix/9d7cf3a586c0e59e7dabb88a19d022b5d316afb0
   HN_BYTESTRING: github:evgeny-simplex/haskell.nix/30388dfddd0e45494f9d88c590827796d352abdd
-  HN_ISERV: github:evgeny-simplex/haskell.nix/7991873cc279ce0f5592ac90e352b6dc550b6589
+  HN_ISERV: github:evgeny-simplex/haskell.nix/80d9b65f882d95c4de5e2654a57a1296b6419c0c
   HN_ADDRESS_SPACE: github:evgeny-simplex/haskell.nix/7e93af48fe3099690330f62cd3f355f145a69c5d
   HN_LINK_ORDER: github:evgeny-simplex/haskell.nix/01f93da2c6089cefa1bb0616ba94ab78ae7cfe06
   BYTESTRING_REV: 8e320b4aae8a84d994f43150f7213efa9f4455c9
@@ -57,8 +58,7 @@ jobs:
       - name: Derivations
         run: >-
           scripts/ci/upstream-914/eval.sh x86_64-linux "$RUNNER_TEMP/out/eval"
-          master="$HN_MASTER" platform="$HN_PLATFORM" init-array="$HN_INIT_ARRAY" bytestring="$HN_BYTESTRING"
-          iserv="$HN_ISERV" address-space="$HN_ADDRESS_SPACE" link-order="$HN_LINK_ORDER"
+          master="$HN_MASTER" iserv="$HN_ISERV" keep-cafs="$HN_KEEP_CAFS"
 
       - name: Upload results
         if: ${{ !cancelled() }}
@@ -90,8 +90,7 @@ jobs:
       - name: Platform strings and patched sources
         run: >-
           scripts/ci/upstream-914/patches.sh x86_64-linux "$RUNNER_TEMP/out/patches"
-          master="$HN_MASTER" platform="$HN_PLATFORM" bytestring="$HN_BYTESTRING"
-          iserv="$HN_ISERV" link-order="$HN_LINK_ORDER"
+          master="$HN_MASTER" iserv="$HN_ISERV"
 
       - name: Upload results
         if: ${{ !cancelled() }}
@@ -128,7 +127,7 @@ jobs:
       - name: Derivations
         run: >-
           scripts/ci/upstream-914/eval.sh ${{ matrix.system }} "$RUNNER_TEMP/out/eval"
-          master="$HN_MASTER" address-space="$HN_ADDRESS_SPACE" platform="$HN_PLATFORM" link-order="$HN_LINK_ORDER"
+          master="$HN_MASTER" keep-cafs="$HN_KEEP_CAFS"
 
       - name: Upload results
         if: ${{ !cancelled() }}
