@@ -122,6 +122,7 @@ jobs:
           key: llvm-tests-${{ matrix.codegen }}-${{ github.sha }}
 
       - name: Code generator of the objects
+        continue-on-error: true
         env:
           STORE: ${{ steps.setup.outputs.cabal-store }}
         run: |
@@ -131,10 +132,13 @@ jobs:
             otool -hv "$o"
             echo "alt-entry symbols: $(nm -m "$o" | grep -c '\[alt entry\]' || true)"
           done
+          echo "store: $STORE"
+          ls "$STORE" || true
           tmp=$(mktemp -d)
           for lib in vector aeson; do
-            a=$(find "$STORE" -name "libHS$lib-[0-9]*.a" | head -1)
+            a=$(find "$STORE" dist-newstyle -name "libHS$lib-*.a" ! -name "libHS$lib-[a-z]*" -print | head -1)
             echo "== $a"
+            [ -n "$a" ] || continue
             (cd "$tmp" && ar x "$a")
             for o in "$tmp"/*.o; do
               otool -hv "$o" | tail -1
