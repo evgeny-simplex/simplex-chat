@@ -46,6 +46,16 @@ def wait_port(port, proc, secs):
             time.sleep(0.2)
 
 
+def wait_new_database(groups, since, secs):
+    deadline = time.time() + secs
+    while time.time() < deadline:
+        dbs = [p for p in groups.glob("*/simplex_v1_chat.db") if p.stat().st_mtime >= since]
+        if dbs:
+            return max(dbs, key=lambda p: p.stat().st_mtime).parent
+        time.sleep(1)
+    raise RuntimeError(f"no database created in {groups} in {secs} s")
+
+
 def start_server(work):
     base = work / "smp"
     env = {**os.environ, "SMP_SERVER_CFG_PATH": str(base / "etc"), "SMP_SERVER_LOG_PATH": str(base / "var")}
@@ -422,9 +432,14 @@ class Ios:
     def install(self, app, alice, out):
         self.simctl("uninstall", self.udid, self.bundle, check=False)
         self.simctl("install", self.udid, app)
-        container = Path(self.simctl("get_app_container", self.udid, self.bundle, self.group).stdout.strip())
+        installed = Path(self.simctl("get_app_container", self.udid, self.bundle, self.group).stdout.strip())
+        launched = time.time()
+        self.simctl("launch", self.udid, self.bundle)
+        container = wait_new_database(installed.parent, launched, 120)
+        self.simctl("terminate", self.udid, self.bundle, check=False)
+        self.simctl("keychain", self.udid, "reset")
+        (out / "containers.txt").write_text(f"group container after install: {installed}\ngroup container with the database of the first launch: {container}\n")
         prefs = container / "Library" / "Preferences" / self.group
-        self.simctl("spawn", self.udid, "defaults", "delete", prefs, check=False)
         for p in container.iterdir():
             if p.name != "Library":
                 shutil.rmtree(p) if p.is_dir() else p.unlink()
@@ -575,6 +590,8 @@ async def receive(platform, b, out, label, sends, t0, window=None):
     started = time.time()
     for i, (contact, text) in enumerate(sends):
         while window and i - (b.rcvd - rcvd0) >= window and time.time() - started < 900:
+            if b.rcvd == rcvd0 and time.time() - started > 180:
+                raise RuntimeError(f"{label}: no receipt in 180 s")
             await asyncio.sleep(0.1)
         await b.cmd(f"@{contact} {text}")
     sent_s = time.time() - started
