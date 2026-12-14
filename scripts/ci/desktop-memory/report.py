@@ -102,16 +102,25 @@ def growth(session, minutes=10):
     return out
 
 
-def census(heap_events):
-    """The samples of the heap census by closure type (-hT), from the eventlog."""
-    samples = []
-    for e in (heap_events or {}).get("events", []):
-        if e["type"] == "census_begin":
-            samples.append({"epoch": e["epoch"], "types": {}})
-        elif e["type"] == "census" and samples:
-            t = samples[-1]["types"]
-            t[e["label"]] = t.get(e["label"], 0) + e["bytes"]
-    return samples
+def census(path):
+    """The last complete sample of the heap census by closure type (-hT) in a snapshot's copy of core.hp."""
+    p = os.path.join(path, "core.hp")
+    if not os.path.exists(p):
+        return None
+    last, current = None, None
+    with open(p, errors="replace") as f:
+        for line in f:
+            if line.startswith("BEGIN_SAMPLE"):
+                current = {}
+            elif line.startswith("END_SAMPLE"):
+                if current:
+                    last = current
+                current = None
+            elif current is not None:
+                label, _, value = line.rstrip("\n").rpartition("\t")
+                if label and value.isdigit():
+                    current[label] = current.get(label, 0) + int(value)
+    return last
 
 
 def load_session(path):
@@ -128,12 +137,12 @@ def load_session(path):
             out = subprocess.run([sys.executable, os.path.join(here, "breakdown.py"), d, events_path], capture_output=True, text=True, check=True)
             b = json.loads(out.stdout)
             b["table"] = table_rows(b)
+            b["census"] = census(d)
             snaps[s] = b
     meta["snapshots"] = snaps
     meta["dir"] = os.path.basename(path)
     meta["samples"] = read_samples(path)
     meta["heap_events"] = json.load(open(events_path)) if os.path.exists(events_path) else None
-    meta["census"] = census(meta["heap_events"])
     meta["growth"] = growth(meta)
     return meta
 
@@ -220,20 +229,15 @@ def main():
         print("| GHC live at the last major GC | %s |" % " | ".join(mb((s["snapshots"][st]["ghc"] or {}).get("heap_live")) for st in STATES if st in s["snapshots"]))
         print("| GHC held (HEAP_SIZE) | %s |" % " | ".join(mb((s["snapshots"][st]["ghc"] or {}).get("heap_size")) for st in STATES if st in s["snapshots"]))
         print()
-        if s["census"]:
+        picks = [(st, s["snapshots"][st]["census"]) for st in STATES if st in s["snapshots"] and s["snapshots"][st].get("census")]
+        if picks:
             print("Heap census by closure type, the last sample before each snapshot, MB:\n")
-            picks = []
-            for st in STATES:
-                if st in s["snapshots"]:
-                    before = [c for c in s["census"] if c["epoch"] <= s["snapshots"][st]["epoch"]]
-                    if before:
-                        picks.append((st, before[-1]))
-            top = sorted({t for _, c in picks for t in c["types"]}, key=lambda t: -max(c["types"].get(t, 0) for _, c in picks))[:25]
+            top = sorted({t for _, c in picks for t in c}, key=lambda t: -max(c.get(t, 0) for _, c in picks))[:25]
             print("| closure type | " + " | ".join(STATE_NAMES[st] for st, _ in picks) + " |")
             print("|---|" + "---|" * len(picks))
             for t in top:
-                print("| %s | %s |" % (t.replace("|", "\\|"), " | ".join("%.1f" % (c["types"].get(t, 0) / MB) for _, c in picks)))
-            print("| **total** | %s |" % " | ".join("%.1f" % (sum(c["types"].values()) / MB) for _, c in picks))
+                print("| %s | %s |" % (t.replace("|", "\\|"), " | ".join("%.2f" % (c.get(t, 0) / MB) for _, c in picks)))
+            print("| **total** | %s |" % " | ".join("%.2f" % (sum(c.values()) / MB) for _, c in picks))
             print()
 
 
