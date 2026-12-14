@@ -1,0 +1,397 @@
+name: fork-release-apk
+
+on:
+  push:
+    branches:
+      - ep/fork-release-8551-apk
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  TAG: v7.2.0-beta.914.3
+  ACCOUNT: evgeny-simplex
+  SCRIPT_URL: https://raw.githubusercontent.com/simplex-chat/simplex-chat/e312eb04b39dbf561ba112d728458a68cc3dc480/scripts/simplex-chat-reproduce-builds-android.sh
+  SCRIPT_SHA256: 5b15279ebac5cfea03e91bbaced103ece4517fd9e234a5d0d76b487cce25dd53
+
+jobs:
+  core:
+    name: core ${{ matrix.abi }}, build ${{ matrix.build }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [first, again]
+        arch: [aarch64, armv7a]
+        include:
+          - arch: aarch64
+            abi: arm64-v8a
+          - arch: armv7a
+            abi: armeabi-v7a
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Show runner
+        run: |
+          git log -1 --format='%H %s'
+          lsb_release -ds
+          uname -r
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+          free -h
+          df -h /
+
+      - name: Build core
+        run: scripts/ci/android/build-core.sh "$HOME/core/android-core-${{ matrix.abi }}.tar.gz" ${{ matrix.arch }}
+
+      - name: Upload core
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-${{ matrix.build }}-${{ matrix.abi }}
+          path: ~/core/android-core-${{ matrix.abi }}.tar.gz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Record the build
+        run: |
+          . "$HOME/.nix-profile/etc/profile.d/nix.sh"
+          out=$(readlink -f "$RUNNER_TEMP/result")
+          echo "output: $out"
+          echo "derivation: $(nix-store -q --deriver "$out")"
+          sha256sum "$HOME/core/android-core-${{ matrix.abi }}.tar.gz"
+          mkdir -p "$RUNNER_TEMP/members"
+          tar -C "$RUNNER_TEMP/members" -xzf "$HOME/core/android-core-${{ matrix.abi }}.tar.gz"
+          (cd "$RUNNER_TEMP/members" && find . -type f | sort | xargs sha256sum)
+
+  compare:
+    name: cores of the two builds compared
+    needs: core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Download cores
+        uses: actions/download-artifact@v8
+        with:
+          pattern: core-*
+          path: ${{ runner.temp }}/core
+
+      - name: Compare every file
+        run: |
+          cd "$RUNNER_TEMP/core"
+          sha256sum core-*/*.tar.gz
+          for build in first again; do
+            for abi in arm64-v8a armeabi-v7a; do
+              mkdir -p "$RUNNER_TEMP/libs/$build/$abi"
+              tar -C "$RUNNER_TEMP/libs/$build/$abi" -xzf "core-$build-$abi/android-core-$abi.tar.gz"
+            done
+          done
+          (cd "$RUNNER_TEMP/libs" && find . -type f | sort | xargs sha256sum)
+          bad=0
+          for abi in arm64-v8a armeabi-v7a; do
+            if diff -r "$RUNNER_TEMP/libs/first/$abi" "$RUNNER_TEMP/libs/again/$abi"; then
+              echo "$abi: every file of the two builds equal"
+            else
+              echo "::error::$abi: the two builds differ"
+              bad=1
+            fi
+          done
+          exit $bad
+
+  apk:
+    name: release APKs, compressApk, test key, cores of build first
+    needs: compare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      fingerprint: ${{ steps.check.outputs.fingerprint }}
+      aarch64: ${{ steps.check.outputs.aarch64 }}
+      armv7a: ${{ steps.check.outputs.armv7a }}
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          submodules: recursive
+
+      - name: Show runner
+        run: |
+          git log -1 --format='%H %s'
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+          locale
+          echo "TZ=${TZ:-unset} LANG=${LANG:-unset} LC_ALL=${LC_ALL:-unset}"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/build-tools" "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake" || true
+
+      - name: Download cores
+        uses: actions/download-artifact@v8
+        with:
+          pattern: core-first-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/core
+
+      - name: Install cores
+        run: |
+          sha256sum "$RUNNER_TEMP"/core/*
+          scripts/ci/android/install-core.sh "$RUNNER_TEMP/core/android-core-arm64-v8a.tar.gz" arm64-v8a
+          scripts/ci/android/install-core.sh "$RUNNER_TEMP/core/android-core-armeabi-v7a.tar.gz" armeabi-v7a
+          sha256sum apps/multiplatform/common/src/commonMain/cpp/android/libs/*/*
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+
+      - name: Make test signing key
+        run: |
+          pass=$(openssl rand -hex 24)
+          echo "::add-mask::$pass"
+          echo "KEY_PASS=$pass" >> "$GITHUB_ENV"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test-release.p12" -storetype PKCS12 \
+            -storepass "$pass" -keypass "$pass" -alias key0 \
+            -keyalg RSA -keysize 4096 -validity 10000 -dname 'CN=SimpleX fork release test'
+          keytool -list -v -keystore "$RUNNER_TEMP/test-release.p12" -storepass "$pass" | grep -E 'Alias|SHA256'
+
+      - name: Build release APKs
+        working-directory: apps/multiplatform
+        run: |
+          printf 'compression.level=5\n' > local.properties
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets \
+              -Pandroid.injected.signing.store.file="$RUNNER_TEMP/test-release.p12" \
+              -Pandroid.injected.signing.store.password="$KEY_PASS" \
+              -Pandroid.injected.signing.key.alias=key0 \
+              -Pandroid.injected.signing.key.password="$KEY_PASS" \
+              :android:assembleFossRelease; then
+              break
+            fi
+            [ "$attempt" != 3 ]
+            echo "attempt $attempt failed, again in 5 min"
+            sleep 300
+          done
+          ls -la android/build/outputs/apk/foss/release
+
+      - name: Remove test signing key
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/test-release.p12"
+          ls -la "$RUNNER_TEMP"
+
+      - name: Name and check APKs
+        id: check
+        run: |
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          src=apps/multiplatform/android/build/outputs/apk/foss/release
+          cp "$src/simplex.apk" "$out/simplex-aarch64.apk"
+          cp "$src/simplex-armv7a.apk" "$out/simplex-armv7a.apk"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -n 1)
+          echo "build-tools: $tools"
+          for pair in aarch64:arm64-v8a armv7a:armeabi-v7a; do
+            arch=${pair%%:*}
+            abi=${pair#*:}
+            apk=$out/simplex-$arch.apk
+            "${tools}apksigner" verify --verbose --print-certs "$apk"
+            "${tools}aapt" dump badging "$apk" | head -n 1
+            unzip -l "$apk" | grep -E ' lib/'
+            in_apk=$(unzip -p "$apk" "lib/$abi/libsimplex.so" | sha256sum | awk '{print $1}')
+            core=$(sha256sum "apps/multiplatform/common/src/commonMain/cpp/android/libs/$abi/libsimplex.so" | awk '{print $1}')
+            echo "$arch: libsimplex.so in the APK $in_apk, in the core $core"
+            [ "$in_apk" = "$core" ]
+            echo "$arch=$(sha256sum "$apk" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          done
+          a=$("${tools}apksigner" verify --print-certs "$out/simplex-aarch64.apk" | grep 'SHA-256' | awk '{print $NF}' | fold -w2 | paste -sd: | tr '[:lower:]' '[:upper:]')
+          b=$("${tools}apksigner" verify --print-certs "$out/simplex-armv7a.apk" | grep 'SHA-256' | awk '{print $NF}' | fold -w2 | paste -sd: | tr '[:lower:]' '[:upper:]')
+          echo "aarch64: $a"
+          echo "armv7a:  $b"
+          [ "$a" = "$b" ]
+          echo "fingerprint=$a" >> "$GITHUB_OUTPUT"
+          echo "$a" > "$out/fingerprint.txt"
+          sha256sum "$out"/*.apk | tee "$out/sha256sums.txt"
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: fork-release-apks
+          path: ${{ runner.temp }}/release
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  attach:
+    name: attach the APKs to the release
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download APKs
+        uses: actions/download-artifact@v8
+        with:
+          name: fork-release-apks
+          path: ${{ runner.temp }}/signed
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '{tag_name, draft, prerelease, target_commitish}'
+          cd "$RUNNER_TEMP/signed"
+          cp simplex-aarch64.apk simplex.apk
+          sha256sum simplex-aarch64.apk simplex-armv7a.apk simplex.apk
+          gh release upload "$TAG" simplex-aarch64.apk simplex-armv7a.apk simplex.apk --clobber --repo "$GITHUB_REPOSITORY"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | [.name, .size, .digest, .state] | @tsv'
+
+  precheck:
+    name: steps of the master-914 script, cores of build again, APKs of the release
+    needs: [apk, attach]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          path: ci
+
+      - name: Free disk space
+        run: ci/scripts/ci/linux_util_free_space.sh
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          uname -r
+          nproc
+          free -h
+          df -h /
+          docker version --format '{{.Server.Version}}'
+          sysctl kernel.pid_max
+
+      - name: Download cores of build again
+        uses: actions/download-artifact@v8
+        with:
+          pattern: core-again-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/core
+
+      - name: Download the script
+        run: |
+          mkdir -p "$RUNNER_TEMP/script"
+          curl -fsSL "$SCRIPT_URL" -o "$RUNNER_TEMP/script/reproduce.sh"
+          echo "$SCRIPT_SHA256  $RUNNER_TEMP/script/reproduce.sh" | sha256sum -c
+          [ "$(tail -n 1 "$RUNNER_TEMP/script/reproduce.sh")" = 'main "$@"' ]
+          head -n -1 "$RUNNER_TEMP/script/reproduce.sh" > "$RUNNER_TEMP/script/functions.sh"
+          diff "$RUNNER_TEMP/script/reproduce.sh" "$RUNNER_TEMP/script/functions.sh" || true
+
+      - name: Run the steps of main, the cores of build again in place of nix build
+        shell: sh {0}
+        env:
+          FINGERPRINT: ${{ needs.apk.outputs.fingerprint }}
+          RELEASE_AARCH64: ${{ needs.apk.outputs.aarch64 }}
+          RELEASE_ARMV7A: ${{ needs.apk.outputs.armv7a }}
+        run: |
+          set -eu
+          core_dir=$RUNNER_TEMP/core
+          mkdir -p "$RUNNER_TEMP/precheck"
+          cd "$RUNNER_TEMP/precheck"
+          set -- "$TAG" "$ACCOUNT" "$FINGERPRINT"
+          . "$RUNNER_TEMP/script/functions.sh"
+          echo "REPO=$REPO SIMPLEX_KEY=$SIMPLEX_KEY ARCHES=$ARCHES"
+
+          tag="$1"
+          build_directory="${TEMPDIR}/${REPO_NAME}"
+          final_directory="$INIT_DIR/${tag}-${REPO_NAME}"
+          apk_directory="${final_directory}/android"
+
+          check "$CMDS"
+
+          mkdir -p "${apk_directory}"
+
+          setup_git "$TEMPDIR" "$REPO_NAME"
+          checkout_git "$build_directory" "$tag"
+          git -C "$build_directory" log -1 --format='%H %s'
+
+          printf 'Building Docker container...\n'
+          setup_container "$build_directory" "$apk_directory"
+
+          docker exec -u root "$CONTAINER_NAME" sh -c 'printf "#!/bin/sh\nexit 0\n" > /usr/local/bin/nix && chmod +x /usr/local/bin/nix'
+          docker exec "$CONTAINER_NAME" sh -c 'mkdir -p "$HOME/.nix-profile/etc/profile.d" && touch "$HOME/.nix-profile/etc/profile.d/nix.sh"'
+
+          for arch in $ARCHES; do
+            filename="simplex-${arch}.apk"
+
+            download_apk "$tag" "$filename" "${apk_directory}/${filename}.${SUFFIX_DOWNLOADED}"
+
+            if check_apk "${filename}.${SUFFIX_DOWNLOADED}" "$SIMPLEX_KEY"; then
+              printf 'APK for %s is signed by valid key.\n' "$arch"
+            else
+              printf 'Signature of APK for %s is invalid., aborting the script.\n' "$arch"
+              exit 1
+            fi
+          done
+          echo "$RELEASE_AARCH64  ${apk_directory}/simplex-aarch64.apk.${SUFFIX_DOWNLOADED}" | sha256sum -c
+          echo "$RELEASE_ARMV7A  ${apk_directory}/simplex-armv7a.apk.${SUFFIX_DOWNLOADED}" | sha256sum -c
+
+          for arch in $ARCHES; do
+            case "$arch" in
+              armv7a)
+                if git -C "$build_directory" rev-parse -q --verify "refs/tags/${tag}-armv7a" > /dev/null; then
+                  build_tag="${tag}-armv7a"
+                else
+                  build_tag="${tag}"
+                fi
+                abi=armeabi-v7a
+                ;;
+              aarch64)
+                build_tag="${tag}"
+                abi=arm64-v8a
+                ;;
+            esac
+
+            checkout_git "$build_directory" "$build_tag"
+            vercode=$(print_vercode "$build_directory")
+            echo "$arch: $build_tag, vercode $vercode"
+
+            rm -rf "$RUNNER_TEMP/pkg"
+            mkdir -p "$RUNNER_TEMP/pkg" "$build_directory/result"
+            tar -C "$RUNNER_TEMP/pkg" -xzf "$core_dir/android-core-$abi.tar.gz"
+            (cd "$RUNNER_TEMP/pkg" && zip -qr "$build_directory/result/pkg-$arch-android-libsimplex.zip" .)
+            sha256sum "$RUNNER_TEMP/pkg/libsimplex.so"
+
+            printf 'Building APK for for %s...\n' "$arch"
+            build_apk "$arch" "$vercode"
+          done
+
+          for arch in $ARCHES; do
+            filename="simplex-${arch}.apk"
+
+            if ! verify_apk "$filename"; then
+              printf 'Failed to verify %s! Aborting.\n' "$filename"
+              exit 1
+            fi
+            echo "$arch reproduced"
+          done
+
+          printf '%s is reproducible.\n' "$tag"
+          sha256sum "$apk_directory"/* | tee "$apk_directory/sha256sums.txt"
+
+      - name: Upload the compared APKs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: precheck-apks
+          path: ${{ runner.temp }}/precheck
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: warn
