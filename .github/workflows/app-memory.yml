@@ -1,0 +1,586 @@
+name: app-memory
+
+on:
+  push:
+    branches:
+      - ep/core-rts-options-memory
+    paths:
+      - .github/workflows/app-memory.yml
+      - scripts/ci/app-memory/**
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Platforms, as a JSON list of desktop, android and ios
+        type: string
+        default: '["desktop", "android", "ios"]'
+      jobs:
+        description: Measuring jobs of desktop and android, and session pairs of ios, each pair with one session of each build
+        type: string
+        default: "3"
+      contacts:
+        description: Contacts of the app's user
+        type: string
+        default: "300"
+      messages:
+        description: Messages of the first round, from one contact
+        type: string
+        default: "500"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: app-memory-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+  JAVA_VER: 17
+  BASE_REF: 3a16f6c46d1955715dd7a4e0b6cb2ea5e8a655cb
+  INIT_FILES: apps/ios/SimpleXChat/hs_init.c apps/multiplatform/common/src/commonMain/cpp/android/simplex-api.c apps/multiplatform/common/src/commonMain/cpp/desktop/simplex-api.c
+  DESKTOP_CORE_PKG: desktop-core-linux-x86_64.tar.gz
+  ANDROID_CORE_PKG: android-core-arm64-v8a.tar.gz
+  APK: android-foss-arm64-v8a-debug.apk
+  IOS_CORE_RUN: "49149997183"
+  IOS_CORE: nse-core-ghc9142-abb31835cdebac5f86da106b6ed83de1d56be0e1
+  CLI_RELEASE: v7.2.0-beta.914
+  SMP_RELEASE: v7.1.0
+  CONTACTS: ${{ inputs.contacts || '300' }}
+  MESSAGES: ${{ inputs.messages || '500' }}
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
+jobs:
+  plan:
+    name: choose platforms, find core builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      desktop: ${{ steps.choose.outputs.desktop }}
+      android: ${{ steps.choose.outputs.android }}
+      ios: ${{ steps.choose.outputs.ios }}
+      jobs: ${{ steps.choose.outputs.jobs }}
+      pairs: ${{ steps.choose.outputs.pairs }}
+      desktop-core: ${{ steps.names.outputs.desktop-core }}
+      desktop-core-run: ${{ steps.find.outputs.desktop-core-run }}
+      android-core: ${{ steps.names.outputs.android-core }}
+      android-core-run: ${{ steps.find.outputs.android-core-run }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Choose platforms
+        id: choose
+        env:
+          PLATFORMS: ${{ inputs.platforms || '["desktop", "android", "ios"]' }}
+          JOBS: ${{ inputs.jobs || '3' }}
+        run: |
+          python3 - << 'EOF' | tee -a "$GITHUB_OUTPUT"
+          import json, os
+          platforms = json.loads(os.environ["PLATFORMS"])
+          n = int(os.environ["JOBS"])
+          for p in ("desktop", "android", "ios"):
+              print(f"{p}={'true' if p in platforms else 'false'}")
+          print("jobs=" + json.dumps(list(range(1, n + 1))))
+          print(f"pairs={n}")
+          EOF
+
+      - name: Artifact names
+        id: names
+        run: |
+          echo "desktop-core=desktop-linux-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh', 'scripts/ci/desktop-linux/build-core.sh') }}" | tee -a "$GITHUB_OUTPUT"
+          echo "android-core=android-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Find core builds of these sources in this repository
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for name in desktop-core android-core; do
+            artifact=$([ "$name" = desktop-core ] && echo "${{ steps.names.outputs.desktop-core }}" || echo "${{ steps.names.outputs.android-core }}")
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact&per_page=20" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+            echo "$name-run=$run" | tee -a "$GITHUB_OUTPUT"
+          done
+
+  desktop-core:
+    name: desktop core library
+    needs: plan
+    if: needs.plan.outputs.desktop == 'true' && needs.plan.outputs.desktop-core-run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev patchelf
+
+      - name: Build core library
+        run: scripts/ci/desktop-linux/build-core.sh ~/core/${{ env.DESKTOP_CORE_PKG }}
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.plan.outputs.desktop-core }}
+          path: ~/core/${{ env.DESKTOP_CORE_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  android-core:
+    name: Android core library
+    needs: plan
+    if: needs.plan.outputs.android == 'true' && needs.plan.outputs.android-core-run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Build core library
+        run: scripts/ci/android/build-core.sh ~/core/${{ env.ANDROID_CORE_PKG }}
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.plan.outputs.android-core }}
+          path: ~/core/${{ env.ANDROID_CORE_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  desktop-apps:
+    name: desktop app, both builds
+    needs: [plan, desktop-core]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.desktop == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.desktop-core }}
+          path: ~/core
+          run-id: ${{ needs.plan.outputs.desktop-core-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Install core library
+        run: scripts/ci/desktop-linux/install-core.sh ~/core/${{ env.DESKTOP_CORE_PKG }}
+
+      - name: Prepare VLC
+        run: scripts/desktop/prepare-vlc-linux.sh
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Build both apps
+        run: |
+          mkdir -p "$RUNNER_TEMP/apps"
+          for variant in change base; do
+            if [ "$variant" = base ]; then
+              git fetch --depth=1 origin "$BASE_REF"
+              git checkout FETCH_HEAD -- $INIT_FILES
+              git diff --stat HEAD -- $INIT_FILES
+            fi
+            (cd apps/multiplatform && ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable)
+            app=apps/multiplatform/release/main/app/simplex
+            echo "$variant: $(strings -n 2 "$app/lib/app/resources/libapp-lib.so" | grep -x -E -- '-A[0-9]+[km]|-H[0-9]+[km]|-kc[0-9]+k|-xn' | tr '\n' ' ')"
+            tar -czf "$RUNNER_TEMP/apps/desktop-$variant.tar.gz" -C apps/multiplatform/release/main/app simplex
+          done
+          ls -la "$RUNNER_TEMP/apps"
+
+      - name: Upload apps
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-memory-desktop-apps
+          path: ${{ runner.temp }}/apps
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  android-apps:
+    name: Android app, both builds
+    needs: [plan, android-core]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.android == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.android-core }}
+          path: ~/core
+          run-id: ${{ needs.plan.outputs.android-core-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Install core library
+        run: scripts/ci/android/install-core.sh ~/core/${{ env.ANDROID_CORE_PKG }}
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Build both apps
+        run: |
+          mkdir -p "$RUNNER_TEMP/apps"
+          for variant in change base; do
+            if [ "$variant" = base ]; then
+              git fetch --depth=1 origin "$BASE_REF"
+              git checkout FETCH_HEAD -- $INIT_FILES
+              git diff --stat HEAD -- $INIT_FILES
+            fi
+            (cd apps/multiplatform && ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug)
+            cp "apps/multiplatform/android/build/intermediates/apk/foss/debug/$APK" "$RUNNER_TEMP/apps/android-$variant.apk"
+            unzip -p "$RUNNER_TEMP/apps/android-$variant.apk" lib/arm64-v8a/libapp-lib.so > "$RUNNER_TEMP/libapp-lib.so"
+            echo "$variant: $(strings -n 2 "$RUNNER_TEMP/libapp-lib.so" | grep -x -E -- '-A[0-9]+[km]|-H[0-9]+[km]|-kc[0-9]+k|-xn' | tr '\n' ' ')"
+          done
+          ls -la "$RUNNER_TEMP/apps"
+
+      - name: Upload apps
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-memory-android-apps
+          path: ${{ runner.temp }}/apps
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  desktop:
+    name: desktop memory ${{ matrix.job }}
+    needs: [plan, desktop-apps]
+    if: ${{ !cancelled() && needs.desktop-apps.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          uname -r
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb openbox imagemagick fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
+          pip install websockets==15.0.1
+
+      - name: Download apps
+        uses: actions/download-artifact@v8
+        with:
+          name: app-memory-desktop-apps
+          path: ${{ runner.temp }}/apps
+
+      - name: Unpack apps
+        run: |
+          for variant in base change; do
+            mkdir -p "$RUNNER_TEMP/apps/$variant"
+            tar -xzf "$RUNNER_TEMP/apps/desktop-$variant.tar.gz" -C "$RUNNER_TEMP/apps/$variant"
+          done
+
+      - name: Download the CLI and the SMP server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          gh release download "$CLI_RELEASE" -R evgeny-simplex/simplex-chat -p simplex-chat-ubuntu-24_04-x86_64 -D "$RUNNER_TEMP/bin"
+          gh release download "$SMP_RELEASE" -R simplex-chat/simplexmq -p smp-server-ubuntu-24_04-x86-64 -D "$RUNNER_TEMP/bin"
+          mv "$RUNNER_TEMP/bin/simplex-chat-ubuntu-24_04-x86_64" "$RUNNER_TEMP/bin/simplex-chat"
+          mv "$RUNNER_TEMP/bin/smp-server-ubuntu-24_04-x86-64" "$RUNNER_TEMP/bin/smp-server"
+          chmod +x "$RUNNER_TEMP/bin/simplex-chat" "$RUNNER_TEMP/bin/smp-server"
+          "$RUNNER_TEMP/bin/simplex-chat" --version
+          echo "CLI=$RUNNER_TEMP/bin/simplex-chat" >> "$GITHUB_ENV"
+          echo "SMP_SERVER_BIN=$RUNNER_TEMP/bin/smp-server" >> "$GITHUB_ENV"
+
+      - name: Measure
+        env:
+          JOB: ${{ matrix.job }}
+        run: |
+          base="base=$RUNNER_TEMP/apps/base/simplex"
+          change="change=$RUNNER_TEMP/apps/change/simplex"
+          if [ $((JOB % 2)) = 1 ]; then order="$base $change"; else order="$change $base"; fi
+          python3 scripts/ci/app-memory/session.py desktop "$RUNNER_TEMP/work" "$RUNNER_TEMP/memory-desktop-$JOB" $order
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: memory-desktop-${{ matrix.job }}
+          path: |
+            ${{ runner.temp }}/memory-desktop-${{ matrix.job }}
+            ${{ runner.temp }}/work/setup
+            ${{ runner.temp }}/work/smp/server.log
+          retention-days: 14
+          if-no-files-found: warn
+
+  android:
+    name: Android memory ${{ matrix.job }}
+    needs: [plan, android-apps]
+    if: ${{ !cancelled() && needs.android-apps.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
+          pip install websockets==15.0.1
+
+      - name: Download apps
+        uses: actions/download-artifact@v8
+        with:
+          name: app-memory-android-apps
+          path: ${{ runner.temp }}/apps
+
+      - name: Download the CLI and the SMP server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          gh release download "$CLI_RELEASE" -R evgeny-simplex/simplex-chat -p simplex-chat-ubuntu-24_04-x86_64 -D "$RUNNER_TEMP/bin"
+          gh release download "$SMP_RELEASE" -R simplex-chat/simplexmq -p smp-server-ubuntu-24_04-x86-64 -D "$RUNNER_TEMP/bin"
+          mv "$RUNNER_TEMP/bin/simplex-chat-ubuntu-24_04-x86_64" "$RUNNER_TEMP/bin/simplex-chat"
+          mv "$RUNNER_TEMP/bin/smp-server-ubuntu-24_04-x86-64" "$RUNNER_TEMP/bin/smp-server"
+          chmod +x "$RUNNER_TEMP/bin/simplex-chat" "$RUNNER_TEMP/bin/smp-server"
+          "$RUNNER_TEMP/bin/simplex-chat" --version
+          echo "CLI=$RUNNER_TEMP/bin/simplex-chat" >> "$GITHUB_ENV"
+          echo "SMP_SERVER_BIN=$RUNNER_TEMP/bin/smp-server" >> "$GITHUB_ENV"
+
+      - name: Install emulator and system image
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk"
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/emulator"
+
+      - name: Root shell and the test server's port
+        run: |
+          adb root
+          sleep 3
+          adb wait-for-device
+          until [ "$(adb shell getprop sys.boot_completed 2> /dev/null)" = 1 ]; do sleep 2; done
+          adb shell id
+          adb reverse tcp:5223 tcp:5223
+          adb reverse --list
+
+      - name: Measure
+        env:
+          JOB: ${{ matrix.job }}
+        run: |
+          base="base=$RUNNER_TEMP/apps/android-base.apk"
+          change="change=$RUNNER_TEMP/apps/android-change.apk"
+          if [ $((JOB % 2)) = 1 ]; then order="$base $change"; else order="$change $base"; fi
+          python3 scripts/ci/app-memory/session.py android "$RUNNER_TEMP/work" "$RUNNER_TEMP/memory-android-$JOB" $order
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: memory-android-${{ matrix.job }}
+          path: |
+            ${{ runner.temp }}/memory-android-${{ matrix.job }}
+            ${{ runner.temp }}/emulator
+            ${{ runner.temp }}/work/setup
+            ${{ runner.temp }}/work/smp/server.log
+          retention-days: 14
+          if-no-files-found: warn
+
+  ios-server:
+    name: SMP server for macOS
+    needs: plan
+    if: needs.plan.outputs.ios == 'true'
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        run: brew install openssl@3
+
+      - name: Build SMP server
+        run: scripts/ci/app-memory/build-smp-server-mac.sh "$RUNNER_TEMP/bin/smp-server"
+
+      - name: Upload SMP server
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-memory-ios-smp-server
+          path: ${{ runner.temp }}/bin/smp-server
+          retention-days: 7
+          if-no-files-found: error
+
+  ios:
+    name: iOS memory
+    needs: [plan, ios-server]
+    if: ${{ !cancelled() && needs.ios-server.result == 'success' }}
+    runs-on: macos-26
+    timeout-minutes: 300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize hw.pagesize
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download the Nix iOS core
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.IOS_CORE }}
+          path: ${{ runner.temp }}/core
+          run-id: ${{ env.IOS_CORE_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Build both apps
+        run: |
+          for variant in change base; do
+            if [ "$variant" = base ]; then
+              git fetch --depth=1 origin "$BASE_REF"
+              git checkout FETCH_HEAD -- $INIT_FILES
+              git diff --stat HEAD -- $INIT_FILES
+            fi
+            scripts/ci/app-memory/build-ios-app.sh "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/$variant"
+          done
+
+      - name: Download the SMP server
+        uses: actions/download-artifact@v8
+        with:
+          name: app-memory-ios-smp-server
+          path: ${{ runner.temp }}/bin
+
+      - name: Download the CLI and prepare the tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          brew install openssl@3
+          gh release download "$CLI_RELEASE" -R evgeny-simplex/simplex-chat -p simplex-chat-macos-aarch64 -D "$RUNNER_TEMP/bin"
+          mv "$RUNNER_TEMP/bin/simplex-chat-macos-aarch64" "$RUNNER_TEMP/bin/simplex-chat"
+          chmod +x "$RUNNER_TEMP/bin/simplex-chat" "$RUNNER_TEMP/bin/smp-server"
+          otool -L "$RUNNER_TEMP/bin/simplex-chat"
+          "$RUNNER_TEMP/bin/simplex-chat" --version
+          cc -O2 -Wall -o "$RUNNER_TEMP/bin/usage" scripts/ci/app-memory/usage.c
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install websockets==15.0.1
+          echo "CLI=$RUNNER_TEMP/bin/simplex-chat" >> "$GITHUB_ENV"
+          echo "SMP_SERVER_BIN=$RUNNER_TEMP/bin/smp-server" >> "$GITHUB_ENV"
+          echo "USAGE_TOOL=$RUNNER_TEMP/bin/usage" >> "$GITHUB_ENV"
+
+      - name: Boot simulator
+        run: |
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
+          udid=$(xcrun simctl create app-memory com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
+          echo "simulator $udid, runtime $runtime"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          open -a Simulator --args -CurrentDeviceUDID "$udid"
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Measure
+        env:
+          PAIRS: ${{ needs.plan.outputs.pairs }}
+        run: |
+          order=()
+          for i in $(seq "$PAIRS"); do
+            if [ $((i % 2)) = 1 ]; then
+              order+=("base=$RUNNER_TEMP/apps/base/SimpleX.app" "change=$RUNNER_TEMP/apps/change/SimpleX.app")
+            else
+              order+=("change=$RUNNER_TEMP/apps/change/SimpleX.app" "base=$RUNNER_TEMP/apps/base/SimpleX.app")
+            fi
+          done
+          "$RUNNER_TEMP/venv/bin/python" scripts/ci/app-memory/session.py ios "$RUNNER_TEMP/work" "$RUNNER_TEMP/memory-ios-1" "${order[@]}"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: memory-ios-1
+          path: |
+            ${{ runner.temp }}/memory-ios-1
+            ${{ runner.temp }}/work/setup
+            ${{ runner.temp }}/work/smp/server.log
+          retention-days: 14
+          if-no-files-found: warn
+
+  report:
+    name: report
+    needs: [desktop, android, ios]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: memory-*
+          path: ${{ runner.temp }}/results
+
+      - name: Report
+        run: python3 scripts/ci/app-memory/report.py "$RUNNER_TEMP/results" | tee "$RUNNER_TEMP/results/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        uses: actions/upload-artifact@v7
+        with:
+          name: report
+          path: |
+            ${{ runner.temp }}/results/report.md
+            ${{ runner.temp }}/results/report.json
+          retention-days: 30
