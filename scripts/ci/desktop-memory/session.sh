@@ -54,12 +54,15 @@ log() {
 # ui start's display, window manager and environment, with the measurement's additions
 start_app() {
   local java_opts=$1 ghc_rts=$2 wrapper=$3
-  setsid Xvfb "$DISPLAY" -screen 0 1440x900x24 -nolisten tcp < /dev/null > "$out/xvfb.log" 2>&1 &
+  setsid Xvfb "$DISPLAY" -screen 0 1440x900x24 -nolisten tcp +extension GLX +extension RENDER < /dev/null > "$out/xvfb.log" 2>&1 &
   echo $! > "$UI_STATE/xvfb.pid"
   for _ in $(seq 20); do
     xdotool getdisplaygeometry > /dev/null 2>&1 && break
     sleep 0.5
   done
+  if [ -z "$render_api" ]; then
+    glxinfo -B >> "$out/glxinfo.txt" 2>&1 || true
+  fi
   setsid openbox --sm-disable < /dev/null > "$out/openbox.log" 2>&1 &
   echo $! > "$UI_STATE/openbox.pid"
   XDG_DATA_HOME="$UI_STATE/data" \

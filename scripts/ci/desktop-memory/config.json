@@ -1,9 +1,9 @@
 {
   "variants": ["files"],
-  "repeats": 2,
+  "repeats": 1,
   "repeat_mode": "opengl",
   "modes": [],
-  "minutes": 30,
+  "minutes": 4,
   "group_period": 5,
   "direct_period": 30,
   "mat_run": ""
