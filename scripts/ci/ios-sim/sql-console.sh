@@ -99,8 +99,12 @@ report_stop() {
   done
 }
 
+response_row() {
+  "$ui" tree | grep -E '^Button "' | grep -A 1 -F -- ", > ${1:0:20}" | tail -n 1 | grep -F ', < '
+}
+
 send_command() {
-  local cmd=$1 f x y w h
+  local cmd=$1 f x y w h deadline row
   "$ui" clipboard "$cmd"
   f=$(frame "$send_button") || fail "no send button in the console"
   read -r x y w h <<< "$f"
@@ -115,21 +119,25 @@ send_command() {
   f=$(frame "$send_button") || fail "no send button in the console"
   read -r x y w h <<< "$f"
   "$ui" tap-xy $((x + w / 2)) $((y + h / 2))
-  if "$ui" wait sqlResult 60; then
-    "$ui" shot "console-result"
-    echo "RESULT $cmd: sqlResult shown"
-    tap_centre '"[^"]*sqlResult[^"]*"'
-    "$ui" shot "console-result-details"
-    go_back
-  else
-    sleep 5
-    if app_running; then
-      "$ui" shot "console-no-result"
-      fail "$cmd: no sqlResult in the console, the app is running"
+  deadline=$((SECONDS + 90))
+  until row=$(response_row "$cmd"); do
+    if ! app_running; then
+      report_stop "$cmd"
+      exit 1
     fi
-    report_stop "$cmd"
-    exit 1
-  fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      "$ui" shot "console-no-result"
+      fail "$cmd: no response in the console, the app is running"
+    fi
+    "$ui" swipe 200 600 200 250
+  done
+  "$ui" shot "console-result"
+  grep -qF sqlResult <<< "$row" || fail "$cmd: the console shows ${row%% value=*}"
+  echo "RESULT $cmd: sqlResult shown"
+  read -r x y w h <<< "$(frame_of "$row")"
+  "$ui" tap-xy $((x + w / 2)) $((y + h / 2))
+  "$ui" shot "console-result-details"
+  go_back
 }
 
 data=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" data)
