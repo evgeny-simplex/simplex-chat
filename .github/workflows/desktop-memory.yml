@@ -223,7 +223,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update || true
-          sudo apt-get install -y xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 gdb heaptrack fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
+          sudo apt-get install -y xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 gdb heaptrack libgl1-mesa-dri libglx-mesa0 mesa-utils fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35
           dpkg-query -W xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 gdb heaptrack
 
       - name: Setup Java
@@ -347,7 +347,7 @@ jobs:
   mac-check:
     name: owner's command on macOS
     needs: plan
-    if: ${{ needs.plan.outputs.mat-run == '' }}
+    if: ${{ needs.plan.outputs.mat-run == '' && github.ref_name == 'ep/desktop-memory' }}
     runs-on: macos-26
     timeout-minutes: 40
     steps:

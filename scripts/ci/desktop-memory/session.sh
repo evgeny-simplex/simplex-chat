@@ -18,7 +18,8 @@
 # on the copying collector, as on Windows (measurement-lib.sh); census: as copying, with a heap census by closure type
 # (-hT, core.hp, copied into each snapshot), which the RTS refuses with the nonmoving collector, every 2 s of the RTS
 # timer, which stops when the core is idle; each census is a major GC; trim: as observe, with the JVM trimming the
-# native heap (glibc's malloc_trim) every 60 s (-XX:TrimNativeHeapInterval=60000).
+# native heap (glibc's malloc_trim) every 60 s (-XX:TrimNativeHeapInterval=60000); opengl: as observe, without
+# -Dskiko.renderApi=SOFTWARE, with Mesa's GLX on the virtual display.
 # Usage: scripts/ci/desktop-memory/session.sh <app dir> <work dir> <out dir> <mode> <minutes> <group period> <direct period>
 
 set -euo pipefail
@@ -29,6 +30,11 @@ work=$(cd "$2" && pwd)
 mkdir -p "$3"
 out=$(cd "$3" && pwd)
 mode=$4
+# Skia's software renderer in all modes but opengl, where skiko chooses as the released app does (OpenGL on Linux)
+render_api=-Dskiko.renderApi=SOFTWARE
+if [ "$mode" = opengl ]; then
+  render_api=
+fi
 minutes=$5
 group_period=$6
 direct_period=$7
@@ -58,7 +64,7 @@ start_app() {
   echo $! > "$UI_STATE/openbox.pid"
   XDG_DATA_HOME="$UI_STATE/data" \
     XDG_CONFIG_HOME="$UI_STATE/config" \
-    JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$UI_STATE/tmp -Dskiko.renderApi=SOFTWARE $java_opts" \
+    JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$UI_STATE/tmp $render_api $java_opts" \
     GHCRTS="$ghc_rts" \
     LD_LIBRARY_PATH="$app/lib/app/resources" \
     setsid sh -c "$wrapper" sh "$app/bin/simplex" < /dev/null >> "$out/app.log" 2>&1 &
@@ -183,7 +189,7 @@ fi
 ghc_rts="-T -S$out/ghc-gc.txt -l-agn -ol$out/core.eventlog --eventlog-flush-interval=1"
 
 case "$mode" in
-  observe | inspect | trim) "$here/measurement-lib.sh" "$app" 2>&1 | tee -a "$out/session.log" ;;
+  observe | inspect | trim | opengl) "$here/measurement-lib.sh" "$app" 2>&1 | tee -a "$out/session.log" ;;
   copying | census) "$here/measurement-lib.sh" "$app" copying 2>&1 | tee -a "$out/session.log" ;;
 esac
 python3 "$here/pick-chats.py" "$UI_STATE/data/simplex/simplex_v1_chat.db" 9 > "$out/chats.txt"
@@ -232,7 +238,7 @@ measured_start() {
 
 log "measured start, mode $mode"
 case "$mode" in
-  observe | inspect | copying | trim)
+  observe | inspect | copying | trim | opengl)
     measured_start "$ghc_rts"
     ;;
   census)
@@ -244,6 +250,7 @@ case "$mode" in
 esac
 pid=$(app_pid)
 log "app pid $pid"
+log "graphics libraries mapped: $(grep -o -E '[^/ ]*(GLX_mesa|_dri|gallium|libEGL_mesa|swrast|llvmpipe)[^/ ]*$' "/proc/$pid/maps" | sort -u | tr '\n' ' ')"
 sampler "$pid" &
 sampler_pid=$!
 wait_chat_list 600
