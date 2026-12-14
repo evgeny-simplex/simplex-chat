@@ -1,0 +1,391 @@
+name: core-size-checks
+
+on:
+  push:
+    branches:
+      - ep/android-core-size-checks
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  LABEL: master-914
+  CORE_RUN: "49104026764"
+  AGAIN_RUN: "49104028450"
+  JAVA_VER: 17
+  NDK_BIN: toolchains/llvm/prebuilt/linux-x86_64/bin
+  NDK_STUBS: toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib
+  CORE_KT: apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/platform/Core.kt
+
+jobs:
+  cores:
+    name: cores of two runs, compared and read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download cores
+        uses: actions/download-artifact@v8
+        with:
+          pattern: android-core-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/core/first
+          run-id: ${{ env.CORE_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Download cores of the other run
+        uses: actions/download-artifact@v8
+        with:
+          pattern: android-core-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/core/again
+          run-id: ${{ env.AGAIN_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Compare
+        run: |
+          bad=0
+          for run in first again; do
+            for abi in arm64-v8a armeabi-v7a; do
+              mkdir -p "$RUNNER_TEMP/libs/$run/$abi"
+              tar -C "$RUNNER_TEMP/libs/$run/$abi" -xzf "$RUNNER_TEMP/core/$run/android-core-$abi.tar.gz"
+            done
+          done
+          (cd "$RUNNER_TEMP/libs" && find . -type f | sort | xargs sha256sum)
+          for abi in arm64-v8a armeabi-v7a; do
+            if cmp "$RUNNER_TEMP/libs/first/$abi/libsimplex.so" "$RUNNER_TEMP/libs/again/$abi/libsimplex.so"; then
+              echo "$abi: equal in runs $CORE_RUN and $AGAIN_RUN"
+            else
+              echo "::error::$abi: libsimplex.so differs between runs $CORE_RUN and $AGAIN_RUN"
+              bad=1
+            fi
+          done
+          exit $bad
+
+      - name: Read the libraries
+        if: ${{ !cancelled() }}
+        run: |
+          bin=$ANDROID_NDK_LATEST_HOME/$NDK_BIN
+          for abi in arm64-v8a armeabi-v7a; do
+            lib=$RUNNER_TEMP/libs/first/$abi/libsimplex.so
+            echo "== $LABEL $abi: $(stat -c %s "$lib") bytes"
+            "$bin/llvm-readelf" -S -W "$lib"
+            "$bin/llvm-readelf" -d "$lib"
+            echo "defined dynamic symbols: $("$bin/llvm-nm" -D --defined-only "$lib" | wc -l)"
+            "$bin/llvm-nm" -D --defined-only "$lib" | head -n 60
+            echo "undefined dynamic symbols: $("$bin/llvm-nm" -D --undefined-only "$lib" | wc -l)"
+          done
+
+  apk:
+    name: release APKs and the armeabi-v7a debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Download cores
+        uses: actions/download-artifact@v8
+        with:
+          pattern: android-core-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/core
+          run-id: ${{ env.CORE_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Install cores
+        run: |
+          sha256sum "$RUNNER_TEMP"/core/*
+          scripts/ci/android/install-core.sh "$RUNNER_TEMP/core/android-core-arm64-v8a.tar.gz" arm64-v8a
+          scripts/ci/android/install-core.sh "$RUNNER_TEMP/core/android-core-armeabi-v7a.tar.gz" armeabi-v7a
+          sha256sum apps/multiplatform/common/src/commonMain/cpp/android/libs/*/*
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Build armeabi-v7a debug APK
+        working-directory: apps/multiplatform
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=armeabi-v7a :android:assembleFossDebug; then
+              break
+            fi
+            [ "$attempt" != 3 ]
+            echo "attempt $attempt failed, again in 5 min"
+            sleep 300
+          done
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp android/build/intermediates/apk/foss/debug/android-foss-armeabi-v7a-debug.apk "$RUNNER_TEMP/apk/"
+
+      - name: Make test signing key
+        run: |
+          pass=$(openssl rand -hex 24)
+          echo "::add-mask::$pass"
+          echo "KEY_PASS=$pass" >> "$GITHUB_ENV"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test-release.p12" -storetype PKCS12 \
+            -storepass "$pass" -keypass "$pass" -alias key0 \
+            -keyalg RSA -keysize 4096 -validity 10000 -dname 'CN=SimpleX core size test'
+
+      - name: Build release APKs
+        working-directory: apps/multiplatform
+        run: |
+          printf 'compression.level=5\n' > local.properties
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets \
+              -Pandroid.injected.signing.store.file="$RUNNER_TEMP/test-release.p12" \
+              -Pandroid.injected.signing.store.password="$KEY_PASS" \
+              -Pandroid.injected.signing.key.alias=key0 \
+              -Pandroid.injected.signing.key.password="$KEY_PASS" \
+              :android:assembleFossRelease; then
+              break
+            fi
+            [ "$attempt" != 3 ]
+            echo "attempt $attempt failed, again in 5 min"
+            sleep 300
+          done
+          cp android/build/outputs/apk/foss/release/simplex.apk "$RUNNER_TEMP/apk/simplex-aarch64.apk"
+          cp android/build/outputs/apk/foss/release/simplex-armv7a.apk "$RUNNER_TEMP/apk/simplex-armv7a.apk"
+
+      - name: Remove test signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/test-release.p12"
+
+      - name: Sizes
+        run: |
+          aapt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/aapt
+          for apk in "$RUNNER_TEMP"/apk/*.apk; do
+            echo "== $(basename "$apk")"
+            "$aapt" dump xmltree "$apk" AndroidManifest.xml | grep -E 'extractNativeLibs|versionCode' || true
+          done
+          python3 scripts/ci/core-size-checks/sizes.py "$RUNNER_TEMP"/apk/*.apk | tee "$RUNNER_TEMP/apk/sizes.txt"
+          {
+            echo "### APK sizes, $LABEL cores"
+            echo '```'
+            cat "$RUNNER_TEMP/apk/sizes.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Exports and imports
+        run: |
+          stubs=$ANDROID_NDK_LATEST_HOME/$NDK_STUBS
+          bad=0
+          python3 scripts/ci/core-size-checks/exports.py "$RUNNER_TEMP/apk/simplex-aarch64.apk" arm64-v8a "$stubs/aarch64-linux-android/26" "$CORE_KT" || bad=1
+          python3 scripts/ci/core-size-checks/exports.py "$RUNNER_TEMP/apk/simplex-armv7a.apk" armeabi-v7a "$stubs/arm-linux-androideabi/26" "$CORE_KT" || bad=1
+          python3 scripts/ci/android/check-imports.py "$RUNNER_TEMP/apk/simplex-aarch64.apk" arm64-v8a "$stubs/aarch64-linux-android/26" || bad=1
+          python3 scripts/ci/android/check-imports.py "$RUNNER_TEMP/apk/simplex-armv7a.apk" armeabi-v7a "$stubs/arm-linux-androideabi/26" || bad=1
+          exit $bad
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-apks
+          path: ${{ runner.temp }}/apk
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  build-android:
+    name: APKs of build-android.sh in the container of Dockerfile.build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      IMAGE_NAME: sx-local-android
+      CONTAINER_NAME: sx-builder-android
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          path: simplex-chat
+
+      - name: Free disk space
+        run: simplex-chat/scripts/ci/linux_util_free_space.sh
+
+      - name: Download cores
+        uses: actions/download-artifact@v8
+        with:
+          pattern: android-core-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/core
+          run-id: ${{ env.CORE_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Build and start the container of Dockerfile.build
+        run: |
+          mkdir -p "$RUNNER_TEMP/verify"
+          (cd "$RUNNER_TEMP/verify" && docker build \
+            --no-cache \
+            -f "$GITHUB_WORKSPACE/simplex-chat/Dockerfile.build" \
+            -t "$IMAGE_NAME" \
+            --build-arg=USER_UID="$(id -u)" \
+            --build-arg=USER_GID="$(id -g)" \
+            .)
+          docker run -t -d \
+            --name "$CONTAINER_NAME" \
+            --device /dev/fuse \
+            --cap-add SYS_ADMIN \
+            --security-opt apparmor:unconfined \
+            --security-opt seccomp:unconfined \
+            -v "$PWD/simplex-chat:/project" \
+            -v "$RUNNER_TEMP/verify:/verify" \
+            "$IMAGE_NAME"
+          docker exec -u root "$CONTAINER_NAME" sh -c 'printf "#!/bin/sh\nexit 0\n" > /usr/local/bin/nix && chmod +x /usr/local/bin/nix'
+          docker exec "$CONTAINER_NAME" sh -c 'mkdir -p "$HOME/.nix-profile/etc/profile.d" && touch "$HOME/.nix-profile/etc/profile.d/nix.sh"'
+
+      - name: Build APKs with build-android.sh, the cores in place of nix build
+        run: |
+          build_apk() {
+            arch=$1
+            abi=$2
+            git -C simplex-chat reset --hard || return 1
+            git -C simplex-chat clean -dfx || return 1
+            vercode=$(awk -F'=' '/android.version_code=/ {print $2}' simplex-chat/apps/multiplatform/gradle.properties)
+            echo "$arch vercode $vercode"
+            rm -rf "$RUNNER_TEMP/pkg"
+            mkdir -p "$RUNNER_TEMP/pkg" simplex-chat/result || return 1
+            tar -C "$RUNNER_TEMP/pkg" -xzf "$RUNNER_TEMP/core/android-core-$abi.tar.gz" || return 1
+            (cd "$RUNNER_TEMP/pkg" && zip -r "$GITHUB_WORKSPACE/simplex-chat/result/pkg-$arch-android-libsimplex.zip" .) || return 1
+
+            docker exec -i "$CONTAINER_NAME" sh << EOF || return 1
+          cd /project/apps/multiplatform
+          ./gradlew
+          EOF
+
+            docker exec -i "$CONTAINER_NAME" sh << EOF || return 1
+          GRADLE_BIN=\$(find \$HOME/.gradle/wrapper/dists -name "gradle" -type f -executable 2>/dev/null | head -1)
+          GRADLE_DIR=\$(dirname "\$GRADLE_BIN")
+          export PATH="\$GRADLE_DIR:\$PATH"
+          ARCHES="$arch" ./scripts/android/build-android.sh -gs "$vercode" || ARCHES="$arch" ./scripts/android/build-android.sh -gs "$vercode"
+          APK_FILE=\$(find . -maxdepth 1 -type f -name '*.apk')
+          mv "\$APK_FILE" /verify/simplex-chat-$abi.apk
+          EOF
+          }
+
+          for pair in aarch64:arm64-v8a armv7a:armeabi-v7a; do
+            arch=${pair%%:*}
+            abi=${pair#*:}
+            for attempt in 1 2 3 4 5; do
+              if build_apk "$arch" "$abi"; then
+                break
+              fi
+              [ "$attempt" != 5 ]
+              echo "$arch attempt $attempt failed, again in 6 min"
+              sleep 360
+            done
+          done
+          ls -la "$RUNNER_TEMP/verify"
+
+      - name: Check the cores in the APKs, sign the APKs with a test key
+        run: |
+          bad=0
+          for abi in arm64-v8a armeabi-v7a; do
+            apk=$RUNNER_TEMP/verify/simplex-chat-$abi.apk
+            in_apk=$(unzip -p "$apk" "lib/$abi/libsimplex.so" | sha256sum | awk '{print $1}')
+            core=$(tar -xzOf "$RUNNER_TEMP/core/android-core-$abi.tar.gz" ./libsimplex.so | sha256sum | awk '{print $1}')
+            echo "$abi: libsimplex.so in the APK $in_apk, in the core $core"
+            [ "$in_apk" = "$core" ] || bad=1
+          done
+          python3 simplex-chat/scripts/ci/core-size-checks/sizes.py "$RUNNER_TEMP"/verify/*.apk | tee "$RUNNER_TEMP/verify/sizes.txt"
+          pass=$(openssl rand -hex 24)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 -storepass "$pass" -keypass "$pass" \
+            -alias key0 -keyalg RSA -keysize 4096 -validity 10000 -dname 'CN=SimpleX core size test'
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner
+          mkdir -p "$RUNNER_TEMP/signed"
+          for abi in arm64-v8a armeabi-v7a; do
+            "$apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass "pass:$pass" --out "$RUNNER_TEMP/signed/simplex-chat-$abi.apk" "$RUNNER_TEMP/verify/simplex-chat-$abi.apk"
+            "$apksigner" verify --print-certs "$RUNNER_TEMP/signed/simplex-chat-$abi.apk" | grep SHA-256
+          done
+          rm -f "$RUNNER_TEMP/test.p12"
+          cp "$RUNNER_TEMP/verify/sizes.txt" "$RUNNER_TEMP/signed/"
+          exit $bad
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-build-android
+          path: ${{ runner.temp }}/signed
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  emulator:
+    name: ${{ matrix.name }} in the API ${{ matrix.api }} emulator
+    needs: [apk, build-android]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: arm64-v8a APK of build-android.sh
+            api: 34
+            artifact: core-size-build-android
+            apk: simplex-chat-arm64-v8a.apk
+            cases: onboarding
+          - name: armeabi-v7a APK of build-android.sh
+            api: 30
+            artifact: core-size-build-android
+            apk: simplex-chat-armeabi-v7a.apk
+            cases: onboarding
+          - name: armeabi-v7a debug APK
+            api: 30
+            artifact: core-size-apks
+            apk: android-foss-armeabi-v7a-debug.apk
+            cases: layouts
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1 imagemagick sqlite3 fonts-dejavu-core
+          dpkg-query -W libpulse0 libegl1 imagemagick sqlite3 fonts-dejavu-core
+
+      - name: Download APK
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/apk
+
+      - name: Install emulator and system image
+        run: scripts/ci/core-size-checks/install-sdk.sh "$RUNNER_TEMP/android-sdk" ${{ matrix.api }}
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/smoke-test"
+
+      - name: Run smoke test
+        id: smoke
+        run: |
+          sha256sum "$RUNNER_TEMP/apk/${{ matrix.apk }}"
+          unzip -l "$RUNNER_TEMP/apk/${{ matrix.apk }}" | grep -E ' lib/'
+          scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/${{ matrix.apk }}" "$RUNNER_TEMP/smoke-test" ${{ matrix.cases }}
+          adb shell dumpsys package chat.simplex.app | grep -E 'versionName|primaryCpuAbi|flags=' || true
+
+      - name: Emulator state after a failed smoke test
+        if: ${{ !cancelled() && steps.smoke.outcome == 'failure' }}
+        run: |
+          adb devices
+          pgrep -af qemu-system || echo "no emulator process"
+          sudo dmesg | tail -n 40
+          free -m
+          crashes=$(ls -d /tmp/android-"$USER"/emu-crash-* 2> /dev/null || true)
+          if [ -n "$crashes" ]; then
+            mkdir -p "$RUNNER_TEMP/smoke-test/emulator-crashes"
+            cp -r $crashes "$RUNNER_TEMP/smoke-test/emulator-crashes/"
+          fi
+
+      - name: Upload smoke test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-smoke-test-${{ matrix.api }}-${{ matrix.cases }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/smoke-test
+          retention-days: 14
+          if-no-files-found: warn
