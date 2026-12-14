@@ -1,0 +1,6 @@
+{
+  "backend_run": "49381046378",
+  "sessions": 2,
+  "minutes": 30,
+  "device": { "name": "api30-armv7a", "api": 30, "abi": "armeabi-v7a", "ram": 2048, "cores": 4, "screen": "720x1600", "density": 320 }
+}

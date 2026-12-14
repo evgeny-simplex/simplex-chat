@@ -1,0 +1,192 @@
+name: phone-trace
+
+# E1 and E2 on a 32-bit phone: the database trace of the measurement simplexmq (SIMPLEX_DB_TRACE, which this branch's
+# app sets) in an Android 11 emulator configured as a low-end phone, the app as armeabi-v7a under ARM translation, on
+# the 785-chat database with live peers (desktop-memory's prepare.sh); scripts/ci/android/perf/trace.sh. The core
+# library is android-emu's armv7a build of this branch, the backend the desktop-memory run in trace-config.json.
+
+on:
+  push:
+    branches:
+      - ep/db-trace-phone
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  JAVA_VER: 17
+  BACKEND_PKG: desktop-linux-backend.tar.gz
+
+jobs:
+  plan:
+    name: find the builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      core: ${{ steps.names.outputs.core }}
+      core-run: ${{ steps.core.outputs.run-id }}
+      backend: ${{ steps.names.outputs.backend }}
+      backend-run: ${{ steps.config.outputs.backend_run }}
+      sessions: ${{ steps.config.outputs.sessions }}
+      minutes: ${{ steps.config.outputs.minutes }}
+      device: ${{ steps.config.outputs.device }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Artifact names
+        id: names
+        run: |
+          echo "core=android-core-armeabi-v7a-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "backend=desktop-linux-backend-${{ hashFiles('src/**', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/desktop-linux/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core }}"
+          grep -q '^run-id=' "$GITHUB_OUTPUT" || { echo "::error::android-emu with armv7a builds it on this branch"; exit 1; }
+
+      - name: Configuration
+        id: config
+        run: |
+          c=scripts/ci/android/perf/trace-config.json
+          jq . "$c"
+          echo "backend_run=$(jq -r .backend_run "$c")" >> "$GITHUB_OUTPUT"
+          echo "sessions=$(jq -c '[range(1; .sessions + 1)]' "$c")" >> "$GITHUB_OUTPUT"
+          echo "minutes=$(jq -r .minutes "$c")" >> "$GITHUB_OUTPUT"
+          echo "device=$(jq -c .device "$c")" >> "$GITHUB_OUTPUT"
+
+  apk:
+    name: release APK armeabi-v7a
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Download core library
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ needs.plan.outputs.core-run }}" -R "$GITHUB_REPOSITORY" -n "${{ needs.plan.outputs.core }}" -D ~/core
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Build APK
+        run: scripts/ci/android/perf/build-apk.sh . ~/core/*.tar.gz armeabi-v7a off "$RUNNER_TEMP/apk/trace.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: phone-trace-apk
+          path: ${{ runner.temp }}/apk/trace.apk
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  measure:
+    name: session ${{ matrix.session }}
+    needs: [plan, apk]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        session: ${{ fromJSON(needs.plan.outputs.sessions) }}
+    env:
+      WORK: /home/runner/phone/work
+      OUT: /home/runner/phone/out
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install tools
+        run: |
+          sudo apt-get update || true
+          sudo apt-get install -y libpulse0 libegl1 imagemagick ffmpeg sqlite3 fonts-dejavu-core
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download backend and APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ needs.plan.outputs.backend-run }}" -R "$GITHUB_REPOSITORY" -n "${{ needs.plan.outputs.backend }}" -D ~/backend
+          gh run download "${{ github.run_id }}" -R "$GITHUB_REPOSITORY" -n phone-trace-apk -D "$RUNNER_TEMP/unsigned"
+
+      - name: Sign APK
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/trace.jks" -storepass tracetrace -keypass tracetrace -alias trace \
+            -keyalg RSA -keysize 2048 -validity 30 -dname CN=trace > /dev/null
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner
+          "$apksigner" sign --ks "$RUNNER_TEMP/trace.jks" --ks-pass pass:tracetrace --out "$RUNNER_TEMP/trace.apk" "$RUNNER_TEMP/unsigned/trace.apk"
+
+      - name: Prepare data
+        run: |
+          scripts/ci/desktop-memory/prepare.sh ~/backend/${{ env.BACKEND_PKG }} "$WORK" no-files
+          mkdir -p "$WORK/phone/app_files"
+          cp "$WORK/app/data/simplex/simplex_v1_chat.db" "$WORK/phone/files_chat.db"
+          cp "$WORK/app/data/simplex/simplex_v1_agent.db" "$WORK/phone/files_agent.db"
+          ls -la "$WORK/phone"
+
+      - name: Install emulator and system image
+        run: |
+          d='${{ needs.plan.outputs.device }}'
+          scripts/ci/android/perf/install-sdk.sh "$RUNNER_TEMP/android-sdk" $(jq -r .api <<< "$d") $(jq -r .ram <<< "$d") $(jq -r .cores <<< "$d") $(jq -r .screen <<< "$d") $(jq -r .density <<< "$d")
+
+      - name: Boot emulator
+        run: |
+          d='${{ needs.plan.outputs.device }}'
+          mkdir -p "$OUT"
+          scripts/ci/android/perf/emulator.sh start "$OUT" $(jq -r .ram <<< "$d") $(jq -r .cores <<< "$d")
+          scripts/ci/android/perf/emulator.sh reverse 5223
+
+      - name: Onboarding and the prepared databases
+        run: |
+          scripts/ci/android/perf/device.sh onboard "$RUNNER_TEMP/trace.apk" "$OUT/onboard"
+          scripts/ci/android/perf/device.sh swap "$WORK/phone"
+          tmp=$(mktemp)
+          adb shell cat /data/data/chat.simplex.app/shared_prefs/chat.simplex.app.SIMPLEX_APP_PREFS.xml > "$tmp"
+          python3 scripts/ci/android/perf/prefs-edit.py "$tmp" boolean:DeveloperTools=true > "$tmp.new"
+          adb shell "cat > /data/data/chat.simplex.app/shared_prefs/chat.simplex.app.SIMPLEX_APP_PREFS.xml" < "$tmp.new"
+          adb shell 'chown -R $(stat -c %u /data/data/chat.simplex.app):$(stat -c %u /data/data/chat.simplex.app) /data/data/chat.simplex.app/shared_prefs && restorecon -RF /data/data/chat.simplex.app/shared_prefs'
+
+      - name: Session
+        env:
+          WAIT_SCALE: 1
+        run: scripts/ci/android/perf/trace.sh "$OUT" "$WORK" "$WORK/phone/files_chat.db" ${{ needs.plan.outputs.minutes }}
+
+      - name: Analyse
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/ci/desktop-memory/db-trace.py "$OUT/db-trace" --log "$OUT/session.log" \
+            --schema src/Simplex/Chat/Store/SQLite/Migrations/chat_schema.sql \
+            src > "$OUT/db-trace.md" || true
+          head -c 4000 "$OUT/db-trace.md" || true
+
+      - name: Logs
+        if: ${{ !cancelled() }}
+        run: |
+          cp "$WORK"/*.log "$WORK/state.json" "$OUT/" 2> /dev/null || true
+          adb logcat -d > "$OUT/logcat.txt" 2> /dev/null || true
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: phone-trace-${{ matrix.session }}
+          path: /home/runner/phone/out
+          retention-days: 14
+          if-no-files-found: warn
