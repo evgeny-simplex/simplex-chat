@@ -420,15 +420,18 @@ class Ios:
         return run("xcrun", "simctl", *args, **kw)
 
     def install(self, app, alice, out):
+        self.app, self.alice = app, alice
+        self.seed(out)
+
+    def seed(self, out):
         self.simctl("uninstall", self.udid, self.bundle, check=False)
-        self.simctl("install", self.udid, app)
+        self.simctl("install", self.udid, self.app)
         self.container = container = Path(self.simctl("get_app_container", self.udid, self.bundle, self.group).stdout.strip())
         prefs = container / "Library" / "Preferences" / self.group
         self.simctl("spawn", self.udid, "defaults", "delete", prefs, check=False)
-        for p in container.iterdir():
-            if p.name != "Library":
-                shutil.rmtree(p) if p.is_dir() else p.unlink()
-        for f in alice.glob("simplex_v1_*"):
+        for p in container.glob("simplex_v1*"):
+            shutil.rmtree(p) if p.is_dir() else p.unlink()
+        for f in self.alice.glob("simplex_v1_*"):
             if f.is_file():
                 shutil.copy2(f, container / f.name)
         (out / "app-files.txt").write_text("\n".join(sorted(str(p.relative_to(container)) for p in container.rglob("*"))))
@@ -438,18 +441,19 @@ class Ios:
 
     def start(self, out):
         self.logs = subprocess.Popen(["xcrun", "simctl", "spawn", self.udid, "log", "stream", "--level", "debug", "--style", "compact", "--predicate", 'process == "SimpleX"'], stdin=subprocess.DEVNULL, stdout=open(out / "app.log", "ab"), stderr=subprocess.STDOUT, start_new_session=True)
-        for env in ({"SIMCTL_CHILD_GHCRTS": f"-S{self.container / 'ghc-gc.txt'}"}, {}):
+        for args, env in (([f"--stderr={out / 'stderr.txt'}"], {"SIMCTL_CHILD_GHCRTS": "-S"}), ([], {})):
             launched = time.time()
-            r = self.simctl("launch", self.udid, self.bundle, env={**os.environ, **env})
+            r = self.simctl("launch", *args, self.udid, self.bundle, env={**os.environ, **env})
             self.pid = int(r.stdout.strip().rsplit(":", 1)[1])
             time.sleep(15)
             alive = self.alive()
             others = [str(p.parent) for p in self.container.parent.glob("*/simplex_v1_chat.db") if p.parent != self.container and p.stat().st_mtime >= launched]
             with open(out / "launches.txt", "a") as f:
-                f.write(f"launch with {env}: alive {alive}, databases created in other group containers: {others}\n")
+                f.write(f"launch {args} {env}: alive {alive}, databases created in other group containers: {others}\n")
             if alive and not others:
                 return self.pid
             self.simctl("terminate", self.udid, self.bundle, check=False)
+            self.seed(out)
         raise RuntimeError(f"the app did not open the database in {self.container}")
 
     def usage(self):
@@ -482,11 +486,8 @@ class Ios:
         self.simctl("io", self.udid, "screenshot", out / f"{name}.png", check=False)
 
     def gc_lines(self, out):
-        p = self.container / "ghc-gc.txt"
-        if not p.exists():
-            return ""
-        shutil.copy2(p, out / "ghc-gc.txt")
-        return p.read_text(errors="replace")
+        p = out / "stderr.txt"
+        return p.read_text(errors="replace") if p.exists() else ""
 
     def stop(self, out):
         (out / "ps-time.txt").write_text(run("ps", "-o", "time=", "-p", self.pid, check=False).stdout + json.dumps(self.usage() if self.alive() else {}))
