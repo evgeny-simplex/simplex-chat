@@ -299,9 +299,12 @@ send_image() {
     "$ui" click-text "Show roots" 10
     sleep 2
     "$ui" shot "picker-roots-$ext"
-    "$ui" click-text Images 10
+    "$ui" click-text "$(adb shell getprop ro.product.model | tr -d '\r')" 10
     sleep 3
-    "$ui" shot "picker-images-$ext"
+    "$ui" shot "picker-storage-$ext"
+    "$ui" click-text Pictures 30 || fail "no Pictures folder in the document picker"
+    sleep 3
+    "$ui" shot "picker-pictures-$ext"
     "$ui" click-text "$folder" 30 || fail "no $folder folder in the document picker"
     sleep 3
     "$ui" shot "picker-folder-$ext"
