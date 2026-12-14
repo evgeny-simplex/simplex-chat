@@ -140,6 +140,9 @@ allow_notifications_and_accept() {
     if "$ui" find "Allow" > /dev/null 2>&1; then
       "$ui" shot notifications
       "$ui" click-text "Allow"
+    elif "$ui" find "Instant notifications" > /dev/null 2>&1 && "$ui" find "OK" > /dev/null 2>&1; then
+      "$ui" shot notifications-ok
+      "$ui" click-text "OK"
     elif "$ui" find "Accept" > /dev/null 2>&1; then
       "$ui" shot network-commitments
       "$ui" click-text "Accept"
