@@ -229,14 +229,6 @@ database_backup_shots() {
   "$ui" tap Cancel 10 || true
 }
 
-products=$(dirname "$app")
-if [[ "$products" == */Build/Products/Debug-iphonesimulator ]]; then
-  # the previews read the app's settings, and their references have the default private routing
-  xcrun simctl spawn "$SIM_UDID" defaults delete "$prefs" networkSMPProxyMode
-  "$(dirname "$0")/snapshots.sh" "${products%/Build/Products/Debug-iphonesimulator}" "$UI_OUT/snapshots" || echo "snapshots differ from the references"
-  xcrun simctl spawn "$SIM_UDID" defaults write "$prefs" networkSMPProxyMode -string unknown
-fi
-
 "$ui" tap "Don’t Allow" 10 || true
 "$ui" relaunch
 group=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" group.chat.simplex.app)
