@@ -1,6 +1,9 @@
 name: ios-core-device
 
 on:
+  push:
+    branches:
+      - ep/ios-core-llvm-device
   workflow_dispatch:
     inputs:
       ref:
@@ -31,7 +34,7 @@ jobs:
       - name: Checkout the commit of the core
         uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || 'ep/ios-core-llvm' }}
           path: head
 
       - name: Show runner
