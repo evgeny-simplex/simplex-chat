@@ -16,7 +16,7 @@ started=$SECONDS
 xcodebuild build -quiet \
   -project apps/ios/SimpleX.xcodeproj \
   -scheme "SimpleX (iOS)" \
-  -configuration Release \
+  -configuration Debug \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath "$dd" \
   -onlyUsePackageVersionsFromResolvedFile \
@@ -30,5 +30,5 @@ xcodebuild build -quiet \
 echo "built in $(((SECONDS - started) / 60)) min"
 
 rm -rf "$out/SimpleX.app"
-ditto "$dd/Build/Products/Release-iphonesimulator/SimpleX.app" "$out/SimpleX.app"
+ditto "$dd/Build/Products/Debug-iphonesimulator/SimpleX.app" "$out/SimpleX.app"
 strings -n 2 "$out/SimpleX.app/Frameworks/SimpleXChat.framework/SimpleXChat" | grep -x -E -- '-A[0-9]+[km]|-H[0-9]+[km]|-kc[0-9]+k|-xn|-F[0-9.]+|-Fd[0-9.]+|-c' | sort | uniq -c | tee "$out/options.txt"
