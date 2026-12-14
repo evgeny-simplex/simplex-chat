@@ -17,7 +17,8 @@
 # so that heaptrack's output holds the allocations live at s2; copying: as observe, with the core's oldest generation
 # on the copying collector, as on Windows (measurement-lib.sh); census: as copying, with a heap census by closure type
 # (-hT, core.hp, copied into each snapshot), which the RTS refuses with the nonmoving collector, every 2 s of the RTS
-# timer, which stops when the core is idle; each census is a major GC.
+# timer, which stops when the core is idle; each census is a major GC; trim: as observe, with the JVM trimming the
+# native heap (glibc's malloc_trim) every 60 s (-XX:TrimNativeHeapInterval=60000).
 # Usage: scripts/ci/desktop-memory/session.sh <app dir> <work dir> <out dir> <mode> <minutes> <group period> <direct period>
 
 set -euo pipefail
@@ -176,10 +177,13 @@ open_chats() {
 }
 
 java_measure="-XX:+StartAttachListener -Xlog:gc*:file=$out/gc.log:time,uptimemillis,level,tags:filecount=0"
+if [ "$mode" = trim ]; then
+  java_measure="$java_measure -XX:TrimNativeHeapInterval=60000"
+fi
 ghc_rts="-T -S$out/ghc-gc.txt -l-agn -ol$out/core.eventlog --eventlog-flush-interval=1"
 
 case "$mode" in
-  observe | inspect) "$here/measurement-lib.sh" "$app" 2>&1 | tee -a "$out/session.log" ;;
+  observe | inspect | trim) "$here/measurement-lib.sh" "$app" 2>&1 | tee -a "$out/session.log" ;;
   copying | census) "$here/measurement-lib.sh" "$app" copying 2>&1 | tee -a "$out/session.log" ;;
 esac
 python3 "$here/pick-chats.py" "$UI_STATE/data/simplex/simplex_v1_chat.db" 9 > "$out/chats.txt"
@@ -228,7 +232,7 @@ measured_start() {
 
 log "measured start, mode $mode"
 case "$mode" in
-  observe | inspect | copying)
+  observe | inspect | copying | trim)
     measured_start "$ghc_rts"
     ;;
   census)
