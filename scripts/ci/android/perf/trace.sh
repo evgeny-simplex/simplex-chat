@@ -71,8 +71,19 @@ hide_keyboard() {
   fi
 }
 
+# the app's "View crashed" alert, which desktop sessions showed during bursts, answered so that the session goes on
+dismiss_crash() {
+  if "$ui" find "View crashed" > /dev/null 2>&1; then
+    "$ui" shot view-crashed > /dev/null
+    log "view crashed: the alert answered"
+    "$ui" click-text "OK" 5 || "$ui" key BACK
+    sleep 1
+  fi
+}
+
 open_chat() {
   local name=$1 n=$2 x y up up_end
+  dismiss_crash
   "$ui" click "$field_x" "$field_y"
   adb shell input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq 40))
   "$ui" type "$name"
@@ -102,6 +113,7 @@ open_chat() {
 # the chat console of Settings (its item shows with developer tools); back to the chat list after the command
 console_cmd() {
   local up fx fy
+  dismiss_crash
   if ! "$ui" click-text "Settings" 3 2> /dev/null; then
     "$ui" click "$avatar_x" "$avatar_y"
     "$ui" click-text "Settings" 10 || return 1
