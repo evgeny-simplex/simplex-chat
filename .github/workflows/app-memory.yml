@@ -68,6 +68,7 @@ jobs:
       desktop-core-run: ${{ steps.find.outputs.desktop-core-run }}
       android-core: ${{ steps.names.outputs.android-core }}
       android-core-run: ${{ steps.find.outputs.android-core-run }}
+      ios-server-run: ${{ steps.find.outputs.ios-server-run }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -104,6 +105,8 @@ jobs:
             run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact&per_page=20" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
             echo "$name-run=$run" | tee -a "$GITHUB_OUTPUT"
           done
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=app-memory-ios-smp-server&per_page=20" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+          echo "ios-server-run=$run" | tee -a "$GITHUB_OUTPUT"
 
   desktop-core:
     name: desktop core library
@@ -435,7 +438,7 @@ jobs:
   ios-server:
     name: SMP server for macOS
     needs: plan
-    if: needs.plan.outputs.ios == 'true'
+    if: needs.plan.outputs.ios == 'true' && needs.plan.outputs.ios-server-run == ''
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -468,7 +471,7 @@ jobs:
   ios:
     name: iOS memory
     needs: [plan, ios-server]
-    if: ${{ !cancelled() && needs.ios-server.result == 'success' }}
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.ios == 'true' }}
     runs-on: macos-26
     timeout-minutes: 300
     steps:
@@ -509,12 +512,14 @@ jobs:
         with:
           name: app-memory-ios-smp-server
           path: ${{ runner.temp }}/bin
+          run-id: ${{ needs.plan.outputs.ios-server-run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Download the CLI and prepare the tools
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          brew install openssl@3
+          brew install openssl@3 openssl@3.0
           gh release download "$CLI_RELEASE" -R evgeny-simplex/simplex-chat -p simplex-chat-macos-aarch64 -D "$RUNNER_TEMP/bin"
           mv "$RUNNER_TEMP/bin/simplex-chat-macos-aarch64" "$RUNNER_TEMP/bin/simplex-chat"
           chmod +x "$RUNNER_TEMP/bin/simplex-chat" "$RUNNER_TEMP/bin/smp-server"
