@@ -6,6 +6,7 @@ set -euo pipefail
 ui=$(dirname "$0")/ui
 bundle_id=chat.simplex.app
 passcode=(1 2 3 4)
+send_button='^Button "[^"]*arrow[^"]*"'
 
 fail() {
   echo "error: $*"
@@ -13,11 +14,15 @@ fail() {
   exit 1
 }
 
+frame_of() {
+  sed -E 's/.* at (-?[0-9]+),(-?[0-9]+) size ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/' <<< "$1"
+}
+
 frame() {
   local line
-  line=$("$ui" tree | grep -E -- "$1" | tail -n 1)
+  line=$("$ui" tree | grep -iE -- "$1" | head -n 1)
   [ -n "$line" ] || return 1
-  sed -E 's/.* at (-?[0-9]+),(-?[0-9]+) size ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/' <<< "$line"
+  frame_of "$line"
 }
 
 tap_centre() {
@@ -31,7 +36,7 @@ tap_switch() {
   local f x y w h
   f=$(frame "$1") || fail "no switch matches $1"
   read -r x y w h <<< "$f"
-  "$ui" tap-xy $((x + w - 30)) $((y + h / 2))
+  "$ui" tap-xy 352 $((y + h / 2))
 }
 
 enter_passcode() {
@@ -43,7 +48,21 @@ enter_passcode() {
 }
 
 go_back() {
-  "$ui" swipe 2 450 320 450
+  local line l x y w h
+  line=""
+  while read -r l; do
+    read -r x y w h <<< "$(frame_of "$l")"
+    if [ "$y" -lt 130 ] && [ "$x" -lt 120 ]; then
+      line="$x $y $w $h"
+      break
+    fi
+  done < <("$ui" tree | grep -E '^Button ')
+  if [ -n "$line" ]; then
+    read -r x y w h <<< "$line"
+    "$ui" tap-xy $((x + w / 2)) $((y + h / 2))
+  else
+    "$ui" swipe 2 450 320 450
+  fi
   sleep 1
 }
 
@@ -67,16 +86,17 @@ report_stop() {
 send_command() {
   local cmd=$1 f x y w h
   "$ui" clipboard "$cmd"
-  f=$(frame '^Button "[^"]*arrow[^"]*"') || fail "no send button in the console"
+  f=$(frame "$send_button") || fail "no send button in the console"
   read -r x y w h <<< "$f"
   "$ui" tap-xy $((x - 120)) $((y + h / 2))
-  f=$(frame '^Button "[^"]*arrow[^"]*"') || fail "no send button in the console"
+  f=$(frame "$send_button") || fail "no send button in the console"
   read -r x y w h <<< "$f"
   "$ui" long-press $((x - 120)) $((y + h / 2))
+  "$ui" shot "console-menu"
   "$ui" tap Paste 10 || fail "no Paste menu"
   "$ui" find "${cmd:0:12}" || fail "the console field does not show the command"
   "$ui" shot "console-typed"
-  f=$(frame '^Button "[^"]*arrow[^"]*"') || fail "no send button in the console"
+  f=$(frame "$send_button") || fail "no send button in the console"
   read -r x y w h <<< "$f"
   "$ui" tap-xy $((x + w / 2)) $((y + h / 2))
   if "$ui" wait sqlResult 60; then
@@ -84,7 +104,6 @@ send_command() {
     echo "RESULT $cmd: sqlResult shown"
     tap_centre '"[^"]*sqlResult[^"]*"'
     "$ui" shot "console-result-details"
-    "$ui" tree | grep -F rows || true
     go_back
   else
     sleep 5
@@ -107,13 +126,17 @@ xcrun simctl launch --stdout="$UI_OUT/sql-app-stdout.log" --stderr="$UI_OUT/sql-
 "$ui" wait Compose 90
 "$ui" shot sql-app-started
 
-tap_centre '^Image "Account"'
-"$ui" tap Settings 10
+tap_centre '^Image "Account" .* size 32x32'
+sleep 2
+"$ui" shot picker
+tap_centre '^StaticText "Settings"'
+"$ui" wait "Help & support" 15 || fail "Settings did not open"
 "$ui" shot settings
-tap_centre '"[^"]*Your privacy[^"]*"'
+tap_centre '^Button "[^"]*Your privacy[^"]*"'
+"$ui" wait "SimpleX Lock" 15 || fail "Your privacy did not open"
 "$ui" shot privacy
-tap_centre '"[^"]*SimpleX Lock[^"]*"'
-"$ui" wait "Enable lock" 10
+tap_centre '^Button "[^"]*SimpleX Lock[^"]*"'
+"$ui" wait "Enable lock" 15 || fail "SimpleX Lock did not open"
 "$ui" shot simplex-lock
 tap_switch '"Enable lock"'
 "$ui" wait "New Passcode" 15 || fail "no passcode sheet after the switch"
@@ -124,18 +147,24 @@ enter_passcode Confirm
 "$ui" tap OK 15 || true
 "$ui" shot lock-on
 go_back
+"$ui" shot privacy-again
 go_back
+"$ui" wait "Help & support" 15 || fail "not back in Settings"
 "$ui" shot settings-again
 "$ui" swipe 200 650 200 150
 "$ui" swipe 200 650 200 150
-tap_centre '"v[0-9]+\.[0-9]'
+"$ui" shot settings-scrolled
+tap_centre '^Button "v[0-9]+\.[0-9]'
+"$ui" wait Developer 15 || fail "the version view did not open"
 "$ui" tap Developer 10
+"$ui" wait "Chat console" 15 || fail "the developer view did not open"
 "$ui" shot developer
-tap_centre '"[^"]*Chat console[^"]*"'
+tap_centre '^Button "[^"]*Chat console[^"]*"'
 "$ui" wait "Enter Passcode" 20 || fail "the console asked for no passcode"
 enter_passcode Submit
-"$ui" wait "Chat console" 20
+sleep 2
 "$ui" shot console
+frame "$send_button" > /dev/null || fail "the console did not open"
 
 for cmd in "$@"; do
   send_command "$cmd"
