@@ -12,7 +12,8 @@ import sys
 #   T <transaction> <store> <priority 1|0> <thread> <requested ns> <acquired ns> <released ns> <ok|err>
 #   A <transaction> <action start ns> <action end ns>            (inside BEGIN IMMEDIATE ... COMMIT)
 #   S <transaction> <start ns> <duration ns> <verb> <query hash> <parameters hash> <ok|err>
-# A caller is named by the Haskell definition whose SQL text matches the transaction's first statement.
+# A transaction is named by the Haskell definition whose SQL text matches its first statement. E2 counts reads of
+# tables only, so SELECT last_insert_rowid() and other statements without a table are left out.
 # Usage: python3 db-trace.py <db-trace dir> <Haskell source dir>... > report.md
 
 MS = 1e6
@@ -128,8 +129,8 @@ def main():
         callers = collections.defaultdict(list)
         for t in ts:
             callers[(caller(t), t["priority"])].append(t)
-        print("Callers by total hold, top 25:\n")
-        print("| caller | priority | count | hold total, s | hold max, ms | wait max, ms | statements per transaction |")
+        print("Transactions by the definition of their first statement, by total hold, top 25:\n")
+        print("| first statement in | priority | count | hold total, s | hold max, ms | wait max, ms | statements per transaction |")
         print("|---|---|---|---|---|---|---|")
         rows = sorted(callers.items(), key=lambda kv: -sum(t["rel"] - t["acq"] for t in kv[1]))[:25]
         for (c, prio), g in rows:
@@ -191,7 +192,7 @@ def main():
                 for tb in tables.get(s["q"], ()):
                     table_write[tb] = write_seq
                 continue
-            if s["verb"] not in READ_VERBS:
+            if s["verb"] not in READ_VERBS or not tables.get(s["q"]):
                 continue
             reads += 1
             time_reads += s["dur"]
