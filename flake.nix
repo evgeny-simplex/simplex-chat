@@ -548,6 +548,16 @@
               "aarch64-darwin-ios-ncg-svs:exe:alex" = (iosNcgProject "svs" [ ]).alex.components.exes.alex;
               "aarch64-darwin-ios-ncg-alt:exe:happy" = (iosNcgProject "alt" [ ]).happy.components.exes.happy;
               "aarch64-darwin-ios-ncg-alt:exe:alex" = (iosNcgProject "alt" [ ]).alex.components.exes.alex;
+              "aarch64-darwin-ios-ncg-ghc:lib:simplex-chat" = (drv' {
+                pkgs' = pkgs;
+                extra-modules = [ iosSwiftJsonModule ];
+              }).simplex-chat.components.library.override (
+                iosOverrides "pkg-ios-aarch64-swift-json" // {
+                  postInstall = iosPostInstall "pkg-ios-aarch64-swift-json" false;
+                }
+              );
+              "aarch64-darwin-ios-ncg-ghc:exe:happy" = (drv pkgs).happy.components.exes.happy;
+              "aarch64-darwin-ios-ncg-ghc:exe:alex" = (drv pkgs).alex.components.exes.alex;
 	            # aarch64-darwin build with tagged JSON format (for Mac & Flutter)
               "aarch64-darwin:lib:simplex-chat" = (drv' {
                 pkgs' = pkgs;
