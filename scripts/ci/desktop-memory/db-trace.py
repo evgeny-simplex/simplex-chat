@@ -1,0 +1,222 @@
+import bisect
+import collections
+import glob
+import os
+import re
+import sys
+
+# Analyses the database trace of the measurement simplexmq (SIMPLEX_DB_TRACE): E1, the wait for the connection and its
+# hold by caller; E2, reads of the same statement with the same parameters again.
+# Records, tab-separated:
+#   Q <query hash> <SQL text>
+#   T <transaction> <store> <priority 1|0> <thread> <requested ns> <acquired ns> <released ns> <ok|err>
+#   A <transaction> <action start ns> <action end ns>            (inside BEGIN IMMEDIATE ... COMMIT)
+#   S <transaction> <start ns> <duration ns> <verb> <query hash> <parameters hash> <ok|err>
+# A caller is named by the Haskell definition whose SQL text matches the transaction's first statement.
+# Usage: python3 db-trace.py <db-trace dir> <Haskell source dir>... > report.md
+
+MS = 1e6
+WRITE_VERBS = {"INSERT", "UPDATE", "DELETE", "REPLACE"}
+READ_VERBS = {"SELECT", "WITH"}
+
+
+def norm(s):
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def read_trace(d):
+    queries, txns, actions, stmts = {}, {}, collections.defaultdict(list), []
+    for f in sorted(glob.glob(os.path.join(d, "db-trace-*.tsv"))):
+        with open(f, errors="replace") as h:
+            for line in h:
+                p = line.rstrip("\n").split("\t")
+                if p[0] == "Q" and len(p) >= 3:
+                    queries[p[1]] = p[2]
+                elif p[0] == "T" and len(p) >= 9:
+                    txns[int(p[1])] = {"n": int(p[1]), "store": p[2], "priority": p[3] == "1", "thread": p[4],
+                                       "req": int(p[5]), "acq": int(p[6]), "rel": int(p[7]), "res": p[8]}
+                elif p[0] == "A" and len(p) >= 4:
+                    actions[int(p[1])].append((int(p[2]), int(p[3])))
+                elif p[0] == "S" and len(p) >= 8:
+                    stmts.append({"txn": int(p[1]), "t": int(p[2]), "dur": int(p[3]), "verb": p[4], "q": p[5], "p": p[6], "res": p[7]})
+    stmts.sort(key=lambda s: s["t"])
+    return queries, txns, actions, stmts
+
+
+class Sources:
+    """Finds the top-level Haskell definition that contains an SQL text, with whitespace collapsed on both sides."""
+
+    def __init__(self, roots):
+        self.files = []
+        for root in roots:
+            for f in glob.glob(os.path.join(root, "**", "*.hs"), recursive=True):
+                if "/Migrations/" in f:
+                    continue
+                text = open(f, errors="replace").read()
+                normed, offsets = [], []
+                prev_space = False
+                for i, c in enumerate(text):
+                    if c.isspace():
+                        if not prev_space:
+                            normed.append(" ")
+                            offsets.append(i)
+                        prev_space = True
+                    else:
+                        normed.append(c)
+                        offsets.append(i)
+                        prev_space = False
+                defs = [(m.start(), m.group(1)) for m in re.finditer(r"^([a-z_][A-Za-z0-9_']*) ::", text, re.M)]
+                self.files.append((f, text, "".join(normed), offsets, defs))
+        self.cache = {}
+
+    def find(self, sql):
+        key = norm(sql)[:120]
+        if key in self.cache:
+            return self.cache[key]
+        found = "?"
+        for f, text, normed, offsets, defs in self.files:
+            i = normed.find(key)
+            if i < 0:
+                continue
+            pos = offsets[i]
+            starts = [d[0] for d in defs]
+            k = bisect.bisect_right(starts, pos) - 1
+            line = text.count("\n", 0, pos) + 1
+            name = defs[k][1] if k >= 0 else "?"
+            found = "%s (%s:%d)" % (name, f.split("/src/", 1)[-1], line)
+            break
+        self.cache[key] = found
+        return found
+
+
+def pct(xs, p):
+    if not xs:
+        return 0
+    xs = sorted(xs)
+    return xs[min(len(xs) - 1, int(p * len(xs)))]
+
+
+def main():
+    d, roots = sys.argv[1], sys.argv[2:]
+    queries, txns, actions, stmts = read_trace(d)
+    src = Sources(roots)
+    by_txn = collections.defaultdict(list)
+    for s in stmts:
+        by_txn[s["txn"]].append(s)
+
+    def caller(t):
+        ss = by_txn.get(t["n"])
+        if not ss:
+            return "(no statements)"
+        return src.find(queries.get(ss[0]["q"], ""))
+
+    print("# Database trace\n")
+    print("Transactions %d, statements %d, queries %d.\n" % (len(txns), len(stmts), len(queries)))
+    for store in sorted({t["store"] for t in txns.values()}):
+        ts = [t for t in txns.values() if t["store"] == store]
+        print("## E1: %s\n" % store)
+        print("| priority | transactions | wait p50 / p90 / p99 / max, ms | hold p50 / p90 / p99 / max, ms | hold total, s |")
+        print("|---|---|---|---|---|")
+        for prio in (True, False):
+            g = [t for t in ts if t["priority"] == prio]
+            w = [(t["acq"] - t["req"]) / MS for t in g]
+            h = [(t["rel"] - t["acq"]) / MS for t in g]
+            print("| %s | %d | %.1f / %.1f / %.1f / %.1f | %.1f / %.1f / %.1f / %.1f | %.1f |" % (
+                "commands (fast)" if prio else "other", len(g), pct(w, .5), pct(w, .9), pct(w, .99), max(w, default=0),
+                pct(h, .5), pct(h, .9), pct(h, .99), max(h, default=0), sum(h) / 1000))
+        print()
+        callers = collections.defaultdict(list)
+        for t in ts:
+            callers[(caller(t), t["priority"])].append(t)
+        print("Callers by total hold, top 25:\n")
+        print("| caller | priority | count | hold total, s | hold max, ms | wait max, ms | statements per transaction |")
+        print("|---|---|---|---|---|---|---|")
+        rows = sorted(callers.items(), key=lambda kv: -sum(t["rel"] - t["acq"] for t in kv[1]))[:25]
+        for (c, prio), g in rows:
+            print("| %s | %s | %d | %.2f | %.1f | %.1f | %.1f |" % (
+                c.replace("|", "\\|"), "fast" if prio else "", len(g), sum(t["rel"] - t["acq"] for t in g) / 1e9,
+                max(t["rel"] - t["acq"] for t in g) / MS, max(t["acq"] - t["req"] for t in g) / MS,
+                sum(len(by_txn.get(t["n"], [])) for t in g) / len(g)))
+        print()
+        # who held the connection while a transaction waited more than 50 ms
+        holds = sorted(ts, key=lambda t: t["acq"])
+        acqs = [t["acq"] for t in holds]
+        blockers = collections.defaultdict(lambda: [0, 0])
+        waited = collections.defaultdict(lambda: [0, 0])
+        for t in ts:
+            if t["acq"] - t["req"] <= 50 * MS:
+                continue
+            waited[(caller(t), t["priority"])][0] += 1
+            waited[(caller(t), t["priority"])][1] += t["acq"] - t["req"]
+            i = bisect.bisect_left(acqs, t["req"]) - 1
+            j = max(0, i)
+            while j < len(holds) and holds[j]["acq"] < t["acq"]:
+                o = holds[j]
+                overlap = min(o["rel"], t["acq"]) - max(o["acq"], t["req"])
+                if o is not t and overlap > 0:
+                    blockers[caller(o)][0] += 1
+                    blockers[caller(o)][1] += overlap
+                j += 1
+        if waited:
+            print("Waits over 50 ms, by waiting caller:\n")
+            print("| caller | priority | waits | waited total, s |")
+            print("|---|---|---|---|")
+            for (c, prio), (n, w) in sorted(waited.items(), key=lambda kv: -kv[1][1])[:15]:
+                print("| %s | %s | %d | %.2f |" % (c.replace("|", "\\|"), "fast" if prio else "", n, w / 1e9))
+            print("\nHolders of the connection during those waits:\n")
+            print("| holder | overlapping holds | time held during waits, s |")
+            print("|---|---|---|")
+            for c, (n, w) in sorted(blockers.items(), key=lambda kv: -kv[1][1])[:15]:
+                print("| %s | %d | %.2f |" % (c.replace("|", "\\|"), n, w / 1e9))
+            print()
+
+    print("## E2: reads of the same statement and parameters again\n")
+    tables = {}
+    for qh, text in queries.items():
+        t = norm(text).lower()
+        tables[qh] = set(re.findall(r"\b(?:from|join|into|update)\s+([a-z_][a-z0-9_]*)", t))
+    store_of = {n: t["store"] for n, t in txns.items()}
+    print("| store | reads | read time, s | again, no write between | its time, s | again, no write to its tables between | its time, s |")
+    print("|---|---|---|---|---|---|---|")
+    per_query = collections.defaultdict(lambda: [0, 0, 0, 0])
+    for store in sorted(set(store_of.values())):
+        last_read = {}
+        write_seq, table_write = 0, collections.defaultdict(int)
+        reads = time_reads = lower = time_lower = upper = time_upper = 0
+        for s in stmts:
+            if store_of.get(s["txn"]) != store or s["res"] != "ok":
+                continue
+            if s["verb"] in WRITE_VERBS:
+                write_seq += 1
+                for tb in tables.get(s["q"], ()):
+                    table_write[tb] = write_seq
+                continue
+            if s["verb"] not in READ_VERBS:
+                continue
+            reads += 1
+            time_reads += s["dur"]
+            key = (s["q"], s["p"])
+            pq = per_query[(store, s["q"])]
+            pq[0] += 1
+            if key in last_read:
+                seq_at = last_read[key]
+                if write_seq == seq_at:
+                    lower += 1
+                    time_lower += s["dur"]
+                if all(table_write[tb] <= seq_at for tb in tables.get(s["q"], ())):
+                    upper += 1
+                    time_upper += s["dur"]
+                    pq[1] += 1
+                    pq[2] += s["dur"]
+            pq[3] += s["dur"]
+            last_read[key] = write_seq
+        print("| %s | %d | %.2f | %d | %.2f | %d | %.2f |" % (store, reads, time_reads / 1e9, lower, time_lower / 1e9, upper, time_upper / 1e9))
+    print("\nQueries with the most repeated reads (no write to their tables between), top 20:\n")
+    print("| store | definition | reads | repeated | repeated time, s | all time, s |")
+    print("|---|---|---|---|---|---|")
+    for (store, qh), (n, rep, rept, allt) in sorted(per_query.items(), key=lambda kv: -kv[1][2])[:20]:
+        print("| %s | %s | %d | %d | %.2f | %.2f |" % (store, src.find(queries.get(qh, "")).replace("|", "\\|"), n, rep, rept / 1e9, allt / 1e9))
+
+
+if __name__ == "__main__":
+    main()
