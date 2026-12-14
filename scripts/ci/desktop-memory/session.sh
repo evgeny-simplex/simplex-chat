@@ -139,6 +139,7 @@ snapshot() {
 # rounds of the wheel. The list also keeps the open chat in search results (filteredChats, ChatListView.kt:1603-1630).
 open_chat() {
   local name=$1 n=$2 x y up up_end
+  dismiss_crash
   "$ui" click "$search_x" "$search_y"
   "$ui" key ctrl+a
   "$ui" type "$name"
@@ -161,6 +162,16 @@ open_chat() {
   log "chat $n: \"$name\" at $x,$y, uptime $up to $up_end"
 }
 
+# The app's "View crashed" alert (a duplicate key in the chat's item list, app.log), answered so that the session goes on
+dismiss_crash() {
+  if "$ui" find "View crashed" > /dev/null 2>&1; then
+    "$ui" shot view-crashed
+    log "view crashed: the alert answered"
+    "$ui" click-text "OK" 5 || "$ui" key Escape
+    sleep 1
+  fi
+}
+
 # The chat console's window, minimized so that it covers nothing of the main window's screenshots.
 hide_console() {
   local w
@@ -172,11 +183,17 @@ hide_console() {
 # log line has the time since boot, the clock of the core's trace (GHC.Clock, CLOCK_MONOTONIC).
 console_cmd() {
   local w up X Y WIDTH HEIGHT
+  dismiss_crash
   w=$(xdotool search --name '^Chat console$' | head -n 1) || return 1
   xdotool windowactivate --sync "$w"
   eval "$(xdotool getwindowgeometry --shell "$w")"
-  xdotool mousemove $((X + WIDTH / 2)) $((Y + HEIGHT - 30)) click 1
+  # the compose field is above the console's bottom bar, left of its send button
+  xdotool mousemove $((X + WIDTH / 2 - 30)) $((Y + HEIGHT - 86)) click 1
   xdotool type --delay 20 -- "$1"
+  if ! "$ui" find "${1:0:12}" > /dev/null 2>&1; then
+    "$ui" shot console-not-typed
+    log "error: the console's field does not show \"$1\""
+  fi
   xdotool key Return
   read -r up _ < /proc/uptime
   log "console at uptime $up: $1"
