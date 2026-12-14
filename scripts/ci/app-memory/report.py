@@ -35,6 +35,9 @@ def metrics(platform, res):
         if s:
             m[f"RSS {mark}"] = mib(s["status"].get("VmRSS"))
             m[f"core part {mark}"] = mib(core_part(platform, s))
+            if platform == "desktop":
+                heap = s.get("memory", {}).get("classes", {}).get("ghc heap")
+                m[f"core part LazyFree {mark}"] = mib(heap.get("LazyFree")) if heap else None
     for rnd in ("r1", "r2"):
         r = res.get(rnd)
         if r:

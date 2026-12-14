@@ -423,10 +423,15 @@ class Ios:
         self.simctl("uninstall", self.udid, self.bundle, check=False)
         self.simctl("install", self.udid, app)
         container = Path(self.simctl("get_app_container", self.udid, self.bundle, self.group).stdout.strip())
+        prefs = container / "Library" / "Preferences" / self.group
+        self.simctl("spawn", self.udid, "defaults", "delete", prefs, check=False)
+        for p in container.iterdir():
+            if p.name != "Library":
+                shutil.rmtree(p) if p.is_dir() else p.unlink()
         for f in alice.glob("simplex_v1_*"):
             if f.is_file():
                 shutil.copy2(f, container / f.name)
-        prefs = container / "Library" / "Preferences" / self.group
+        (out / "app-files.txt").write_text("\n".join(sorted(str(p.relative_to(container)) for p in container.rglob("*"))))
         self.simctl("spawn", self.udid, "defaults", "write", prefs, "networkSMPProxyMode", "-string", "never")
         self.simctl("spawn", self.udid, "defaults", "write", self.bundle, "privacyDeliveryReceiptsSet", "-bool", "true")
 
