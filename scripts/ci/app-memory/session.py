@@ -181,9 +181,9 @@ async def make_checkpoint(work, server):
     return b.names
 
 
-def classify_linux(vma, binary):
+def classify_linux(vma):
     path = vma["path"]
-    if path.endswith("/libsimplex.so") or path == binary:
+    if path.endswith("/libsimplex.so"):
         return "core code" if "x" in vma["perms"] else "core data"
     if "/libHS" in path:
         return "haskell libraries"
@@ -192,7 +192,7 @@ def classify_linux(vma, binary):
     if path == "[heap]":
         return "malloc heap"
     if not path:
-        return "other anonymous"
+        return "unnamed anonymous rw" if "w" in vma["perms"] else "unnamed anonymous ro/x"
     if path.startswith("[anon:dalvik-"):
         return "dalvik"
     if path.startswith(("[anon:scudo:", "[anon:libc_malloc")):
@@ -212,7 +212,7 @@ def classify_linux(vma, binary):
     return "other files"
 
 
-def parse_smaps(text, binary=""):
+def parse_smaps(text):
     vmas = []
     cur = None
     for line in text.splitlines():
@@ -226,7 +226,7 @@ def parse_smaps(text, binary=""):
             cur[m.group(1)] = int(m.group(2)) * 1024
     classes = {}
     for v in vmas:
-        c = classify_linux(v, binary)
+        c = classify_linux(v)
         o = classes.setdefault(c, {f: 0 for f in SMAPS_FIELDS} | {"vmas": 0})
         for f in SMAPS_FIELDS:
             o[f] += v.get(f, 0)

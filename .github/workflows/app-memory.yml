@@ -203,13 +203,16 @@ jobs:
               git fetch --depth=1 origin "$BASE_REF"
               git checkout FETCH_HEAD -- $INIT_FILES
               git diff --stat HEAD -- $INIT_FILES
+              rm -rf apps/multiplatform/desktop/build/cmake
             fi
             (cd apps/multiplatform && ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable)
             app=apps/multiplatform/release/main/app/simplex
-            echo "$variant: $(strings -n 2 "$app/lib/app/resources/libapp-lib.so" | grep -x -E -- '-A[0-9]+[km]|-H[0-9]+[km]|-kc[0-9]+k|-xn' | tr '\n' ' ')"
+            strings -n 2 "$app/lib/app/resources/libapp-lib.so" | grep -x -E -- '-A[0-9]+[km]|-H[0-9]+[km]|-kc[0-9]+k|-xn' | sort > "$RUNNER_TEMP/options-$variant.txt"
+            echo "$variant: $(tr '\n' ' ' < "$RUNNER_TEMP/options-$variant.txt")"
             tar -czf "$RUNNER_TEMP/apps/desktop-$variant.tar.gz" -C apps/multiplatform/release/main/app simplex
           done
           ls -la "$RUNNER_TEMP/apps"
+          ! cmp -s "$RUNNER_TEMP/options-change.txt" "$RUNNER_TEMP/options-base.txt"
 
       - name: Upload apps
         uses: actions/upload-artifact@v7
@@ -261,9 +264,11 @@ jobs:
             (cd apps/multiplatform && ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug)
             cp "apps/multiplatform/android/build/intermediates/apk/foss/debug/$APK" "$RUNNER_TEMP/apps/android-$variant.apk"
             unzip -p "$RUNNER_TEMP/apps/android-$variant.apk" lib/arm64-v8a/libapp-lib.so > "$RUNNER_TEMP/libapp-lib.so"
-            echo "$variant: $(strings -n 2 "$RUNNER_TEMP/libapp-lib.so" | grep -x -E -- '-A[0-9]+[km]|-H[0-9]+[km]|-kc[0-9]+k|-xn' | tr '\n' ' ')"
+            strings -n 2 "$RUNNER_TEMP/libapp-lib.so" | grep -x -E -- '-A[0-9]+[km]|-H[0-9]+[km]|-kc[0-9]+k|-xn' | sort > "$RUNNER_TEMP/options-$variant.txt"
+            echo "$variant: $(tr '\n' ' ' < "$RUNNER_TEMP/options-$variant.txt")"
           done
           ls -la "$RUNNER_TEMP/apps"
+          ! cmp -s "$RUNNER_TEMP/options-change.txt" "$RUNNER_TEMP/options-base.txt"
 
       - name: Upload apps
         uses: actions/upload-artifact@v7
@@ -497,6 +502,7 @@ jobs:
             fi
             scripts/ci/app-memory/build-ios-app.sh "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/$variant"
           done
+          ! cmp -s "$RUNNER_TEMP/apps/change/options.txt" "$RUNNER_TEMP/apps/base/options.txt"
 
       - name: Download the SMP server
         uses: actions/download-artifact@v8

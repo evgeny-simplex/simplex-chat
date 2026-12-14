@@ -4,7 +4,7 @@ import statistics
 import sys
 from pathlib import Path
 
-CORE_CLASS = {"desktop": "ghc heap", "android": "other anonymous"}
+CORE_CLASS = {"desktop": "ghc heap", "android": "unnamed anonymous rw"}
 MARKS = ["started", "rest", "r1 end", "after r1", "r2 end", "after r2"]
 
 
