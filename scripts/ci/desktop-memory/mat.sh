@@ -40,4 +40,4 @@ find "$dumps" -name '*.hprof.gz' | sort | while read -r gz; do
   done < "$here/mat-queries.txt"
   rm "$dir/heap.hprof" "$dir"/heap.*.index 2> /dev/null || true
 done
-ls -laR "$out" | head -n 200
+find "$out" -maxdepth 2 | sort
