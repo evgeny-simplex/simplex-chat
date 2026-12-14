@@ -472,7 +472,7 @@ jobs:
     name: iOS memory
     needs: [plan, ios-server]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.ios == 'true' }}
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 300
     steps:
       - name: Checkout code
