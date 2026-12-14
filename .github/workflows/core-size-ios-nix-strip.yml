@@ -1,0 +1,91 @@
+name: core-size-ios-nix-strip
+
+on:
+  push:
+    branches:
+      - ep/core-size-ios-llvm
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+  HOMEBREW_NO_AUTO_UPDATE: 1
+
+jobs:
+  nix-strip:
+    name: LLVM core stripped by the flake's strip, app archive and sizes
+    runs-on: macos-26
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: core-size-ios-llvm-core
+          path: ${{ runner.temp }}/core
+          run-id: '49194621692'
+          github-token: ${{ github.token }}
+
+      - name: Strip the core archives as iosPostInstall of flake.nix does
+        run: |
+          pkg="$RUNNER_TEMP/pkg"
+          mkdir -p "$pkg"
+          unzip -q "$RUNNER_TEMP/core/$CORE_PKG" -d "$pkg"
+          shasum -a 256 "$RUNNER_TEMP/core/$CORE_PKG"
+          ls -la "$pkg"
+          cat > "$RUNNER_TEMP/nix-strip.nix" <<'EOF'
+          { repo, pkg }:
+          let
+            pkgs = (builtins.getFlake "git+file://${repo}").inputs.haskellNix.legacyPackages.aarch64-darwin;
+            archives = builtins.filter (n: builtins.match "libHSsimplex-chat-.*\\.a" n != null)
+              (builtins.attrNames (builtins.readDir pkg));
+          in pkgs.runCommandCC "llvm-core-nix-strip" { } ''
+            mkdir $out
+            echo "strip: ${pkgs.cctools}/bin/strip"
+            echo "ld: $(command -v ld)"
+            ld -v 2>&1 || true
+            ${pkgs.lib.concatMapStrings (a: ''
+              cp ${/. + "${pkg}/${a}"} ${a}
+              chmod u+w ${a}
+              ${pkgs.cctools}/bin/strip -x ${a}
+              cp ${a} $out/
+            '') archives}
+          ''
+          EOF
+          out=$(nix build -L --impure --no-link --print-out-paths --file "$RUNNER_TEMP/nix-strip.nix" --argstr repo "$GITHUB_WORKSPACE" --argstr pkg "$pkg")
+          ls -la "$out"
+          cp -f "$out"/*.a "$pkg"/
+          chmod u+w "$pkg"/*.a
+          mkdir -p ~/Downloads
+          (cd "$pkg" && zip -q -9 ~/Downloads/$CORE_PKG *.a)
+          shasum -a 256 ~/Downloads/$CORE_PKG
+
+      - name: Archive the app with the core
+        run: scripts/ci/core-size-ios/archive.sh "$RUNNER_TEMP/out/llvm-nix-strip"
+
+      - name: Upload sizes, logs and apps
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-ios-llvm-nix-strip
+          path: ${{ runner.temp }}/out
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: warn
