@@ -239,7 +239,10 @@ for db in chat agent; do
   touch -t "$made" "$group/simplex_v1_$db.db.bak"
 done
 ls -l "$group"
-tap_element Image "Account" || fail "no profile image"
+account=$("$ui" tree | grep -E '^Image "Account" .* size 32x32' | head -n 1 || true)
+[ -n "$account" ] || fail "no profile image in the toolbar"
+read -r x y w h < <(sed -E 's/.* at (-?[0-9]+),(-?[0-9]+) size ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/' <<< "$account")
+"$ui" tap-xy $((x + w / 2)) $((y + h / 2))
 "$ui" tap Settings 10
 "$ui" wait "Chat data" 30
 "$ui" shot settings

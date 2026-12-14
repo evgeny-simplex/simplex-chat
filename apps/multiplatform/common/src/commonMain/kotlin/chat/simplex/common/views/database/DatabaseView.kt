@@ -294,19 +294,20 @@ fun DatabaseManagementView() {
       if (backup != null) {
         SectionDividerSpaced()
         SectionView(stringResource(MR.strings.database_backup_section)) {
-          SettingsActionItem(
-            painterResource(MR.images.ic_delete_forever),
-            stringResource(MR.strings.delete_database_backup),
+          SectionItemView(
             {
               deleteDatabaseBackupAlert {
                 deleteDatabaseBackups()
                 databaseBackup.value = readDatabaseBackup()
               }
             },
-            textColor = Color.Red,
-            iconColor = Color.Red,
             disabled = operationsDisabled
-          )
+          ) {
+            Text(
+              stringResource(MR.strings.delete_database_backup),
+              color = if (operationsDisabled) MaterialTheme.colors.secondary else Color.Red
+            )
+          }
         }
         SectionTextFooter(String.format(stringResource(MR.strings.database_backup_made_on_size), localDate(backup.madeAt), formatBytes(backup.size)))
       }

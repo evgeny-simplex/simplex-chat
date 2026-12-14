@@ -698,10 +698,8 @@ struct DatabaseBackupSection: View {
 
     var body: some View {
         Section {
-            settingsRow("trash.slash", color: theme.colors.secondary) {
-                Button("Delete database backup", role: .destructive, action: delete)
-                    .disabled(disabled)
-            }
+            Button("Delete database backup", role: .destructive, action: delete)
+                .disabled(disabled)
         } header: {
             Text("Database backup")
                 .foregroundColor(theme.colors.secondary)
