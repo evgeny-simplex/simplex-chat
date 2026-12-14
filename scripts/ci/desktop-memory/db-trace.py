@@ -70,24 +70,34 @@ class Sources:
                 self.files.append((f, text, "".join(normed), offsets, defs))
         self.cache = {}
 
-    def find(self, sql):
-        key = norm(sql)[:120]
-        if key in self.cache:
-            return self.cache[key]
-        found = "?"
+    def matches(self, key):
+        out = []
         for f, text, normed, offsets, defs in self.files:
             i = normed.find(key)
-            if i < 0:
-                continue
-            pos = offsets[i]
-            starts = [d[0] for d in defs]
-            k = bisect.bisect_right(starts, pos) - 1
-            line = text.count("\n", 0, pos) + 1
-            name = defs[k][1] if k >= 0 else "?"
-            found = "%s (%s:%d)" % (name, f.split("/src/", 1)[-1], line)
-            break
-        self.cache[key] = found
-        return found
+            while i >= 0:
+                pos = offsets[i]
+                k = bisect.bisect_right([d[0] for d in defs], pos) - 1
+                name = defs[k][1] if k >= 0 else "?"
+                out.append("%s (%s:%d)" % (name, f.split("/src/", 1)[-1], text.count("\n", 0, pos) + 1))
+                i = normed.find(key, i + 1)
+        return out
+
+    def find(self, sql):
+        """The definition holding the SQL text; a longer prefix of the text where a shorter one is in several."""
+        full = norm(sql)
+        if full in self.cache:
+            return self.cache[full]
+        found, n = [], 120
+        while True:
+            ms = sorted(set(self.matches(full[:n])))
+            if ms:
+                found = ms
+            if len(ms) <= 1 or n >= len(full):
+                break
+            n *= 2
+        result = " / ".join(found) if found else "?"
+        self.cache[full] = result
+        return result
 
 
 def pct(xs, p):
@@ -170,8 +180,63 @@ def main():
             for c, (n, w) in sorted(blockers.items(), key=lambda kv: -kv[1][1])[:15]:
                 print("| %s | %d | %.2f |" % (c.replace("|", "\\|"), n, w / 1e9))
             print()
+        # a command call of the app runs in its own Haskell thread (each call through the FFI starts one), so the
+        # transactions of a thread with a fast (command) transaction are that call's
+        threads = collections.defaultdict(list)
+        for t in ts:
+            threads[t["thread"]].append(t)
+        calls = [g for g in threads.values() if any(t["priority"] for t in g) and max(t["rel"] for t in g) - min(t["req"] for t in g) < 60e9]
+        if calls:
+            db = [sum(t["rel"] - t["req"] for t in g) / MS for g in calls]
+            print("Database time per command call (all its transactions: waits and holds), %d calls: p50 %.1f, p90 %.1f, p99 %.1f, max %.1f ms; total %.1f s.\n" % (
+                len(calls), pct(db, .5), pct(db, .9), pct(db, .99), max(db), sum(db) / 1000))
+            named = collections.defaultdict(list)
+            for g in calls:
+                longest = max(g, key=lambda t: t["rel"] - t["acq"])
+                named[caller(longest)].append(g)
+            print("| longest transaction's first statement in | calls | database time per call p50 / max, ms | waits per call max, ms | transactions per call |")
+            print("|---|---|---|---|---|")
+            for c, gs in sorted(named.items(), key=lambda kv: -max(sum(t["rel"] - t["req"] for t in g) for g in kv[1]))[:15]:
+                per = [sum(t["rel"] - t["req"] for t in g) / MS for g in gs]
+                waits = [sum(t["acq"] - t["req"] for t in g) / MS for g in gs]
+                print("| %s | %d | %.1f / %.1f | %.1f | %.1f |" % (c.replace("|", "\\|"), len(gs), pct(per, .5), max(per), max(waits), sum(len(g) for g in gs) / len(gs)))
+            print()
+
+    # time inside a transaction's action (between BEGIN and COMMIT) outside its statements: decoding of the rows read
+    # beyond the statement's own conversion, and the store function's other work; shared out per statement
+    processing = {}
+    for n, spans in actions.items():
+        a0, a1 = spans[-1]
+        ss = by_txn.get(n, [])
+        if ss:
+            processing[n] = max(0, (a1 - a0) - sum(s["dur"] for s in ss if a0 <= s["t"] <= a1)) / len(ss)
 
     print("## E2: reads of the same statement and parameters again\n")
+    print("Reads of the same statement and parameters as an earlier read of the session, writes ignored; each read with its share of the transaction's time outside statements:\n")
+    print("| store | reads | read time with shares, s | again | their time with shares, s | of it, statements, s |")
+    print("|---|---|---|---|---|---|")
+    for store in sorted({t["store"] for t in txns.values()}):
+        seen = set()
+        reads = again = 0
+        t_all = t_again = t_again_stmt = 0
+        for s in stmts:
+            if txns.get(s["txn"], {}).get("store") != store or s["res"] != "ok" or s["verb"] not in READ_VERBS:
+                continue
+            q = norm(queries.get(s["q"], "")).lower()
+            if not re.search(r"\bfrom\s+[a-z_]", q):
+                continue
+            share = s["dur"] + processing.get(s["txn"], 0)
+            reads += 1
+            t_all += share
+            key = (s["q"], s["p"])
+            if key in seen:
+                again += 1
+                t_again += share
+                t_again_stmt += s["dur"]
+            seen.add(key)
+        print("| %s | %d | %.2f | %d | %.2f | %.2f |" % (store, reads, t_all / 1e9, again, t_again / 1e9, t_again_stmt / 1e9))
+    print()
+    print("Reads again with no write between, as before:\n")
     tables = {}
     for qh, text in queries.items():
         t = norm(text).lower()

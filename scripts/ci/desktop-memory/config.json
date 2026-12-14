@@ -2,7 +2,7 @@
   "variants": ["no-files"],
   "repeats": 3,
   "repeat_mode": "trace",
-  "modes": ["untraced"],
+  "modes": ["untraced", "untraced"],
   "minutes": 30,
   "group_period": 5,
   "direct_period": 30,

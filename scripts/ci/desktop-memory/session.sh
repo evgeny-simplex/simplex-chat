@@ -138,7 +138,7 @@ snapshot() {
 # Finds the chat by the chat list's search field, at search_x, search_y, opens it, and scrolls its messages up by three
 # rounds of the wheel. The list also keeps the open chat in search results (filteredChats, ChatListView.kt:1603-1630).
 open_chat() {
-  local name=$1 n=$2 x y
+  local name=$1 n=$2 x y up up_end
   "$ui" click "$search_x" "$search_y"
   "$ui" key ctrl+a
   "$ui" type "$name"
@@ -148,6 +148,7 @@ open_chat() {
     log "error: no row of \"$name\""
     return 1
   fi
+  read -r up _ < /proc/uptime
   "$ui" click "$x" "$y"
   sleep 3
   "$ui" shot "open-$n"
@@ -155,8 +156,33 @@ open_chat() {
     "$ui" scroll 880 350 up 10
     sleep 2
   done
+  read -r up_end _ < /proc/uptime
   "$ui" shot "scrolled-$n"
-  log "chat $n: \"$name\" at $x,$y"
+  log "chat $n: \"$name\" at $x,$y, uptime $up to $up_end"
+}
+
+# The chat console's window, minimized so that it covers nothing of the main window's screenshots.
+hide_console() {
+  local w
+  w=$(timeout 60 xdotool search --sync --name '^Chat console$' | head -n 1) || return 0
+  xdotool windowminimize "$w"
+}
+
+# Sends a command through the chat console: its window restored, its compose field clicked, the command typed; the
+# log line has the time since boot, the clock of the core's trace (GHC.Clock, CLOCK_MONOTONIC).
+console_cmd() {
+  local w up X Y WIDTH HEIGHT
+  w=$(xdotool search --name '^Chat console$' | head -n 1) || return 1
+  xdotool windowactivate --sync "$w"
+  eval "$(xdotool getwindowgeometry --shell "$w")"
+  xdotool mousemove $((X + WIDTH / 2)) $((Y + HEIGHT - 30)) click 1
+  xdotool type --delay 20 -- "$1"
+  xdotool key Return
+  read -r up _ < /proc/uptime
+  log "console at uptime $up: $1"
+  sleep 3
+  "$ui" shot console
+  xdotool windowminimize "$w"
 }
 
 # nine generated groups, the most recent with names that search finds alone (pick-chats.py), then Live, which stays open
@@ -193,10 +219,17 @@ log "chats to open: $(tr '\n' ' ' < "$out/chats.txt")"
 # the prompts that a user of the app has answered long ago: delivery receipts (SimpleXAPI.kt:741) and update checks
 mkdir -p "$UI_STATE/config/simplex"
 printf '%s\n' PrivacyDeliveryReceiptsSet=true AppUpdateNoticeShown=true >> "$UI_STATE/config/simplex/settings.properties"
+# trace and untraced: the chat console in its own window (DesktopApp.kt:215), to send the commands of state 3
+if [ "$mode" = trace ] || [ "$mode" = untraced ]; then
+  printf '%s\n' DeveloperTools=true TerminalAlwaysVisible=true >> "$UI_STATE/config/simplex/settings.properties"
+fi
 
 log "settling start"
 mkdir -p "$out/settle"
 UI_OUT=$out/settle start_app "" "" 'exec "$1"'
+if [ "$mode" = trace ] || [ "$mode" = untraced ]; then
+  hide_console
+fi
 UI_OUT=$out/settle wait_chat_list 600 || true
 settle_pid=$(cat "$UI_STATE/app.pid")
 UI_OUT=$out/settle "$ui" shot settle-chat-list
@@ -253,6 +286,9 @@ pid=$(app_pid)
 log "app pid $pid"
 sampler "$pid" &
 sampler_pid=$!
+if [ "$mode" = trace ] || [ "$mode" = untraced ]; then
+  hide_console
+fi
 wait_chat_list 600
 "$ui" shot chat-list
 log "state 1: chat list shown, 60 s idle"
@@ -269,12 +305,28 @@ if [ "$mode" = heaptrack ]; then
   kill -KILL "$pid"
   sleep 10
 elif [ "$mode" = trace ] || [ "$mode" = untraced ]; then
-  log "state 3: $minutes min of messages, bursts of 100 group messages every 120 s, chats opened meanwhile"
+  log "state 3: $minutes min of messages, bursts of 100 group messages every 120 s, chats opened meanwhile, from the second burst on a console command 1 s into each burst"
+  mapfile -t groups < <(python3 "$here/pick-groups.py" "$UI_STATE/data/simplex/simplex_v1_chat.db" 8)
+  log "largest groups by items: ${groups[*]}"
   node "$here/traffic.mjs" 6002 "$work/state.json" "$minutes" "$group_period" "$direct_period" "$work/media/image-1.txt" 120 100 > "$out/traffic.log" 2>&1 &
   traffic=$!
+  traffic_start=$(date +%s)
+  burst=1
   n=0
   while kill -0 "$traffic" 2> /dev/null; do
     while read -r name && kill -0 "$traffic" 2> /dev/null; do
+      # the traffic's bursts start 60 s after it and follow every 120 s (traffic.mjs)
+      next=$((traffic_start + 60 + burst * 120))
+      if [ $((next - $(date +%s))) -lt 70 ]; then
+        while [ "$(date +%s)" -lt $((next + 1)) ]; do sleep 0.2; done
+        burst=$((burst + 1))
+        cycle=$(((burst - 2) / 3))
+        case $(((burst - 2) % 3)) in
+          0) console_cmd "/_read user 1" < /dev/null ;;
+          1) console_cmd "/_ttl 1 #${groups[$((cycle % ${#groups[@]}))]} 86400" < /dev/null ;;
+          2) console_cmd "/_get chat #${groups[$(((cycle + 4) % ${#groups[@]}))]} count=50 search=coffee" < /dev/null ;;
+        esac
+      fi
       n=$((n + 1))
       open_chat "$name" "s3-$n" < /dev/null || true
     done < <(cat "$out/chats.txt"; echo Live)
