@@ -691,15 +691,24 @@ jobs:
         run: |
           sudo sysctl -w kernel.core_pattern="$RUNNER_TEMP/core.%p"
           docker exec -u root builder apt-get install -y gdb < /dev/null
-          for i in $(seq 1 12); do
-            docker exec builder sh -c "mkdir -p tests/tmp; ulimit -c unlimited; timeout -s INT 150 gdb -batch -ex 'handle all nostop noprint pass' -ex run -ex 'info threads' -ex 'thread apply all bt 25' --args /out/simplex-chat-test -m '/Media sandbox/' -m '/Image resize/'" > "$RUNNER_TEMP/tests-$i.log" 2>&1 < /dev/null || echo "run $i: exit $?"
-            grep -E "examples, |exited|terminated" "$RUNNER_TEMP/tests-$i.log" | tail -n 3
-            grep -q "examples, 0 failures" "$RUNNER_TEMP/tests-$i.log" || sed -n -e '/Failures:/,$p' -e '/^Thread /,$p' "$RUNNER_TEMP/tests-$i.log" | head -n 600
-          done
-          for core in "$RUNNER_TEMP"/core.*; do
-            [ -e "$core" ] || continue
-            docker exec builder gdb -batch -ex "info registers pc" -ex "x/4i \$pc" -ex "thread apply all bt 40" /out/simplex-chat-test "$core" < /dev/null
-          done
+          trace() {
+            local label=$1 bin=$2 i log core
+            for i in $(seq 1 12); do
+              log="$RUNNER_TEMP/tests-$label-$i.log"
+              docker exec builder sh -c "mkdir -p tests/tmp; ulimit -c unlimited; timeout -s INT 150 gdb -batch -ex 'handle all nostop noprint pass' -ex run -ex 'info threads' -ex 'thread apply all bt 25' --args $bin -m '/Media sandbox/' -m '/Image resize/'" > "$log" 2>&1 < /dev/null || echo "$label run $i: exit $?"
+              echo "$label run $i: $(grep -E 'examples, ' "$log" | tail -n 1)"
+              grep -q "examples, 0 failures" "$log" || sed -n -e '/Failures:/,$p' -e '/^Thread /,$p' "$log" | head -n 600
+            done
+            for core in "$RUNNER_TEMP"/core.*; do
+              [ -e "$core" ] || continue
+              docker exec builder gdb -batch -ex "info registers pc" -ex "x/4i \$pc" -ex "thread apply all bt 40" "$bin" "$core" < /dev/null
+              rm -f "$core"
+            done
+          }
+          trace all /out/simplex-chat-test
+          docker exec -e SANDBOX_PATCHES=none builder cbits/media-sandbox/tools/prepare.sh < /dev/null
+          docker exec builder cabal build --enable-tests test:simplex-chat-test < /dev/null
+          trace none "$(docker exec builder cabal list-bin --enable-tests test:simplex-chat-test < /dev/null | tail -n 1)"
 
       - name: Run picture benchmark
         if: matrix.should_run == true && inputs.bench && !matrix.postgres
