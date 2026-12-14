@@ -292,15 +292,16 @@ jobs:
           done
           python3 simplex-chat/scripts/ci/core-size-checks/sizes.py "$RUNNER_TEMP"/verify/*.apk | tee "$RUNNER_TEMP/verify/sizes.txt"
           pass=$(openssl rand -hex 24)
-          keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 -storepass "$pass" -keypass "$pass" \
+          keytool -genkeypair -keystore "$RUNNER_TEMP/verify/test.p12" -storetype PKCS12 -storepass "$pass" -keypass "$pass" \
             -alias key0 -keyalg RSA -keysize 4096 -validity 10000 -dname 'CN=SimpleX core size test'
-          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner
           mkdir -p "$RUNNER_TEMP/signed"
           for abi in arm64-v8a armeabi-v7a; do
-            "$apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass "pass:$pass" --out "$RUNNER_TEMP/signed/simplex-chat-$abi.apk" "$RUNNER_TEMP/verify/simplex-chat-$abi.apk"
-            "$apksigner" verify --print-certs "$RUNNER_TEMP/signed/simplex-chat-$abi.apk" | grep SHA-256
+            docker exec -e KS_PASS="$pass" "$CONTAINER_NAME" apksigner sign --ks /verify/test.p12 --ks-pass env:KS_PASS \
+              --out "/verify/signed-$abi.apk" "/verify/simplex-chat-$abi.apk"
+            docker exec "$CONTAINER_NAME" apksigner verify --print-certs "/verify/signed-$abi.apk" | grep SHA-256
+            cp "$RUNNER_TEMP/verify/signed-$abi.apk" "$RUNNER_TEMP/signed/simplex-chat-$abi.apk"
           done
-          rm -f "$RUNNER_TEMP/test.p12"
+          rm -f "$RUNNER_TEMP/verify/test.p12"
           cp "$RUNNER_TEMP/verify/sizes.txt" "$RUNNER_TEMP/signed/"
           exit $bad
 
