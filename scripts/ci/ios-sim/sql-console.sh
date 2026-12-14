@@ -32,19 +32,35 @@ tap_centre() {
   "$ui" tap-xy $((x + w / 2)) $((y + h / 2))
 }
 
-tap_switch() {
-  local f x y w h
-  f=$(frame "$1") || fail "no switch matches $1"
+turned_on() {
+  local t
+  sleep 2
+  t=$("$ui" tree)
+  grep -qE "^CheckBox \"$1\" value=\"1\"" <<< "$t" || grep -qF "New Passcode" <<< "$t"
+}
+
+turn_on() {
+  local f x y w h cx cy
+  f=$(frame '^CheckBox null ') || f=$(frame "^CheckBox \"$1\"") || fail "no switch $1"
   read -r x y w h <<< "$f"
-  "$ui" tap-xy 352 $((y + h / 2))
+  cx=$((x + w / 2))
+  cy=$((y + h / 2))
+  "$ui" tap-xy "$cx" "$cy"
+  turned_on "$1" && return
+  echo "the tap did not turn on $1, pressing it"
+  "$ui" long-press "$cx" "$cy"
+  turned_on "$1" && return
+  echo "the press did not turn on $1, dragging across it"
+  "$ui" swipe $((x + 6)) "$cy" $((x + w - 6)) "$cy"
+  turned_on "$1" || fail "the switch $1 did not turn on"
 }
 
 enter_passcode() {
   local d
   for d in "${passcode[@]}"; do
-    "$ui" tap "$d" 10
+    "$ui" tap "$d" 10 || tap_centre "^Button \"$d\""
   done
-  "$ui" tap "$1" 10
+  "$ui" tap "$1" 10 || tap_centre "^Button \"[^\"]*$1[^\"]*\""
 }
 
 go_back() {
@@ -138,7 +154,7 @@ tap_centre '^Button "[^"]*Your privacy[^"]*"'
 tap_centre '^Button "[^"]*SimpleX Lock[^"]*"'
 "$ui" wait "Enable lock" 15 || fail "SimpleX Lock did not open"
 "$ui" shot simplex-lock
-tap_switch '"Enable lock"'
+turn_on "Enable lock"
 "$ui" wait "New Passcode" 15 || fail "no passcode sheet after the switch"
 "$ui" shot new-passcode
 enter_passcode Save
