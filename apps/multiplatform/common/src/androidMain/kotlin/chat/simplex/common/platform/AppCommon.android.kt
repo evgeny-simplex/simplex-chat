@@ -66,6 +66,7 @@ fun initHaskell(packageName: String) {
     }
   }
 
+  android.system.Os.setenv("SIMPLEX_DB_TRACE", "/data/data/$packageName/files/db-trace", true)
   System.loadLibrary("app-lib")
 
   s.acquire()
