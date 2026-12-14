@@ -1,0 +1,142 @@
+name: core-size-ios-ncg
+
+on:
+  workflow_dispatch:
+    inputs:
+      variants:
+        description: NCG variants, a JSON list of svs (setting only) and alt (setting and alt entries)
+        default: '["svs", "alt"]'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+  HOMEBREW_NO_AUTO_UPDATE: 1
+
+jobs:
+  core:
+    name: Nix iOS core, NCG ${{ matrix.variant }}, app archives and sizes
+    runs-on: macos-26
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(inputs.variants) }}
+    env:
+      JOB: .#hydraJobs.aarch64-darwin."aarch64-darwin-ios-ncg-${{ matrix.variant }}:lib:simplex-chat"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          echo "OUT=$RUNNER_TEMP/out/${{ matrix.variant }}" >> "$GITHUB_ENV"
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Derivations
+        run: |
+          mkdir -p "$OUT"
+          nix --version
+          drv=$(nix path-info --derivation "$JOB")
+          echo "job: $drv"
+          nix-store -q --references "$drv" | grep -E -- '-ghc-[0-9.]+\.drv$' | sed 's/^/compiler: /'
+          echo "JOB_DRV=$drv" >> "$GITHUB_ENV"
+          nix build --dry-run "$drv^out" 2>&1 | tee "$OUT/dry-run.txt"
+
+      - name: Build core library
+        shell: bash
+        run: |
+          started=$SECONDS
+          if ! nix build --no-link --print-out-paths "$JOB_DRV^out" 2>&1 | while IFS= read -r line; do printf '%s %s\n' "$(date -u +%H:%M:%S)" "$line"; done | tee "$OUT/build.log"; then
+            for failed in $(grep -oE "builder for '/nix/store/[^']+\.drv'" "$OUT/build.log" | cut -d "'" -f 2 | sort -u); do
+              echo "== $failed"
+              nix log "$failed" | tail -300
+            done
+            exit 1
+          fi
+          echo "built in $(((SECONDS - started) / 60)) min"
+          out=$(nix path-info "$JOB_DRV^out")
+          ls -la "$out"
+          mkdir -p ~/Downloads
+          cp "$out/$CORE_PKG" ~/Downloads/
+          chmod u+w ~/Downloads/$CORE_PKG
+          shasum -a 256 ~/Downloads/$CORE_PKG
+          unzip -l ~/Downloads/$CORE_PKG
+
+      - name: Settings and assembler of a package build
+        if: ${{ !cancelled() }}
+        run: |
+          drv=$(grep -oE "/nix/store/[a-z0-9]+-simplexmq-lib-simplexmq-[^ ']+\.drv" "$OUT/build.log" | head -n 1 || true)
+          [ -n "$drv" ] && nix log "$drv" | grep -E 'subsections via symbols|C compiler command|ncg-ghc' | head -n 20 || true
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-ios-ncg-${{ matrix.variant }}-core
+          path: ~/Downloads/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload core library for ios-sim
+        if: matrix.variant == 'alt'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-sim-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}
+          path: ~/Downloads/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Archive the app with the core
+        run: scripts/ci/core-size-ios/archive.sh "$OUT/unstripped"
+
+      - name: Kept procs and info tables
+        if: ${{ !cancelled() }}
+        run: |
+          lib=$(ls apps/ios/Libraries/ios/libHSsimplex-chat-*-ghc*.a)
+          python3 -I scripts/ci/core-size-ios/ncg-atoms.py "$lib" "$OUT/unstripped/SimpleXChat-LinkMap.txt.gz" | tee "$OUT/atoms.txt"
+
+      - name: Strip local symbols of the core archives, as flake.nix does for releases
+        run: |
+          pkg=$(mktemp -d)
+          unzip -q ~/Downloads/$CORE_PKG -d "$pkg"
+          chmod u+w "$pkg"/*.a
+          for f in "$pkg"/libHSsimplex-chat-*.a; do
+            xcrun strip -x "$f"
+          done
+          ls -la "$pkg"
+          rm ~/Downloads/$CORE_PKG
+          (cd "$pkg" && zip -q -9 ~/Downloads/$CORE_PKG *.a)
+          shasum -a 256 ~/Downloads/$CORE_PKG
+
+      - name: Archive the app with the stripped core
+        run: scripts/ci/core-size-ios/archive.sh "$OUT/stripped"
+
+      - name: Upload sizes, logs and apps
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-ios-ncg-${{ matrix.variant }}
+          path: ${{ runner.temp }}/out
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: warn

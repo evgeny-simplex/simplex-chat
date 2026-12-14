@@ -1,0 +1,153 @@
+name: ncg-tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      variants:
+        description: NCG variants to test, a JSON list of ncg (unchanged), svs (setting only) and alt (setting and alt entries)
+        default: '["alt"]'
+
+permissions:
+  contents: read
+
+env:
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+jobs:
+  tests:
+    name: simplex-chat-test, ${{ matrix.variant }}, macos-latest aarch64
+    runs-on: macos-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(inputs.variants) }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+        with:
+          submodules: recursive
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Setup Haskell
+        id: setup
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install OpenSSL
+        run: brew install openssl@3.0
+
+      - name: Prepare cabal.project.local
+        run: |
+          {
+            echo "ignore-project: False"
+            echo "package simplexmq"
+            echo "    extra-include-dirs: /opt/homebrew/opt/openssl@3.0/include"
+            echo "    extra-lib-dirs: /opt/homebrew/opt/openssl@3.0/lib"
+            echo ""
+            echo "package direct-sqlcipher"
+            echo "    extra-include-dirs: /opt/homebrew/opt/openssl@3.0/include"
+            echo "    extra-lib-dirs: /opt/homebrew/opt/openssl@3.0/lib"
+            echo "    flags: +openssl"
+          } >> cabal.project.local
+
+      - name: Select the GHC settings of the variant for all packages
+        if: matrix.variant != 'ncg'
+        run: |
+          topdir=$(bash scripts/ci/core-size-ios/ncg-ghc.sh topdir "$(ghc --print-libdir)" ${{ matrix.variant }} "$RUNNER_TEMP/ghc-ncg")
+          echo "topdir: $topdir"
+          {
+            echo ""
+            echo "package *"
+            echo "    ghc-options: -B$topdir"
+          } >> cabal.project.local
+
+      - name: Show cabal.project.local
+        run: cat cabal.project.local
+
+      - name: Restore build from cache
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.setup.outputs.cabal-store }}
+            dist-newstyle
+          key: ncg-tests-${{ matrix.variant }}-${{ github.sha }}
+          restore-keys: ncg-tests-${{ matrix.variant }}-
+
+      - name: Build tests
+        id: build
+        timeout-minutes: 300
+        run: |
+          started=$SECONDS
+          cabal update
+          cabal build -j --enable-tests test:simplex-chat-test
+          echo "built in $(((SECONDS - started) / 60)) min"
+
+      - name: Save build to cache
+        if: ${{ !cancelled() && steps.restore.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.setup.outputs.cabal-store }}
+            dist-newstyle
+          key: ncg-tests-${{ matrix.variant }}-${{ github.sha }}
+
+      - name: Objects and the test executable
+        continue-on-error: true
+        env:
+          STORE: ${{ steps.setup.outputs.cabal-store }}
+        run: |
+          build=dist-newstyle/build/aarch64-osx/ghc-$GHC_VER/simplex-chat-$(sed -n 's/^version: *//p' simplex-chat.cabal)/build
+          for o in "$build"/Simplex/Chat/Markdown.o "$build"/Simplex/Chat/Mobile.o; do
+            echo "== $o"
+            otool -hv "$o" | tail -n 1
+            echo "alt-entry symbols: $(nm -m "$o" | grep -c 'alt entry' || true)"
+          done
+          tmp=$(mktemp -d)
+          for lib in vector aeson; do
+            a=$(find "$STORE" dist-newstyle -name "libHS$lib-*.a" ! -name "libHS$lib-[a-z]*" -print | head -1)
+            echo "== $a"
+            [ -n "$a" ] || continue
+            (cd "$tmp" && ar x "$a")
+            for o in "$tmp"/*.o; do
+              otool -hv "$o" | tail -1
+            done | sort | uniq -c
+            rm -f "$tmp"/*.o
+          done
+          exe=$(cabal list-bin --enable-tests test:simplex-chat-test)
+          ls -la "$exe"
+          size -m "$exe" | grep -E 'Section __text|Section __data|total'
+
+      - name: Mount RAM disk for tests
+        run: |
+          disk=$(hdiutil attach -nomount ram://4194304 | tr -d '[:space:]')
+          diskutil erasevolume APFS tests "$disk"
+          ln -s /Volumes/tests tests/tmp
+
+      - name: Put /usr/bin/sqlite3 first on PATH
+        run: |
+          mkdir "$RUNNER_TEMP/sqlite3"
+          ln -s /usr/bin/sqlite3 "$RUNNER_TEMP/sqlite3/sqlite3"
+          echo "$RUNNER_TEMP/sqlite3" >> "$GITHUB_PATH"
+
+      - name: Run tests
+        timeout-minutes: 150
+        run: cabal test --test-show-details=direct test:simplex-chat-test
+
+      - name: Check generated files
+        if: ${{ !cancelled() }}
+        run: git diff --stat --exit-code

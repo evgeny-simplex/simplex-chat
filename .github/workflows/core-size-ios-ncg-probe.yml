@@ -1,0 +1,72 @@
+name: core-size-ios-ncg-probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+
+jobs:
+  probe:
+    name: NCG objects with subsections via symbols, small program
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          xcodebuild -version
+          ld -v 2>&1 | head -n 3
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: GHC of the iOS core
+        run: |
+          drv=$(nix path-info --derivation '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios-ghc"')
+          echo "ghc: $drv"
+          job=$(nix path-info --derivation '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"')
+          nix-store -qR "$job" | grep -E -- '-ghc-[0-9.]+\.drv$' | sed 's/^/compiler of the release job: /'
+          ghc=$(nix build --no-link --print-out-paths "$drv^out")
+          echo "GHC_NIX=$ghc/bin/ghc" >> "$GITHUB_ENV"
+
+      - name: Probe with the Nix GHC
+        run: scripts/ci/core-size-ios/probe.sh "$GHC_NIX" "$RUNNER_TEMP/probe/nix" 2>&1 | tee "$RUNNER_TEMP/probe-nix.txt"
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Probe with the GHCup GHC
+        run: scripts/ci/core-size-ios/probe.sh "$(command -v ghc)" "$RUNNER_TEMP/probe/ghcup" 2>&1 | tee "$RUNNER_TEMP/probe-ghcup.txt"
+
+      - name: Upload probe
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-ios-ncg-probe
+          path: |
+            ${{ runner.temp }}/probe
+            ${{ runner.temp }}/probe-*.txt
+          retention-days: 14
+          if-no-files-found: warn
