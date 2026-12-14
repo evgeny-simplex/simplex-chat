@@ -132,11 +132,12 @@ send_command() {
     "$ui" swipe 200 600 200 250
   done
   "$ui" shot "console-result"
-  grep -qF sqlResult <<< "$row" || fail "$cmd: the console shows ${row%% value=*}"
-  echo "RESULT $cmd: sqlResult shown"
+  grep -qiF sqlResult <<< "$row" || fail "$cmd: the console shows ${row%% value=*}"
+  echo "RESULT $cmd: ${row%% value=*}"
   read -r x y w h <<< "$(frame_of "$row")"
   "$ui" tap-xy $((x + w / 2)) $((y + h / 2))
   "$ui" shot "console-result-details"
+  "$ui" find rows || fail "$cmd: the result details show no rows"
   go_back
 }
 
