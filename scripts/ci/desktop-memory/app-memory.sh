@@ -10,9 +10,10 @@
 # or of another session. Without launch, it splits what the system sees: libraries, malloc, graphics, the core's heap;
 # the JVM's split needs the options of launch and a JDK 17 or newer for jcmd (JAVA_HOME, /usr/libexec/java_home or PATH),
 # since the core's runtime replaces the JVM's SIGQUIT handler, by which jcmd attaches otherwise.
-# Measurement options and their cost: the JVM's Native Memory Tracking (its own memory is a row of the table, and each
-# JVM malloc is 16 bytes larger), its attach listener (a thread), the GC log; the core's GHCRTS="-T -l-agn -ol...":
-# statistics and an eventlog of GC events in a 2 MB buffer per capability plus one.
+# Measurement options and their cost: the JVM's attach listener (a thread), the GC log; the core's GHCRTS="-T -l-agn
+# -ol...": statistics and an eventlog of GC events in a 2 MB buffer per capability plus one. Without the JVM's Native
+# Memory Tracking, with which the released app aborts at start (desktop-memory-report.md), the JVM's memory other than
+# its heap stays in the system's rows.
 
 set -euo pipefail
 
@@ -63,9 +64,9 @@ launch() {
     echo "no app at $bin: set SIMPLEX_APP to the app's directory"
     exit 1
   }
-  JAVA_TOOL_OPTIONS="-XX:NativeMemoryTracking=detail -XX:+StartAttachListener -Xlog:gc*:file=$dir/gc.log:time,uptimemillis,level,tags:filecount=0" \
+  JAVA_TOOL_OPTIONS="-XX:+StartAttachListener -Xlog:gc*:file=$dir/gc.log:time,uptimemillis,level,tags:filecount=0" \
     GHCRTS="-T -l-agn -ol$dir/core.eventlog --eventlog-flush-interval=1" \
-    nohup sh -c 'export NMT_LEVEL_$$=detail; exec "$1"' sh "$bin" < /dev/null > "$dir/app.log" 2>&1 &
+    nohup "$bin" < /dev/null > "$dir/app.log" 2>&1 &
   echo "SimpleX started ($!), logs in $dir; take snapshots with: $0 snapshot $dir"
 }
 
