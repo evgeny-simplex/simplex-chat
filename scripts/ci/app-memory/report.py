@@ -48,9 +48,12 @@ def metrics(platform, res):
     if samples.get("after r2"):
         m["CPU total, s"] = samples["after r2"].get("cpu_s")
     gc = res.get("gc") or {}
-    for k in ("gcs", "minor", "major", "max_minor_pause", "max_major_pause", "gc_cpu"):
+    for k in ("gcs", "minor", "major", "gc_cpu"):
         if k in gc:
             m[f"GC {k}"] = gc[k]
+    for k in ("max_minor_pause", "max_major_pause"):
+        if k in gc:
+            m[f"GC {k}, ms"] = gc[k] * 1000
     return m
 
 

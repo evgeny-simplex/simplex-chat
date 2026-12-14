@@ -203,7 +203,7 @@ jobs:
               git fetch --depth=1 origin "$BASE_REF"
               git checkout FETCH_HEAD -- $INIT_FILES
               git diff --stat HEAD -- $INIT_FILES
-              rm -rf apps/multiplatform/desktop/build/cmake
+              rm -rf apps/multiplatform/desktop/build/cmake apps/multiplatform/release/main/app
             fi
             (cd apps/multiplatform && ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable)
             app=apps/multiplatform/release/main/app/simplex
