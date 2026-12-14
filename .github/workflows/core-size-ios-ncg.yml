@@ -9,6 +9,9 @@ on:
       haskell-nix:
         description: haskell.nix commit of the ghc variant
         default: evgeny-simplex/haskell.nix/7684c7972f72e7c4e28d65e6fa15af7a6d7e6ce4
+      runner:
+        description: macOS arm64 runner label of the core build
+        default: macos-26
 
 permissions:
   contents: read
@@ -24,8 +27,8 @@ env:
 
 jobs:
   core:
-    name: Nix iOS core, NCG ${{ matrix.variant }}, app archives and sizes
-    runs-on: macos-26
+    name: Nix iOS core, NCG ${{ matrix.variant }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 360
     strategy:
       fail-fast: false
@@ -136,6 +139,43 @@ jobs:
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
+
+      - name: Upload build logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-ios-ncg-${{ matrix.variant }}-build
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
+
+  archive:
+    name: app archives and sizes, NCG ${{ matrix.variant }}
+    needs: core
+    runs-on: macos-26
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(inputs.variants || '["svs", "alt"]') }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          echo "OUT=$RUNNER_TEMP/out/${{ matrix.variant }}" >> "$GITHUB_ENV"
+          sw_vers
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: core-size-ios-ncg-${{ matrix.variant }}-core
+          path: ~/Downloads
 
       - name: Archive the app with the core
         run: scripts/ci/core-size-ios/archive.sh "$OUT/unstripped"
