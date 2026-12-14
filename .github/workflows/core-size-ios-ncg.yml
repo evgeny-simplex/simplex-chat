@@ -1,6 +1,9 @@
 name: core-size-ios-ncg
 
 on:
+  push:
+    branches:
+      - ep/core-size-ios-ncg
   workflow_dispatch:
     inputs:
       variants:
@@ -27,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ fromJSON(inputs.variants) }}
+        variant: ${{ fromJSON(inputs.variants || '["svs", "alt"]') }}
     env:
       JOB: .#hydraJobs.aarch64-darwin."aarch64-darwin-ios-ncg-${{ matrix.variant }}:lib:simplex-chat"
     steps:

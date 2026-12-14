@@ -1,6 +1,9 @@
 name: ncg-tests
 
 on:
+  push:
+    branches:
+      - ep/core-size-ios-ncg
   workflow_dispatch:
     inputs:
       variants:
@@ -24,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ fromJSON(inputs.variants) }}
+        variant: ${{ fromJSON(inputs.variants || '["alt"]') }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3

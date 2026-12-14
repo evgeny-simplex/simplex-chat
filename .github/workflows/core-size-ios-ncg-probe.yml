@@ -1,6 +1,9 @@
 name: core-size-ios-ncg-probe
 
 on:
+  push:
+    branches:
+      - ep/core-size-ios-ncg
   workflow_dispatch:
 
 permissions:
