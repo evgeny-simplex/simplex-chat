@@ -1,4 +1,5 @@
 name: sql-console
+run-name: sql-console ${{ inputs.core_ref }}
 
 on:
   push:
