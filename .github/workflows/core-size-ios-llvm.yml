@@ -1,0 +1,157 @@
+name: core-size-ios-llvm
+
+on:
+  push:
+    branches:
+      - ep/core-size-ios-llvm
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+  HOMEBREW_NO_AUTO_UPDATE: 1
+
+jobs:
+  llvm:
+    name: Nix iOS core with LLVM, app archives and sizes
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      JOB: .#hydraJobs.aarch64-darwin."aarch64-darwin-ios-llvm:lib:simplex-chat"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Derivations
+        run: |
+          nix --version
+          drv=$(nix path-info --derivation "$JOB")
+          echo "job: $drv"
+          nix-store -q --references "$drv" | grep -E -- '-ghc-[0-9.]+(-llvm)?\.drv$' | sed 's/^/compiler: /'
+          echo "JOB_DRV=$drv" >> "$GITHUB_ENV"
+          nix build --dry-run "$drv^out" 2>&1 | tee "$RUNNER_TEMP/dry-run.txt"
+
+      - name: Build core library
+        shell: bash
+        run: |
+          started=$SECONDS
+          if ! nix build --no-link --print-out-paths "$JOB_DRV^out" 2>&1 | while IFS= read -r line; do printf '%s %s\n' "$(date -u +%H:%M:%S)" "$line"; done | tee "$RUNNER_TEMP/build.log"; then
+            for failed in $(grep -oE "builder for '/nix/store/[^']+\.drv'" "$RUNNER_TEMP/build.log" | cut -d "'" -f 2 | sort -u); do
+              echo "== $failed"
+              nix log "$failed" | tail -300
+            done
+            exit 1
+          fi
+          echo "built in $(((SECONDS - started) / 60)) min"
+          out=$(nix path-info "$JOB_DRV^out")
+          ls -la "$out"
+          mkdir -p ~/Downloads
+          cp "$out/$CORE_PKG" ~/Downloads/
+          chmod u+w ~/Downloads/$CORE_PKG
+          shasum -a 256 ~/Downloads/$CORE_PKG
+          unzip -l ~/Downloads/$CORE_PKG
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-ios-llvm-core
+          path: ~/Downloads/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload core library for ios-sim
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-sim-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}
+          path: ~/Downloads/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Archive the app with the core
+        run: scripts/ci/core-size-ios/archive.sh "$RUNNER_TEMP/out/llvm"
+
+      - name: Strip local symbols of the core archives, as flake.nix does for releases
+        run: |
+          pkg=$(mktemp -d)
+          unzip -q ~/Downloads/$CORE_PKG -d "$pkg"
+          chmod u+w "$pkg"/*.a
+          for f in "$pkg"/libHSsimplex-chat-*.a; do
+            xcrun strip -x "$f"
+          done
+          ls -la "$pkg"
+          rm ~/Downloads/$CORE_PKG
+          (cd "$pkg" && zip -q -9 ~/Downloads/$CORE_PKG *.a)
+          shasum -a 256 ~/Downloads/$CORE_PKG
+
+      - name: Archive the app with the stripped core
+        run: scripts/ci/core-size-ios/archive.sh "$RUNNER_TEMP/out/llvm-strip"
+
+      - name: Upload sizes, logs and apps
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-ios-llvm
+          path: |
+            ${{ runner.temp }}/out
+            ${{ runner.temp }}/dry-run.txt
+            ${{ runner.temp }}/build.log
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: warn
+
+  ncg:
+    name: release core of master-914, app archive and sizes
+    runs-on: macos-26
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ghc9142-ios-core
+          path: ~/Downloads
+          run-id: '49104030548'
+          github-token: ${{ github.token }}
+
+      - name: Archive the app with the core
+        run: scripts/ci/core-size-ios/archive.sh "$RUNNER_TEMP/out/ncg"
+
+      - name: Upload sizes, logs and apps
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-ios-ncg
+          path: ${{ runner.temp }}/out
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: warn

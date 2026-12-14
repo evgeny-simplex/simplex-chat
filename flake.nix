@@ -85,7 +85,7 @@
               > $out/nix-support/hydra-build-products
         '';
       }); in
-      let iosPostInstall = bundleName: ''
+      let iosPostInstall = bundleName: stripArchives: ''
         ${pkgs.tree}/bin/tree $out
         mkdir tmp
         find ./dist -name "libHS*-ghc*.a" -exec cp {} tmp \;
@@ -103,7 +103,7 @@
         for pkg in $out/_pkg/*.a; do
           chmod +w $pkg
           ${mac2ios.packages.${system}.mac2ios}/bin/mac2ios $pkg
-          [[ "$pkg" == *simplex-chat* ]] && ${pkgs.cctools}/bin/strip -x $pkg
+          ${pkgs.lib.optionalString stripArchives ''[[ "$pkg" == *simplex-chat* ]] && ${pkgs.cctools}/bin/strip -x $pkg''}
           chmod -w $pkg
         done
 
@@ -126,8 +126,25 @@
         # for iOS we also use -staticlib, to get one rolled up library.
         # still needs mac2ios patching of the archives.
         ghcOptions = [ "-staticlib" "-threaded" "-DIOS" ];
-        postInstall = iosPostInstall bundleName;
+        postInstall = iosPostInstall bundleName true;
       }; in
+      let iosLlc = pkgs.writeShellScript "llc-apple-a7" ''
+        args=()
+        for arg in "$@"; do
+          case "$arg" in
+            -mcpu=*|-mattr=*) ;;
+            *) args+=("$arg") ;;
+          esac
+        done
+        exec ${pkgs.lib.getBin pkgs.llvmPackages_19.llvm}/bin/llc "''${args[@]}" -mcpu=apple-a7
+      ''; in
+      let iosLlvmGhcOptions = [
+        "-fllvm"
+        "-dno-llvm-mangler"
+        "-pgmlo${pkgs.lib.getBin pkgs.llvmPackages_19.llvm}/bin/opt"
+        "-pgmlc${iosLlc}"
+        "-pgmlas${pkgs.stdenv.cc}/bin/clang"
+      ]; in
       rec {
         packages = {
             "lib:simplex-chat" = (drv pkgs).simplex-chat.components.library;
@@ -511,6 +528,31 @@
                 }];
               }).simplex-chat.components.library.override (
                 iosOverrides "pkg-ios-aarch64-swift-json"
+              );
+              "aarch64-darwin-ios-llvm:lib:simplex-chat" = (drv' {
+                pkgs' = pkgs;
+                extra-modules = [{
+                  packages.simplex-chat.flags.swift = true;
+                  packages.simplexmq.flags.swift = true;
+                  packages.direct-sqlcipher.flags.commoncrypto = true;
+                  packages.simplexmq.flags.commoncrypto = true;
+                  packages.entropy.flags.DoNotGetEntropy = true;
+                  packages.simplex-chat.flags.client_library = true;
+                  packages.simplexmq.flags.client_library = true;
+                  packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
+                    ((pkgs.openssl.override { static = true; }).overrideDerivation (old: { CFLAGS = "-mcpu=apple-a7 -march=armv8-a+norcpc" ;}))
+                  ];
+                }
+                ({ config, lib, ... }: {
+                  packages = lib.genAttrs (map (p: p.pkg-name) config.plan-json.install-plan) (_: {
+                    ghcOptions = [ "-j1" ] ++ iosLlvmGhcOptions;
+                  });
+                })];
+              }).simplex-chat.components.library.override (
+                iosOverrides "pkg-ios-aarch64-swift-json" // {
+                  ghcOptions = [ "-staticlib" "-threaded" "-DIOS" ] ++ iosLlvmGhcOptions;
+                  postInstall = iosPostInstall "pkg-ios-aarch64-swift-json" false;
+                }
               );
 	            # aarch64-darwin build with tagged JSON format (for Mac & Flutter)
               "aarch64-darwin:lib:simplex-chat" = (drv' {
