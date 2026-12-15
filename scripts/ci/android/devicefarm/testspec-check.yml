@@ -1,0 +1,24 @@
+version: 0.1
+
+android_test_host: amazon_linux_2
+
+phases:
+  install:
+    commands:
+      - adb version
+
+  pre_test:
+    commands:
+      - adb devices
+
+  test:
+    commands:
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH
+      - ABI=armeabi-v7a DB_KEY=Pq7Xr2LmN9vTb4Kd8Hs3Wz6Yc1Fg5Ja0Ue7Ro2Ti9Mn4 bash tests/check.sh tests/data "$DEVICEFARM_LOG_DIR/out"
+
+  post_test:
+    commands:
+      - adb shell am force-stop chat.simplex.app || true
+
+artifacts:
+  - $DEVICEFARM_LOG_DIR

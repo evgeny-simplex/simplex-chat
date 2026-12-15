@@ -18,7 +18,7 @@ large=$2
 zip_out=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")
 pkg=$(mktemp -d)
 mkdir -p "$pkg/tests/data" "$pkg/wheelhouse"
-cp "$here/run.sh" "$here/test_run.py" "$android/ui" "$android/screen-tree.py" "$android/prefs.py" \
+cp "$here/run.sh" "$here/check.sh" "$here/test_run.py" "$android/ui" "$android/screen-tree.py" "$android/prefs.py" \
   "$android/perf/prefs-edit.py" "$android/perf/start-report.py" "$pkg/tests/"
 "${ANDROID_NDK_LATEST_HOME:?the NDK of the runner}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
   --target="${TARGET:-armv7a-linux-androideabi26}" -O2 -Wall -Wextra -static "$here/evict.c" -o "$pkg/tests/evict"
