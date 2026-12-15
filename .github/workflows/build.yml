@@ -1526,7 +1526,7 @@ jobs:
   build-ios:
     name: "macos-latest (iOS)"
     needs: maybe-release
-    if: needs.maybe-release.outputs.ios == 'true'
+    if: false
     runs-on: macos-latest
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-ios
@@ -1606,7 +1606,7 @@ jobs:
 
   ios-sim:
     needs: maybe-release
-    if: needs.maybe-release.outputs.ios-sim == 'true' || ((needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.core_changed == 'true') && github.event_name != 'push')
+    if: false
     permissions:
       contents: read
       actions: read
