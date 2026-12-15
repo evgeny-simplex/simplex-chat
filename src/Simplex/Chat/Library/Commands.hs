@@ -6653,7 +6653,7 @@ agentSubscriber = do
       E.throwIO e
   where
     process :: (ACorrId, AEntityId, AEvt) -> CM' ()
-    process (corrId, entId, AEvt e msg) = run $ case e of
+    process (corrId, entId, AEvt e msg) = (fcrTrace ("EV " <> show e <> " " <> fcrEntity entId <> " " <> show (aEventTag msg)) >>) . run $ case e of
       SAENone -> processAgentMessageNoConn msg
       SAEConn -> processAgentMessage corrId entId msg
       SAERcvFile -> processAgentMsgRcvFile corrId entId msg
