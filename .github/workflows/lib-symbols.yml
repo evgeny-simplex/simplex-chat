@@ -1,0 +1,72 @@
+name: lib-symbols
+
+on:
+  push:
+    branches: [ep/sandbox-lib-symbols]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lib-symbols-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+
+jobs:
+  macos:
+    name: libsimplex.dylib exports on macOS x86-64
+    runs-on: macos-15-intel
+    timeout-minutes: 300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.6.3
+          cabal-version: 3.10.2.0
+
+      - name: Install OpenSSL
+        run: brew install openssl@3.0
+
+      - name: Prepare cabal.project.local
+        run: |
+          cat > cabal.project.local << EOF
+          ignore-project: False
+          package simplexmq
+              extra-include-dirs: /usr/local/opt/openssl@3.0/include
+              extra-lib-dirs: /usr/local/opt/openssl@3.0/lib
+
+          package direct-sqlcipher
+              extra-include-dirs: /usr/local/opt/openssl@3.0/include
+              extra-lib-dirs: /usr/local/opt/openssl@3.0/lib
+              flags: +openssl
+          EOF
+
+      - name: Build library
+        run: |
+          cbits/media-sandbox/tools/prepare.sh
+          SKIP_VLC=1 scripts/desktop/build-lib-mac.sh
+
+      - name: Check exported symbols
+        run: |
+          lib=apps/multiplatform/common/src/commonMain/cpp/desktop/libs/mac-x86_64/libsimplex.dylib
+          ls -la "$lib"
+          echo "exported chat_ functions: $(nm -gU "$lib" | awk '$NF ~ /^_chat_/' | wc -l)"
+          echo "exported symbols: $(nm -gU "$lib" | wc -l)"
+          internal=$(nm -gU "$lib" | awk '$NF ~ /^_(host_|sandbox_|w2c_|wasm2c_|wasm_rt_|media_sandbox_)/ {print "  " $NF}')
+          if [ -n "$internal" ]; then
+            echo "libsimplex.dylib exports symbols of the picture sandbox:"
+            echo "$internal"
+            exit 1
+          fi
+          echo "no symbol of the picture sandbox is exported"
