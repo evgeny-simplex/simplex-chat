@@ -9,6 +9,10 @@ on:
       ref:
         description: branch or commit whose iOS release core is built
         default: ep/ios-core-llvm
+      baseline:
+        description: also archive the app with the release core of master-914
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -108,6 +112,7 @@ jobs:
 
   ncg:
     name: release core of master-914, app archive and sizes
+    if: inputs.baseline
     runs-on: macos-26
     timeout-minutes: 150
     steps:
