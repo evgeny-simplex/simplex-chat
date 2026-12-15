@@ -165,7 +165,18 @@
                       dontDisableStatic = true;
                       hardeningDisable = [ "fortify" ];
                   }
-              );in {
+              );
+                  opensslAndroid = target: pkg: pkg.overrideAttrs (old: {
+                      configureScript = "./Configure ${target}";
+                      postPatch = old.postPatch + ''
+                        substituteInPlace Configurations/15-android.conf --replace \
+                          'die "\$ANDROID_NDK_ROOT is not defined"  if (!$ndk);' \
+                          'return $android_ndk = { cflags => "", cppflags => "", bn_ops => $config{target} =~ m/64$/ ? "SIXTY_FOUR_BIT_LONG" : "BN_LLONG" } if (!$ndk);'
+                      '';
+                  });
+                  android32OpenSSL = opensslAndroid "android-arm" (android32Pkgs.openssl.override { static = true; enableKTLS = false; });
+                  androidOpenSSL = opensslAndroid "android-arm64" (androidPkgs.openssl.override { static = true; });
+              in {
               # STATIC x86_64-linux
               "${pkgs.pkgsCross.musl64.hostPlatform.system}-static:exe:simplex-chat" = (drv pkgs.pkgsCross.musl64).simplex-chat.components.exes.simplex-chat;
               # STATIC i686-linux
@@ -347,7 +358,7 @@
                 extra-modules = [{
                   packages.direct-sqlcipher.flags.openssl = true;
                   packages.direct-sqlcipher.components.library.libs = pkgs8107.lib.mkForce [
-                    (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
+                    android32OpenSSL
                   ];
                   packages.direct-sqlcipher.patches = [
                     ./scripts/nix/direct-sqlcipher-android-log.patch
@@ -355,7 +366,7 @@
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs8107.lib.mkForce [
-                    (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
+                    android32OpenSSL
                   ];
                 }];
               }).simplex-chat.components.library.override {
@@ -425,7 +436,7 @@
                   packages.text.flags.simdutf = false;
                   packages.direct-sqlcipher.flags.openssl = true;
                   packages.direct-sqlcipher.components.library.libs = pkgs.lib.mkForce [
-                    (androidPkgs.openssl.override { static = true; })
+                    androidOpenSSL
                   ];
                   packages.direct-sqlcipher.patches = [
                     ./scripts/nix/direct-sqlcipher-android-log.patch
@@ -433,7 +444,7 @@
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
-                    (androidPkgs.openssl.override { static = true; })
+                    androidOpenSSL
                   ];
                   packages.process.configureFlags = [ "--configure-option=ac_cv_func_posix_spawnp=no" ];
                   packages.entropy.package.buildType = pkgs.lib.mkForce "Simple";
