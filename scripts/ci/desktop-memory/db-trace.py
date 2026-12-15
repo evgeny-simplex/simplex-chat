@@ -88,7 +88,8 @@ class Sources:
         return out
 
     def find(self, sql):
-        """The definition holding the SQL text; a longer prefix of the text where a shorter one is in several."""
+        """The definition holding the SQL text; a longer prefix of the text where a shorter one is in several. SQL
+        composed of several Haskell strings is found by the longest prefix of at least 30 characters in one string."""
         full = norm(sql)
         if full in self.cache:
             return self.cache[full]
@@ -100,6 +101,17 @@ class Sources:
             if len(ms) <= 1 or n >= len(full):
                 break
             n *= 2
+        if not found:
+            lo, hi = 30, min(120, len(full))
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                ms = sorted(set(self.matches(full[:mid])))
+                if ms:
+                    found, lo = ms, mid + 1
+                else:
+                    hi = mid - 1
+            if len(found) > 1:
+                found = ["? `%s`" % full[:150].replace("`", "'")]
         result = " / ".join(found) if found else "?"
         self.cache[full] = result
         return result
@@ -422,6 +434,110 @@ def main():
     print("|---|---|---|---|---|---|")
     for (store, qh), (n, rep, rept, allt) in sorted(per_query.items(), key=lambda kv: -kv[1][2])[:20]:
         print("| %s | %s | %d | %d | %.2f | %.2f |" % (store, src.find(queries.get(qh, "")).replace("|", "\\|"), n, rep, rept / 1e9, allt / 1e9))
+    print()
+    if log_path:
+        reads_by_action(log_path, queries, txns, stmts, by_txn, tables, processing, src)
+
+
+KINDS = ("start", "chat opened", "console command", "subscriptions poll", "message received", "other command", "background")
+
+
+def reads_by_action(log_path, queries, txns, stmts, by_txn, tables, processing, src):
+    """Reads by the definition of their statement, per user action. A command call of the app runs in its own Haskell
+    thread (each call through the FFI starts one), which ends within seconds; the core's event processing and the
+    agent's workers run in threads that live through the session. A short thread belongs to the start before the first
+    chat opened, to the chat opened or the console command whose time it starts in, or, when its only read is of all
+    users (getUsers), to the app's poll of the subscriptions total (GetAgentSubsTotal, every second while the chat list
+    shows, on desktop always); the transactions of the long threads from the first received message
+    (createNewRcvMessage) to 10 s after the last belong to the messages received, the agent's included."""
+    chats, consoles = [], []
+    for line in open(log_path, errors="replace"):
+        m = re.search(r"chat (\S+): \"(.*)\" at \S+, uptime ([0-9.]+) to ([0-9.]+)", line)
+        if m:
+            chats.append((float(m.group(3)) * 1e9, float(m.group(4)) * 1e9 + 1e9))
+        m = re.search(r"console at uptime ([0-9.]+): (.*)$", line)
+        if m:
+            consoles.append((float(m.group(1)) * 1e9 - 3e9, float(m.group(1)) * 1e9 + 3e9))
+    if not chats:
+        return
+    threads = collections.defaultdict(list)
+    for t in txns.values():
+        threads[t["thread"]].append(t)
+    received = [t for t in txns.values() if by_txn.get(t["n"]) and "createNewRcvMessage" in src.find(queries.get(by_txn[t["n"]][0]["q"], ""))]
+    first = min((t["req"] for t in received), default=0)
+    last = max((t["rel"] for t in received), default=0) + 10e9
+
+    def all_users(t):
+        ss = by_txn.get(t["n"], [])
+        return bool(ss) and all(re.search(r"\bfrom users u join contacts uct on uct.contact_id = u.contact_id join contact_profiles ucp on ucp.contact_profile_id = uct.contact_profile_id$", norm(queries.get(s["q"], "")).lower()) for s in ss)
+
+    action, counts = {}, collections.Counter({"start": 1, "chat opened": len(chats), "console command": len(consoles), "message received": len(received)})
+    for g in threads.values():
+        start = min(t["req"] for t in g)
+        if max(t["rel"] for t in g) - start >= 60e9:
+            for t in g:
+                action[t["n"]] = "message received" if received and first <= t["req"] <= last else "background"
+            continue
+        if len(g) == 1 and all_users(g[0]):
+            kind = "subscriptions poll"
+            counts[kind] += 1
+        elif start < chats[0][0]:
+            kind = "start"
+        elif any(a <= start <= b for a, b in chats):
+            kind = "chat opened"
+        elif any(a <= start <= b for a, b in consoles):
+            kind = "console command"
+        else:
+            kind = "other command"
+        for t in g:
+            action[t["n"]] = kind
+    store_of = {n: t["store"] for n, t in txns.items()}
+    rows = collections.defaultdict(lambda: [0, 0, 0, 0, 0])
+    totals = collections.defaultdict(lambda: [0, 0])
+    last_read, write_seq, table_write = {}, collections.defaultdict(int), collections.defaultdict(lambda: collections.defaultdict(int))
+    for s in stmts:
+        store = store_of.get(s["txn"])
+        if store is None or s["res"] != "ok":
+            continue
+        if s["verb"] in WRITE_VERBS:
+            write_seq[store] += 1
+            for tb in tables.get(s["q"], ()):
+                table_write[store][tb] = write_seq[store]
+            continue
+        if s["verb"] not in READ_VERBS or not tables.get(s["q"]):
+            continue
+        kind = action.get(s["txn"], "background")
+        share = s["dur"] + processing.get(s["txn"], 0)
+        r = rows[(kind, store, src.find(queries.get(s["q"], "")))]
+        r[0] += 1
+        r[1] += share
+        r[4] += s["dur"]
+        key = (store, s["q"], s["p"])
+        if key in last_read and all(table_write[store][tb] <= last_read[key] for tb in tables[s["q"]]):
+            r[2] += 1
+            r[3] += share
+        last_read[key] = write_seq[store]
+        totals[kind][0] += 1
+        totals[kind][1] += share
+    print("## Reads per user action\n")
+    print("Reads by the definition of their statement, per user action; time with the share of the transaction's time outside statements; repeated: the same statement and parameters as an earlier read of the session, with no write to its tables between.\n")
+    print("| user action | actions | reads per action | read time per action, ms | read time, all actions, s |")
+    print("|---|---|---|---|---|")
+    for kind in KINDS:
+        n = counts.get(kind) or 1
+        print("| %s | %s | %.1f | %.2f | %.2f |" % (kind, counts.get(kind, "-"), totals[kind][0] / n, totals[kind][1] / n / MS, totals[kind][1] / 1e9))
+    print()
+    for kind in KINDS:
+        n = counts.get(kind) or 1
+        if not totals[kind][0]:
+            continue
+        print("%s (%s), top 15 by read time:\n" % (kind.capitalize(), "%d actions" % counts[kind] if kind in counts else "per session"))
+        print("| store | definition | reads per action | time per action, ms | of it, statements, ms | repeated per action | their time per action, ms |")
+        print("|---|---|---|---|---|---|---|")
+        top = sorted(((k, v) for k, v in rows.items() if k[0] == kind), key=lambda kv: -kv[1][1])[:15]
+        for (_, store, d), (c, tm, rep, rept, st) in top:
+            print("| %s | %s | %.2f | %.3f | %.3f | %.2f | %.3f |" % (store.replace("simplex_v1_", "").replace(".db", ""), d.replace("|", "\\|"), c / n, tm / n / MS, st / n / MS, rep / n, rept / n / MS))
+        print()
 
 
 if __name__ == "__main__":
