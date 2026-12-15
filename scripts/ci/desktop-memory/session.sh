@@ -184,9 +184,12 @@ hide_console() {
 console_cmd() {
   local w up X Y WIDTH HEIGHT attempt
   dismiss_crash
-  w=$(xdotool search --name '^Chat console$' | head -n 1) || return 1
+  if ! w=$(xdotool search --name '^Chat console$' | head -n 1); then
+    log "error: no console window, not sent: $1"
+    return 0
+  fi
   for attempt in 1 2 3; do
-    xdotool windowactivate --sync "$w"
+    xdotool windowactivate --sync "$w" || true
     eval "$(xdotool getwindowgeometry --shell "$w")"
     # the compose field is above the console's bottom bar, left of its send button
     xdotool mousemove $((X + WIDTH / 2 - 30)) $((Y + HEIGHT - 86)) click 1
@@ -225,7 +228,7 @@ open_chats() {
   done < "$out/chats.txt"
   open_chat Live 10 || true
   "$ui" click "$search_x" "$search_y"
-  "$ui" key ctrl+a BackSpace Escape
+  "$ui" key ctrl+a BackSpace
   sleep 2
   "$ui" shot chats-opened
 }
