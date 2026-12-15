@@ -144,6 +144,10 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 ### Compression Pipeline
 
 1. User selects image (camera or photo library)
+   - a picked, pasted or dropped file is prepared in the core's picture sandbox by one `chat_prepare_image` call
+     (`preparePicture` of SimpleXChat/ImageUtils.swift), which returns the picture to send and its preview;
+     an animation is sent as its file, and one beyond the limits of pictures from others as a file attachment;
+     a format the sandbox does not decode, such as HEIC, is decoded by UIImage and resized as below
 2. Image is compressed to fit within [`MAX_IMAGE_SIZE`](../../SimpleXChat/FileUtils.swift#L18) (255KB):
    - Progressive JPEG compression with decreasing quality
    - Resize if dimensions are too large
@@ -152,13 +156,16 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 
 ### Display
 
+- Received pictures and data URIs are decoded in the core's picture sandbox: `getLoadedPicture` and `imageFromBase64`
+  (SimpleXChat/ImageUtils.swift) through `chat_image_open`; a picture the sandbox refuses is not decoded again until
+  the app returns to the foreground (`clearRefusedPictures`)
 - `CIImageView` renders images in chat bubbles with aspect-fit sizing
 - Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities
 - Thumbnail is displayed immediately; full-size loaded on demand for XFTP images
 
 ### Animated Images
 
-- GIFs are handled by `AnimatedImageView`
+- GIF and WebP animations are played by `AnimatedImageView` from the sandbox's frames, at most five at once
 - Displayed inline with animation support
 
 ---

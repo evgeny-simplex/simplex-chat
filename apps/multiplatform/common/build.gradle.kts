@@ -109,10 +109,6 @@ kotlin {
 
         implementation("androidx.webkit:webkit:1.11.0")
 
-        // GIFs support
-        implementation("io.coil-kt:coil-compose:2.6.0")
-        implementation("io.coil-kt:coil-gif:2.6.0")
-
         // Emojis
         implementation("androidx.emoji2:emoji2-emojipicker:1.4.0")
 
@@ -168,6 +164,10 @@ android {
 
 tasks.withType<Test>().configureEach {
   testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+  val home = layout.buildDirectory.dir("test-home").get().asFile
+  environment("XDG_DATA_HOME", home.resolve("data").path)
+  environment("XDG_CONFIG_HOME", home.resolve("config").path)
+  environment("AppData", home.resolve("appdata").path)
 }
 
 multiplatformResources {
