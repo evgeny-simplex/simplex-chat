@@ -16,8 +16,9 @@
 # Without files_chat.db in the data dir, its files_chat.db.sha256 checks the database that Device Farm's extra data put
 # on the phone (package.sh with EXTRA_DATA_ZIP).
 # MODE=asm: today's and the assembly core's libraries of the APKs' ABI (ABI, armeabi-v7a by default) in dbbench, with
-# key derivation and synthetic reads before the first start, then STARTS (4 by default) alternating start pairs, then
-# the chat database's checks through dbbench unless BENCH=cpu.
+# key derivation and synthetic reads before the first start, then STARTS (4 by default) alternating start pairs, none
+# begun STOP_AFTER seconds or later into the run, then the chat database's checks through dbbench unless BENCH=cpu.
+# The app is exempted from battery optimization, so that its first start shows no system dialog.
 
 set -uo pipefail
 
@@ -177,6 +178,7 @@ if [ "${MODE:-starts}" = asm ] && adb shell pm path "$package" | grep -q '^packa
   adb uninstall "$package" > /dev/null
 fi
 "$ui" start "$apk" || fail "the app did not install or start"
+log "battery optimization: $(adb shell dumpsys deviceidle whitelist +$package | tr -d '\r')"
 adb shell dumpsys package "$package" | grep -E 'primaryCpuAbi|versionName|pkgFlags' | tr -d '\r' | tee -a "$out/run.log"
 if adb shell "run-as $package id" | tr -d '\r' | tee -a "$out/run.log" | grep -q 'uid='; then
   log "run-as: works"
@@ -471,6 +473,10 @@ asm_prep() {
 asm_starts() {
   local i variant variant_apk failed=0
   for i in $(seq "${STARTS:-4}"); do
+    if [ -n "${STOP_AFTER:-}" ] && [ "$SECONDS" -ge "$STOP_AFTER" ]; then
+      log "starts stopped before pair $i, at $SECONDS s of the run"
+      break
+    fi
     for variant in release release-asm; do
       variant_apk=$release_apk
       [ "$variant" = release-asm ] && variant_apk=$asm_apk
