@@ -80,10 +80,21 @@ sequenceDiagram
 
 ## Results
 
-Runs of evgeny-simplex/simplex-chat, failed of 200:
+Runs of evgeny-simplex/simplex-chat, failed of the repetitions in each job:
 
-| Run | Core | simplexmq | PostgreSQL | SQLite |
-|---|---|---|---|---|
-| 49479076596, traces | master-914 | with TCP_NODELAY | 26 | 0 |
-| 49479072620, traces | master-914 | without TCP_NODELAY | 0 | 0 |
-| 49486776032, traces | this change, the test of master-914 | with TCP_NODELAY | 3 | 0 |
+| Run | Core | Test | simplexmq | Repetitions | PostgreSQL | SQLite |
+|---|---|---|---|---|---|---|
+| 49479076596, traces | master-914 | master-914 | with TCP_NODELAY | 200 | 26 | 0 |
+| 49479072620, traces | master-914 | master-914 | without TCP_NODELAY | 200 | 0 | 0 |
+| 49486776032, traces | this change | master-914 | with TCP_NODELAY | 200 | 3 | 0 |
+| 49518892922 | master-914 | master-914 | c9bb99ff | 1000 | 256 | 0 |
+| 49518896351 | this change | this change | c9bb99ff | 1000 | 0 | 0 |
+| 49518900822 | master-914 | this change | c9bb99ff | 1000 | 0 | 0 |
+
+- Run 49486776032: each of the 3 failures had two errors after `/fc`.
+- Run 49518892922: each of the 256 failures read
+  `bob: no output for 20 seconds, expected: one of 1 responses: [StartsWith "chat db error: SERcvFileNotFoundXFTP"]`.
+- Run 49518900822: the test of this change also passes with the core of master-914,
+  as it skips any number of these errors, none included.
+- Reduced build 49521097790 at e78326649, the code of this change: the 58 file tests passed on SQLite and PostgreSQL.
+  Its ios-sim job was not given a macOS runner.
