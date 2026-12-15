@@ -164,7 +164,11 @@ static void gen_item(uint32_t id) {
   it->text = gen_text();
   if (rnd() % 10 == 0) {
     int n = 1 + (int)(rnd() % 3);
-    for (int k = 0; k < n; k++) add_reaction(it, (int)(rnd() % EMOJIS), 1 + (uint32_t)(rnd() % 4));
+    for (int k = 0; k < n; k++) {
+      int e = (int)(rnd() % EMOJIS);
+      uint32_t count = 1 + (uint32_t)(rnd() % 4);
+      add_reaction(it, e, count);
+    }
   }
   if (id > 1 && rnd() % 7 == 0) {
     uint32_t back = id - 1 < 30 ? id - 1 : 30;
