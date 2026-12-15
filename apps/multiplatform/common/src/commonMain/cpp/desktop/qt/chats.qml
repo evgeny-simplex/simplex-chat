@@ -54,7 +54,7 @@ Rectangle {
                 ["Kemal Aydin", "Done, check the file", "Sat"],
                 ["Lena Fischer", "Where are you now?", "Fri"],
                 ["Mallory <img src=\"http://127.0.0.1:8765/name.png\">", "<b>bold</b> <a href=\"http://127.0.0.1:8765/link\">link</a>", "Fri"],
-                ["Nikhil Rao", "Good night", "Thu"],
+                ["Trudy Unc", "Good night", "Thu"],
                 ["Olga Petrova", "Sending the draft now", "Thu"],
                 ["Pierre Dubois", "Merci, a demain", "Wed"],
                 ["Quinn Murphy", "Lunch at one?", "Wed"],
@@ -71,7 +71,8 @@ Rectangle {
                     name: name,
                     last: last,
                     time: time,
-                    avatar: name.startsWith("Mallory") ? "http://127.0.0.1:8765/avatar.png" : "avatar.png"
+                    avatar: name.startsWith("Mallory") ? "http://127.0.0.1:8765/avatar.png"
+                          : name.startsWith("Trudy") ? "file://127.0.0.1/share/avatar.png" : "avatar.png"
                 })
         }
     }

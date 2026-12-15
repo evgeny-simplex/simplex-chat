@@ -423,19 +423,71 @@ show_qt() {
   memory after-qt
 }
 
+malicious_rows() {
+  local events
+  python3 "$here/atspi.py" events 40 > "$UI_OUT/atspi-events-$1.txt" 2>&1 &
+  events=$!
+  sleep 2
+  click "$field_x" "$(row_y 0)"
+  for _ in $(seq 13); do
+    timeout 10 xdotool key Down
+    sleep 0.3
+  done
+  sleep 3
+  shot "malicious-rows-$1"
+  kill "$events" 2> /dev/null
+  wait "$events" 2> /dev/null
+}
+
 privacy() {
   ss -ltn | grep ':8765 ' | tee -a "$UI_OUT/listener-socket.txt"
+  malicious_rows filtered
   check "a listener runs on the malicious row's address" grep -q ':8765 ' "$UI_OUT/listener-socket.txt"
-  check "no connection reached the listener of the malicious row's URLs" bash -c "[ ! -s '$UI_OUT/listener.log' ]"
-  check "the bridge refused the malicious row's avatar URL" grep -aq "network request refused: http://127.0.0.1:8765/avatar.png" "$probe_log"
-  timeout 10 xdotool mousemove "$field_x" "$(row_y 2)" click --repeat 5 --delay 120 5
-  sleep 2
-  atspi_tree privacy
-  shot malicious-row
-  check "the malicious name is exposed as literal text" grep -q 'list item "Mallory <img src=' "$UI_OUT/atspi-tree-privacy.txt"
+  check "no connection reached the listener of the malicious row's URL" bash -c "[ ! -s '$UI_OUT/listener.log' ]"
+  check "the image loader refused the malicious http URL" grep -aq "url refused: http://127.0.0.1:8765/avatar.png" "$probe_log"
+  check "the image loader refused the file URL with a host" grep -aq "url refused: file://127.0.0.1/share/avatar.png" "$probe_log"
+  check "the malicious name reaches AT-SPI as literal text" grep -q 'Mallory <img src=' "$UI_OUT/atspi-events-filtered.txt"
   check "the malicious name is drawn as literal text" ocr_has "Mallory <img"
-  timeout 10 xdotool click --repeat 5 --delay 120 4
+  for _ in $(seq 13); do timeout 10 xdotool key Up; done
   sleep 1
+}
+
+unfiltered() {
+  local before
+  before=$(wc -l < "$UI_OUT/listener.log")
+  (
+    export SXQT_UNFILTERED=1
+    start_app shown
+  )
+  win=$(timeout 30 xdotool search --onlyvisible --name '^SimpleX$' | head -n 1)
+  sleep 12
+  geometry
+  calibrate
+  malicious_rows unfiltered
+  log "control without the filters: listener lines $before before, $(wc -l < "$UI_OUT/listener.log") after"
+  check "control: without the filters, the http URL reaches the listener" [ "$(wc -l < "$UI_OUT/listener.log")" -gt "$before" ]
+  stop_app
+}
+
+click_focus() {
+  local typed
+  click "$field_x" "$above_y"
+  click "$field_x" "$(row_y 1)"
+  log "AWT focus after the first click into Qt: $(grep -a 'awt focusOwner: [^n]' "$probe_log" | tail -n 1)"
+  check "the first click from Compose into a Qt row moves AWT's focus to the Qt canvas" \
+    bash -c "grep -a 'awt focusOwner: [^n]' '$probe_log' | tail -n 1 | grep -q QtHost"
+  click "$field_x" "$above_y"
+  key Tab
+  click "$field_x" "$(row_y 3)"
+  typed=$(now)
+  type_text "q"
+  check "after Tab into Qt and a click on a row, a key reaches Qt" bash -c "[ '$(first_after '^sxqt [0-9]* key 81$' "$typed")' != never ]"
+  click "$field_x" "$(row_y 2)"
+  click "$field_x" "$(row_y 4)"
+  click "$field_x" "$qt_field_y"
+  key ctrl+a BackSpace
+  type_text "three"
+  check "after three clicks into Qt, typing reaches the Qt field" state_shows 'field="three"'
 }
 
 focus_and_typing() {
@@ -601,8 +653,40 @@ stack_menu() {
     echo "FAIL observation: $1: \"Menu item four\", over the Qt area, shows" | tee -a "$checks"
   fi
   shot "menu-$1"
+  close_menu "$1"
+}
+
+close_menu() {
   key Escape
+  if ocr_has "Menu item one"; then
+    echo "FAIL observation: $1: Escape closes the menu" | tee -a "$checks"
+    click "$field_x" "$below_y"
+    if ocr_has "Menu item one"; then
+      echo "FAIL observation: $1: a click outside closes the menu" | tee -a "$checks"
+    fi
+  else
+    echo "PASS observation: $1: Escape closes the menu" | tee -a "$checks"
+  fi
+}
+
+stack_alert_over_open_menu() {
+  local ms clicked
+  timeout 10 xdotool mousemove "$menu_x" "$buttons_y" click 1
+  wait_text "Menu item one" 5 > /dev/null || log "the menu did not open"
+  clicked=$(now)
+  timeout 10 xdotool mousemove "$alert_x" "$buttons_y" click 1 mousemove 5 5
+  if ms=$(wait_text "A Compose dialog over the Qt view" 10); then
+    echo "PASS observation: $1: one click on the alert button while the menu is open shows the alert after $ms ms" | tee -a "$checks"
+  else
+    echo "FAIL observation: $1: one click on the alert button while the menu is open shows the alert" | tee -a "$checks"
+  fi
+  log "$1: dialog window focused $(first_after 'awt focusedWindow: javax.swing.JDialog' "$clicked") ms after the click on the alert button"
+  shot "alert-over-open-menu-$1"
+  key Return
   sleep 1
+  if ocr_has "Menu item one"; then
+    click "$field_x" "$below_y"
+  fi
 }
 
 stack_tooltip() {
@@ -621,8 +705,9 @@ stack_tooltip() {
 stacking() {
   stack_alert "$1, alert first"
   stack_menu "$1, menu after the alert"
-  stack_menu "$1, menu first"
+  stack_menu "$1, menu after a closed menu"
   stack_alert "$1, alert after the menu"
+  stack_alert_over_open_menu "$1"
   stack_tooltip "$1"
 }
 
@@ -816,6 +901,7 @@ case "$mode" in
     atspi_tree shown
     check "AT-SPI lists the Qt rows with names" grep -q 'list item "Alice Wong, See you at ten tomorrow, 10:42"' "$UI_OUT/atspi-tree-shown.txt"
     focus_and_typing
+    click_focus
     wheel_keeps_focus
     input_method
     scrolling
@@ -829,6 +915,7 @@ case "$mode" in
     orca_reads
     reshow
     exit_app
+    unfiltered
     ;;
   fcitx)
     start_app shown

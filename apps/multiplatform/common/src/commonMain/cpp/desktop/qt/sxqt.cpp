@@ -1,11 +1,13 @@
 #include <QAccessible>
 #include <QDateTime>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
+#include <QQmlAbstractUrlInterceptor>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlError>
@@ -99,9 +101,10 @@ protected:
         if (event->type() == QEvent::MouseButtonPress) {
             logLine(QStringLiteral("press"));
 #ifdef Q_OS_WIN
-            if (QGuiApplication::focusWindow() != watched)
+            QWindow *window = static_cast<QWindow *>(watched);
+            QMetaObject::invokeMethod(window, [window] { window->requestActivate(); }, Qt::QueuedConnection);
 #endif
-                emitEvent(EventFocusRequest, "press");
+            emitEvent(EventFocusRequest, "press");
         }
         if (event->type() == QEvent::Wheel)
             logLine(QStringLiteral("wheel %1").arg(static_cast<QWheelEvent *>(event)->angleDelta().y()));
@@ -109,6 +112,31 @@ protected:
             logLine(QStringLiteral("key %1").arg(static_cast<QKeyEvent *>(event)->key()));
         return false;
     }
+};
+
+#ifdef Q_OS_WIN
+constexpr Qt::CaseSensitivity pathCase = Qt::CaseInsensitive;
+#else
+constexpr Qt::CaseSensitivity pathCase = Qt::CaseSensitive;
+#endif
+
+class LocalOnly : public QQmlAbstractUrlInterceptor
+{
+public:
+    explicit LocalOnly(const QString &dir) : root(QDir::cleanPath(dir) + QLatin1Char('/')) {}
+
+    QUrl intercept(const QUrl &url, DataType) override
+    {
+        if (url.scheme() == QStringLiteral("qrc") && url.authority().isEmpty())
+            return url;
+        if (url.isLocalFile() && url.host().isEmpty() && QDir::cleanPath(url.toLocalFile()).startsWith(root, pathCase))
+            return url;
+        logLine(QStringLiteral("url refused: ") + url.toString());
+        return QUrl();
+    }
+
+private:
+    QString root;
 };
 
 class OfflineAccessManager : public QNetworkAccessManager
@@ -119,7 +147,7 @@ public:
 protected:
     QNetworkReply *createRequest(Operation op, const QNetworkRequest &request, QIODevice *data) override
     {
-        if (request.url().isLocalFile() || request.url().scheme() == QStringLiteral("qrc"))
+        if ((request.url().isLocalFile() && request.url().host().isEmpty()) || request.url().scheme() == QStringLiteral("qrc"))
             return QNetworkAccessManager::createRequest(op, request, data);
         logLine(QStringLiteral("network request refused: ") + request.url().toString());
         return QNetworkAccessManager::createRequest(op, QNetworkRequest(QUrl(QStringLiteral("refused:"))), data);
@@ -283,13 +311,19 @@ void runQt(QString dir, double scale)
     const qint64 appMs = timer.elapsed();
 
     Embed e;
+    LocalOnly urls(dir);
+    OfflineNetwork network;
     QQuickView view;
     view.setTitle(QStringLiteral("Qt Quick chats"));
     view.setResizeMode(QQuickView::SizeRootObjectToView);
     view.setColor(Qt::white);
     Bridge bridge;
-    OfflineNetwork network;
-    view.engine()->setNetworkAccessManagerFactory(&network);
+    if (qEnvironmentVariableIsSet("SXQT_UNFILTERED")) {
+        logLine(QStringLiteral("url and network filters off"));
+    } else {
+        view.engine()->addUrlInterceptor(&urls);
+        view.engine()->setNetworkAccessManagerFactory(&network);
+    }
     view.rootContext()->setContextProperty(QStringLiteral("bridge"), &bridge);
     view.rootContext()->setContextProperty(QStringLiteral("uiZoom"), 1.0);
     view.rootContext()->setContextProperty(QStringLiteral("uiFontScale"), 1.0);

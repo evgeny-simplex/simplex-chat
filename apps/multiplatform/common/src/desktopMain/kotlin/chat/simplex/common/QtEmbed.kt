@@ -94,7 +94,7 @@ private object QtEmbed {
     SwingUtilities.invokeLater {
       when (event) {
         QtEvent.TabOut -> host?.tabOut(forward = text == "next")
-        QtEvent.FocusRequest -> host?.takeIf { !it.isFocusOwner }?.requestFocus(FocusEvent.Cause.MOUSE_EVENT)
+        QtEvent.FocusRequest -> host?.let { if (it.isFocusOwner) focus(it, QtFocusEdge.Current) else it.requestFocus(FocusEvent.Cause.MOUSE_EVENT) }
         QtEvent.Ready, null -> {}
       }
     }

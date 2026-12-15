@@ -434,6 +434,74 @@ function FocusAndTyping {
   Shot "click-back-to-compose"
 }
 
+function AwtFocusOwner {
+  $m = Select-String -Path $probeLog -Pattern 'awt focusOwner: [^n]' -Encoding utf8 | Select-Object -Last 1
+  if ($m) { $m.Line } else { "" }
+}
+
+function ClickFocus {
+  Click $script:fieldX $script:aboveY
+  Click $script:fieldX (RowY 1)
+  Log "AWT focus after the first click into Qt: $(AwtFocusOwner)"
+  Check "the first click from Compose into a Qt row moves AWT's focus to the Qt canvas" { (AwtFocusOwner).Contains("QtHost") }
+  Click $script:fieldX $script:aboveY
+  Keys "{TAB}"
+  Click $script:fieldX (RowY 3)
+  $typed = Now
+  Keys "q"
+  Check "after Tab into Qt and a click on a row, a key reaches Qt" { (FirstAfter '^sxqt [0-9]+ key 81$' $typed) -ne "never" }
+  Click $script:fieldX (RowY 2)
+  Click $script:fieldX (RowY 4)
+  Click $script:fieldX $script:qtFieldY
+  Keys "^a{BACKSPACE}three"
+  Check "after three clicks into Qt, typing reaches the Qt field" { StateShows 'field="three"' }
+}
+
+function SmbConnections {
+  @(Get-NetTCPConnection -RemotePort 445, 139 -ErrorAction SilentlyContinue | Where-Object { $_.State -ne "Listen" }).Count
+}
+
+function MaliciousRows($tag) {
+  Click $script:fieldX (RowY 0)
+  for ($i = 0; $i -lt 13; $i++) {
+    [System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
+    Start-Sleep -Milliseconds 300
+    if ($i -eq 11) { $script:focusAtMallory = UiaFocus }
+  }
+  Start-Sleep 3
+  Shot "malicious-rows-$tag"
+  Get-NetTCPConnection -RemotePort 445, 139 -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-File (Join-Path $Out "smb-$tag.txt") -Encoding utf8
+  for ($i = 0; $i -lt 13; $i++) { [System.Windows.Forms.SendKeys]::SendWait("{UP}") }
+  Start-Sleep 1
+}
+
+function Privacy {
+  MaliciousRows "filtered"
+  $smb = SmbConnections
+  Log "SMB connections: $($script:smbBefore) before the app, $smb after the malicious rows; UIA focus at row 12: $($script:focusAtMallory)"
+  Check "a listener runs on the malicious row's address" { @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue).Count -gt 0 }
+  Check "no connection reached the listener of the malicious row's URL" { -not (Test-Path $listenerLog) -or (Get-Content $listenerLog).Count -eq 0 }
+  Check "no SMB connection follows the file URL with a host" { $smb -le $script:smbBefore }
+  Check "the image loader refused the malicious http URL" { Select-String -Path $probeLog -Pattern "url refused: http://127.0.0.1:8765/avatar.png" -SimpleMatch -Quiet }
+  Check "the image loader refused the file URL with a host" { Select-String -Path $probeLog -Pattern "url refused: file://127.0.0.1/share/avatar.png" -SimpleMatch -Quiet }
+  Check "the malicious name reaches UI Automation as literal text" { $script:focusAtMallory.Contains('Mallory <img src=') }
+}
+
+function Unfiltered {
+  $before = SmbConnections
+  $env:SXQT_UNFILTERED = "1"
+  if (StartApp "unfiltered" "shown" "" $true $null) {
+    MaliciousRows "unfiltered"
+    $smb = SmbConnections
+    $heard = if (Test-Path $listenerLog) { (Get-Content $listenerLog).Count } else { 0 }
+    Log "control without the filters: SMB connections $before before, $smb after; listener connections $heard"
+    Check "control: without the filters, the file URL with a host opens an SMB connection" { $smb -gt $before }
+    Check "control: without the filters, the http URL reaches the listener" { $heard -gt 0 }
+    StopApp
+  }
+  Remove-Item Env:SXQT_UNFILTERED
+}
+
 function WheelKeepsFocus {
   Click $script:fieldX $script:belowY
   Keys "^a{BACKSPACE}"
@@ -672,14 +740,22 @@ function Stacking {
   Click $script:menuX $script:buttonsY
   Shot "compose-menu-over-qt"
   Keys "{ESC}"
+  Shot "compose-menu-after-escape"
+  Click $script:fieldX $script:belowY
   Click $script:menuX $script:buttonsY
-  Keys "{ESC}"
+  Click $script:fieldX $script:belowY
   Click $script:alertX $script:buttonsY
   [void][Win]::SetCursorPos(5, 5)
   Shot "compose-alert-after-menu"
-  Start-Sleep 4
-  Shot "compose-alert-after-menu-5s"
   Keys "{ENTER}"
+  Click $script:menuX $script:buttonsY
+  Click $script:alertX $script:buttonsY
+  [void][Win]::SetCursorPos(5, 5)
+  Shot "compose-alert-clicked-with-menu-open"
+  Start-Sleep 4
+  Shot "compose-alert-clicked-with-menu-open-5s"
+  Keys "{ENTER}"
+  Click $script:fieldX $script:belowY
   [void][Win]::SetCursorPos($script:alertX + 5, $script:buttonsY)
   Start-Sleep 2
   Shot "compose-tooltip-over-qt"
@@ -705,6 +781,21 @@ function ResizeAndMove {
 
 Log "screen $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
 
+$listenerLog = Join-Path $Out "listener.log"
+$listenerJob = Start-Job -ArgumentList $listenerLog -ScriptBlock {
+  param($log)
+  $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 8765)
+  $listener.Start()
+  while ($true) {
+    $client = $listener.AcceptTcpClient()
+    Add-Content $log ("connection at " + (Get-Date -Format o)) -Encoding utf8
+    $client.Close()
+  }
+}
+Start-Sleep 3
+$script:smbBefore = SmbConnections
+Log "listener job $($listenerJob.State); SMB connections before the app: $($script:smbBefore)"
+
 if (-not (StartApp "main" "1" "" $true $null)) {
   StopApp
   Get-Content $checks
@@ -719,8 +810,10 @@ DumpUia "shown"
 Check "UI Automation lists the Qt rows with names under the app window" { (Get-Content (Join-Path $Out "uia-shown.txt") -Encoding utf8) -match 'ListItem "Alice Wong, See you at ten tomorrow, 10:42"' }
 FocusAndTyping
 DumpUia "after-focus"
+ClickFocus
 WheelKeepsFocus
 Scrolling
+Privacy
 Clipboard
 BlockThreads
 Stacking
@@ -750,5 +843,9 @@ if (StartApp "layers" "shown" "-Dcompose.layers.type=WINDOW" $true $null) {
   Stacking
   StopApp
 }
+
+Unfiltered
+Stop-Job $listenerJob
+Receive-Job $listenerJob -ErrorAction SilentlyContinue | Out-File (Join-Path $Out "listener-job.txt") -Encoding utf8
 
 Get-Content $checks
