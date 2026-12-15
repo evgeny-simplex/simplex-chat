@@ -180,7 +180,8 @@ static void open_first_read(const char *path, const char *key, int n) {
     int64_t tables = query_int(db, "SELECT count(*) FROM sqlite_master;", NULL);
     double ms = ms_since(t0);
     sq.close(db);
-    printf("result\t%s\topen\ti=%d\tms=%.1f\tkeyed=%d\tschema_rows=%lld\n", label, i, ms, key && *key, (long long)tables);
+    printf("result\t%s\topen\tdb=%s\ti=%d\tms=%.1f\tkeyed=%d\tschema_rows=%lld\n", label, path, i, ms, key && *key,
+           (long long)tables);
   }
 }
 
@@ -212,14 +213,14 @@ static void synthetic(const char *dir, const char *key, int pages, int reps) {
   export_db(plain, enc, key);
   open_first_read(plain, "", 1);
   open_first_read(enc, key, 1);
-  const char *scan = "SELECT sum(length(b)) FROM t;";
+  const char *sum = "SELECT sum(length(b)) FROM t;";
   db = open_db(plain, "");
   exec(db, "PRAGMA cache_size = 16;", NULL, NULL);
-  scan_reps(db, "plain", scan, reps);
+  scan_reps(db, "plain", sum, reps);
   sq.close(db);
   db = open_db(enc, key);
   exec(db, "PRAGMA cache_size = 16;", NULL, NULL);
-  scan_reps(db, "encrypted", scan, reps);
+  scan_reps(db, "encrypted", sum, reps);
   sq.close(db);
   unlink(plain);
   unlink(enc);
