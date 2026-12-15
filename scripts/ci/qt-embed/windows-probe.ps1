@@ -749,13 +749,15 @@ function Stacking {
   Shot "compose-alert-after-menu"
   Keys "{ENTER}"
   Click $script:menuX $script:buttonsY
+  $clicked = Now
   Click $script:alertX $script:buttonsY
   [void][Win]::SetCursorPos(5, 5)
   Shot "compose-alert-clicked-with-menu-open"
   Start-Sleep 4
   Shot "compose-alert-clicked-with-menu-open-5s"
-  Keys "{ENTER}"
-  Click $script:fieldX $script:belowY
+  $dialog = FirstAfter 'awt focusedWindow: javax.swing.JDialog' $clicked
+  Log "one click on the alert button while the menu is open: a dialog window focused after $dialog ms"
+  if ($dialog -ne "never") { Keys "{ENTER}" } else { Click $script:fieldX $script:belowY }
   [void][Win]::SetCursorPos($script:alertX + 5, $script:buttonsY)
   Start-Sleep 2
   Shot "compose-tooltip-over-qt"

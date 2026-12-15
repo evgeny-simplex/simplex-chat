@@ -73,6 +73,7 @@ private interface SxQt : Library {
   fun sxqt_set_zoom(zoom: Double, fontScale: Double)
   fun sxqt_block(ms: Int)
   fun sxqt_block_host(ms: Int)
+  fun sxqt_host_focus(focused: Int)
 }
 
 private enum class QtEvent(val code: Int) { Ready(1), TabOut(2), FocusRequest(3) }
@@ -175,6 +176,10 @@ private object QtEmbed {
     }
   }
 
+  fun hostFocus(canvas: QtHost, focused: Boolean) {
+    if (host === canvas && startedDone) sxqt.sxqt_host_focus(if (focused) 1 else 0)
+  }
+
   fun focus(canvas: QtHost, edge: QtFocusEdge) {
     if (host === canvas) started.thenRun { sxqt.sxqt_focus(edge.code) }
   }
@@ -203,6 +208,7 @@ private class QtHost : Canvas() {
     addFocusListener(object : FocusListener {
       override fun focusGained(e: FocusEvent) {
         probeLog("canvas focus gained: cause ${e.cause}, opposite ${describe(e.oppositeComponent)}, temporary ${e.isTemporary}")
+        QtEmbed.hostFocus(this@QtHost, true)
         val forward = pendingTabOut
         pendingTabOut = null
         if (forward != null) traverse(forward) else QtEmbed.focus(this@QtHost, focusEdge(e.cause))
@@ -210,6 +216,7 @@ private class QtHost : Canvas() {
 
       override fun focusLost(e: FocusEvent) {
         probeLog("canvas focus lost: cause ${e.cause}, opposite ${describe(e.oppositeComponent)}, temporary ${e.isTemporary}")
+        QtEmbed.hostFocus(this@QtHost, false)
       }
     })
     addComponentListener(object : ComponentAdapter() {

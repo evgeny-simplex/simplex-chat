@@ -50,6 +50,7 @@ enum Event { EventReady = 1, EventTabOut = 2, EventFocusRequest = 3 };
 
 sxqt_callback callback = nullptr;
 FILE *logFile = nullptr;
+std::atomic<bool> hostFocused{false};
 
 void logLine(const QString &line)
 {
@@ -101,8 +102,10 @@ protected:
         if (event->type() == QEvent::MouseButtonPress) {
             logLine(QStringLiteral("press"));
 #ifdef Q_OS_WIN
-            QWindow *window = static_cast<QWindow *>(watched);
-            QMetaObject::invokeMethod(window, [window] { window->requestActivate(); }, Qt::QueuedConnection);
+            if (hostFocused) {
+                QWindow *window = static_cast<QWindow *>(watched);
+                QMetaObject::invokeMethod(window, [window] { window->requestActivate(); }, Qt::QueuedConnection);
+            }
 #endif
             emitEvent(EventFocusRequest, "press");
         }
@@ -403,6 +406,11 @@ SXQT_API void sxqt_resize(int width, int height, double scale)
 SXQT_API void sxqt_focus(int edge)
 {
     onQt([=] { focusEdge(*embed, edge); });
+}
+
+SXQT_API void sxqt_host_focus(int focused)
+{
+    hostFocused = focused != 0;
 }
 
 SXQT_API void sxqt_detach()

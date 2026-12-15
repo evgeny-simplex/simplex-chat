@@ -660,7 +660,7 @@ close_menu() {
   key Escape
   if ocr_has "Menu item one"; then
     echo "FAIL observation: $1: Escape closes the menu" | tee -a "$checks"
-    click "$field_x" "$below_y"
+    click "$field_x" "$above_y"
     if ocr_has "Menu item one"; then
       echo "FAIL observation: $1: a click outside closes the menu" | tee -a "$checks"
     fi
@@ -677,16 +677,16 @@ stack_alert_over_open_menu() {
   timeout 10 xdotool mousemove "$alert_x" "$buttons_y" click 1 mousemove 5 5
   if ms=$(wait_text "A Compose dialog over the Qt view" 10); then
     echo "PASS observation: $1: one click on the alert button while the menu is open shows the alert after $ms ms" | tee -a "$checks"
+    shot "alert-over-open-menu-$1"
+    key Return
   else
     echo "FAIL observation: $1: one click on the alert button while the menu is open shows the alert" | tee -a "$checks"
+    shot "alert-over-open-menu-$1"
+    if ocr_has "Menu item one"; then
+      click "$field_x" "$above_y"
+    fi
   fi
   log "$1: dialog window focused $(first_after 'awt focusedWindow: javax.swing.JDialog' "$clicked") ms after the click on the alert button"
-  shot "alert-over-open-menu-$1"
-  key Return
-  sleep 1
-  if ocr_has "Menu item one"; then
-    click "$field_x" "$below_y"
-  fi
 }
 
 stack_tooltip() {
