@@ -307,10 +307,10 @@ sys.exit(1)') || return 1
 
 # Waits until the chat console shows a response newer than the newest echo of a command sent at or after a time of the
 # phone's clock (HH:MM:SS; the console lists its newest line first), then until the database trace has not grown for
-# 30 s, and prints the response's time and text.
+# 30 s, at most 2 minutes, as the app's other work keeps writing it, and prints the response's time and text.
 # Usage: fd_response <since> <command prefix> <timeout s>
 fd_response() {
-  local since=$1 cmd=$2 deadline=$((SECONDS + $3)) t a b
+  local since=$1 cmd=$2 deadline=$((SECONDS + $3)) t a b settled
   while [ "$SECONDS" -lt "$deadline" ]; do
     t=$("$ui" text 2> /dev/null | awk -v s="$since" -v c="$cmd" '
       $3 == "<" && $2 >= s && !r { r = $0 }
@@ -319,8 +319,9 @@ fd_response() {
     sleep 5
   done
   [ -n "$t" ] || return 1
+  settled=$((SECONDS + 120))
   a=$(on_phone "cat files/db-trace/* | wc -c")
-  while [ "$SECONDS" -lt "$deadline" ]; do
+  while [ "$SECONDS" -lt "$settled" ]; do
     sleep 30
     b=$(on_phone "cat files/db-trace/* | wc -c")
     [ "$a" = "$b" ] && break
