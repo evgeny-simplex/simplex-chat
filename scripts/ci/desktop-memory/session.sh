@@ -192,9 +192,10 @@ log "chats to open: $(tr '\n' ' ' < "$out/chats.txt")"
 tee -a "$out/session.log" < "$out/chats-stats.tsv"
 [ "$(wc -l < "$out/chats.txt")" -eq 9 ] || log "error: $(wc -l < "$out/chats.txt") chats, not 9"
 
-# the prompts that a user of the app has answered long ago: delivery receipts (SimpleXAPI.kt:741) and update checks
+# the prompts that a user of the app has answered long ago: delivery receipts (SimpleXAPI.kt:741), update checks and
+# SimpleX Lock's notice
 mkdir -p "$UI_STATE/config/simplex"
-printf '%s\n' PrivacyDeliveryReceiptsSet=true AppUpdateNoticeShown=true >> "$UI_STATE/config/simplex/settings.properties"
+printf '%s\n' PrivacyDeliveryReceiptsSet=true AppUpdateNoticeShown=true LANoticeShown=true >> "$UI_STATE/config/simplex/settings.properties"
 
 log "settling start"
 mkdir -p "$out/settle"
