@@ -14,7 +14,7 @@ phases:
   test:
     commands:
       - cd $DEVICEFARM_TEST_PACKAGE_PATH
-      - MODE=asm ASM_APK=tests/data/release-asm.apk DB_KEY=Pq7Xr2LmN9vTb4Kd8Hs3Wz6Yc1Fg5Ja0Ue7Ro2Ti9Mn4 bash tests/run.sh tests/data/measured.apk tests/data "$DEVICEFARM_LOG_DIR/out" master tests/data/release.apk
+      - MODE=asm ABI=arm64-v8a STARTS=3 BENCH=cpu ASM_APK=tests/data/release-asm.apk DB_KEY=Pq7Xr2LmN9vTb4Kd8Hs3Wz6Yc1Fg5Ja0Ue7Ro2Ti9Mn4 bash tests/run.sh tests/data/measured.apk tests/data "$DEVICEFARM_LOG_DIR/out" master tests/data/release.apk
 
   post_test:
     commands:

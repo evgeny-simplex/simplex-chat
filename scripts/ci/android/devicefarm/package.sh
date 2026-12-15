@@ -5,7 +5,8 @@
 # with a release APK, also that APK as tests/data/release.apk; with a non-empty full-delete.txt beside the chat
 # database, also that file. With EXTRA_DATA_ZIP, the chat database goes into that zip as devicefarm-data/files_chat.db,
 # Device Farm's extra data, which it extracts to the phone's external storage, and the package has its SHA-256 in
-# tests/data/files_chat.db.sha256.
+# tests/data/files_chat.db.sha256. TARGET is the clang target of evict and dbbench, armv7a-linux-androideabi26 by default;
+# with PR_CORE, a core tarball, its libsimplex.so and libsupport.so go into tests/data/pr-core.
 # Usage: [EXTRA_DATA_ZIP=<out .zip>] scripts/ci/android/devicefarm/package.sh <seed.sh phone dir> <large chat .db> <out .zip> [<release .apk>]
 
 set -euo pipefail
@@ -20,9 +21,10 @@ mkdir -p "$pkg/tests/data" "$pkg/wheelhouse"
 cp "$here/run.sh" "$here/test_run.py" "$android/ui" "$android/screen-tree.py" "$android/prefs.py" \
   "$android/perf/prefs-edit.py" "$android/perf/start-report.py" "$pkg/tests/"
 "${ANDROID_NDK_LATEST_HOME:?the NDK of the runner}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
-  --target=armv7a-linux-android26 -O2 -Wall -Wextra -static "$here/evict.c" -o "$pkg/tests/evict"
+  --target="${TARGET:-armv7a-linux-androideabi26}" -O2 -Wall -Wextra -static "$here/evict.c" -o "$pkg/tests/evict"
 "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
-  --target=armv7a-linux-androideabi26 -O2 -Wall -Wextra -fPIE -pie "$here/dbbench.c" -ldl -o "$pkg/tests/dbbench"
+  --target="${TARGET:-armv7a-linux-androideabi26}" -O2 -Wall -Wextra -fPIE -pie "$here/dbbench.c" -ldl -o "$pkg/tests/dbbench"
+file "$pkg/tests/evict" "$pkg/tests/dbbench"
 cp "$phone/files_agent.db" "$pkg/tests/data/"
 if [ -n "${EXTRA_DATA_ZIP:-}" ]; then
   extra_out=$(cd "$(dirname "$EXTRA_DATA_ZIP")" && pwd)/$(basename "$EXTRA_DATA_ZIP")
@@ -49,6 +51,10 @@ if [ -n "${MEASURED_APK:-}" ]; then
 fi
 if [ -n "${ASM_APK:-}" ]; then
   cp "$ASM_APK" "$pkg/tests/data/release-asm.apk"
+fi
+if [ -n "${PR_CORE:-}" ]; then
+  mkdir -p "$pkg/tests/data/pr-core"
+  tar -xzf "$PR_CORE" -C "$pkg/tests/data/pr-core" ./libsimplex.so ./libsupport.so
 fi
 echo "six==1.16.0" > "$pkg/requirements.txt"
 pip download --quiet --no-deps --only-binary :all: -d "$pkg/wheelhouse" six==1.16.0

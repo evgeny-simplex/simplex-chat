@@ -15,6 +15,9 @@
 # Usage: run.sh <apk> <data dir: files_chat.db, files_agent.db, app_files> <out dir> <build> [<release apk>]
 # Without files_chat.db in the data dir, its files_chat.db.sha256 checks the database that Device Farm's extra data put
 # on the phone (package.sh with EXTRA_DATA_ZIP).
+# MODE=asm: today's and the assembly core's libraries of the APKs' ABI (ABI, armeabi-v7a by default) in dbbench, with
+# key derivation and synthetic reads before the first start, then STARTS (4 by default) alternating start pairs, then
+# the chat database's checks through dbbench unless BENCH=cpu.
 
 set -uo pipefail
 
@@ -29,6 +32,7 @@ if [ -n "${5:-}" ]; then
   release_apk=$(cd "$(dirname "$5")" && pwd)/$(basename "$5")
 fi
 package=chat.simplex.app
+abi=${ABI:-armeabi-v7a}
 prefs=shared_prefs/$package.SIMPLEX_APP_PREFS.xml
 ui=$here/ui
 export UI_OUT=$out/ui UI_STATE=$out/ui-state UI_DEVICE=phone
@@ -392,28 +396,38 @@ bench_on_phone() {
   on_phone "LD_LIBRARY_PATH=\$PWD/$dir ./dbbench $1" | tee -a "$out/bench.tsv"
 }
 
+# The libraries of each core in bench/<name>: today's and the assembly core's from their release APKs, and with
+# <data dir>/pr-core the pull request's libsimplex.so and libsupport.so, with today's libapp-lib.so.
 asm_setup() {
-  local name lib_apk
+  local name lib_apk lib
   for name in today asm; do
     lib_apk=$release_apk
     [ "$name" = asm ] && lib_apk=$asm_apk
     rm -rf "$out/lib-$name"
     mkdir -p "$out/lib-$name"
-    unzip -o -q "$lib_apk" lib/armeabi-v7a/libsimplex.so lib/armeabi-v7a/libsupport.so lib/armeabi-v7a/libapp-lib.so -d "$out/lib-$name" || fail "no core libraries in $lib_apk"
-    log "$name libsimplex.so: $(sha256sum "$out/lib-$name/lib/armeabi-v7a/libsimplex.so" | cut -c 1-64)"
-    to_phone "$out/lib-$name/lib/armeabi-v7a/libsimplex.so" "mkdir -p bench/$name && cat > bench/$name/libsimplex.so"
-    to_phone "$out/lib-$name/lib/armeabi-v7a/libsupport.so" "cat > bench/$name/libsupport.so"
-    to_phone "$out/lib-$name/lib/armeabi-v7a/libapp-lib.so" "cat > bench/$name/libapp-lib.so"
+    unzip -o -q "$lib_apk" "lib/$abi/libsimplex.so" "lib/$abi/libsupport.so" "lib/$abi/libapp-lib.so" -d "$out/lib-$name" || fail "no core libraries in $lib_apk"
+    lib=$out/lib-$name/lib/$abi
+    log "$name libsimplex.so: $(sha256sum "$lib/libsimplex.so" | cut -c 1-64)"
+    to_phone "$lib/libsimplex.so" "mkdir -p bench/$name && cat > bench/$name/libsimplex.so"
+    to_phone "$lib/libsupport.so" "cat > bench/$name/libsupport.so"
+    to_phone "$lib/libapp-lib.so" "cat > bench/$name/libapp-lib.so"
     rm -rf "$out/lib-$name"
   done
+  if [ -d "$data_dir/pr-core" ]; then
+    log "pr libsimplex.so: $(sha256sum "$data_dir/pr-core/libsimplex.so" | cut -c 1-64)"
+    to_phone "$data_dir/pr-core/libsimplex.so" "mkdir -p bench/pr && cat > bench/pr/libsimplex.so"
+    to_phone "$data_dir/pr-core/libsupport.so" "cat > bench/pr/libsupport.so"
+    on_phone "cp bench/today/libapp-lib.so bench/pr/"
+    cores+=(pr)
+  fi
   to_phone "$here/dbbench" "cat > dbbench && chmod 700 dbbench"
-  on_phone "ls -l dbbench bench/today bench/asm" | tee -a "$out/run.log"
-  for name in today asm; do
+  on_phone "ls -l dbbench bench/*" | tee -a "$out/run.log"
+  for name in "${cores[@]}"; do
     bench_on_phone "check-$name -1 bench/$name info files_chat.db $db_key"
     bench_on_phone "check-$name -1 bench/$name info files_agent.db $db_key"
   done
   grep -q '^error' "$out/bench.tsv" && fail "dbbench did not open the databases with the key"
-  [ "$(grep -c $'\tinfo\tpage_count=' "$out/bench.tsv")" = 4 ] || fail "dbbench did not read the page counts of both databases with both cores"
+  [ "$(grep -c $'\tinfo\tpage_count=' "$out/bench.tsv")" = $((2 * ${#cores[@]})) ] || fail "dbbench did not read the page counts of both databases with each core"
   bench_on_phone "check-today -1 bench/today scan files_chat.db $db_key \"SELECT count(*) FROM chat_items\""
 }
 
@@ -456,7 +470,7 @@ asm_prep() {
 
 asm_starts() {
   local i variant variant_apk failed=0
-  for i in 1 2 3 4; do
+  for i in $(seq "${STARTS:-4}"); do
     for variant in release release-asm; do
       variant_apk=$release_apk
       [ "$variant" = release-asm ] && variant_apk=$asm_apk
@@ -471,17 +485,28 @@ asm_starts() {
   done
 }
 
-asm_bench() {
-  local little big name cpu round
+# Key derivation and synthetic page reads of each core, pinned to the slowest and to the fastest CPU.
+asm_bench_cpu() {
+  local little big name cpu
   read -r little big < <(adb shell 'for c in /sys/devices/system/cpu/cpu[0-9]*; do echo "${c##*cpu} $(cat $c/cpufreq/cpuinfo_max_freq)"; done' | tr -d '\r' | sort -k2,2n -k1,1n | awk 'NR == 1 { l = $1 } { b = $1 } END { print l, b }')
   log "bench: little cpu $little, big cpu $big"
   adb shell am force-stop "$package"
   on_phone "mkdir -p benchtmp"
-  for name in today asm; do
+  for name in "${cores[@]}"; do
     for cpu in "$little" "$big"; do
       bench_on_phone "$name-cpu$cpu $cpu bench/$name open files_agent.db $db_key 3"
       bench_on_phone "$name-cpu$cpu $cpu bench/$name synthetic benchtmp $db_key 2048 5"
     done
+  done
+  on_phone "rm -rf benchtmp"
+}
+
+# The chat database's integrity check and an index scan, cold and warm, then the chat list and chat opening through the
+# core, in two rounds.
+asm_bench_db() {
+  local name round
+  adb shell am force-stop "$package"
+  for name in today asm; do
     log "bench $name: $(on_phone "./evict files_chat.db" | tail -n 1)"
     bench_on_phone "$name-cold -1 bench/$name integrity files_chat.db $db_key"
     bench_on_phone "$name-warm -1 bench/$name integrity files_chat.db $db_key"
@@ -489,7 +514,6 @@ asm_bench() {
     bench_on_phone "$name-cold -1 bench/$name scan files_chat.db $db_key \"SELECT count(*) FROM chat_items\""
     bench_on_phone "$name-warm -1 bench/$name scan files_chat.db $db_key \"SELECT count(*) FROM chat_items\""
   done
-  on_phone "rm -rf benchtmp"
   for round in 1 2; do
     for name in today asm; do
       log "bench core $name: $(on_phone "./evict files_chat.db files_agent.db" | tail -n 1)"
@@ -501,12 +525,14 @@ asm_bench() {
 if [ "${MODE:-starts}" = asm ]; then
   db_key=${DB_KEY:?the passphrase of the databases}
   asm_apk=$(cd "$(dirname "${ASM_APK:?the release APK with the other core}")" && pwd)/$(basename "$ASM_APK")
+  cores=(today asm)
   asm_setup
+  asm_bench_cpu
   asm_prep
   log "compile: $(adb shell cmd package compile -m speed-profile -f "$package" 2>&1 | tr -d '\r' | tr '\n' ' ')"
   adb shell dumpsys package "$package" | grep -E -A 4 'Dexopt state' | tr -d '\r' > "$out/$build-dexopt.txt"
   asm_starts
-  asm_bench
+  [ "${BENCH:-all}" = cpu ] || asm_bench_db
   python3 "$here/start-report.py" "$out" "$build-release" "$build-release-asm" > "$out/start-report.md" 2>&1 || log "error: start-report.py failed"
   log "done"
   exit 0
