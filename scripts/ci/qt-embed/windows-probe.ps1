@@ -251,16 +251,13 @@ function StartApp($tag, $probe, $javaOptions, $softwareQt, $qtScale) {
   $env:JAVA_TOOL_OPTIONS = $javaOptions
   Log "start ${tag}: probe $probe, JVM options '$javaOptions', software Qt $softwareQt, QT_SCALE_FACTOR $qtScale"
   $started = Get-Date
-  $script:proc = Start-Process -FilePath (Join-Path $App "SimpleX.exe") -PassThru `
+  $script:launcher = Start-Process -FilePath (Join-Path $App "SimpleX.exe") -PassThru `
     -RedirectStandardOutput (Join-Path $Out "app-$tag-stdout.log") -RedirectStandardError (Join-Path $Out "app-$tag-stderr.log")
+  $script:proc = $script:launcher
   $script:hwnd = [IntPtr]::Zero
   for ($i = 0; $i -lt 360; $i++) {
-    $h = [Win]::FindWindow($null, "SimpleX")
-    if ($h -ne [IntPtr]::Zero) {
-      [uint32]$owner = 0
-      [void][Win]::GetWindowThreadProcessId($h, [ref]$owner)
-      if ($owner -eq $script:proc.Id) { $script:hwnd = $h; break }
-    }
+    $h = [Win]::FindWindow("SunAwtFrame", "SimpleX")
+    if ($h -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($h)) { $script:hwnd = $h; break }
     Start-Sleep -Milliseconds 500
   }
   if ($script:hwnd -eq [IntPtr]::Zero) {
@@ -268,7 +265,10 @@ function StartApp($tag, $probe, $javaOptions, $softwareQt, $qtScale) {
     Diagnose $tag
     return $false
   }
-  Log "window $($script:hwnd) after $([int]((Get-Date) - $started).TotalMilliseconds) ms"
+  [uint32]$owner = 0
+  [void][Win]::GetWindowThreadProcessId($script:hwnd, [ref]$owner)
+  $script:proc = Get-Process -Id $owner
+  Log "window $($script:hwnd) of process $owner (launcher $($script:launcher.Id)) after $([int]((Get-Date) - $started).TotalMilliseconds) ms"
   Start-Sleep 15
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   [void][Win]::MoveWindow($script:hwnd, 0, 0, [Math]::Min(1366, $screen.Width), [Math]::Min(768, $screen.Height - 40), $true)
@@ -298,6 +298,7 @@ function Diagnose($tag) {
 
 function StopApp {
   Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue
+  Stop-Process -Id $script:launcher.Id -Force -ErrorAction SilentlyContinue
   Start-Sleep 3
   Log "app stopped"
 }
@@ -411,14 +412,15 @@ function Scrolling {
 }
 
 function Stacking {
-  Click $script:menuX $script:buttonsY
-  Start-Sleep 1
-  Shot "compose-menu-over-qt"
-  Keys "{ESC}"
   Click $script:alertX $script:buttonsY
   Start-Sleep 2
   Shot "compose-alert-over-qt"
   Keys "{ENTER}"
+  Start-Sleep 1
+  Click $script:menuX $script:buttonsY
+  Start-Sleep 1
+  Shot "compose-menu-over-qt"
+  Keys "{ESC}"
 }
 
 function ResizeAndMove {

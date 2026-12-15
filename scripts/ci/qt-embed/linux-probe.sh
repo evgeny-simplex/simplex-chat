@@ -403,7 +403,12 @@ focus_and_typing() {
 }
 
 input_method() {
-  click "$field_x" "$qt_field_y"
+  if [ "$mode" = xwayland ]; then
+    click "$field_x" "$above_y"
+    key Tab Tab
+  else
+    click "$field_x" "$qt_field_y"
+  fi
   key ctrl+a BackSpace
   ibus engine libpinyin
   log "ibus engine: $(ibus engine)"
@@ -434,17 +439,18 @@ scrolling() {
 }
 
 stacking() {
+  click "$alert_x" "$buttons_y"
+  sleep 2
+  shot compose-alert-over-qt
+  check "observation: the Compose alert shows its text over the Qt area" ocr_has "A Compose dialog over the Qt view"
+  key Return
+  sleep 1
   click "$menu_x" "$buttons_y"
   sleep 1
   shot compose-menu-over-qt
   check "observation: \"Menu item four\" (over the Qt area) is visible" ocr_has "Menu item four"
   check "observation: \"Menu item one\" (over Compose) is visible" ocr_has "Menu item one"
   key Escape
-  click "$alert_x" "$buttons_y"
-  sleep 2
-  shot compose-alert-over-qt
-  check "observation: the Compose alert shows its text over the Qt area" ocr_has "A Compose dialog over the Qt view"
-  key Return
   sleep 1
 }
 
