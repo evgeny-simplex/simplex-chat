@@ -148,7 +148,7 @@ def main():
             lines.append("| %s | %s |" % (name, " | ".join(fmt(rows[build][i][k]) for i in range(4))))
     lines += ["", "Marker details:", ""] + ["- " + n for n in notes_all]
     for build in builds:
-        for i in (1, 2):
+        for i in (1, 2, 3, 4):
             sl = slow_lists(os.path.join(out_dir, build, "start-%d" % i, "sql-slow.json"))
             if sl is None:
                 lines += ["", "## %s, start %d: no /sql slow output" % (build, i)]
