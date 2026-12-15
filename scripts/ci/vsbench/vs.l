@@ -51,6 +51,15 @@
 
 (de vsId (X) X)
 
+(de vsClockDigits (Ts)
+   (let (S (% Ts 86400)  H (/ S 3600)  M (/ (% S 3600) 60))
+      (pack
+         (char (+ 48 (/ H 10)))
+         (char (+ 48 (% H 10)))
+         ":"
+         (char (+ 48 (/ M 10)))
+         (char (+ 48 (% M 10))) ) ) )
+
 (de vsProfile (N)
    (let (Vis (tail 60 *Held)  Rows (mapcar vsRender Vis)  Ts (list (usec)))
       (do N (mapcar vsRender Vis))
@@ -81,11 +90,15 @@
       (push 'Ts (usec))
       (do N (for I Vis (vsChanges I I)))
       (push 'Ts (usec))
+      (do N (for I Vis (vsClockDigits (caddr I))))
+      (push 'Ts (usec))
       (let L (flip Ts)
-         (make
-            (while (cdr L)
-               (link (- (cadr L) (car L)))
-               (pop 'L) ) ) ) ) )
+         (conc
+            (make
+               (while (cdr L)
+                  (link (- (cadr L) (car L)))
+                  (pop 'L) ) )
+            (list (if (find '((I) (<> (vsClock (caddr I)) (vsClockDigits (caddr I)))) Vis) 0 1)) ) ) ) )
 
 (de vsOpen (Items)
    (====)
