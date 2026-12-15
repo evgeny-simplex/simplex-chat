@@ -71,6 +71,10 @@ module Simplex.Chat.Store.Messages
     deleteGroupChatItem,
     updateGroupChatItemModerated,
     deleteMemberCIs,
+    getMemberCIs,
+    deleteMemberCIItems,
+    deleteMemberCIsInLists,
+    fullDeleteChunks,
     deleteChatItemMessages_,
     updateGroupCIBlockedByAdmin,
     markGroupChatItemDeleted,
@@ -198,7 +202,7 @@ import Database.PostgreSQL.Simple (FromRow, In (..), Only (..), Query, ToRow, (:
 import Database.PostgreSQL.Simple.SqlQQ (sql)
 import Database.PostgreSQL.Simple.ToField (ToField)
 #else
-import Database.SQLite.Simple (FromRow, Only (..), Query, ToRow, (:.) (..))
+import Database.SQLite.Simple (FromRow, Only (..), Query (..), ToRow, (:.) (..))
 import Database.SQLite.Simple.QQ (sql)
 import Database.SQLite.Simple.ToField (ToField)
 #endif
@@ -2926,8 +2930,46 @@ updateGroupChatItemModerated db User {userId} GroupInfo {groupId} ci m@GroupMemb
   pure ci {content = toContent, meta = (meta ci) {itemText = toText, itemDeleted = Just (CIModerated (Just deletedTs) m), editable = False, deletable = False}, formattedText = Nothing, markdownBlocks = Nothing}
 
 deleteMemberCIs :: DB.Connection -> User -> GroupInfo -> GroupMember -> IO ()
-deleteMemberCIs db User {userId} GroupInfo {groupId, membership} member = do
-  items <- selectItems
+deleteMemberCIs db user gInfo member = getMemberCIs db user gInfo member >>= deleteMemberCIItems db user gInfo member
+
+getMemberCIs :: DB.Connection -> User -> GroupInfo -> GroupMember -> IO [(ChatItemId, Maybe SharedMsgId)]
+getMemberCIs db User {userId} GroupInfo {groupId, membership} member
+  | groupMemberId' member == groupMemberId' membership =
+      DB.query
+        db
+        "SELECT chat_item_id, shared_msg_id FROM chat_items WHERE user_id = ? AND group_id = ? AND group_member_id IS NULL AND item_sent = 1"
+        (userId, groupId)
+  | otherwise =
+      DB.query
+        db
+        "SELECT chat_item_id, shared_msg_id FROM chat_items WHERE user_id = ? AND group_id = ? AND group_member_id = ?"
+        (userId, groupId, groupMemberId' member)
+
+fullDeleteChunks :: Int -> [a] -> [[a]]
+fullDeleteChunks _ [] = []
+fullDeleteChunks n xs = let (a, b) = splitAt n xs in a : fullDeleteChunks n b
+
+deleteMemberCIsInLists :: DB.Connection -> User -> GroupInfo -> GroupMember -> [(ChatItemId, Maybe SharedMsgId)] -> IO ()
+#if defined(dbPostgres)
+deleteMemberCIsInLists = deleteMemberCIItems
+#else
+deleteMemberCIsInLists db User {userId} GroupInfo {groupId} member items =
+  forM_ (fullDeleteChunks 500 items) $ \cis -> do
+    let ciIds = map fst cis
+        ciSharedIds = mapMaybe snd cis
+        qs k = "(" <> T.intercalate "," (replicate k "?") <> ")"
+    DB.execute db (Query $ "DELETE FROM messages WHERE message_id IN (SELECT message_id FROM chat_item_messages WHERE chat_item_id IN " <> qs (length ciIds) <> ")") ciIds
+    DB.execute db (Query $ "DELETE FROM chat_item_versions WHERE chat_item_id IN " <> qs (length ciIds)) ciIds
+    unless (null ciSharedIds) $
+      DB.execute
+        db
+        (Query $ "DELETE FROM chat_item_reactions WHERE group_id = ? AND shared_msg_id IN " <> qs (length ciSharedIds) <> " AND item_member_id IS NOT DISTINCT FROM ?")
+        (Only groupId :. ciSharedIds :. Only (memberId' member))
+    DB.execute db (Query $ "DELETE FROM chat_items WHERE user_id = ? AND group_id = ? AND chat_item_id IN " <> qs (length ciIds)) ((userId, groupId) :. ciIds)
+#endif
+
+deleteMemberCIItems :: DB.Connection -> User -> GroupInfo -> GroupMember -> [(ChatItemId, Maybe SharedMsgId)] -> IO ()
+deleteMemberCIItems db User {userId} GroupInfo {groupId} member items = do
   let itemMemberId = memberId' member
 #if defined(dbPostgres)
   let itemIds = map fst items
@@ -2966,19 +3008,6 @@ deleteMemberCIs db User {userId} GroupInfo {groupId, membership} member = do
       "DELETE FROM chat_items WHERE user_id = ? AND group_id = ? AND chat_item_id = ?"
       (userId, groupId, itemId)
 #endif
-  where
-    selectItems :: IO [(ChatItemId, Maybe SharedMsgId)]
-    selectItems
-      | groupMemberId' member == groupMemberId' membership =
-          DB.query
-            db
-            "SELECT chat_item_id, shared_msg_id FROM chat_items WHERE user_id = ? AND group_id = ? AND group_member_id IS NULL AND item_sent = 1"
-            (userId, groupId)
-      | otherwise =
-          DB.query
-            db
-            "SELECT chat_item_id, shared_msg_id FROM chat_items WHERE user_id = ? AND group_id = ? AND group_member_id = ?"
-            (userId, groupId, groupMemberId' member)
 
 updateGroupCIBlockedByAdmin :: DB.Connection -> User -> GroupInfo -> ChatItem 'CTGroup d -> UTCTime -> IO (ChatItem 'CTGroup d)
 updateGroupCIBlockedByAdmin db User {userId} GroupInfo {groupId} ci deletedTs = do

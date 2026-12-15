@@ -617,8 +617,23 @@ deleteGroupMemberCIs user gInfo member = do
 
 deleteGroupMembersCIs :: User -> GroupInfo -> [GroupMember] -> CM ()
 deleteGroupMembersCIs user gInfo members = do
-  filesInfo <- withStore' $ \db -> fmap concat $ forM members $ deleteGroupMemberCIs_ db user gInfo
+  fdMode <- fullDeleteMode
+  filesInfo <- case fdMode of
+    "chunks" -> fmap concat $ forM members $ \gm -> do
+      (gmFiles, gmItems) <- withStore' $ \db -> (,) <$> getGroupMemberFileInfo db user gInfo gm <*> getMemberCIs db user gInfo gm
+      forM_ (fullDeleteChunks 500 gmItems) $ \gmChunk -> withStore' $ \db -> deleteMemberCIItems db user gInfo gm gmChunk
+      pure gmFiles
+    "in-lists" -> withStore' $ \db -> fmap concat $ forM members $ \gm -> do
+      gmFiles <- getGroupMemberFileInfo db user gInfo gm
+      getMemberCIs db user gInfo gm >>= deleteMemberCIsInLists db user gInfo gm
+      pure gmFiles
+    _ -> withStore' $ \db -> fmap concat $ forM members $ deleteGroupMemberCIs_ db user gInfo
   deleteCIFiles user filesInfo
+  where
+    fullDeleteMode = do
+      let fdPath = "/data/user/0/chat.simplex.app/files/full-delete-mode"
+      fdExists <- doesFileExist fdPath
+      if fdExists then liftIO $ B.unwords . B.words <$> B.readFile fdPath else pure "per-item"
 
 deleteGroupMemberCIs_ :: DB.Connection -> User -> GroupInfo -> GroupMember -> IO [CIFileInfo]
 deleteGroupMemberCIs_ db user gInfo member = do
