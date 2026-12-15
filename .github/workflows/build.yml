@@ -937,6 +937,7 @@ jobs:
       opt: O0
       ghc_options: --ghc-options=-O0
       cache_o0: false
+      ALLOW_EMPTY: true
     concurrency: *linux-concurrency
     strategy:
       fail-fast: false
