@@ -96,6 +96,10 @@ on:
         description: libffi of the keep-cafs macOS harnesses, core (the core's libffi.a) or system (macOS libffi)
         type: string
         default: core
+      sqlite_cache_kib:
+        description: SQLite page cache of each database, KiB, in the keep-cafs macOS harness mackcq
+        type: string
+        default: "256"
 
 permissions:
   contents: read
@@ -856,6 +860,7 @@ jobs:
       - name: Build macOS harnesses
         env:
           HARNESS_FFI: ${{ inputs.harness_ffi }}
+          NSE_SQLITE_CACHE_KIB: ${{ inputs.sqlite_cache_kib }}
         run: |
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac963"
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc9142/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac9142"
@@ -863,6 +868,8 @@ jobs:
           HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c" scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc9142/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac9142nse"
           export HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c" NSE_RTS="$NSE_RTS_KC"
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackc"
+          cp -R "$RUNNER_TEMP/apps/mackc" "$RUNNER_TEMP/apps/mackcq"
+          echo "$NSE_SQLITE_CACHE_KIB" > "$RUNNER_TEMP/apps/mackcq/nse-sqlite-cache"
 
       - name: Measure
         env:

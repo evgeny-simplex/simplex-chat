@@ -1,5 +1,6 @@
 #include <dlfcn.h>
 #include <mach-o/loader.h>
+#include <malloc/malloc.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -19,6 +20,13 @@ extern char *chat_close_store(chat_ctrl ctl);
 extern char *chat_reopen_store(chat_ctrl ctl);
 extern char *chat_send_cmd_retry(chat_ctrl ctl, char *cmd, int retryNum);
 extern char *chat_recv_msg_wait(chat_ctrl ctl, int wait);
+extern int sqlite3_config(int option, ...);
+extern long long sqlite3_memory_used(void);
+extern long long sqlite3_memory_highwater(int reset);
+extern unsigned long mblocks_allocated, peak_mblocks_allocated;
+
+static const int sqlite_config_memstatus = 9;
+static int nse_stats = 0;
 
 static long long now_ms(void) {
     struct timeval tv;
@@ -92,8 +100,17 @@ static void record_pages(const char *name, int dump) {
     if (list) fclose(list);
 }
 
+static void print_stats(const char *name) {
+    malloc_statistics_t heap;
+    malloc_zone_statistics(NULL, &heap);
+    printf("STATS %s sqlite %lld sqlite_max %lld malloc %zu malloc_max %zu mblocks %lu mblocks_max %lu\n", name,
+           sqlite3_memory_used(), sqlite3_memory_highwater(0), heap.size_in_use, heap.max_size_in_use,
+           mblocks_allocated, peak_mblocks_allocated);
+}
+
 static void mark(const char *name, int pause_s, int dump) {
     if (pages_dir) record_pages(name, dump);
+    if (nse_stats) print_stats(name);
     printf("MARK %s %lld\n", name, now_ms());
     fflush(stdout);
     if (pause_s > 0) sleep(pause_s);
@@ -390,6 +407,16 @@ static const char *req_of(int cycle, const char *contact, const char *group) {
     return strcmp(kind_at(cycle), "group") == 0 ? group : contact;
 }
 
+static void limit_sqlite_cache(chat_ctrl c) {
+    const char *kib = getenv("NSE_SQLITE_CACHE");
+    if (!kib || !*kib) return;
+    char command[128];
+    snprintf(command, sizeof(command), "/sql chat PRAGMA cache_size = -%d", atoi(kib));
+    cmd_(c, command);
+    snprintf(command, sizeof(command), "/sql agent PRAGMA cache_size = -%d", atoi(kib));
+    cmd_(c, command);
+}
+
 static void print_keep_cafs(void) {
     const char *keep = dlsym(RTLD_DEFAULT, "keepCAFs");
     if (keep) printf("RTS keepCAFs %d\n", *keep);
@@ -400,11 +427,14 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
     char path[1100], contact[2048] = "", group[2048] = "";
     snprintf(path, sizeof(path), "%s.req", db);
     read_reqs(path, contact, group, sizeof(contact));
+    nse_stats = 1;
+    printf("SQLITE memstatus %d\n", sqlite3_config(sqlite_config_memstatus, 1));
     mark("launched", pause_s, dump_data);
     mark("starting", 0, 0);
     init_rts(rts_argc, rts_argv);
     print_keep_cafs();
     chat_ctrl c = open_db(db, 1);
+    limit_sqlite_cache(c);
     cmd_(c, "/u");
     file_paths(c, db);
     cmd_(c, "/_files_encrypt on");
@@ -421,6 +451,7 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
     for (int cycle = 2; cycle <= notifications; cycle++) {
         mark_cycle("activating", cycle, 0);
         free(chat_reopen_store(c));
+        limit_sqlite_cache(c);
         cmd_(c, "/_app activate restore=off");
         receive_notification(c, &r, req_of(cycle, contact, group), cycle);
         mark_cycle("handled", cycle, pause_s);

@@ -91,10 +91,11 @@ snapshot() {
 }
 
 measure() {
-  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler harness db_a status=ok full=summary run seen= dump= received
+  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler harness db_a status=ok full=summary run seen= dump= received cache=
   dir=$out/runs/$label/$round
   mkdir -p "$dir"
   [ "$round" = 1 ] && full=full
+  [ -f "$app/nse-sqlite-cache" ] && cache=$(cat "$app/nse-sqlite-cache")
   [[ " ${DUMP_LABELS:-} " == *" $label "* ]] && dump=1
   harness=$bin/harness-$label/nse-harness
   if ((round > rounds - stats_rounds)); then
@@ -106,7 +107,7 @@ measure() {
   run_harness "$harness" send "$data/$label/b/simplex_v1" "round $round $label" "$notifications" > "$dir/send.log" 2>&1 || status="message not sent"
   "$sample" "harness-$label/" "/nse-harness" 40 300 "$dir/samples.csv" > "$dir/pid" 2> "$dir/sample.err" &
   sampler=$!
-  NSE_PAGES=$dir NSE_DUMP=$dump NSE_NOTIFICATIONS=$notifications run_harness "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
+  NSE_SQLITE_CACHE=$cache NSE_PAGES=$dir NSE_DUMP=$dump NSE_NOTIFICATIONS=$notifications run_harness "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
   run=$!
   local deadline=$((SECONDS + 40))
   until [ -s "$dir/pid" ]; do

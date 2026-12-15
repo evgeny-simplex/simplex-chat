@@ -15,6 +15,7 @@ python3 "$here/sim-platform.py" mac "$out"/lib/*.a
 ghc_lib=$(ls "$out"/lib/libHSsimplex-chat-*-ghc*.a)
 sources=("${HS_INIT:-$repo/apps/ios/SimpleXChat/hs_init.c}")
 if [ -n "${NSE_RTS:-}" ]; then echo "$NSE_RTS" > "$out/nse-rts"; fi
+if [ -n "${NSE_SQLITE_CACHE:-}" ]; then echo "$NSE_SQLITE_CACHE" > "$out/nse-sqlite-cache"; fi
 order=
 if [[ "$variants" == *" static "* ]]; then
   python3 "$here/static-evac.py" "$ghc_lib"
@@ -41,6 +42,8 @@ xcrun clang -dynamiclib -flto -arch arm64 -mmacosx-version-min=13.0 \
   -I "$repo/apps/ios/SimpleXChat" "${sources[@]}" \
   "${undefined[@]}" \
   -Wl,-exported_symbols_list,"$repo/apps/ios/SimpleXChat/exported_symbols.txt" -Wl,-exported_symbol,_keepCAFs \
+  -Wl,-exported_symbol,_sqlite3_config -Wl,-exported_symbol,_sqlite3_memory_used -Wl,-exported_symbol,_sqlite3_memory_highwater \
+  -Wl,-exported_symbol,_mblocks_allocated -Wl,-exported_symbol,_peak_mblocks_allocated \
   -Wl,-dead_strip ${order:+"-Wl,-order_file,$order"} \
   "$ghc_lib" "${ffi[@]}" "$out/lib/libgmp.a" \
   -liconv -lz -lc++ -lcharset -framework Security -framework CoreFoundation \
