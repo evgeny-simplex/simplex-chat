@@ -31,9 +31,9 @@
                   (link (cons 1 K (++ New)))
                   (inc 'K) )
                (T
-                  (let (O (++ Old)  N (++ New)  F (vsChanges O N))
-                     (when F
-                        (link (cons 2 K (car N) F)) ) )
+                  (let (O (++ Old)  N (++ New))
+                     (unless (= O N)
+                        (link (cons 2 K (car N) (vsChanges O N))) ) )
                   (inc 'K) ) ) ) ) ) )
 
 (de vsStep (Held Reset)
@@ -61,12 +61,12 @@
       (pack (pad 2 (/ S 3600)) ":" (pad 2 (/ (% S 3600) 60))) ) )
 
 (de vsProfile (N)
-   (let (Vis (tail 60 *Held)  Rows (mapcar vsRender Vis)  Ts (list (usec)))
+   (let (Vis (tail 60 *Held)  Rows (mapcar vsRender Vis)  Rows2 (mapcar vsRender Vis)  Ts (list (usec)))
       (do N (mapcar vsRender Vis))
       (push 'Ts (usec))
       (do N (for I Vis (vsClock (caddr I))))
       (push 'Ts (usec))
-      (do N (vsDiffRows Rows Rows))
+      (do N (vsDiffRows Rows Rows2))
       (push 'Ts (usec))
       (do N (vsDiffRows NIL Rows))
       (push 'Ts (usec))
@@ -91,6 +91,8 @@
       (do N (for I Vis (vsChanges I I)))
       (push 'Ts (usec))
       (do N (for I Vis (vsClockPad (caddr I))))
+      (push 'Ts (usec))
+      (do N (mapc = Rows Rows2))
       (push 'Ts (usec))
       (let L (flip Ts)
          (conc
