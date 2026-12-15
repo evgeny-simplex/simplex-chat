@@ -39,7 +39,7 @@ grep -n 'extractNativeLibs' "$app/android/src/main/AndroidManifest.xml"
 
 build() {
   (cd "$app" && ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8" \
-    -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi="$abi" :android:assembleFossRelease)
+    -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi="$abi" -Pandroid.injected.testOnly=false :android:assembleFossRelease)
 }
 
 # a failed download of a dependency (Maven Central answers 429 to busy runners) is retried once, after a minute

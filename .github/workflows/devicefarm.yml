@@ -66,7 +66,7 @@ jobs:
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner
           mkdir -p "$RUNNER_TEMP/apk"
           "$apksigner" sign --ks "$RUNNER_TEMP/df.jks" --ks-pass pass:devicefarm --out "$RUNNER_TEMP/apk/$MEASURED_NAME.apk" "$RUNNER_TEMP/unsigned/$MEASURED_NAME.apk"
-          "$(dirname "$apksigner")/aapt2" dump badging "$RUNNER_TEMP/apk/$MEASURED_NAME.apk" | grep -E "^package:|debuggable|native-code"
+          "$(dirname "$apksigner")/aapt2" dump badging "$RUNNER_TEMP/apk/$MEASURED_NAME.apk" | grep -E "^package:|debuggable|testOnly|native-code"
           ls -la "$RUNNER_TEMP/apk"
 
       - name: Upload APK
