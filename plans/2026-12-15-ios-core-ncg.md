@@ -29,11 +29,12 @@ This repository:
   and `aarch64-darwin:lib:simplex-chat`; the derivations of the other platforms are unchanged.
 - Xcode project: the Debug configuration of SimpleXChat has the export list of Release (`EXPORTED_SYMBOLS_FILE`),
   so the simulator app of ios-sim is linked with the core's unused code removed, as the release app is.
-- CI, nix-ghc.yml, job nix-ghc of build.yml, for changes of the Nix files:
+- CI, nix-ghc.yml, job nix-ghc of build.yml, for changes of the Nix files, cabal.project or simplex-chat.cabal:
   - the GHC of the iOS release job, built with Nix, or taken from an earlier run of the branch;
-  - the iOS release core built with it, and the app archived with that core, with the sizes in the job summary;
-  - simplex-chat-test and simplexmq-test built by cabal with that GHC, run whole;
-  - ios-sim then runs with that core in place of its cabal core.
+  - the iOS cores built with it, which build-ios built before (scope `ios-core`), so that one job builds the GHC;
+    the app archived with the release core, with the sizes in the job summary;
+  - for changes of the Nix files: simplex-chat-test and simplexmq-test built by cabal with that GHC, run whole;
+  - ios-sim then runs with the release core in place of its cabal core.
 
 ```mermaid
 flowchart LR
@@ -47,10 +48,10 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  M["maybe-release<br>Nix files changed"] --> GC["nix-ghc / compiler<br>build or earlier run"]
-  GC --> CO["nix-ghc / core<br>release core, archive, sizes"]
-  GC --> T1["nix-ghc / tests<br>simplex-chat-test"]
-  GC --> T2["nix-ghc / tests<br>simplexmq-test"]
+  M["maybe-release<br>ios-core or nix-ghc scope"] --> GC["nix-ghc / compiler<br>build or earlier run"]
+  GC --> CO["nix-ghc / core<br>both iOS cores, archive, sizes"]
+  GC -->|"nix-ghc scope"| T1["nix-ghc / tests<br>simplex-chat-test"]
+  GC -->|"nix-ghc scope"| T2["nix-ghc / tests<br>simplexmq-test"]
   CO --> S["ios-sim<br>input core"]
   T1 --> S
   T2 --> S

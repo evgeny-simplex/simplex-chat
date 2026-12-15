@@ -91,6 +91,7 @@ jobs:
       haskell: ${{ steps.changes.outputs.haskell }}
       kotlin: ${{ steps.changes.outputs.kotlin }}
       ios: ${{ steps.changes.outputs.ios }}
+      ios-core: ${{ steps.changes.outputs.ios-core }}
       android: ${{ steps.changes.outputs.android }}
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
@@ -688,6 +689,7 @@ jobs:
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         shell: bash
         run: |
+          git add --intent-to-add tests/fixtures
           git diff > "$RUNNER_TEMP/generated-files.patch"
           git diff --stat --exit-code
 
@@ -1344,6 +1346,7 @@ jobs:
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         shell: bash
         run: |
+          git add --intent-to-add tests/fixtures
           git diff > "$RUNNER_TEMP/generated-files.patch"
           git diff --stat --exit-code
 
@@ -1531,11 +1534,13 @@ jobs:
 
   nix-ghc:
     needs: maybe-release
-    if: needs.maybe-release.outputs.nix-ghc == 'true'
+    if: needs.maybe-release.outputs.nix-ghc == 'true' || needs.maybe-release.outputs.ios-core == 'true'
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/nix-ghc.yml
+    with:
+      tests: ${{ needs.maybe-release.outputs.nix-ghc == 'true' }}
 
 # =========================
 #      App workflows

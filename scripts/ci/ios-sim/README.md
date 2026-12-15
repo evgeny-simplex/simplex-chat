@@ -8,8 +8,9 @@ build.yml runs the workflow for a pull request that changes it or its scripts
 ([app workflows](../README.md#app-workflows)), and for one in the ios scope or with a core change,
 with the input `previews`, which limits the snapshots to `testPreviews` and `VoicePlaybackTests`
 ([ios](../README.md#ios)).
-For a change of the Nix files, build.yml runs it after nix-ghc, with the iOS release core that nix-ghc built
-(input `core`) in place of the core that this workflow builds ([nix-ghc](../README.md#nix-ghc)).
+For a change of the Nix files, cabal.project or simplex-chat.cabal, build.yml runs it after nix-ghc,
+with the iOS release core that nix-ghc built (input `core`) in place of the core that this workflow builds
+([nix-ghc](../README.md#nix-ghc)).
 Otherwise it runs when started by hand, on any branch, from the Actions tab or with `gh workflow run`:
 [CI on GitHub's runners](../README.md) says how and lists the inputs.
 
