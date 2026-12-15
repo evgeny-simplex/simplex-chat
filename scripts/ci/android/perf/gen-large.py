@@ -657,6 +657,11 @@ def build(rng):
         if groups_meta[gid].get("use_relays") and groups_meta[gid]["user_role"] == "owner" and gid not in owned:
             b = link_rng.randbytes(105)
             ucl.append((len(ucl) + 1, contact_link(b), "gl_%d" % gid, created_s, 1, created_s, gid, b[89:105]))
+    conn_rows = [r + (None,) for r in conn_rows]
+    for u in ucl:
+        if u[6] is not None:
+            conn_id += 1
+            conn_rows.append((conn_id, rng.randbytes(16), 0, "new", "user_contact", None, None, created_s, 1, created_s, 1, 16, 0, u[0]))
 
     regs = []
     for k, gid in enumerate(owned[:40]):
@@ -673,7 +678,7 @@ def build(rng):
                            [p + ('{"fullDelete":{"enable":"on"}}' if p[0] == fd_group else None,) for p in group_profiles])
     d["groups"] = (["group_id", "user_id", "local_display_name", "group_profile_id", "created_at", "updated_at", "enable_ntfs", "unread_chat", "chat_ts", "favorite", "business_xcontact_id", "business_chat", "summary_current_members_count", "member_index", "use_relays", "creating_in_progress", "local_alias"], groups_rows)
     d["group_members"] = (gm_cols, gm_tuples)
-    d["connections"] = (["connection_id", "agent_conn_id", "conn_level", "conn_status", "conn_type", "contact_id", "group_member_id", "created_at", "user_id", "updated_at", "peer_chat_min_version", "peer_chat_max_version", "to_subscribe"], conn_rows)
+    d["connections"] = (["connection_id", "agent_conn_id", "conn_level", "conn_status", "conn_type", "contact_id", "group_member_id", "created_at", "user_id", "updated_at", "peer_chat_min_version", "peer_chat_max_version", "to_subscribe", "user_contact_link_id"], conn_rows)
     d["messages"] = (["message_id", "msg_sent", "chat_msg_event", "msg_body", "created_at", "updated_at", "connection_id", "group_id", "shared_msg_id", "author_group_member_id", "broker_ts", "forwarded_by_group_member_id"], messages)
     d["chat_items"] = (["chat_item_id", "user_id", "contact_id", "group_id", "group_member_id", "created_by_msg_id", "item_sent", "item_ts", "item_deleted", "item_content", "item_text", "created_at", "updated_at",
                         "item_status", "shared_msg_id", "item_content_tag", "note_folder_id", "msg_content_tag", "include_in_history", "user_mention", "group_scope_tag", "group_scope_group_member_id",
