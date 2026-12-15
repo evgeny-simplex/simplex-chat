@@ -461,8 +461,6 @@ static void init_hs(const char *lib, int nrts, char **rts) {
   hs_stats = vs_stats;
   hs_gc = vs_gc;
 #else
-  const char *preload = getenv("VS_PRELOAD");
-  if (preload && !dlopen(preload, RTLD_NOW | RTLD_GLOBAL)) die("dlopen failed:", dlerror());
   void *h = dlopen(lib, RTLD_NOW | RTLD_GLOBAL);
   if (!h) die("dlopen failed:", dlerror());
   hs_init = (void (*)(int *, char ***))sym(h, "hs_init_with_rtsopts");

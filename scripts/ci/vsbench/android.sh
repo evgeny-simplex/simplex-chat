@@ -26,13 +26,15 @@ make -C "$pil21/src" base32.so.ll PIL="$host/pil"
   "${cc[@]}" -shared -o "$out/picolisp.so" picolisp.so.o -lm -ldl
 )
 "${cc[@]}" -O2 -Wall -fPIE -pie "$here/vsbench.c" -ldl -o "$out/vsbench"
-"${cc[@]}" -shared -fPIC "$here/stub.c" -o "$out/libvsstub.so"
 cp "$pil21/lib.l" "$here/vs.l" "$out/"
 
 core=$(mktemp -d)
 tar -xzf "$2" -C "$core"
 cp "$core"/*.so "$out/"
+"${cc[@]}" -shared -fPIC "$here/stub.c" -L"$out" -lsimplex -o "$out/libvsstub.so"
 file "$out"/*
+echo "libvsstub.so needed:"
+llvm-readelf -d "$out/libvsstub.so" | grep -E 'NEEDED'
 echo "picolisp.so undefined:"
 llvm-nm -D --undefined-only "$out/picolisp.so"
 echo "libsimplex.so needed:"
