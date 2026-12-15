@@ -711,7 +711,6 @@ int main(int argc, char **argv) {
   }
   t_run = now_ns() - t_run;
   long rss_end = rss_kb();
-  char *profile = pil && !mem_mode && !parse_mode ? pil_call("(vsProfile 1000)") : NULL;
 
   uint32_t nop_ns[NOPS], gc_ns[FORCED_GCS];
   for (int k = 0; k < NOPS; k++) {
@@ -757,7 +756,6 @@ int main(int argc, char **argv) {
   if (mem_mode)
     fprintf(f, "live_init\t%lld\nlive_open\t%lld\nlive_end\t%lld\nheap_init\t%lld\nheap_open\t%lld\nheap_end\t%lld\n", (long long)live0, (long long)live1,
             (long long)live2, (long long)heap0, (long long)heap1, (long long)heap2);
-  if (profile) fprintf(f, "profile_us_per_1000\t%s\n", profile);
   if (pil) {
     fprintf(f, "heaps_end\t%ld\n", pil_number("(heap)"));
   } else {
@@ -771,6 +769,16 @@ int main(int argc, char **argv) {
   }
   fclose(f);
   if (dump) fclose(dump);
+  if (pil && !mem_mode && !parse_mode) {
+    char *profile = pil_eval("(vsProfile 1000)");
+    char path[4096];
+    snprintf(path, sizeof(path), "%s-info.tsv", prefix);
+    f = fopen(path, "a");
+    if (f) {
+      fprintf(f, "profile_us_per_1000\t%s\n", profile ? profile : "none");
+      fclose(f);
+    }
+  }
   printf("%s %s checksum %016llx open %016llx ops %ld run %.2f s\n", impl, argv[2], (unsigned long long)checksum, (unsigned long long)checksum_open, total,
          (double)t_run / 1e9);
   return 0;
