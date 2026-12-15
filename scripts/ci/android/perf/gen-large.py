@@ -8,6 +8,7 @@ import sqlite3
 import struct
 import sys
 import time
+import urllib.parse
 import zlib
 
 SEED = 8314
@@ -75,6 +76,16 @@ GROUP_WORDS = [
 
 def ts(us):
     return (EPOCH + datetime.timedelta(microseconds=us)).strftime("%Y-%m-%d %H:%M:%S.%f")
+
+
+def b64url(b):
+    return base64.urlsafe_b64encode(b).decode()
+
+
+def contact_link(b):
+    dh = b64url(bytes.fromhex("302a300506032b656e032100") + b[:32])
+    queue = "smp://%s@smp%d.simplex.im/%s#/?v=1-4&dh=%s&q=c" % (b64url(b[32:64]), b[64] % 9 + 1, b64url(b[65:89]), urllib.parse.quote(dh, safe=""))
+    return ("simplex:/contact#/?v=6-8&smp=" + urllib.parse.quote(queue, safe="")).encode()
 
 
 def png_data_uri(rng, w):
@@ -284,7 +295,7 @@ def build(rng):
         for r in by_gid_rows[gid][1:3]:
             if r["member_category"] != "user":
                 r["member_role"] = "relay"
-                r["relay_link"] = ("https://smp%d.simplex.im/r#%s" % (rng.randint(1, 9), rng.randbytes(8).hex())).encode()
+                r["relay_link"] = ("https://smp%d.simplex.im/r#%s" % (rng.randint(1, 9), b64url(hashlib.sha256(rng.randbytes(8)).digest()).rstrip("="))).encode()
         groups_meta[gid]["use_relays"] = 1
     for r in gm_rows:
         if not groups_meta[r["group_id"]].get("use_relays"):
@@ -401,9 +412,10 @@ def build(rng):
             it["member"] = fd_member
         relays = {r["group_member_id"] for r in fd_rows if r["group_member_id"] != fd_member}
         relays = set(sorted(relays)[:2])
-        gm_tuples = [t[:3] + ("relay",) + t[4:19] + (("https://smp1.simplex.im/r#%016x" % t[0]).encode(),) + t[20:] if t[0] in relays else t for t in gm_tuples]
+        gm_tuples = [t[:3] + ("relay",) + t[4:19] + (("https://smp1.simplex.im/r#%s" % b64url(hashlib.sha256(b"relay %d" % t[0]).digest()).rstrip("=")).encode(),) + t[20:] if t[0] in relays else t for t in gm_tuples]
         groups_meta[fd_group]["use_relays"] = 1
-        print("full delete: group", fd_group, "member", fd_member, "items", min(full_delete_items, len(received[fd_group])), "relays", sorted(relays), flush=True)
+        fd_items = sum(1 for it in items if it["kind"] == "g" and it["chat"] == fd_group and it["member"] == fd_member)
+        print("full delete: group", fd_group, "member", fd_member, "items", fd_items, "relays", sorted(relays), flush=True)
     authors = {it["member"] for it in items if it["kind"] == "g" and it["member"] is not None}
     gm_tuples = [t if t[17] is None or t[0] not in authors else t[:17] + (None,) + t[18:] for t in gm_tuples]
     print("removed members with removed_at", sum(t[17] is not None for t in gm_tuples), flush=True)
@@ -621,10 +633,16 @@ def build(rng):
         groups_rows.append((gid, 1, group_ldn[gid], gid, created_s, created_s, m["enable_ntfs"], 0, last_ts.get(("g", gid), created_s), m["favorite"],
                             bx, bchat, summary.get(gid, 0), max_idx[gid] + 1, m.get("use_relays", 0), 0, ""))
 
-    ucl = [(1, rng.randbytes(200), "", created_s, 1, created_s, None)]
+    ucl = [(1, contact_link(rng.randbytes(200)), "", created_s, 1, created_s, None, None)]
     owned = [g for g in group_ids if groups_meta[g]["user_role"] in ("admin", "owner")][:60]
     for k, gid in enumerate(owned):
-        ucl.append((k + 2, rng.randbytes(200), "gl_%d" % gid, created_s, 1, created_s, gid))
+        b = rng.randbytes(200)
+        ucl.append((k + 2, contact_link(b), "gl_%d" % gid, created_s, 1, created_s, gid, b[89:105]))
+    link_rng = random.Random(SEED + 2)
+    for gid in group_ids:
+        if groups_meta[gid].get("use_relays") and groups_meta[gid]["user_role"] == "owner" and gid not in owned:
+            b = link_rng.randbytes(105)
+            ucl.append((len(ucl) + 1, contact_link(b), "gl_%d" % gid, created_s, 1, created_s, gid, b[89:105]))
 
     regs = []
     for k, gid in enumerate(owned[:40]):
@@ -650,7 +668,7 @@ def build(rng):
     d["delivery_tasks"] = (["delivery_task_id", "group_id", "worker_scope", "job_scope_spec_tag", "job_scope_include_pending", "job_scope_support_gm_id", "sender_group_member_id", "message_id", "message_from_channel", "task_status", "failed", "created_at", "updated_at", "update_notification"], tasks)
     d["group_member_status_predicates"] = (["member_status", "current_member"], sorted(pred.items()))
     d["connections_sync"] = (["connections_sync_id", "should_sync", "last_sync_ts"], [(1, 1, None)])
-    d["user_contact_links"] = (["user_contact_link_id", "conn_req_contact", "local_display_name", "created_at", "user_id", "updated_at", "group_id"], ucl)
+    d["user_contact_links"] = (["user_contact_link_id", "conn_req_contact", "local_display_name", "created_at", "user_id", "updated_at", "group_id", "group_link_id"], ucl)
     d["sx_directory_group_regs"] = (["group_reg_id", "group_id", "user_group_reg_id", "contact_id", "owner_member_id", "group_reg_status", "group_promoted", "created_at", "updated_at"], regs)
     print("data ready t", round(time.time() - t0, 1), flush=True)
     return d
