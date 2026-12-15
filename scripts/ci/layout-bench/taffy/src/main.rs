@@ -114,7 +114,7 @@ fn parse_text(spec: &Spec) -> Text {
         paragraphs,
         max_lines: spec.props.get("lines").map_or(0, |v| v.parse().unwrap()),
         reserve: spec.props.get("res").map_or(0, |v| v.parse().unwrap()),
-        extra: false,
+        ..Text::default()
     }
 }
 
