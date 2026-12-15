@@ -1,0 +1,1 @@
+Selects the haskell scope, so that build-linux and test-postgres run the suite with the options of .hspec.
