@@ -8,6 +8,7 @@ import sqlite3
 import struct
 import sys
 import time
+import urllib.parse
 import zlib
 
 SEED = 8314
@@ -77,6 +78,20 @@ def ts(us):
     t = EPOCH + datetime.timedelta(microseconds=us)
     s = t.strftime("%Y-%m-%d %H:%M:%S")
     return s if t.microsecond == 0 else s + (".%06d" % t.microsecond).rstrip("0")
+
+
+def b64url(b):
+    return base64.urlsafe_b64encode(b).decode()
+
+
+def contact_link(rng):
+    dh = b64url(bytes.fromhex("302a300506032b656e032100") + rng.randbytes(32))
+    queue = "smp://%s@smp%d.simplex.im/%s#/?v=1-4&dh=%s&q=c" % (b64url(rng.randbytes(32)), rng.randint(1, 9), b64url(rng.randbytes(24)), urllib.parse.quote(dh, safe=""))
+    return ("simplex:/contact#/?v=6-8&smp=" + urllib.parse.quote(queue, safe="")).encode()
+
+
+def msg_body(shared, text):
+    return json.dumps({"v": "1-23", "msgId": b64url(shared), "event": "x.msg.new", "params": {"content": {"type": "text", "text": text}}}, separators=(",", ":")).encode()
 
 
 def png_data_uri(rng, w):
@@ -286,7 +301,7 @@ def build(rng):
         for r in by_gid_rows[gid][1:3]:
             if r["member_category"] != "user":
                 r["member_role"] = "relay"
-                r["relay_link"] = ("https://smp%d.simplex.im/r#%s" % (rng.randint(1, 9), rng.randbytes(8).hex())).encode()
+                r["relay_link"] = ("https://smp%d.simplex.im/r#%s" % (rng.randint(1, 9), base64.urlsafe_b64encode(rng.randbytes(32)).decode().rstrip("="))).encode()
         groups_meta[gid]["use_relays"] = 1
 
     for r in gm_rows:
@@ -452,7 +467,6 @@ def build(rng):
     chat_seen = {}
     tiny_image = png_data_uri(img_rng, 1)
 
-    msg_body_pool = [rng.randbytes(rng.randint(120, 400)) for _ in range(256)]
     messages = []
     ci_rows = []
     files = []
@@ -533,7 +547,7 @@ def build(rng):
         if t_us >= RECENT_MSG_US and kind != "l":
             msg_id += 1
             created_by = msg_id
-            messages.append((msg_id, sent, "x.msg.new", msg_body_pool[msg_id % 256], t_s, t_s,
+            messages.append((msg_id, sent, "x.msg.new", msg_body(shared, text), t_s, t_s,
                              contact_conn.get(contact_id) if kind == "d" else None, group_id, shared, gmid if (kind == "g" and not sent) else None, t_s))
         orig_ts = None
         item_ts_s = t_s
@@ -555,7 +569,8 @@ def build(rng):
     spare = []
     for k in range(SPARE_MESSAGES):
         mid = SPARE_MESSAGE_ID0 + k
-        spare.append((mid, 0, "x.msg.new", msg_body_pool[k % 256], now_s, now_s, None, TYPICAL_GROUP, rng.randbytes(12), TYPICAL_MEMBER, now_s))
+        shared = rng.randbytes(12)
+        spare.append((mid, 0, "x.msg.new", msg_body(shared, text_pool[k % len(text_pool)]), now_s, now_s, None, TYPICAL_GROUP, shared, TYPICAL_MEMBER, now_s))
     messages.extend(spare)
 
     group_msgs = {}
@@ -569,7 +584,7 @@ def build(rng):
         gid = rng.choice(big_admin) if rng.random() < 0.7 else rng.choice(admin_groups)
         mid, sender = rng.choice(group_msgs[gid])
         r = rng.random()
-        status = "new" if r < 0.2 else ("processed" if r < 0.95 else "error")
+        status = "processed" if r < 0.95 else "error"
         if rng.random() < 0.95:
             ws, tagj, incl, sup = "group", "delivery_job", rng.choice([0, 1]), None
         else:
@@ -600,10 +615,10 @@ def build(rng):
         groups_rows.append((gid, 1, group_ldn[gid], gid, created_s, created_s, m["enable_ntfs"], 0, last_ts.get(("g", gid), created_s), m["favorite"],
                             bx, bchat, summary.get(gid, 0), max_idx[gid] + 1, m.get("use_relays", 0), 0, ""))
 
-    ucl = [(1, rng.randbytes(200), "", created_s, 1, created_s, None)]
+    ucl = [(1, contact_link(rng), "", created_s, 1, created_s, None, None)]
     owned = [g for g in group_ids if groups_meta[g]["user_role"] in ("admin", "owner")][:60]
     for k, gid in enumerate(owned):
-        ucl.append((k + 2, rng.randbytes(200), "gl_%d" % gid, created_s, 1, created_s, gid))
+        ucl.append((k + 2, contact_link(rng), "gl_%d" % gid, created_s, 1, created_s, gid, rng.randbytes(16)))
 
     regs = []
     for k, gid in enumerate(owned[:40]):
@@ -628,7 +643,7 @@ def build(rng):
     d["delivery_tasks"] = (["delivery_task_id", "group_id", "worker_scope", "job_scope_spec_tag", "job_scope_include_pending", "job_scope_support_gm_id", "sender_group_member_id", "message_id", "message_from_channel", "task_status", "failed", "created_at", "updated_at", "update_notification"], tasks)
     d["group_member_status_predicates"] = (["member_status", "current_member"], sorted(pred.items()))
     d["connections_sync"] = (["connections_sync_id", "should_sync", "last_sync_ts"], [(1, 1, None)])
-    d["user_contact_links"] = (["user_contact_link_id", "conn_req_contact", "local_display_name", "created_at", "user_id", "updated_at", "group_id"], ucl)
+    d["user_contact_links"] = (["user_contact_link_id", "conn_req_contact", "local_display_name", "created_at", "user_id", "updated_at", "group_id", "group_link_id"], ucl)
     d["sx_directory_group_regs"] = (["group_reg_id", "group_id", "user_group_reg_id", "contact_id", "owner_member_id", "group_reg_status", "group_promoted", "created_at", "updated_at"], regs)
     print("data ready t", round(time.time() - t0, 1), flush=True)
     return d

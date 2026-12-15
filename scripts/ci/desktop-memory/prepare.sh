@@ -5,7 +5,8 @@
 #   - with "files", a photo of media.sh for every image item, hardlinked, with the item's file size set to the photo's;
 #   - an SMP server on 127.0.0.1:5223 and a CLI with the users Bob and Carol, which keep running for traffic.mjs;
 #   - the generated user, through a CLI on its databases, connected with Bob and Carol and in their group (live.mjs);
-#     its agent database is created by that CLI and gets the agent user 1 that the chat database's user refers to.
+#     its agent database is created by that CLI and gets the agent user 1 that the chat database's user refers to;
+#   - the generated chats read back through that CLI, failing on what the core cannot decode (decode-check.mjs).
 # Leaves <work>/app/data/simplex, the app's data directory, <work>/state.json and <work>/media.
 # Usage: scripts/ci/desktop-memory/prepare.sh <backend .tar.gz> <work dir> <files|no-files>
 
@@ -94,6 +95,9 @@ sqlite3 "${alice}_agent.db" "INSERT INTO users (user_id) VALUES (1); SELECT 'age
 cli_start alice "$alice" 6001
 status=0
 node "$here/live.mjs" 6001 6002 "$work/state.json" || status=$?
+if [ "$status" -eq 0 ]; then
+  node "$here/decode-check.mjs" 6001 1 || status=$?
+fi
 cli_stop alice
 if [ "$status" -ne 0 ]; then
   tail -n 100 "$work/alice.log" "$work/peers.log"
