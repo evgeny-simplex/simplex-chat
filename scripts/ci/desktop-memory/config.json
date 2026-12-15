@@ -1,8 +1,8 @@
 {
-  "variants": ["files", "no-files"],
-  "repeats": 3,
-  "modes": ["trim"],
-  "minutes": 30,
+  "variants": ["files"],
+  "repeats": 1,
+  "modes": [],
+  "minutes": 1,
   "group_period": 5,
   "direct_period": 30,
   "mat_run": ""

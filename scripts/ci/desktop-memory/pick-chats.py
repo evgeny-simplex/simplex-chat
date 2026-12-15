@@ -5,11 +5,21 @@ from collections import Counter
 
 # Prints the display names of the generated groups that the session opens, chosen by their data, not by the order of
 # generation: of the groups whose name search lists alone (unique among all chats and contained in no other chat's
-# name), those with unread items and with an image among the 100 items around the first unread one, which the app
-# shows when the chat opens (50 before it, 50 from it; desktop's initial page, ChatPagination.INITIAL_COUNT); the
-# most unread first, then by group id. Writes each chosen group's counts to <stats file>.
-# Items of the main chat only, as the core counts them (group_scope_tag IS NULL, Store/Messages.hs).
+# name), those with unread items and with an image where the app opens them; the most unread first, then by group id.
+# Where the app opens a group with unread items:
+#   window   the items the core returns (getGroupChatInitial_, Store/Messages.hs): the 100 before the last viewed item
+#            (item_viewed, sent or received and read), that item, and the 100 after it; the first unread item in place
+#            of the last viewed one when there is none (desktop's initial page, ChatPagination.INITIAL_COUNT = 100)
+#   screen   where the app scrolls in the window (ChatView.kt, the list state): the newest item that is not unread
+#            at the top and the 10 items after it; the 10 newest when that item is the newest; the 10 oldest when
+#            every item is unread
+#   scrolled the 50 items before the screen's first, which the session's three rounds of scrolling up show
+# A group qualifies with an image on the screen. Items of the main chat only, as the core reads them
+# (group_scope_tag IS NULL). Writes each chosen group's counts to <stats file>.
 # Usage: python3 pick-chats.py <chat .db> <count> [<stats file>]
+
+SCREEN = 10
+SCROLLED = 50
 
 
 def key(s):
@@ -24,6 +34,13 @@ names = [key(n) for _, n, f in groups] + [key(n) for n, f in contacts]
 fulls = [key(f) for _, _, f in groups] + [key(f) for _, f in contacts]
 counts = Counter(names)
 main = "user_id = 1 AND group_id = ? AND group_scope_tag IS NULL AND group_scope_group_member_id IS NULL"
+cols = "chat_item_id, item_ts, item_status, msg_content_tag"
+
+
+def images(items):
+    return sum(1 for it in items if it[3] == "image")
+
+
 eligible = []
 for gid, name, full in groups:
     k = key(name)
@@ -34,19 +51,31 @@ for gid, name, full in groups:
     unread = db.execute("SELECT count(*) FROM chat_items WHERE " + main + " AND item_status = 'rcv_new'", (gid,)).fetchone()[0]
     if unread == 0:
         continue
-    ts, iid = db.execute("SELECT item_ts, chat_item_id FROM chat_items WHERE " + main + " AND item_status = 'rcv_new' ORDER BY item_ts, chat_item_id LIMIT 1", (gid,)).fetchone()
-    before = db.execute("SELECT msg_content_tag FROM chat_items WHERE " + main + " AND (item_ts < ? OR (item_ts = ? AND chat_item_id < ?)) ORDER BY item_ts DESC, chat_item_id DESC LIMIT 50", (gid, ts, ts, iid)).fetchall()
-    after = db.execute("SELECT msg_content_tag FROM chat_items WHERE " + main + " AND (item_ts > ? OR (item_ts = ? AND chat_item_id >= ?)) ORDER BY item_ts, chat_item_id LIMIT 50", (gid, ts, ts, iid)).fetchall()
-    images = sum(1 for (tag,) in before + after if tag == "image")
-    if images == 0:
+    pivot = db.execute("SELECT " + cols + " FROM chat_items WHERE " + main + " AND item_viewed = 1 ORDER BY item_ts DESC, chat_item_id DESC LIMIT 1", (gid,)).fetchone()
+    if pivot is None:
+        pivot = db.execute("SELECT " + cols + " FROM chat_items WHERE " + main + " AND item_status = 'rcv_new' ORDER BY item_ts, chat_item_id LIMIT 1", (gid,)).fetchone()
+    before = db.execute("SELECT " + cols + " FROM chat_items WHERE " + main + " AND (item_ts, chat_item_id) < (?, ?) ORDER BY item_ts DESC, chat_item_id DESC LIMIT 100", (gid, pivot[1], pivot[0])).fetchall()
+    after = db.execute("SELECT " + cols + " FROM chat_items WHERE " + main + " AND (item_ts, chat_item_id) > (?, ?) ORDER BY item_ts, chat_item_id LIMIT 100", (gid, pivot[1], pivot[0])).fetchall()
+    window = list(reversed(before)) + [pivot] + after
+    viewed = [i for i, it in enumerate(window) if it[2] != "rcv_new"]
+    if not viewed:
+        top = 0
+        screen = window[:SCREEN]
+    elif viewed[-1] < len(window) - 1:
+        top = viewed[-1]
+        screen = window[top:top + SCREEN + 1]
+    else:
+        top = max(0, len(window) - SCREEN)
+        screen = window[top:]
+    scrolled = window[max(0, top - SCROLLED):top]
+    if images(screen) == 0:
         continue
-    total = db.execute("SELECT count(*) FROM chat_items WHERE " + main, (gid,)).fetchone()[0]
-    eligible.append((-unread, gid, name, unread, images, total))
+    eligible.append((-unread, gid, name, unread, images(window), images(screen), images(scrolled), len(window)))
 picked = sorted(eligible)[:count]
-print("\n".join(name for _, _, name, _, _, _ in picked))
+print("\n".join(p[2] for p in picked))
 if len(sys.argv) > 3:
     with open(sys.argv[3], "w") as f:
-        f.write("group\tunread items\timages among the 100 items around the first unread\titems\n")
-        for _, gid, name, unread, images, total in picked:
-            f.write("%s\t%d\t%d\t%d\n" % (name, unread, images, total))
+        f.write("group\tunread items\titems the core returns\timages in them\timages on the opening screen\timages in the 50 items scrolled up\n")
+        for _, gid, name, unread, img_window, img_screen, img_scrolled, n in picked:
+            f.write("%s\t%d\t%d\t%d\t%d\t%d\n" % (name, unread, n, img_window, img_screen, img_scrolled))
         f.write("eligible groups: %d\n" % len(eligible))
