@@ -711,6 +711,7 @@ int main(int argc, char **argv) {
   }
   t_run = now_ns() - t_run;
   long rss_end = rss_kb();
+  char *profile = pil && !mem_mode && !parse_mode ? pil_call("(vsProfile 1000)") : NULL;
 
   uint32_t nop_ns[NOPS], gc_ns[FORCED_GCS];
   for (int k = 0; k < NOPS; k++) {
@@ -756,6 +757,7 @@ int main(int argc, char **argv) {
   if (mem_mode)
     fprintf(f, "live_init\t%lld\nlive_open\t%lld\nlive_end\t%lld\nheap_init\t%lld\nheap_open\t%lld\nheap_end\t%lld\n", (long long)live0, (long long)live1,
             (long long)live2, (long long)heap0, (long long)heap1, (long long)heap2);
+  if (profile) fprintf(f, "profile_us_per_1000\t%s\n", profile);
   if (pil) {
     fprintf(f, "heaps_end\t%ld\n", pil_number("(heap)"));
   } else {
