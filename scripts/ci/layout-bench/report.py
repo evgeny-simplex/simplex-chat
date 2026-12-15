@@ -5,10 +5,13 @@ import os
 import statistics
 import sys
 
-ENGINES = ["yoga-3.2.1", "yoga-main", "taffy-0.16.1"]
+ENGINES = ["yoga-3.2.1", "yoga-main", "taffy-0.16.1", "taffy-0.16.1-flex"]
 TARGETS = ["arm32-linux", "android-emu", "android-emu-slow", "linux-x64", "macos-arm64", "windows-x64"]
 WIDTH = 360
 FRAME_MS = 16.7
+SLOW = "android-emu-slow"
+SLOW_FLOOR_US = 10_000
+COSTS = [0, 2, 10, 50]
 
 
 def load(root):
@@ -73,6 +76,8 @@ def cell(entries, measure, key, fmt, **match):
     value, spread = across_passes(rows, key)
     if value is None:
         return failure(entries, **match) or "—"
+    if match.get("target") == SLOW and key.endswith("_us") and value < SLOW_FLOOR_US:
+        return f"under {SLOW_FLOOR_US // 1000} ms"
     text = fmt(value)
     if spread is not None and spread > 1.25:
         text += f" (passes ×{spread:.1f})"
@@ -105,13 +110,79 @@ def opening(entries, out):
             r.append(" / ".join(cell(entries, "open", "build_p50_us", ms, target=t, engine=e, scenario=s, dir="ltr") for s in ["list40", "chat60"]))
         rows.append(r)
     table("Building the engine's tree before the first layout, ms (chat list 40 / chat 60), not part of the times above", ["target"] + ENGINES, rows, out)
+
+
+def calls(base, costed, out):
     rows = []
-    for t in targets_of(entries):
-        r = [t]
-        for e in ENGINES:
-            r.append(" / ".join(cell(entries, "open", "calls", lambda v: f"{v:.0f}", target=t, engine=e, scenario=s, dir="ltr") for s in ["list40", "chat60"]))
+    for e in ENGINES:
+        r = [e]
+        for s in ["list40", "chat60", "list785", "chat1000"]:
+            open_calls = [x["calls"] for x in pick(base, measure="open", engine=e, scenario=s, dir="ltr")]
+            distinct = [x["measured"] for x in pick(costed, measure="open", engine=e, scenario=s, dir="ltr", memo=True)]
+            change = [x["calls_p50"] for x in pick(base, measure="change", engine=e, scenario=s, dir="ltr")]
+            if not open_calls:
+                r.append("—")
+                continue
+            text = f"{open_calls[0]:,}"
+            if distinct:
+                text += f" ({distinct[0]:,})"
+            if change:
+                text += f"; {change[0]:.0f}"
+            r.append(text)
         rows.append(r)
-    table("Text measure calls in the first layout (chat list 40 / chat 60)", ["target"] + ENGINES, rows, out)
+    table(
+        "Text measure calls: first layout (with a measurer memo of each text's results by width mode and width, the calls that measure); one changed row, p50",
+        ["engine", "list40", "chat60", "list785", "chat1000"],
+        rows,
+        out,
+    )
+
+
+def costs(costed, base, out):
+    for t in [t for t in targets_of(costed)]:
+        for scenario, measure, key, unit, title in [
+            ("list40", "open", "layout_p50_us", ms, "Opening the chat list, 40 rows, ms"),
+            ("chat60", "open", "layout_p50_us", ms, "Opening a chat, 60 messages, ms"),
+            ("list785", "change", "p50_us", ms, "One changed chat-list row in a list of 785, ms, p50"),
+            ("chat1000", "change", "p50_us", ms, "One changed message in a chat of 1,000, ms, p50"),
+        ]:
+            rows = []
+            for cost in COSTS:
+                for memo in (False, True):
+                    r = [f"{cost} µs" + (", memo" if memo else "")]
+                    for e in ENGINES:
+                        source = base if cost == 0 and not memo else costed
+                        match = {"target": t, "engine": e, "scenario": scenario, "dir": "ltr"}
+                        if source is costed:
+                            match.update(cost_us=cost, memo=memo)
+                        r.append(cell(source, measure, key, unit, **match))
+                    rows.append(r)
+            table(f"{title}, {t}: measurer of fixed cost per call (busy wait), without and with a memo", ["cost per measure call"] + ENGINES, rows, out)
+
+
+def trace_patterns(root, out):
+    for dirpath, _, files in os.walk(root):
+        if os.path.basename(dirpath) != "trace":
+            continue
+        for scenario in ["list40", "chat60"]:
+            path = os.path.join(dirpath, f"taffy-0.16.1.{scenario}.txt")
+            if not os.path.exists(path):
+                continue
+            counts = {}
+            texts = set()
+            distinct = set()
+            with open(path) as fh:
+                for line in fh:
+                    parts = line.split()
+                    texts.add(parts[0])
+                    pattern = " ".join(parts[1:7]) + " known " + ("w" if parts[8] != "None" else "-") + ("h" if parts[9] != "None" else "-")
+                    pattern += " available " + parts[11].split("(")[0] + " " + parts[12].split("(")[0]
+                    counts[pattern] = counts.get(pattern, 0) + 1
+                    distinct.add((parts[0], parts[8], parts[11]))
+            rows = [[p, str(c)] for p, c in sorted(counts.items(), key=lambda pc: -pc[1])]
+            rows.append([f"all calls, {len(texts)} texts; distinct (text, known width, available width)", f"{sum(counts.values())}; {len(distinct)}"])
+            table(f"Taffy's measure calls in the first layout of {scenario}, by request (run mode, sizing mode, axis, known and available sizes)", ["request", "calls"], rows, out)
+        return
 
 
 def per_row(entries, out):
@@ -151,7 +222,7 @@ def hostile(entries, out):
             for s in ["deep50", "deep100"]:
                 text = cell(entries, "whole", "layout_p50_us", ms, target=t, engine=e, scenario=s, dir="ltr")
                 value, _ = across_passes(pick(entries, measure="whole", target=t, engine=e, scenario=s), "layout_p50_us")
-                if value is not None:
+                if value is not None and not text.startswith("under"):
                     text += f" ({value / 1000 / FRAME_MS:.2g} frames)"
                 parts.append(text)
             r.append(" / ".join(parts))
@@ -246,17 +317,24 @@ def sizes(root, out):
     with open(path) as fh:
         data = json.load(fh)
     stub = {v: data[f"stub.{v}"] for v in ("speed", "size") if f"stub.{v}" in data}
+    contents = {
+        "yoga-3.2.1": "flexbox; C++ exceptions and RTTI on; libc++ static",
+        "yoga-main": "flexbox and grid; C++ exceptions and RTTI on; libc++ static",
+        "taffy-0.16.1": "default features: flexbox, flexbox_balance, grid, block_layout, float_layout, calc, content_size, detailed_layout_info; panic abort",
+        "taffy-0.16.1-flex": "std, taffy_tree, flexbox; panic abort",
+        "taffy-0.16.1-flex-grid": "std, taffy_tree, flexbox, grid; panic abort",
+    }
     rows = []
-    for name in ["yoga-3.2.1", "yoga-main", "taffy-0.16.1"]:
+    for name, what in contents.items():
         for variant, label in [("speed", "-O2 / opt-level 3"), ("size", "-Os / opt-level s")]:
             key = f"{name}.{variant}"
             if key not in data or variant not in stub:
                 continue
             raw, gz = data[key]["bytes"], data[key]["gzip"]
-            rows.append([name, label, f"{raw:,}", f"{raw - stub[variant]['bytes']:+,}", f"{gz:,}", f"{gz - stub[variant]['gzip']:+,}"])
+            rows.append([name, what, label, f"{raw:,}", f"{raw - stub[variant]['bytes']:+,}", f"{gz:,}", f"{gz - stub[variant]['gzip']:+,}"])
     if "stub.speed" in data:
-        rows.append(["C library without an engine", "-O2", f"{data['stub.speed']['bytes']:,}", "0", f"{data['stub.speed']['gzip']:,}", "0"])
-    table("Size on armeabi-v7a: stripped shared library with the engine and a small layout, bytes", ["engine", "build", "library", "added over a C library", "gzip -9", "added, gzip -9"], rows, out)
+        rows.append(["C library without an engine", "one function", "-O2", f"{data['stub.speed']['bytes']:,}", "0", f"{data['stub.speed']['gzip']:,}", "0"])
+    table("Size on armeabi-v7a: stripped shared library with the engine and a small layout, bytes", ["engine", "contents", "build", "library", "added over a C library", "gzip -9", "added, gzip -9"], rows, out)
 
 
 def taffy_harness(root, out):
@@ -274,11 +352,16 @@ def taffy_harness(root, out):
 
 def main():
     root = sys.argv[1]
-    entries = load(root)
+    loaded = load(root)
+    entries = [e for e in loaded if e.get("pass") not in ("cost", "trace")]
+    costed = [e for e in loaded if e.get("pass") == "cost"]
     out = ["## B1: layout engines alone"]
     opening(entries, out)
     per_row(entries, out)
     changed(entries, out)
+    calls(entries, costed, out)
+    costs(costed, entries, out)
+    trace_patterns(root, out)
     hostile(entries, out)
     sizes(root, out)
     frames(root, out)

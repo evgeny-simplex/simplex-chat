@@ -26,11 +26,24 @@ constexpr float kCharWidth = 8.0f;
 constexpr float kLineHeight = 20.0f;
 constexpr int kExtraWord = 5;
 
+struct Measured {
+  float width;
+  float height;
+};
+
+struct Memo {
+  int mode;
+  float width;
+  Measured result;
+};
+
 struct Text {
+  int id = 0;
   std::vector<std::vector<int>> paragraphs;
   int maxLines = 0;
   int reserve = 0;
   bool extra = false;
+  std::vector<Memo> memo;
 };
 
 struct Spec {
@@ -50,12 +63,11 @@ struct Scenario {
 
 enum class Mode { Undefined, Exactly, AtMost, MinContent };
 
-struct Measured {
-  float width;
-  float height;
-};
-
 uint64_t gCalls = 0;
+uint64_t gMeasured = 0;
+double gCostUs = 0;
+bool gMemo = false;
+std::FILE* gTrace = nullptr;
 
 std::vector<std::string> split(const std::string& s, char sep) {
   std::vector<std::string> out;
@@ -207,8 +219,35 @@ float longestWord(const Text& t) {
   return longest * kCharWidth;
 }
 
-Measured measure(const Text& t, Mode mode, float width) {
+void spend(double us) {
+  auto end = std::chrono::steady_clock::now() + std::chrono::nanoseconds(static_cast<int64_t>(us * 1000));
+  while (std::chrono::steady_clock::now() < end) {
+  }
+}
+
+Measured lineBox(const Text& t, Mode mode, float width);
+
+Measured measure(Text& t, Mode mode, float width) {
   gCalls++;
+  if (gMemo) {
+    for (const Memo& m : t.memo) {
+      if (m.mode == static_cast<int>(mode) && (mode == Mode::Undefined || mode == Mode::MinContent || m.width == width)) {
+        return m.result;
+      }
+    }
+  }
+  gMeasured++;
+  if (gCostUs > 0) {
+    spend(gCostUs);
+  }
+  Measured result = lineBox(t, mode, width);
+  if (gMemo) {
+    t.memo.push_back({static_cast<int>(mode), width, result});
+  }
+  return result;
+}
+
+Measured lineBox(const Text& t, Mode mode, float width) {
   switch (mode) {
     case Mode::Undefined: {
       Lines l = lay(t, false, 0);
@@ -237,10 +276,14 @@ YGSize measureNode(
     YGMeasureMode widthMode,
     float height,
     YGMeasureMode heightMode) {
-  const Text& t = *static_cast<const Text*>(YGNodeGetContext(node));
+  Text& t = *static_cast<Text*>(YGNodeGetContext(node));
   Mode mode = widthMode == YGMeasureModeExactly ? Mode::Exactly
       : widthMode == YGMeasureModeAtMost        ? Mode::AtMost
                                                 : Mode::Undefined;
+  if (gTrace != nullptr) {
+    const char* modes[] = {"undefined", "exactly", "at-most"};
+    std::fprintf(gTrace, "%d width %s %g height %s %g\n", t.id, modes[widthMode], width, modes[heightMode], height);
+  }
   Measured m = measure(t, mode, width);
   return {m.width, heightMode == YGMeasureModeExactly ? height : m.height};
 }
@@ -437,7 +480,14 @@ class Bench {
     for (size_t i = 0; i < sc_.nodes.size(); i++) {
       if (sc_.nodes[i].text) {
         texts_[i] = parseText(sc_.nodes[i]);
+        texts_[i].id = static_cast<int>(i);
       }
+    }
+  }
+
+  void resetMemo() {
+    for (Text& t : texts_) {
+      t.memo.clear();
     }
   }
 
@@ -542,24 +592,43 @@ uint64_t hashFrames(const std::vector<Frame>& fs) {
 }
 
 void head(const char* measure, const Scenario& sc, const char* dir) {
-  std::printf("{\"engine\":\"%s\",\"scenario\":\"%s\",\"dir\":\"%s\",\"measure\":\"%s\"", LB_ENGINE, sc.name.c_str(), dir, measure);
+  std::printf(
+      "{\"engine\":\"%s\",\"scenario\":\"%s\",\"dir\":\"%s\",\"measure\":\"%s\",\"cost_us\":%g,\"memo\":%s",
+      LB_ENGINE,
+      sc.name.c_str(),
+      dir,
+      measure,
+      gCostUs,
+      gMemo ? "true" : "false");
 }
 
-void open(Bench& b, YGDirection dir, const char* dirName, const std::string& framesDir) {
+void open(Bench& b, YGDirection dir, const char* dirName, const std::string& framesDir, const std::string& tracePath) {
   using clock = std::chrono::steady_clock;
   std::vector<double> builds, layouts;
-  uint64_t calls = 0;
+  uint64_t calls = 0, measured = 0;
   std::vector<Frame> fs;
   double spent = 0;
   while (layouts.empty() || (spent < 2e6 && layouts.size() < 31)) {
+    if (gMemo) {
+      b.resetMemo();
+    }
+    if (layouts.empty() && !tracePath.empty()) {
+      gTrace = std::fopen(tracePath.c_str(), "w");
+    }
     auto t0 = clock::now();
     Tree tree = b.buildAll();
     auto t1 = clock::now();
     gCalls = 0;
+    gMeasured = 0;
     b.layout(tree, dir);
     auto t2 = clock::now();
+    if (gTrace != nullptr) {
+      std::fclose(gTrace);
+      gTrace = nullptr;
+    }
     if (layouts.empty()) {
       calls = gCalls;
+      measured = gMeasured;
       frames(b.scenario(), tree, fs);
     }
     builds.push_back(micros(t0, t1));
@@ -570,7 +639,7 @@ void open(Bench& b, YGDirection dir, const char* dirName, const std::string& fra
   const Scenario& sc = b.scenario();
   head(sc.rows ? "open" : "whole", sc, dirName);
   std::printf(
-      ",\"n\":%zu,\"nodes\":%zu,\"layout_p50_us\":%.3f,\"layout_p90_us\":%.3f,\"layout_min_us\":%.3f,\"build_p50_us\":%.3f,\"calls\":%llu,\"hash\":\"%016llx\"}\n",
+      ",\"n\":%zu,\"nodes\":%zu,\"layout_p50_us\":%.3f,\"layout_p90_us\":%.3f,\"layout_min_us\":%.3f,\"build_p50_us\":%.3f,\"calls\":%llu,\"measured\":%llu,\"hash\":\"%016llx\"}\n",
       layouts.size(),
       sc.nodes.size(),
       rank(layouts, 0.5),
@@ -578,6 +647,7 @@ void open(Bench& b, YGDirection dir, const char* dirName, const std::string& fra
       rank(layouts, 0.0),
       rank(builds, 0.5),
       static_cast<unsigned long long>(calls),
+      static_cast<unsigned long long>(measured),
       static_cast<unsigned long long>(hashFrames(fs)));
   std::fflush(stdout);
   if (!framesDir.empty()) {
@@ -600,6 +670,9 @@ void rows(Bench& b, YGDirection dir, const char* dirName) {
   for (int r : b.scenario().nodes[0].children) {
     double best = 0;
     for (int k = 0; k < 3; k++) {
+      if (gMemo) {
+        b.resetMemo();
+      }
       Tree tree = b.build({r});
       auto t0 = clock::now();
       b.layout(tree, dir);
@@ -633,33 +706,42 @@ void change(Bench& b, YGDirection dir, const char* dirName) {
   if (k == 0) {
     return;
   }
+  if (gMemo) {
+    b.resetMemo();
+  }
   Tree tree = b.buildAll();
   b.layout(tree, dir);
-  std::vector<double> times, calls;
+  std::vector<double> times, calls, measured;
   for (size_t j = 0; j < k; j++) {
     int i = targets[j * targets.size() / k];
     b.text(i).extra = !b.text(i).extra;
+    b.text(i).memo.clear();
     YGNodeMarkDirty(tree.nodes[i]);
     gCalls = 0;
+    gMeasured = 0;
     auto t0 = clock::now();
     b.layout(tree, dir);
     auto t1 = clock::now();
     times.push_back(micros(t0, t1));
     calls.push_back(static_cast<double>(gCalls));
+    measured.push_back(static_cast<double>(gMeasured));
     b.text(i).extra = !b.text(i).extra;
+    b.text(i).memo.clear();
     YGNodeMarkDirty(tree.nodes[i]);
     b.layout(tree, dir);
   }
   YGNodeFreeRecursive(tree.root);
   head("change", sc, dirName);
   std::printf(
-      ",\"n\":%zu,\"p50_us\":%.3f,\"p90_us\":%.3f,\"max_us\":%.3f,\"calls_p50\":%.0f,\"calls_max\":%.0f}\n",
+      ",\"n\":%zu,\"p50_us\":%.3f,\"p90_us\":%.3f,\"max_us\":%.3f,\"calls_p50\":%.0f,\"calls_max\":%.0f,\"measured_p50\":%.0f,\"measured_max\":%.0f}\n",
       times.size(),
       rank(times, 0.5),
       rank(times, 0.9),
       rank(times, 1.0),
       rank(calls, 0.5),
-      rank(calls, 1.0));
+      rank(calls, 1.0),
+      rank(measured, 0.5),
+      rank(measured, 1.0));
   std::fflush(stdout);
 }
 
@@ -672,7 +754,7 @@ void capture(Bench& b, YGDirection dir, const std::string& path) {
 #endif
 
 int usage() {
-  std::fprintf(stderr, "usage: yoga-bench <scenarios> <scenario> ltr|rtl [frames dir]\n");
+  std::fprintf(stderr, "usage: yoga-bench <scenarios> <scenario> ltr|rtl [frames dir] [--cost <us>] [--memo] [--trace <file>]\n");
 #ifdef LB_CAPTURE
   std::fprintf(stderr, "       yoga-bench capture <scenarios> <scenario> ltr|rtl <capture.json>\n");
 #endif
@@ -696,13 +778,26 @@ int main(int argc, char** argv) {
     return usage();
 #endif
   }
-  if (args.size() < 3 || args.size() > 4) {
+  std::vector<std::string> positional;
+  std::string tracePath;
+  for (size_t i = 0; i < args.size(); i++) {
+    if (args[i] == "--cost" && i + 1 < args.size()) {
+      gCostUs = std::stod(args[++i]);
+    } else if (args[i] == "--memo") {
+      gMemo = true;
+    } else if (args[i] == "--trace" && i + 1 < args.size()) {
+      tracePath = args[++i];
+    } else {
+      positional.push_back(args[i]);
+    }
+  }
+  if (positional.size() < 3 || positional.size() > 4) {
     return usage();
   }
-  const char* dirName = args[2] == "rtl" ? "rtl" : "ltr";
-  YGDirection dir = args[2] == "rtl" ? YGDirectionRTL : YGDirectionLTR;
-  Bench b(load(args[0], args[1]));
-  open(b, dir, dirName, args.size() == 4 ? args[3] : std::string());
+  const char* dirName = positional[2] == "rtl" ? "rtl" : "ltr";
+  YGDirection dir = positional[2] == "rtl" ? YGDirectionRTL : YGDirectionLTR;
+  Bench b(load(positional[0], positional[1]));
+  open(b, dir, dirName, positional.size() == 4 ? positional[3] : std::string(), tracePath);
   if (b.scenario().rows) {
     rows(b, dir, dirName);
     change(b, dir, dirName);

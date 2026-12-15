@@ -26,6 +26,8 @@ def parse_args():
     p.add_argument("--timeout", type=int, default=900)
     p.add_argument("--hostile-timeout", type=int, default=180)
     p.add_argument("--wrapper", default="", help="command put before each executable, such as qemu-arm")
+    p.add_argument("--costs", default="", help="comma-separated microseconds per measure call for the runs with a costly measurer")
+    p.add_argument("--trace", action="store_true", help="write every measure call of the first layout of list40 and chat60")
     return p.parse_args()
 
 
@@ -66,13 +68,13 @@ class Runner:
             return done.returncode, done.stderr, elapsed
         return 0, done.stdout, elapsed
 
-    def bench(self, engine, path, scenario, direction, run, frames):
+    def bench(self, engine, path, scenario, direction, run, frames, extra=()):
         hostile = scenario in HOSTILE
         timeout = self.args.hostile_timeout if hostile else self.args.timeout
         frames_dir = self.args.adb + "/frames" if self.args.adb else self.frames
-        args = [self.scenarios_path(), scenario, direction] + ([frames_dir] if frames else [])
+        args = [self.scenarios_path(), scenario, direction] + ([frames_dir] if frames else []) + list(extra)
         code, output, elapsed = self.execute(path, args, timeout)
-        base = {"engine": engine, "scenario": scenario, "dir": direction, "pass": run}
+        base = {"engine": engine, "scenario": scenario, "dir": direction, "pass": run, "args": " ".join(extra)}
         if code is None:
             self.record({**base, "measure": "timeout", "limit_s": timeout})
             return False
@@ -105,6 +107,22 @@ class Runner:
         if self.args.adb:
             subprocess.run(["adb", "pull", f"{self.args.adb}/frames", self.args.out], check=True)
 
+    def costly(self):
+        costs = [float(c) for c in self.args.costs.split(",") if c]
+        configs = [(0.0, True)] + [(c, m) for c in costs for m in (False, True)]
+        for cost, memo in configs:
+            extra = ["--cost", f"{cost:g}"] + (["--memo"] if memo else [])
+            for scenario in ROWS:
+                for engine, path in pairs(self.args.engine):
+                    self.bench(engine, path, scenario, "ltr", "cost", False, extra)
+
+    def traces(self):
+        folder = os.path.join(self.args.out, "trace")
+        os.makedirs(folder, exist_ok=True)
+        for scenario in ["list40", "chat60"]:
+            for engine, path in pairs(self.args.engine):
+                self.bench(engine, path, scenario, "ltr", "trace", False, ["--trace", os.path.join(folder, f"{engine}.{scenario}.txt")])
+
     def replay(self):
         for engine, path in pairs(self.args.replay):
             bench = dict(pairs(self.args.engine))[engine]
@@ -131,6 +149,10 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     runner = Runner(args)
     runner.run()
+    if args.trace:
+        runner.traces()
+    if args.costs:
+        runner.costly()
     if args.replay:
         runner.replay()
 

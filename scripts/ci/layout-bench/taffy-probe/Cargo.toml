@@ -8,7 +8,12 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-taffy = "=0.16.1"
+taffy = { version = "=0.16.1", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
+
+[features]
+default = ["full"]
+full = ["taffy/default"]
+grid = ["taffy/grid"]
 
 [profile.release]
 opt-level = 3

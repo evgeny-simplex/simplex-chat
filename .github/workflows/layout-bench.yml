@@ -35,9 +35,9 @@ jobs:
         run: |
           jobs=" $(tr '\n' ' ' < $LB/jobs.txt)"
           desktop=$(jq -c -n --arg jobs "$jobs" '[
-            {os: "ubuntu-24.04", target: "linux-x64", exe: ""},
-            {os: "macos-15", target: "macos-arm64", exe: ""},
-            {os: "windows-2025", target: "windows-x64", exe: ".exe"}
+            {os: "ubuntu-24.04", target: "linux-x64", exe: "", extra: "--costs 2,10,50 --trace"},
+            {os: "macos-15", target: "macos-arm64", exe: "", extra: ""},
+            {os: "windows-2025", target: "windows-x64", exe: ".exe", extra: ""}
           ] | map(. as $e | select($jobs | contains(" " + $e.target + " ")))')
           echo "jobs:$jobs"
           echo "desktop: $desktop"
@@ -58,7 +58,7 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
+          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf clang lld llvm
           arm-linux-gnueabihf-g++ --version
           rustc --version
           cmake --version
@@ -151,7 +151,8 @@ jobs:
           python3 $LB/run.py --target ${{ steps.arm32.outputs.target }} --wrapper "${{ steps.arm32.outputs.wrapper }}" \
             --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out" \
             --engine yoga-3.2.1="$bin/yoga-3.2.1-bench" --engine yoga-main="$bin/yoga-main-bench" --engine taffy-0.16.1="$bin/taffy-0.16.1-bench" \
-            --replay yoga-3.2.1="$bin/yoga-3.2.1-replay" --replay yoga-main="$bin/yoga-main-replay"
+            --engine taffy-0.16.1-flex="$bin/taffy-0.16.1-flex-bench" --costs 2,10,50 --trace \
+            --replay yoga-main="$bin/yoga-main-replay"
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
@@ -281,7 +282,8 @@ jobs:
           python $LB/run.py --target ${{ matrix.target }} \
             --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out" \
             --engine yoga-3.2.1="$bin/yoga-3.2.1-bench$x" --engine yoga-main="$bin/yoga-main-bench$x" --engine taffy-0.16.1="$bin/taffy-0.16.1-bench$x" \
-            --replay yoga-3.2.1="$bin/yoga-3.2.1-replay$x" --replay yoga-main="$bin/yoga-main-replay$x"
+            --engine taffy-0.16.1-flex="$bin/taffy-0.16.1-flex-bench$x" ${{ matrix.extra }} \
+            --replay yoga-main="$bin/yoga-main-replay$x"
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

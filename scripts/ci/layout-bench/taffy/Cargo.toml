@@ -5,7 +5,11 @@ edition = "2024"
 publish = false
 
 [dependencies]
-taffy = "=0.16.1"
+taffy = { version = "=0.16.1", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
+
+[features]
+default = ["full"]
+full = ["taffy/default"]
 
 [profile.release]
 opt-level = 3

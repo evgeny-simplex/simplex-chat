@@ -49,7 +49,19 @@ Each executable prints one JSON line per measure; `run.py` runs every engine 3 t
 | whole | the hostile tree laid out once, repeated for 2 s; a run is stopped after 180 s | against a 16.7 ms frame |
 | frames | absolute frames of every node in the first layout | equal frames on every target; right to left mirrored |
 
-Yoga's capture tool records the chat trees with their measure calls, and Yoga's replay tool of the same version
+Text measurement costs time in an app, and the engines call the measurer a different number of times.
+On arm32-linux and linux-x64, every engine runs again on the four chat scenarios, left to right, with options of the executables:
+
+| Option | Effect |
+|---|---|
+| `--cost <µs>` | each measurement waits that long in a busy loop, as a platform measurer would take; 2, 10 and 50 µs |
+| `--memo` | each text keeps its results by width mode and width; a call with a kept key returns at once, without the cost |
+| `--trace <file>` | every measure call of the first layout is written with its arguments; Taffy's with run mode, sizing mode, axis, known and available sizes |
+
+The memo stands for a measurer that keeps the text layout of each call, as layout-step1.md 4.4 plans.
+Its results are thrown away when the tree is built again and when a text changes.
+
+Yoga's capture tool records the chat trees with their measure calls, and Yoga main's replay tool
 lays them out again, as a check of this harness against Yoga's own. Taffy's own harness runs its "super deep" bench
 for Taffy at 50 and 100 levels and for Yoga at 50 levels (Yoga through the `yoga` crate 0.5.0, as that harness has it).
 
@@ -57,10 +69,14 @@ for Taffy at 50 and 100 levels and for Yoga at 50 levels (Yoga through the `yoga
 
 | Target | Executables |
 |---|---|
-| arm32-linux | static armhf executables on the ubuntu-24.04-arm runner; `probe32` checks first that 32-bit ARM code runs, and qemu-arm is used otherwise (target arm32-linux-qemu, times not comparable) |
-| android-emu, android-emu-slow | armeabi-v7a executables by `adb shell` on the API 30 x86_64 emulator, which translates ARM code; slowed by a CPU quota of 20% of a host core per emulated core; times relative only |
+| arm32-linux | static armhf executables on the ubuntu-24.04-arm runner, a Neoverse-N2 server core running 32-bit code, not a phone core; Yoga built with clang for armv7a-linux-gnueabihf (Thumb, NEON), as the NDK builds it for Android; `probe32` checks first that 32-bit ARM code runs, and qemu-arm is used otherwise (target arm32-linux-qemu, times not comparable) |
+| android-emu, android-emu-slow | armeabi-v7a executables by `adb shell` on the API 30 x86_64 emulator, which translates ARM code; slowed by a CPU quota of 0.2 ms in each 1 ms period per emulated core; times relative only, and slowed times under 10 ms are not shown |
 | linux-x64, macos-arm64, windows-x64 | native executables on GitHub's runners |
+
+`taffy-0.16.1-flex` is Taffy with the features std, taffy_tree and flexbox only; `taffy-0.16.1` has the default features,
+among them content_size, which "causes all algorithms to compute and output a content size for each node" (Taffy's Cargo.toml).
 
 Size: shared libraries for armeabi-v7a, stripped, with a small layout through each engine (`probe.cpp`,
 `taffy-probe`), against a C library of one function; built with -O2 and -Os, opt-level 3 and "s".
-Yoga is linked with libc++ statically, Taffy with Rust's standard library.
+Yoga is linked with libc++ statically, with C++ exceptions and RTTI; Taffy with Rust's standard library and panic abort.
+Taffy is built with its default features, with flexbox alone (as Yoga 3.2.1) and with flexbox and grid (as Yoga main).

@@ -2,22 +2,40 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::process::exit;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use taffy::prelude::*;
 use taffy::style::Direction;
 
+#[cfg(feature = "full")]
 const ENGINE: &str = "taffy-0.16.1";
+#[cfg(not(feature = "full"))]
+const ENGINE: &str = "taffy-0.16.1-flex";
 const CHAR_WIDTH: f32 = 8.0;
 const LINE_HEIGHT: f32 = 20.0;
 const EXTRA_WORD: u32 = 5;
 
 #[derive(Default, Clone)]
 struct Text {
+    id: usize,
     paragraphs: Vec<Vec<u32>>,
     max_lines: u32,
     reserve: u32,
     extra: bool,
+    memo: Vec<(u8, f32, (f32, f32))>,
+}
+
+#[derive(Default)]
+struct Options {
+    cost_us: f64,
+    memo: bool,
+    trace: Option<String>,
+}
+
+#[derive(Default)]
+struct Counters {
+    calls: u64,
+    measured: u64,
 }
 
 struct Spec {
@@ -177,14 +195,44 @@ fn measure(t: &Text, mode: Mode, width: f32) -> (f32, f32) {
     }
 }
 
-fn measure_taffy(t: &Text, known: Size<Option<f32>>, available: Size<AvailableSpace>) -> Size<f32> {
+fn spend(us: f64) {
+    let end = Instant::now() + Duration::from_nanos((us * 1000.0) as u64);
+    while Instant::now() < end {}
+}
+
+fn measure_counted(t: &mut Text, mode: Mode, width: f32, opts: &Options, counters: &mut Counters) -> (f32, f32) {
+    let key = mode as u8;
+    if opts.memo {
+        let width_free = matches!(mode, Mode::Undefined | Mode::MinContent);
+        if let Some(&(_, _, result)) = t.memo.iter().find(|m| m.0 == key && (width_free || m.1 == width)) {
+            return result;
+        }
+    }
+    counters.measured += 1;
+    if opts.cost_us > 0.0 {
+        spend(opts.cost_us);
+    }
+    let result = measure(t, mode, width);
+    if opts.memo {
+        t.memo.push((key, width, result));
+    }
+    result
+}
+
+fn measure_taffy(
+    t: &mut Text,
+    known: Size<Option<f32>>,
+    available: Size<AvailableSpace>,
+    opts: &Options,
+    counters: &mut Counters,
+) -> Size<f32> {
     let (mode, width) = match (known.width, available.width) {
         (Some(w), _) => (Mode::Exactly, w),
         (None, AvailableSpace::Definite(w)) => (Mode::AtMost, w),
         (None, AvailableSpace::MinContent) => (Mode::MinContent, 0.0),
         (None, AvailableSpace::MaxContent) => (Mode::Undefined, 0.0),
     };
-    let (w, h) = measure(t, mode, width);
+    let (w, h) = measure_counted(t, mode, width, opts, counters);
     Size { width: w, height: known.height.unwrap_or(h) }
 }
 
@@ -307,12 +355,18 @@ struct Bench {
     sc: Scenario,
     texts: Vec<Text>,
     rtl: bool,
+    opts: Options,
 }
 
 impl Bench {
-    fn new(sc: Scenario, rtl: bool) -> Self {
-        let texts = sc.nodes.iter().map(|n| if n.text { parse_text(n) } else { Text::default() }).collect();
-        Bench { sc, texts, rtl }
+    fn new(sc: Scenario, rtl: bool, opts: Options) -> Self {
+        let texts = sc
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| if n.text { Text { id: i, ..parse_text(n) } } else { Text::default() })
+            .collect();
+        Bench { sc, texts, rtl, opts }
     }
 
     fn node(&self, i: usize, tree: &mut TaffyTree<Text>, ids: &mut [Option<NodeId>]) -> NodeId {
@@ -342,25 +396,41 @@ impl Bench {
         self.build(&self.sc.nodes[0].children)
     }
 
-    fn layout(&self, built: &mut Built) -> u64 {
-        let mut calls = 0u64;
+    fn layout(&self, built: &mut Built, mut trace: Option<&mut fs::File>) -> Counters {
+        let mut counters = Counters::default();
         let available = Size {
             width: self.sc.width.map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
             height: AvailableSpace::MaxContent,
         };
+        let opts = &self.opts;
         built
             .tree
             .compute_layout_with_measure(built.root, available, |inputs, _id, context, style| {
                 taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, available| match context {
                     None => Size::ZERO,
                     Some(t) => {
-                        calls += 1;
-                        measure_taffy(t, known, available)
+                        counters.calls += 1;
+                        if let Some(f) = trace.as_mut() {
+                            writeln!(
+                                f,
+                                "{} run {:?} sizing {:?} axis {:?} known {:?} {:?} available {:?} {:?}",
+                                t.id,
+                                inputs.run_mode,
+                                inputs.sizing_mode,
+                                inputs.axis,
+                                known.width,
+                                known.height,
+                                available.width,
+                                available.height
+                            )
+                            .unwrap();
+                        }
+                        measure_taffy(t, known, available, opts, &mut counters)
                     }
                 })
             })
             .unwrap();
-        calls
+        counters
     }
 }
 
@@ -408,9 +478,11 @@ fn hash_frames(fs: &[[i64; 4]]) -> u64 {
 
 fn head(measure: &str, b: &Bench) -> String {
     format!(
-        "{{\"engine\":\"{ENGINE}\",\"scenario\":\"{}\",\"dir\":\"{}\",\"measure\":\"{measure}\"",
+        "{{\"engine\":\"{ENGINE}\",\"scenario\":\"{}\",\"dir\":\"{}\",\"measure\":\"{measure}\",\"cost_us\":{},\"memo\":{}",
         b.sc.name,
-        if b.rtl { "rtl" } else { "ltr" }
+        if b.rtl { "rtl" } else { "ltr" },
+        b.opts.cost_us,
+        b.opts.memo
     )
 }
 
@@ -424,16 +496,23 @@ fn open(b: &Bench, frames_dir: Option<&str>) {
     let mut builds = Vec::new();
     let mut layouts = Vec::new();
     let mut calls = 0;
+    let mut measured = 0;
     let mut first = Vec::new();
     let mut spent = 0.0;
     while layouts.is_empty() || (spent < 2e6 && layouts.len() < 31) {
+        let mut trace = match (&b.opts.trace, layouts.is_empty()) {
+            (Some(path), true) => Some(fs::File::create(path).unwrap_or_else(|_| fail(&format!("cannot write {path}")))),
+            _ => None,
+        };
         let t0 = Instant::now();
         let mut built = b.build_all();
         let t1 = Instant::now();
-        let c = b.layout(&mut built);
+        let c = b.layout(&mut built, trace.as_mut());
         let t2 = Instant::now();
+        drop(trace);
         if layouts.is_empty() {
-            calls = c;
+            calls = c.calls;
+            measured = c.measured;
             first = frames(b, &built);
         }
         builds.push(micros(t0, t1));
@@ -443,7 +522,7 @@ fn open(b: &Bench, frames_dir: Option<&str>) {
     }
     let n = layouts.len();
     emit(format!(
-        "{},\"n\":{n},\"nodes\":{},\"layout_p50_us\":{:.3},\"layout_p90_us\":{:.3},\"layout_min_us\":{:.3},\"build_p50_us\":{:.3},\"calls\":{calls},\"hash\":\"{:016x}\"}}",
+        "{},\"n\":{n},\"nodes\":{},\"layout_p50_us\":{:.3},\"layout_p90_us\":{:.3},\"layout_min_us\":{:.3},\"build_p50_us\":{:.3},\"calls\":{calls},\"measured\":{measured},\"hash\":\"{:016x}\"}}",
         head(if b.sc.rows { "open" } else { "whole" }, b),
         b.sc.nodes.len(),
         rank(layouts.clone(), 0.5),
@@ -466,7 +545,7 @@ fn rows(b: &Bench) {
         for k in 0..3 {
             let mut built = b.build(&[r]);
             let t0 = Instant::now();
-            b.layout(&mut built);
+            b.layout(&mut built, None);
             let t1 = Instant::now();
             let t = micros(t0, t1);
             best = if k == 0 { t } else { f64::min(best, t) };
@@ -487,6 +566,7 @@ fn toggle(built: &mut Built, i: usize) {
     let id = built.ids[i].unwrap();
     let t = built.tree.get_node_context_mut(id).unwrap();
     t.extra = !t.extra;
+    t.memo.clear();
     built.tree.mark_dirty(id).unwrap();
 }
 
@@ -498,39 +578,53 @@ fn change(b: &Bench) {
         return;
     }
     let mut built = b.build_all();
-    b.layout(&mut built);
+    b.layout(&mut built, None);
     let mut times = Vec::new();
     let mut calls = Vec::new();
+    let mut measured = Vec::new();
     for j in 0..k {
         let i = targets[j * targets.len() / k];
         toggle(&mut built, i);
         let t0 = Instant::now();
-        let c = b.layout(&mut built);
+        let c = b.layout(&mut built, None);
         let t1 = Instant::now();
         times.push(micros(t0, t1));
-        calls.push(c as f64);
+        calls.push(c.calls as f64);
+        measured.push(c.measured as f64);
         toggle(&mut built, i);
-        b.layout(&mut built);
+        b.layout(&mut built, None);
     }
     emit(format!(
-        "{},\"n\":{},\"p50_us\":{:.3},\"p90_us\":{:.3},\"max_us\":{:.3},\"calls_p50\":{:.0},\"calls_max\":{:.0}}}",
+        "{},\"n\":{},\"p50_us\":{:.3},\"p90_us\":{:.3},\"max_us\":{:.3},\"calls_p50\":{:.0},\"calls_max\":{:.0},\"measured_p50\":{:.0},\"measured_max\":{:.0}}}",
         head("change", b),
         times.len(),
         rank(times.clone(), 0.5),
         rank(times.clone(), 0.9),
         rank(times, 1.0),
         rank(calls.clone(), 0.5),
-        rank(calls, 1.0)
+        rank(calls, 1.0),
+        rank(measured.clone(), 0.5),
+        rank(measured, 1.0)
     ));
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.len() < 3 || args.len() > 4 {
-        fail("usage: taffy-bench <scenarios> <scenario> ltr|rtl [frames dir]");
+    let mut positional = Vec::new();
+    let mut opts = Options::default();
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--cost" => opts.cost_us = args.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| fail("--cost needs microseconds")),
+            "--memo" => opts.memo = true,
+            "--trace" => opts.trace = Some(args.next().unwrap_or_else(|| fail("--trace needs a file"))),
+            _ => positional.push(arg),
+        }
     }
-    let b = Bench::new(load(&args[0], &args[1]), args[2] == "rtl");
-    open(&b, args.get(3).map(String::as_str));
+    if positional.len() < 3 || positional.len() > 4 {
+        fail("usage: taffy-bench <scenarios> <scenario> ltr|rtl [frames dir] [--cost <us>] [--memo] [--trace <file>]");
+    }
+    let b = Bench::new(load(&positional[0], &positional[1]), positional[2] == "rtl", opts);
+    open(&b, positional.get(3).map(String::as_str));
     if b.sc.rows {
         rows(&b);
         change(&b);

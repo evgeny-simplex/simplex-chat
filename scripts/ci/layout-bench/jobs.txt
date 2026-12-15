@@ -1,1 +1,5 @@
-macos-arm64
+arm32
+emulator
+sizes
+linux-x64
+windows-x64

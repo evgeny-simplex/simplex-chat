@@ -96,25 +96,37 @@ host() {
     cp "$(found "$build/yoga-$v" "$(exe yoga-bench)")" "$bin/$(exe "yoga-$v-bench")"
     cp "$(found "$build/yoga-$v" "$(exe yoga-replay)")" "$bin/$(exe "yoga-$v-replay")"
   done
-  cargo build --release --manifest-path "$(native "$here/taffy/Cargo.toml")" --target-dir "$(native "$build/taffy")"
-  cp "$build/taffy/release/$(exe taffy-bench)" "$bin/$(exe taffy-0.16.1-bench)"
+  local variant features
+  for variant in full flex; do
+    features=$([ "$variant" = flex ] && echo --no-default-features || true)
+    cargo build --release $features --manifest-path "$(native "$here/taffy/Cargo.toml")" --target-dir "$(native "$build/taffy-$variant")"
+  done
+  cp "$build/taffy-full/release/$(exe taffy-bench)" "$bin/$(exe taffy-0.16.1-bench)"
+  cp "$build/taffy-flex/release/$(exe taffy-bench)" "$bin/$(exe taffy-0.16.1-flex-bench)"
   ls -l "$bin"
 }
 
 armhf() {
-  local src=$1 build=$2 bin=$3 v
+  local src=$1 build=$2 bin=$3 v variant features
+  local flags="-mthumb -mfpu=neon"
   mkdir -p "$bin"
+  clang --version
   for v in "${VERSIONS[@]}"; do
     yoga "$src" "$build" "$v" -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm \
-      -DCMAKE_C_COMPILER=arm-linux-gnueabihf-gcc -DCMAKE_CXX_COMPILER=arm-linux-gnueabihf-g++ \
-      -DCMAKE_EXE_LINKER_FLAGS=-static
+      -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+      -DCMAKE_C_COMPILER_TARGET=armv7a-linux-gnueabihf -DCMAKE_CXX_COMPILER_TARGET=armv7a-linux-gnueabihf \
+      -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="-static -fuse-ld=lld"
     cp "$build/yoga-$v/yoga-bench" "$bin/yoga-$v-bench"
     cp "$build/yoga-$v/yoga-replay" "$bin/yoga-$v-replay"
   done
   rustup target add armv7-unknown-linux-gnueabihf
-  CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc RUSTFLAGS="-C target-feature=+crt-static" \
-    cargo build --release --manifest-path "$here/taffy/Cargo.toml" --target-dir "$build/taffy" --target armv7-unknown-linux-gnueabihf
-  cp "$build/taffy/armv7-unknown-linux-gnueabihf/release/taffy-bench" "$bin/taffy-0.16.1-bench"
+  for variant in full flex; do
+    features=$([ "$variant" = flex ] && echo --no-default-features || true)
+    CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc RUSTFLAGS="-C target-feature=+crt-static" \
+      cargo build --release $features --manifest-path "$here/taffy/Cargo.toml" --target-dir "$build/taffy-$variant" --target armv7-unknown-linux-gnueabihf
+  done
+  cp "$build/taffy-full/armv7-unknown-linux-gnueabihf/release/taffy-bench" "$bin/taffy-0.16.1-bench"
+  cp "$build/taffy-flex/armv7-unknown-linux-gnueabihf/release/taffy-bench" "$bin/taffy-0.16.1-flex-bench"
   arm-linux-gnueabihf-gcc -O2 -static -o "$bin/probe32" "$here/probe32.c"
   file "$bin"/*
 }
@@ -161,12 +173,20 @@ sizes() {
     entries+=("$(measure "stub.$variant" "$build/$variant/yoga-main/libstub-probe.so" "$build/stripped/stub.$variant.so")")
   done
   rustup target add armv7-linux-androideabi
+  local profile name features
   for variant in speed size; do
-    local profile=release
-    [ "$variant" = size ] && profile=release-size
-    CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$(ndk_clang) \
-      cargo build --profile "$profile" --manifest-path "$here/taffy-probe/Cargo.toml" --target-dir "$build/taffy-probe" --target armv7-linux-androideabi
-    entries+=("$(measure "taffy-0.16.1.$variant" "$build/taffy-probe/armv7-linux-androideabi/$profile/libtaffy_probe.so" "$build/stripped/taffy.$variant.so")")
+    profile=$([ "$variant" = size ] && echo release-size || echo release)
+    for name in taffy-0.16.1 taffy-0.16.1-flex taffy-0.16.1-flex-grid; do
+      case $name in
+        taffy-0.16.1) features="" ;;
+        taffy-0.16.1-flex) features="--no-default-features" ;;
+        taffy-0.16.1-flex-grid) features="--no-default-features --features grid" ;;
+      esac
+      CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$(ndk_clang) \
+        cargo build --profile "$profile" $features --manifest-path "$here/taffy-probe/Cargo.toml" \
+        --target-dir "$build/$name" --target armv7-linux-androideabi
+      entries+=("$(measure "$name.$variant" "$build/$name/armv7-linux-androideabi/$profile/libtaffy_probe.so" "$build/stripped/$name.$variant.so")")
+    done
   done
   (IFS=,; echo "{${entries[*]}}") > "$out"
   cat "$out"
