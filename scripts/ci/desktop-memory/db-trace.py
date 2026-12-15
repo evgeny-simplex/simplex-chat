@@ -130,33 +130,41 @@ def console_times(log_path):
 
 
 def console_bursts(log_path, txns, by_txn, queries, src):
-    """Each console command's send time against the burst it was aimed at: the first and the last received message
-    (createNewRcvMessage) of the burst, a run of at least 20 received messages less than 1 s apart, that starts last
-    before the command or within 5 s after it."""
+    """Each console command's send time against the burst it was aimed at: its first received message
+    (createNewRcvMessage), the first from 1 s before the command; its last, the end of the run from there of messages
+    less than 1 s apart, where a longer gap counts as part of the run when it ends within 1 s after the command's last
+    transaction (the command's thread: the one that starts from 0.5 s before it, as the uptime is read after the key
+    press, to 3 s after it, with the most database time), as received messages wait behind the command."""
     received = sorted(t["req"] for t in txns.values() if by_txn.get(t["n"]) and "createNewRcvMessage" in src.find(queries.get(by_txn[t["n"]][0]["q"], "")))
-    bursts, run = [], []
-    for r in received:
-        if run and r - run[-1] >= 1e9:
-            if len(run) >= 20:
-                bursts.append((run[0], run[-1], len(run)))
-            run = []
-        run.append(r)
-    if len(run) >= 20:
-        bursts.append((run[0], run[-1], len(run)))
     consoles = [(float(m.group(1)) * 1e9, m.group(2)) for m in re.finditer(r"console at uptime ([0-9.]+): (.*)", open(log_path, errors="replace").read())]
-    if not consoles:
+    if not consoles or not received:
         return
+    threads = collections.defaultdict(list)
+    for t in txns.values():
+        if t["store"].endswith("chat.db"):
+            threads[t["thread"]].append(t)
     print("## Console commands against the bursts\n")
-    print("Bursts: %d, of %s received messages.\n" % (len(bursts), "/".join(str(n) for _, _, n in bursts) or "no"))
-    print("| console command | sent after the burst's first received message, s | before its last, s | during the burst |")
-    print("|---|---|---|---|")
+    print("| console command | sent after the burst's first received message, s | before its last, s | during the burst | received messages in the burst | the command's transactions, s from its sending |")
+    print("|---|---|---|---|---|---|")
     for u, cmd in consoles:
-        bs = [b for b in bursts if b[0] <= u + 5e9]
-        if not bs:
-            print("| `%s` | no burst | | |" % cmd)
+        rest = [r for r in received if r >= u - 1e9]
+        if not rest:
+            print("| `%s` | no burst | | | | |" % cmd)
             continue
-        first, last, _ = bs[-1]
-        print("| `%s` | %.1f | %.1f | %s |" % (cmd, (u - first) / 1e9, (last - u) / 1e9, "yes" if first <= u <= last else "no"))
+        near = [g for g in threads.values() if -0.5e9 <= min(t["req"] for t in g) - u <= 3e9]
+        g = max(near, key=lambda g: sum(t["rel"] - t["req"] for t in g)) if near else []
+        cs = min((t["req"] for t in g), default=u)
+        ce = max((t["rel"] for t in g), default=u)
+        first = last = rest[0]
+        n = 1
+        for r in rest[1:]:
+            if r - last < 1e9 or (last <= ce and r <= ce + 1e9):
+                last = r
+                n += 1
+            else:
+                break
+        print("| `%s` | %.2f | %.2f | %s | %d | %.2f to %.2f |" % (
+            cmd, (u - first) / 1e9, (last - u) / 1e9, "yes" if first <= u <= last else "no", n, (cs - u) / 1e9, (ce - u) / 1e9))
     print()
 
 
