@@ -1,0 +1,79 @@
+name: device-farm-ios
+
+on:
+  workflow_dispatch:
+    inputs:
+      core-run:
+        description: run whose artifact core-artifact holds the core
+        type: string
+        required: true
+      core-artifact:
+        description: artifact of core-run with pkg-ios-aarch64-swift-json.zip
+        type: string
+        default: nix-ghc-ios-core
+      runner:
+        description: runner label
+        type: string
+        default: macos-26
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: device-farm-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
+jobs:
+  ipa:
+    name: iOS app for Device Farm with the core of run ${{ inputs.core-run }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.core-artifact }}
+          path: ~/Downloads
+          run-id: ${{ inputs.core-run }}
+          github-token: ${{ github.token }}
+
+      - name: Apply the documents patch
+        run: |
+          shasum -a 256 ~/Downloads/$CORE_PKG
+          git apply scripts/ci/device-farm/documents-container.patch
+          git diff --stat
+
+      - name: Build the app
+        run: |
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+          scripts/ci/device-farm/build-ipa.sh "$RUNNER_TEMP/DerivedData" Release "$RUNNER_TEMP/ipa/SimpleX-documents.ipa"
+          shasum -a 256 ~/Downloads/$CORE_PKG > "$RUNNER_TEMP/ipa/core.sha256"
+
+      - name: Upload the app
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: device-farm-ios-ipa
+          path: ${{ runner.temp }}/ipa
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
