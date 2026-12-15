@@ -387,7 +387,9 @@ agentFileError = \case
 
 processAgentMsgRcvFile :: ACorrId -> RcvFileId -> AEvent 'AERcvFile -> CM ()
 processAgentMsgRcvFile _corrId aFileId msg = do
+  fcrTrace $ "E0 " <> fcrEntity aFileId <> " " <> fcrMsg
   (cRef_, fileId) <- withStore (`getXFTPRcvFileDBIds` AgentRcvFileId aFileId)
+  fcrTrace $ "E1 " <> fcrEntity aFileId <> " fileId=" <> show fileId
   withEntityLock_ cRef_ . withFileLock "processAgentMsgRcvFile" fileId $
     withStore' (`getUserByARcvFileId` AgentRcvFileId aFileId) >>= \case
       Just user -> process user fileId `catchAllErrors` eToView
@@ -395,6 +397,11 @@ processAgentMsgRcvFile _corrId aFileId msg = do
         lift $ withAgent' (`xftpDeleteRcvFile` aFileId)
         throwChatError $ CENoRcvFileUser $ AgentRcvFileId aFileId
   where
+    fcrMsg = case msg of
+      RFPROG fcrRcvd fcrTotal -> "RFPROG " <> show fcrRcvd <> "/" <> show fcrTotal
+      RFDONE _ -> "RFDONE"
+      RFWARN fcrE -> "RFWARN " <> show fcrE
+      RFERR fcrE -> "RFERR " <> show fcrE
     withEntityLock_ :: Maybe ChatRef -> CM a -> CM a
     withEntityLock_ = \case
       Just (ChatRef CTDirect contactId _) -> withContactLock "processAgentMsgRcvFile" contactId
@@ -402,8 +409,9 @@ processAgentMsgRcvFile _corrId aFileId msg = do
       _ -> id
     process :: User -> FileTransferId -> CM ()
     process user fileId = do
-      ft <- withStore $ \db -> getRcvFileTransfer db user fileId
+      ft@RcvFileTransfer {fileStatus = fcrStatus, xftpRcvFile = fcrXftp} <- withStore $ \db -> getRcvFileTransfer db user fileId
       cxt <- chatStoreCxt
+      fcrTrace $ "E2 " <> fcrEntity aFileId <> " fileId=" <> show fileId <> " skip=" <> show (rcvFileCompleteOrCancelled ft) <> " status=" <> show fcrStatus <> " agent=" <> maybe "none" (\XFTPRcvFile {agentRcvFileId = fcrAid} -> maybe "none" (\(AgentRcvFileId fcrA) -> fcrEntity fcrA) fcrAid) fcrXftp
       unless (rcvFileCompleteOrCancelled ft) $ case msg of
         RFPROG rcvProgress rcvTotal -> do
           let status = CIFSRcvTransfer {rcvProgress, rcvTotal}
