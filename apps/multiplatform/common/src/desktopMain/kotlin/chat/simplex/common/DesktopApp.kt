@@ -136,6 +136,7 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
       CompositionLocalProvider(LocalUriHandler provides remember { desktopUriHandler(desktopPlatform, thisInstallation(), parentUriHandler, ::runProcess, ::startProcess, ::windowsSchemeHasApp, ::windowsShellOpen) }) {
         AppScreen()
       }
+      if (qtProbeMode != null) QtProbeOverlay()
       if (simplexWindowState.openDialog.isAwaiting) {
         FileDialogChooser(
           title = "SimpleX",

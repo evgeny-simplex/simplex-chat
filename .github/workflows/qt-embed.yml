@@ -1,0 +1,242 @@
+name: qt-embed
+
+on:
+  push:
+    branches:
+      - ep/spike-qt-embed
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qt-embed-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: 6.12.1
+  CORE_TAG: core-7.2.0.0
+  JAVA_VER: 17
+
+jobs:
+  linux:
+    name: Linux, Xvfb and XWayland
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl-dev libegl-dev libvulkan-dev libxkbcommon-dev libx11-dev \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 \
+            libxcb-xkb1 libxcb-randr0 libxcb-shape0 libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 \
+            xvfb xdotool openbox imagemagick tesseract-ocr x11-utils x11-xserver-utils dbus-x11 \
+            fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono \
+            fonts-urw-base35 fonts-noto-cjk \
+            at-spi2-core python3-pyatspi gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 orca weston xwayland
+
+      - name: Install Qt
+        run: |
+          pipx install aqtinstall
+          aqt version
+          aqt list-qt linux desktop | tail -n 2
+          aqt list-qt linux desktop --arch "$QT_VERSION"
+          aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$RUNNER_TEMP/Qt"
+          echo "QT_DIR=$RUNNER_TEMP/Qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+          du -sh "$RUNNER_TEMP/Qt/$QT_VERSION/gcc_64"
+
+      - name: Build the Qt bridge
+        run: |
+          cmake -S apps/multiplatform/common/src/commonMain/cpp/desktop/qt -B "$RUNNER_TEMP/sxqt" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_DIR"
+          cmake --build "$RUNNER_TEMP/sxqt"
+          readelf -d "$RUNNER_TEMP/sxqt/libsxqt.so" | grep -E 'NEEDED|RUNPATH|RPATH'
+
+      - name: Install core library
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/core.zip" "https://github.com/simplex-chat/simplex-chat-libs/releases/download/$CORE_TAG/simplex-chat-libs-linux-x86_64.zip"
+          libs=apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64
+          mkdir -p "$libs" "$RUNNER_TEMP/core" apps/multiplatform/build/links
+          unzip -q "$RUNNER_TEMP/core.zip" -d "$RUNNER_TEMP/core"
+          cp "$RUNNER_TEMP"/core/libs/* "$libs/"
+          ls -la "$libs"
+          ln -sfT ../../common/src/commonMain/cpp/desktop/libs/linux-x86_64/ apps/multiplatform/build/links/linux-x64
+
+      - name: Prepare VLC
+        run: scripts/desktop/prepare-vlc-linux.sh
+
+      - name: Deploy Qt with the bridge
+        run: |
+          mkdir -p "$RUNNER_TEMP/probe"
+          scripts/ci/qt-embed/deploy-linux.sh "$QT_DIR" "$RUNNER_TEMP/sxqt/libsxqt.so" \
+            apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/qt | tee "$RUNNER_TEMP/probe/qt-deploy.txt"
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Build app
+        working-directory: apps/multiplatform
+        run: |
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable
+          du -sh release/main/app/simplex release/main/app/simplex/lib/app/resources/qt
+
+      - name: Sizes
+        run: |
+          app=apps/multiplatform/release/main/app/simplex
+          export XZ_OPT=-6T0
+          {
+            echo "app: $(du -sb "$app" | cut -f1) bytes"
+            echo "Qt in the app: $(du -sb "$app/lib/app/resources/qt" | cut -f1) bytes"
+            tar -C "$app/lib/app/resources" -cJf "$RUNNER_TEMP/qt.tar.xz" qt
+            echo "Qt in the app, tar.xz: $(stat -c %s "$RUNNER_TEMP/qt.tar.xz") bytes"
+            tar -C "$app/.." -cJf "$RUNNER_TEMP/app.tar.xz" simplex
+            echo "app, tar.xz: $(stat -c %s "$RUNNER_TEMP/app.tar.xz") bytes"
+          } | tee "$RUNNER_TEMP/probe/sizes.txt"
+          rm "$RUNNER_TEMP/qt.tar.xz" "$RUNNER_TEMP/app.tar.xz"
+
+      - name: Probe under Xvfb
+        run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/xvfb" xvfb
+
+      - name: Probe Compose popups in their own windows
+        if: ${{ !cancelled() }}
+        run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/layers" layers
+
+      - name: Probe at scale 2
+        if: ${{ !cancelled() }}
+        run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/hidpi" hidpi
+
+      - name: Probe under XWayland
+        if: ${{ !cancelled() }}
+        run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/xwayland" xwayland
+
+      - name: Upload probe results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: probe-linux
+          path: |
+            ${{ runner.temp }}/probe
+            !${{ runner.temp }}/probe/*/state
+          retention-days: 14
+          if-no-files-found: warn
+
+  windows:
+    name: Windows
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install Qt
+        shell: pwsh
+        run: |
+          pipx install aqtinstall
+          aqt version
+          aqt list-qt windows desktop --arch $env:QT_VERSION
+          aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 -O "$env:RUNNER_TEMP\Qt"
+          "QT_DIR=$env:RUNNER_TEMP\Qt\$env:QT_VERSION\msvc2022_64" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Build the Qt bridge
+        shell: pwsh
+        run: |
+          cmake -S apps/multiplatform/common/src/commonMain/cpp/desktop/qt -B "$env:RUNNER_TEMP\sxqt" -A x64 "-DCMAKE_PREFIX_PATH=$env:QT_DIR"
+          cmake --build "$env:RUNNER_TEMP\sxqt" --config Release
+
+      - name: Setup MSYS2
+        uses: simplex-chat/setup-msys2@v2
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            perl
+            make
+            zip
+            unzip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Install core library and VLC
+        shell: msys2 {0}
+        run: |
+          curl -fsSL -o core.zip "https://github.com/simplex-chat/simplex-chat-libs/releases/download/$CORE_TAG/simplex-chat-libs-windows-x86_64.zip"
+          libs=apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64
+          mkdir -p "$libs" core
+          unzip -q core.zip -d core
+          cp core/libs/* "$libs/"
+          scripts/desktop/prepare-vlc-windows.sh
+          ls -la "$libs"
+
+      - name: Deploy Qt with the bridge
+        shell: pwsh
+        run: |
+          $dest = "apps\multiplatform\common\src\commonMain\cpp\desktop\libs\windows-x86_64\qt"
+          New-Item -ItemType Directory -Force $dest, "$env:RUNNER_TEMP\probe" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\sxqt\Release\sxqt.dll" $dest
+          Copy-Item apps\multiplatform\common\src\commonMain\cpp\desktop\qt\chats.qml $dest
+          Copy-Item apps\multiplatform\desktop\src\jvmMain\resources\distribute\simplex.png "$dest\avatar.png"
+          & "$env:QT_DIR\bin\windeployqt.exe" --qmldir apps\multiplatform\common\src\commonMain\cpp\desktop\qt --dir $dest `
+            --plugindir "$dest\plugins" --qml-deploy-dir "$dest\qml" --no-translations --no-system-d3d-compiler --no-opengl-sw `
+            --no-compiler-runtime "$dest\sxqt.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($dll in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") { Copy-Item "C:\Windows\System32\$dll" $dest }
+          $root = (Resolve-Path $dest).Path
+          Get-ChildItem -Recurse -File $dest | Sort-Object FullName | ForEach-Object { "{0} {1}" -f $_.Length, $_.FullName.Substring($root.Length + 1) } |
+            Tee-Object "$env:RUNNER_TEMP\probe\qt-deploy.txt"
+          "total {0} bytes" -f (Get-ChildItem -Recurse -File $dest | Measure-Object -Sum Length).Sum | Tee-Object -Append "$env:RUNNER_TEMP\probe\qt-deploy.txt"
+
+      - name: Build app
+        shell: msys2 {0}
+        run: |
+          mkdir -p apps/multiplatform/build/links
+          cp -r apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64 apps/multiplatform/build/links/windows-x64
+          cd apps/multiplatform
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable
+          ls release/main/app/SimpleX release/main/app/SimpleX/app/resources
+          du -sh release/main/app/SimpleX release/main/app/SimpleX/app/resources/qt
+
+      - name: Sizes
+        shell: pwsh
+        run: |
+          $app = "apps\multiplatform\release\main\app\SimpleX"
+          $qt = "$app\app\resources\qt"
+          7z a -t7z -mx=9 "$env:RUNNER_TEMP\qt.7z" "$qt\*" | Out-Null
+          7z a -tzip -mx=9 "$env:RUNNER_TEMP\qt.zip" "$qt\*" | Out-Null
+          7z a -tzip -mx=9 "$env:RUNNER_TEMP\app.zip" "$app\*" | Out-Null
+          @(
+            "app: {0} bytes" -f (Get-ChildItem -Recurse -File $app | Measure-Object -Sum Length).Sum
+            "Qt in the app: {0} bytes" -f (Get-ChildItem -Recurse -File $qt | Measure-Object -Sum Length).Sum
+            "Qt in the app, 7z: {0} bytes" -f (Get-Item "$env:RUNNER_TEMP\qt.7z").Length
+            "Qt in the app, zip: {0} bytes" -f (Get-Item "$env:RUNNER_TEMP\qt.zip").Length
+            "app, zip: {0} bytes" -f (Get-Item "$env:RUNNER_TEMP\app.zip").Length
+          ) | Tee-Object "$env:RUNNER_TEMP\probe\sizes.txt"
+
+      - name: Probe
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\qt-embed\windows-probe.ps1 -App apps\multiplatform\release\main\app\SimpleX -Out "$env:RUNNER_TEMP\probe\windows"
+
+      - name: Upload probe results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: probe-windows
+          path: ${{ runner.temp }}/probe
+          retention-days: 14
+          if-no-files-found: warn

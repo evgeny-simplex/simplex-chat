@@ -1,0 +1,441 @@
+# Probes Qt Quick inside the desktop app's Compose window on Windows; runs main, hardware, scale2 and layers in turn.
+# Usage: scripts/ci/qt-embed/windows-probe.ps1 -App <app dir> -Out <output dir>
+
+param(
+  [Parameter(Mandatory = $true)] [string] $App,
+  [Parameter(Mandatory = $true)] [string] $Out
+)
+
+$ErrorActionPreference = "Continue"
+New-Item -ItemType Directory -Force $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
+$probeLog = Join-Path $Out "probe.log"
+$checks = Join-Path $Out "checks.txt"
+Set-Content $checks "" -Encoding utf8
+Set-Content $probeLog "" -Encoding utf8
+$script:shotIndex = 0
+$script:scale = 1
+
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class Win {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct GUITHREADINFO {
+    public int cbSize; public int flags;
+    public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret;
+    public RECT rcCaret;
+  }
+  public delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint tid, ref GUITHREADINFO info);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int n);
+  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint tid);
+  [DllImport("imm32.dll")] public static extern IntPtr ImmGetDefaultIMEWnd(IntPtr h);
+
+  public static string ClassOf(IntPtr h) { var sb = new StringBuilder(256); GetClassName(h, sb, 256); return sb.ToString(); }
+  public static string TextOf(IntPtr h) { var sb = new StringBuilder(256); GetWindowText(h, sb, 256); return sb.ToString(); }
+
+  public static string Tree(IntPtr root) {
+    var sb = new StringBuilder();
+    Walk(root, 0, sb);
+    return sb.ToString();
+  }
+
+  static void Walk(IntPtr h, int depth, StringBuilder sb) {
+    RECT r;
+    GetWindowRect(h, out r);
+    uint pid;
+    uint tid = GetWindowThreadProcessId(h, out pid);
+    sb.AppendFormat("{0}{1:X} class={2} text=\"{3}\" rect={4},{5} {6}x{7} thread={8} style={9:X}\n",
+      new string(' ', depth * 2), h.ToInt64(), ClassOf(h), TextOf(h), r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, tid,
+      GetWindowLongPtr(h, -16).ToInt64());
+    EnumChildWindows(h, (c, l) => { if (GetParent(c) == h) Walk(c, depth + 1, sb); return true; }, IntPtr.Zero);
+  }
+
+  public static IntPtr FocusHwnd() {
+    var info = new GUITHREADINFO();
+    info.cbSize = Marshal.SizeOf(info);
+    return GetGUIThreadInfo(0, ref info) ? info.hwndFocus : IntPtr.Zero;
+  }
+
+  public static string Focus() {
+    IntPtr h = FocusHwnd();
+    uint pid;
+    uint tid = GetWindowThreadProcessId(h, out pid);
+    return string.Format("focus window {0:X} class={1} thread={2} layout={3:X}", h.ToInt64(), ClassOf(h), tid, GetKeyboardLayout(tid).ToInt64());
+  }
+}
+"@
+
+function Log($line) {
+  $text = "{0} {1}" -f (Get-Date -Format "HH:mm:ss"), $line
+  Write-Host $text
+  Add-Content (Join-Path $Out "steps.log") $text -Encoding utf8
+}
+
+function Check($what, [scriptblock] $test) {
+  $result = if (& $test) { "PASS $what" } else { "FAIL $what" }
+  Write-Host $result
+  Add-Content $checks $result -Encoding utf8
+}
+
+function Shot($name) {
+  $script:shotIndex++
+  $file = Join-Path $Out ("{0:D2}-{1}.png" -f $script:shotIndex, $name)
+  $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+  $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose()
+  $bmp.Dispose()
+  Log "shot $(Split-Path $file -Leaf)"
+}
+
+function Click($x, $y) {
+  [void][Win]::SetCursorPos($x, $y)
+  Start-Sleep -Milliseconds 150
+  [Win]::mouse_event(0x2, 0, 0, 0, [UIntPtr]::Zero)
+  [Win]::mouse_event(0x4, 0, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep 1
+  Log "click $x,$y; $([Win]::Focus())"
+}
+
+function Keys($keys) {
+  [System.Windows.Forms.SendKeys]::SendWait($keys)
+  Start-Sleep 1
+  Log "keys $keys; $([Win]::Focus()); uia focus: $(UiaFocus)"
+}
+
+function Wheel($delta, $count) {
+  for ($i = 0; $i -lt $count; $i++) {
+    [Win]::mouse_event(0x800, 0, 0, $delta, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 120
+  }
+  Start-Sleep 1
+  Log "wheel $delta x $count"
+}
+
+function QtState {
+  $line = Select-String -Path $probeLog -Pattern 'sxqt .* state ' -Encoding utf8 | Select-Object -Last 1
+  if ($line) { $line.Line } else { "" }
+}
+
+function StateShows($text) {
+  for ($i = 0; $i -lt 20; $i++) {
+    if ((QtState).Contains($text)) { return $true }
+    Start-Sleep -Milliseconds 250
+  }
+  return $false
+}
+
+function UiaFocus {
+  try {
+    $c = [System.Windows.Automation.AutomationElement]::FocusedElement.Current
+    "{0} `"{1}`" class={2}" -f $c.ControlType.ProgrammaticName, $c.Name, $c.ClassName
+  } catch { "error $_" }
+}
+
+function DumpUia($name) {
+  $lines = New-Object System.Collections.Generic.List[string]
+  $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+  function Walk($e, $depth) {
+    try {
+      $c = $e.Current
+      $r = $c.BoundingRectangle
+      $lines.Add(("  " * $depth) + ("{0} `"{1}`" class={2} framework={3} focusable={4} focused={5} rect={6},{7} {8}x{9}" -f `
+        $c.ControlType.ProgrammaticName, $c.Name, $c.ClassName, $c.FrameworkId, $c.IsKeyboardFocusable, $c.HasKeyboardFocus,
+        [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height))
+    } catch {
+      $lines.Add(("  " * $depth) + "error $_")
+      return
+    }
+    if ($depth -gt 14) { return }
+    $child = $walker.GetFirstChild($e)
+    while ($child) {
+      Walk $child ($depth + 1)
+      $child = $walker.GetNextSibling($child)
+    }
+  }
+  Walk ([System.Windows.Automation.AutomationElement]::FromHandle($script:hwnd)) 0
+  $lines | Set-Content (Join-Path $Out "uia-$name.txt") -Encoding utf8
+  Log "UIA tree saved ($name): $($lines.Count) elements"
+}
+
+function QtFieldValue {
+  try {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($script:hwnd)
+    $condition = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), "Qt message"
+    $field = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+    $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+  } catch { "error $_" }
+}
+
+function Memory($name) {
+  $script:proc.Refresh()
+  $qt = $script:proc.Modules | Where-Object { $_.FileName -like "*\resources\qt\*" }
+  $qtBytes = ($qt | ForEach-Object { (Get-Item $_.FileName).Length } | Measure-Object -Sum).Sum
+  $line = "== {0}: working set {1:N1} MB, private {2:N1} MB, modules {3}, Qt modules {4} ({5:N1} MB of files)" -f `
+    $name, ($script:proc.WorkingSet64 / 1MB), ($script:proc.PrivateMemorySize64 / 1MB), $script:proc.Modules.Count, @($qt).Count, ($qtBytes / 1MB)
+  Log $line
+  Add-Content (Join-Path $Out "memory.txt") $line -Encoding utf8
+  $qt | ForEach-Object { "{0} {1}" -f (Get-Item $_.FileName).Length, $_.FileName } | Set-Content (Join-Path $Out "qt-modules-$name.txt") -Encoding utf8
+}
+
+function Layout {
+  $r = New-Object 'Win+RECT'
+  [void][Win]::GetClientRect($script:hwnd, [ref]$r)
+  $p = New-Object 'Win+POINT'
+  [void][Win]::ClientToScreen($script:hwnd, [ref]$p)
+  $s = $script:scale
+  $w = $r.Right
+  $h = $r.Bottom
+  $paneWidth = [int][Math]::Floor($w / 2 + 0.5)
+  $paneX = $p.X + $w - $paneWidth
+  $script:menuX = $paneX + 87 * $s
+  $script:alertX = $paneX + 245 * $s
+  $script:toggleX = $paneX + 403 * $s
+  $script:buttonsY = $p.Y + 30 * $s
+  $script:fieldX = $paneX + [int]($paneWidth / 2)
+  $script:aboveY = $p.Y + 78 * $s
+  $script:belowY = $p.Y + $h - 34 * $s
+  $script:qtTop = $p.Y + 108 * $s
+  $script:qtBottom = $p.Y + $h - 64 * $s
+  $script:qtFieldY = $script:qtBottom - 30 * $s
+  $script:qtSize = "{0}x{1}" -f [int](($paneWidth - 24 * $s) / $s), [int](($h - 172 * $s) / $s)
+  Log "client $($p.X),$($p.Y) ${w}x$h; pane at $paneX; Qt area $($script:qtTop)-$($script:qtBottom), $($script:qtSize)"
+}
+
+function RowY($index) { $script:qtTop + (31 + 32 + 64 * $index) * $script:scale }
+
+function StartApp($tag, $probe, $javaOptions, $softwareQt, $qtScale) {
+  $env:SIMPLEX_QT_PROBE = $probe
+  $env:SXQT_LOG = $probeLog
+  if ($softwareQt) { $env:SXQT_SOFTWARE = "1" } else { Remove-Item Env:SXQT_SOFTWARE -ErrorAction SilentlyContinue }
+  if ($qtScale) { $env:QT_SCALE_FACTOR = $qtScale } else { Remove-Item Env:QT_SCALE_FACTOR -ErrorAction SilentlyContinue }
+  $env:JAVA_TOOL_OPTIONS = $javaOptions
+  Log "start $tag: probe $probe, JVM options '$javaOptions', software Qt $softwareQt, QT_SCALE_FACTOR $qtScale"
+  $started = Get-Date
+  $script:proc = Start-Process -FilePath (Join-Path $App "SimpleX.exe") -PassThru `
+    -RedirectStandardOutput (Join-Path $Out "app-$tag-stdout.log") -RedirectStandardError (Join-Path $Out "app-$tag-stderr.log")
+  $script:hwnd = [IntPtr]::Zero
+  for ($i = 0; $i -lt 360; $i++) {
+    $h = [Win]::FindWindow($null, "SimpleX")
+    if ($h -ne [IntPtr]::Zero) {
+      [uint32]$owner = 0
+      [void][Win]::GetWindowThreadProcessId($h, [ref]$owner)
+      if ($owner -eq $script:proc.Id) { $script:hwnd = $h; break }
+    }
+    Start-Sleep -Milliseconds 500
+  }
+  if ($script:hwnd -eq [IntPtr]::Zero) { Log "error: no app window"; return $false }
+  Log "window $($script:hwnd) after $([int]((Get-Date) - $started).TotalMilliseconds) ms"
+  Start-Sleep 15
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  [void][Win]::MoveWindow($script:hwnd, 0, 0, [Math]::Min(1366, $screen.Width), [Math]::Min(768, $screen.Height - 40), $true)
+  [void][Win]::SetForegroundWindow($script:hwnd)
+  Start-Sleep 3
+  Layout
+  return $true
+}
+
+function StopApp {
+  Stop-Process -Id $script:proc.Id -Force -ErrorAction SilentlyContinue
+  Start-Sleep 3
+  Log "app stopped"
+}
+
+function ShowQt {
+  Memory "before-qt"
+  $clicked = Get-Date
+  Click $script:toggleX $script:buttonsY
+  for ($i = 0; $i -lt 60; $i++) {
+    if (Select-String -Path $probeLog -Pattern 'qt event Ready' -Quiet) { break }
+    Start-Sleep -Milliseconds 500
+  }
+  Log "Qt view shown: first frame event $([int]((Get-Date) - $clicked).TotalMilliseconds) ms after the click"
+  Select-String -Path $probeLog -Pattern 'sxqt .* (started|attached)|qt started|qt event Ready' | ForEach-Object { $_.Line } |
+    Add-Content (Join-Path $Out "timings.txt") -Encoding utf8
+  Start-Sleep 5
+  Memory "after-qt"
+}
+
+function FocusAndTyping {
+  Click $script:fieldX $script:aboveY
+  Keys "above"
+  Shot "compose-field-above-typed"
+  Keys "{TAB}"
+  Check "Tab from the Compose field above focuses the first Qt row" { StateShows "focusItem=QQuickRectangle/:Alice Wong" }
+  Check "the Qt window is Qt's focus window after Tab" { StateShows "focusWindow=view" }
+  Shot "tab-into-qt"
+  Keys "{DOWN}{DOWN}"
+  Check "Down Down moves the Qt list to the third row" { StateShows "currentIndex=2" }
+  Check "UI Automation reports the third Qt row focused" { (UiaFocus).Contains("Carol Diaz") }
+  Shot "qt-list-down-down"
+  Keys "{TAB}"
+  Check "Tab moves to the Qt text field" { StateShows "focusItem=QQuickTextInput/field" }
+  Keys "hello qt"
+  Check "typing reaches the Qt text field" { StateShows 'field="hello qt"' }
+  Log "Qt field over UI Automation: $(QtFieldValue)"
+  Shot "qt-field-typed"
+  Keys "{TAB}"
+  Check "Tab from the Qt text field leaves Qt" { StateShows "focusWindow=none" }
+  Keys "below"
+  Check "typing after Tab out does not reach Qt" { (QtState).Contains('field="hello qt"') }
+  Shot "compose-field-below-typed"
+  Keys "+{TAB}"
+  Check "Shift+Tab from the Compose field below returns to the Qt text field" { StateShows "focusItem=QQuickTextInput/field" }
+  Keys "+{TAB}"
+  Check "Shift+Tab moves to the Qt list" { StateShows "focusItem=QQuickRectangle/:Carol Diaz" }
+  Keys "+{TAB}"
+  Check "Shift+Tab from the Qt list leaves Qt" { StateShows "focusWindow=none" }
+  Keys "X"
+  Shot "shift-tab-out"
+  Click $script:fieldX (RowY 4)
+  Check "a click on the fifth Qt row selects it" { StateShows "currentIndex=4" }
+  Check "Qt is focused after the click" { StateShows "focusWindow=view" }
+  Shot "qt-row-clicked"
+  Click $script:fieldX $script:qtFieldY
+  Keys " click"
+  Check "a click on the Qt field and typing reach it" { StateShows 'field="hello qt click"' }
+  Click $script:fieldX $script:belowY
+  Keys "Z"
+  Check "a click on the Compose field below takes the typing from Qt" { (QtState).Contains('field="hello qt click"') }
+  Check "Qt is not focused after the click on Compose" { StateShows "focusWindow=none" }
+  Shot "click-back-to-compose"
+}
+
+function InputMethod {
+  try {
+    $list = Get-WinUserLanguageList
+    $list.Add("ja-JP")
+    Set-WinUserLanguageList $list -Force
+  } catch { Log "adding ja-JP failed: $_" }
+  Get-WinUserLanguageList | Format-List | Out-File (Join-Path $Out "languages.txt") -Encoding utf8
+  Click $script:fieldX $script:qtFieldY
+  Keys "^a{BACKSPACE}"
+  [Win]::keybd_event(0xA4, 0, 0, [UIntPtr]::Zero)
+  [Win]::keybd_event(0xA0, 0, 0, [UIntPtr]::Zero)
+  [Win]::keybd_event(0xA0, 0, 2, [UIntPtr]::Zero)
+  [Win]::keybd_event(0xA4, 0, 2, [UIntPtr]::Zero)
+  Start-Sleep 2
+  $focus = [Win]::FocusHwnd()
+  $ime = [Win]::ImmGetDefaultIMEWnd($focus)
+  [void][Win]::SendMessage($ime, 0x0283, [IntPtr]6, [IntPtr]1)
+  Start-Sleep 1
+  Log "after the language switch: $([Win]::Focus()); IME open status $([Win]::SendMessage($ime, 0x0283, [IntPtr]5, [IntPtr]0))"
+  Keys "nihongo"
+  Shot "ime-composing"
+  Check "observation: the Windows IME composes in the Qt field (preedit shown)" { -not (QtState).Contains('preedit=""') }
+  Keys " "
+  Keys "{ENTER}"
+  Shot "ime-committed"
+  Log "Qt field after the IME: $(QtState); over UI Automation: $(QtFieldValue)"
+  Check "observation: the Windows IME commits Japanese text into the Qt field" { -not ((QtState) -match 'field="[a-z ]*"') }
+  [Win]::keybd_event(0xA4, 0, 0, [UIntPtr]::Zero)
+  [Win]::keybd_event(0xA0, 0, 0, [UIntPtr]::Zero)
+  [Win]::keybd_event(0xA0, 0, 2, [UIntPtr]::Zero)
+  [Win]::keybd_event(0xA4, 0, 2, [UIntPtr]::Zero)
+}
+
+function Scrolling {
+  [void][Win]::SetCursorPos($script:fieldX, (RowY 2))
+  Start-Sleep 1
+  Wheel -120 5
+  $state = QtState
+  Log "after 5 wheel notches: $state"
+  Check "the mouse wheel over the Qt list scrolls it down" { -not $state.Contains("contentY=0 ") }
+  Shot "wheel-scrolled"
+  Wheel 120 5
+  Wheel -30 8
+  Log "after 8 quarter notches, as a precision touchpad sends them: $(QtState)"
+  Check "fractional wheel deltas, as from a touchpad, scroll the Qt list" { -not (QtState).Contains("contentY=0 ") }
+  Wheel 120 5
+}
+
+function Stacking {
+  Click $script:menuX $script:buttonsY
+  Start-Sleep 1
+  Shot "compose-menu-over-qt"
+  Keys "{ESC}"
+  Click $script:alertX $script:buttonsY
+  Start-Sleep 2
+  Shot "compose-alert-over-qt"
+  Keys "{ENTER}"
+}
+
+function ResizeAndMove {
+  [void][Win]::MoveWindow($script:hwnd, 0, 0, 900, 650, $true)
+  Start-Sleep 3
+  Layout
+  Shot "resized-smaller"
+  Check "the Qt view follows the window's resize to $($script:qtSize)" { StateShows "geometry=0,0 $($script:qtSize) " }
+  [void][Win]::MoveWindow($script:hwnd, 80, 60, 900, 650, $true)
+  Start-Sleep 3
+  Shot "moved"
+  [Win]::Tree($script:hwnd) | Set-Content (Join-Path $Out "hwnd-tree-moved.txt") -Encoding utf8
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  [void][Win]::MoveWindow($script:hwnd, 0, 0, [Math]::Min(1366, $screen.Width), [Math]::Min(768, $screen.Height - 40), $true)
+  Start-Sleep 3
+  Layout
+}
+
+Log "screen $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
+
+if (StartApp "main" "1" "" $true $null) {
+  Shot "pane-before-qt"
+  ShowQt
+  Shot "qt-shown"
+  [Win]::Tree($script:hwnd) | Set-Content (Join-Path $Out "hwnd-tree-shown.txt") -Encoding utf8
+  Check "a Qt window is a child window inside the app window" { (Get-Content (Join-Path $Out "hwnd-tree-shown.txt")) -match "class=Qt" }
+  DumpUia "shown"
+  Check "UI Automation lists the Qt rows with names under the app window" { (Get-Content (Join-Path $Out "uia-shown.txt") -Encoding utf8) -match 'ListItem "Alice Wong, See you at ten tomorrow, 10:42"' }
+  FocusAndTyping
+  DumpUia "after-focus"
+  Scrolling
+  Stacking
+  ResizeAndMove
+  InputMethod
+  StopApp
+}
+
+if (StartApp "hardware" "shown" "" $false $null) {
+  Shot "qt-shown-default-graphics"
+  Select-String -Path $probeLog -Pattern 'graphics api' | Select-Object -Last 1 | ForEach-Object { Log $_.Line }
+  StopApp
+}
+
+$script:scale = 2
+if (StartApp "scale2" "shown" "-Dsun.java2d.uiScale=2" $true "2") {
+  Shot "qt-shown-scale-2"
+  Log "state at scale 2: $(QtState)"
+  Check "Qt runs at device pixel ratio 2 beside Compose at scale 2" { StateShows "dpr=2" }
+  StopApp
+}
+$script:scale = 1
+
+if (StartApp "layers" "shown" "-Dcompose.layers.type=WINDOW" $true $null) {
+  Stacking
+  StopApp
+}
+
+Get-Content $checks
