@@ -140,6 +140,7 @@ import Simplex.RemoteControl.Types (RCCtrlAddress (..))
 import System.Exit (ExitCode, exitSuccess)
 import System.FilePath (takeExtension, takeFileName, (</>))
 import System.IO (Handle, IOMode (..))
+import qualified System.IO as IO
 import System.Mem.Weak (deRefWeak)
 import System.Random (randomRIO)
 import System.Timeout (timeout)
@@ -3362,6 +3363,7 @@ processChatCommand cxt nm = \case
         updateGroupMemberStatus db userId membership GSMemLeft
         when relayRejected $ updateRelayOwnStatus_ db gInfo RSRejected
       let relayOwnStatus' = if relayRejected then Just RSRejected else relayOwnStatus gInfo
+      liftIO $ IO.hPutStrLn IO.stderr $ "TRACE L done " <> show groupId
       pure $ CRLeftMemberUser user gInfo' {membership = membership {memberStatus = GSMemLeft}, relayOwnStatus = relayOwnStatus'}
     where
       -- Relay leaving channel: create delivery job for cursor-based sending and async connection cleanup.
@@ -3378,6 +3380,7 @@ processChatCommand cxt nm = \case
       leaveGroupSendMsg user g@(GIK gInfo _) = do
         (members, recipients) <- getRecipients user gInfo
         msg <- sendGroupMessage' user g recipients XGrpLeave
+        liftIO $ IO.hPutStrLn IO.stderr $ "TRACE L sent " <> show groupId
         deleteMembersConnections' user members True
         pure msg
       getRecipients user gInfo
@@ -6652,11 +6655,18 @@ agentSubscriber = do
     process :: (ACorrId, AEntityId, AEvt) -> CM' ()
     process (corrId, entId, AEvt e msg) = run $ case e of
       SAENone -> processAgentMessageNoConn msg
-      SAEConn -> processAgentMessage corrId entId msg
+      SAEConn -> traceQueued msg >> processAgentMessage corrId entId msg
       SAERcvFile -> processAgentMsgRcvFile corrId entId msg
       SAESndFile -> processAgentMsgSndFile corrId entId msg
       where
         run action = action `catchAllOwnErrors'` eToView'
+        traceQueued :: AEvent 'AEConn -> CM ()
+        traceQueued = \case
+          MSG {} -> say "MSG"
+          SENT {} -> say "SENT"
+          _ -> pure ()
+          where
+            say t = liftIO $ IO.hPutStrLn IO.stderr $ "TRACE Q " <> t <> " " <> show entId
 
 type AgentSubResult = Map ConnId (Either AgentErrorType ())
 
