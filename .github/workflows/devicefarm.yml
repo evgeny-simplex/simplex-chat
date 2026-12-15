@@ -46,7 +46,7 @@ jobs:
 
       - name: Artifact names
         id: names
-        run: echo "core=$CORE_PREFIX${{ hashFiles('app/src/**', 'app/cabal.project', 'app/simplex-chat.cabal', 'app/PRIVACY.md', 'app/flake.nix', 'app/flake.lock', 'app/scripts/nix/**', 'app/scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+        run: echo "core=${CORE_PREFIX}${{ hashFiles('app/src/**', 'app/cabal.project', 'app/simplex-chat.cabal', 'app/PRIVACY.md', 'app/flake.nix', 'app/flake.lock', 'app/scripts/nix/**', 'app/scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: core
@@ -197,7 +197,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          name=$CORE_PREFIX${{ hashFiles('pr/src/**', 'pr/cabal.project', 'pr/simplex-chat.cabal', 'pr/PRIVACY.md', 'pr/flake.nix', 'pr/flake.lock', 'pr/scripts/nix/**', 'pr/scripts/ci/android/build-core.sh') }}
+          name=${CORE_PREFIX}${{ hashFiles('pr/src/**', 'pr/cabal.project', 'pr/simplex-chat.cabal', 'pr/PRIVACY.md', 'pr/flake.nix', 'pr/flake.lock', 'pr/scripts/nix/**', 'pr/scripts/ci/android/build-core.sh') }}
           echo "name=$name" >> "$GITHUB_OUTPUT"
           for _ in $(seq 90); do
             scripts/ci/android/perf/find-artifact.sh "$name"
