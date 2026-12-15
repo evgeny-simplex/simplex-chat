@@ -286,6 +286,9 @@ def build(rng):
                 r["member_role"] = "relay"
                 r["relay_link"] = ("https://smp%d.simplex.im/r#%s" % (rng.randint(1, 9), rng.randbytes(8).hex())).encode()
         groups_meta[gid]["use_relays"] = 1
+    for r in gm_rows:
+        if not groups_meta[r["group_id"]].get("use_relays"):
+            r["removed_at"] = None
 
     for r in gm_rows:
         r["member_via"] = None
@@ -384,6 +387,9 @@ def build(rng):
             it["scope"] = TYPICAL_MEMBER
             if not it["sent"]:
                 it["member"] = TYPICAL_MEMBER
+    authors = {it["member"] for it in items if it["kind"] == "g" and it["member"] is not None}
+    gm_tuples = [t if t[17] is None or t[0] not in authors else t[:17] + (None,) + t[18:] for t in gm_tuples]
+    print("removed members with removed_at", sum(t[17] is not None for t in gm_tuples), flush=True)
     print("items generated", len(items), "t", round(time.time() - t0, 1), flush=True)
 
     # unread: last k received non-event items per chat
