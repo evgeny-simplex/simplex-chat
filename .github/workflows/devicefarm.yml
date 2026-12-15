@@ -123,6 +123,12 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
+      - name: Compile dbbench
+        run: |
+          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --target=armv7a-linux-androideabi26 -O2 -Wall -Wextra -fPIE -pie \
+            scripts/ci/android/devicefarm/dbbench.c -ldl -o "$RUNNER_TEMP/dbbench"
+          file "$RUNNER_TEMP/dbbench"
+
       - name: Install tools
         run: |
           sudo apt-get update || true
