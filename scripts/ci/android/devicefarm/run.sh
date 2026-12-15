@@ -251,6 +251,94 @@ wait "$listener"
 log "adb reverse, the host's side: $(cat "$out/reverse.txt")"
 adb reverse --remove-all
 
+# The chat console: the profile image of the chat list's toolbar, Settings, the app version item, Developer tools, Chat
+# console (SettingsView.kt, VersionInfoView.kt, DeveloperView.kt); the command typed, sent, and its time since boot,
+# the trace's clock, logged; back to the chat list, one screen at a time.
+console_cmd() {
+  local version ax ay fx fy up
+  version="$(adb shell dumpsys package "$package" | tr -d '\r' | sed -n 's/.*versionName=\(.*\)$/\1/p' | head -n 1) ($(adb shell dumpsys package "$package" | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -n 1))"
+  read -r ax ay < <("$ui" text | python3 -c '
+import re, sys
+found = []
+for line in sys.stdin:
+    m = re.match(r"^(\d+),(\d+) profile image( placeholder)?$", line.rstrip("\n"))
+    if m:
+        found.append((int(m.group(2)), int(m.group(1))))
+y, x = max(found) if found else (1540, 60)
+print(x, y)')
+  "$ui" click "$ax" "$ay"
+  "$ui" click-text "Settings" 10 || return 1
+  for _ in 1 2 3 4 5 6; do
+    "$ui" find "$version" > /dev/null 2>&1 && break
+    "$ui" scroll 360 1200 down 1
+  done
+  "$ui" click-text "$version" 10 || return 1
+  "$ui" click-text "Developer tools" 10 || return 1
+  "$ui" click-text "Chat console" 10 || return 1
+  read -r fx fy < <("$ui" tree | python3 -c '
+import re, sys
+for line in sys.stdin:
+    m = re.match(r"^EditText .* at (\d+),(\d+) size (\d+)x(\d+)", line)
+    if m:
+        l, t, w, h = map(int, m.groups())
+        print(l + w // 2, t + h // 2)
+        sys.exit(0)
+sys.exit(1)') || return 1
+  "$ui" click "$fx" "$fy"
+  "$ui" type "$1" || return 1
+  if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then
+    "$ui" key BACK
+    sleep 1
+  fi
+  "$ui" click-text "Send" 3 2> /dev/null || "$ui" key ENTER
+  read -r up _ < <(adb shell cat /proc/uptime | tr -d '\r')
+  log "console at uptime $up: $1"
+}
+
+# A channel member removed with their messages under full delete (gen-large.py with FULL_DELETE_ITEMS): a start to
+# the chat list with 3 minutes for the cleanup's first pass, then a start with the data evicted, the command through
+# the chat console 60 s after the chat list shows, and the app's database trace pulled 10 minutes later.
+full_delete() {
+  local group member items
+  read -r group member items < <(python3 - "$data_dir/files_chat.db" << 'EOF'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+g = db.execute("SELECT g.group_id FROM groups g JOIN group_profiles p ON p.group_profile_id = g.group_profile_id WHERE p.preferences LIKE '%fullDelete%'").fetchone()[0]
+m, n = db.execute("SELECT group_member_id, count(*) FROM chat_items WHERE group_id = ? AND group_member_id IS NOT NULL GROUP BY group_member_id ORDER BY 2 DESC LIMIT 1", (g,)).fetchone()
+print(g, m, n)
+EOF
+)
+  log "full delete: group $group, member $member with $items items"
+  adb shell am force-stop "$package"
+  launch | tr -d '\r' > "$out/fd-settle-am.txt"
+  "$ui" wait "Search or paste" 600 > /dev/null || fail "no chat list in the settling start"
+  sleep 180
+  adb shell am force-stop "$package"
+  sleep 2
+  on_phone "rm -rf files/db-trace"
+  log "eviction: $(evict | tr '\n' ' ')"
+  adb logcat -c
+  launch | tr -d '\r' > "$out/fd-am.txt"
+  "$ui" wait "Search or paste" 600 > /dev/null || fail "no chat list"
+  sleep 60
+  console_cmd "/_remove #$group $member messages=on" || log "error: the console command was not sent"
+  "$ui" shot fd-console > /dev/null
+  sleep 600
+  "$ui" shot fd-after > /dev/null
+  adb logcat -d -v threadtime > "$out/fd-logcat.txt" 2>&1
+  adb shell am force-stop "$package"
+  sleep 2
+  adb exec-out "run-as $package tar -cf - files/db-trace" > "$out/fd-db-trace.tar"
+  log "trace: $(tar -tvf "$out/fd-db-trace.tar" 2>&1 | tr '\n' ' ')"
+  read -r up _ < <(adb shell cat /proc/uptime | tr -d '\r')
+  log "done at uptime $up"
+}
+
+if [ "${MODE:-starts}" = full-delete ]; then
+  full_delete
+  exit 0
+fi
+
 ANSWER=yes start "$out/prep" 1800 || fail "the first start with the large database did not reach the output of /sql slow"
 log "compile: $(adb shell cmd package compile -m speed-profile -f "$package" 2>&1 | tr -d '\r' | tr '\n' ' ')"
 adb shell dumpsys package "$package" | grep -E -A 4 'Dexopt state' | tr -d '\r' > "$out/$build-dexopt.txt"

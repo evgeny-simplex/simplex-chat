@@ -16,8 +16,9 @@ permissions:
 env:
   JAVA_VER: 17
   BACKEND_PKG: perf-backend.tar.gz
-  MEASURED_NAME: master
-  MEASURED_REF: 9d6a9cd12b5c35672fea7cee8b9733efadeea912
+  MEASURED_NAME: trace
+  MEASURED_REF: 5fd8e54c038341e26a60344460006c51f19d6aa3
+  FULL_DELETE_ITEMS: 2000
 
 jobs:
   apk:

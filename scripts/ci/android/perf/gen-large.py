@@ -387,6 +387,23 @@ def build(rng):
             it["scope"] = TYPICAL_MEMBER
             if not it["sent"]:
                 it["member"] = TYPICAL_MEMBER
+    full_delete_items = int(os.environ.get("FULL_DELETE_ITEMS", "0"))
+    fd_group = None
+    if full_delete_items:
+        received = {}
+        for it in items:
+            if it["kind"] == "g" and it["member"] is not None and it.get("scope") is None:
+                received.setdefault(it["chat"], []).append(it)
+        fd_group = max((g for g in received if groups_meta[g]["user_role"] == "owner"), key=lambda g: len(received[g]))
+        fd_rows = [r for r in gm_rows if r["group_id"] == fd_group and r["member_category"] != "user"]
+        fd_member = next(r["group_member_id"] for r in fd_rows if r["member_status"] == "connected" and r["member_role"] == "member")
+        for it in received[fd_group][-full_delete_items:]:
+            it["member"] = fd_member
+        relays = {r["group_member_id"] for r in fd_rows if r["group_member_id"] != fd_member}
+        relays = set(sorted(relays)[:2])
+        gm_tuples = [t[:3] + ("relay",) + t[4:19] + (("https://smp1.simplex.im/r#%016x" % t[0]).encode(),) + t[20:] if t[0] in relays else t for t in gm_tuples]
+        groups_meta[fd_group]["use_relays"] = 1
+        print("full delete: group", fd_group, "member", fd_member, "items", min(full_delete_items, len(received[fd_group])), "relays", sorted(relays), flush=True)
     authors = {it["member"] for it in items if it["kind"] == "g" and it["member"] is not None}
     gm_tuples = [t if t[17] is None or t[0] not in authors else t[:17] + (None,) + t[18:] for t in gm_tuples]
     print("removed members with removed_at", sum(t[17] is not None for t in gm_tuples), flush=True)
@@ -620,7 +637,8 @@ def build(rng):
     d["contact_profiles"] = (["contact_profile_id", "display_name", "full_name", "properties", "created_at", "updated_at", "user_id", "local_alias", "short_descr", "image"], contact_profiles)
     d["contacts"] = (["contact_id", "contact_profile_id", "user_id", "local_display_name", "is_user", "created_at", "updated_at", "enable_ntfs", "unread_chat", "contact_used", "user_preferences", "chat_ts", "deleted", "favorite", "contact_status"], contacts_rows)
     d["note_folders"] = (["note_folder_id", "user_id", "created_at", "updated_at", "chat_ts", "favorite", "unread_chat"], [(1, 1, created_s, created_s, last_ts.get(("l", 1), created_s), 0, 0)])
-    d["group_profiles"] = (["group_profile_id", "display_name", "full_name", "properties", "created_at", "updated_at", "user_id", "description", "short_descr", "image"], group_profiles)
+    d["group_profiles"] = (["group_profile_id", "display_name", "full_name", "properties", "created_at", "updated_at", "user_id", "description", "short_descr", "image", "preferences"],
+                           [p + ('{"fullDelete":{"enable":"on"}}' if p[0] == fd_group else None,) for p in group_profiles])
     d["groups"] = (["group_id", "user_id", "local_display_name", "group_profile_id", "created_at", "updated_at", "enable_ntfs", "unread_chat", "chat_ts", "favorite", "business_xcontact_id", "business_chat", "summary_current_members_count", "member_index", "use_relays", "creating_in_progress", "local_alias"], groups_rows)
     d["group_members"] = (gm_cols, gm_tuples)
     d["connections"] = (["connection_id", "agent_conn_id", "conn_level", "conn_status", "conn_type", "contact_id", "group_member_id", "created_at", "user_id", "updated_at", "peer_chat_min_version", "peer_chat_max_version", "to_subscribe"], conn_rows)
