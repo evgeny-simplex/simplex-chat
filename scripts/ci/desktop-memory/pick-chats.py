@@ -10,10 +10,10 @@ from collections import Counter
 #   window   the items the core returns (getGroupChatInitial_, Store/Messages.hs): the 100 before the last viewed item
 #            (item_viewed, sent or received and read), that item, and the 100 after it; the first unread item in place
 #            of the last viewed one when there is none (desktop's initial page, ChatPagination.INITIAL_COUNT = 100)
-#   screen   where the app scrolls in the window (ChatView.kt, the list state): the newest item that is not unread
-#            at the top and the 6 items after it; the 6 newest when that item is the newest; the 6 oldest when every
-#            item is unread; the screenshots of check run 49454615065 showed 7-9 items of text on a screen, and an
-#            image outside it where the rule took 10
+#   screen   where the app scrolls in the window (ChatView.kt, the list state): the 6 items after the newest item that
+#            is not unread, which stands at the top, its image cut off above the screen; the 5 newest when that item
+#            is the newest; the 6 oldest when every item is unread. The screenshots of check runs 49454615065 and
+#            49458991918 showed 7-9 items of text on a screen and that top item cut off
 #   scrolled the 50 items before the screen's first, which the session's three rounds of scrolling up show
 # A group qualifies with an image on the screen. Items of the main chat only, as the core reads them
 # (group_scope_tag IS NULL). Writes each chosen group's counts to <stats file>.
@@ -64,19 +64,19 @@ for gid, name, full in groups:
         screen = window[:SCREEN]
     elif viewed[-1] < len(window) - 1:
         top = viewed[-1]
-        screen = window[top:top + SCREEN + 1]
+        screen = window[top + 1:top + 1 + SCREEN]
     else:
-        top = max(0, len(window) - SCREEN)
+        top = max(0, len(window) - SCREEN + 1)
         screen = window[top:]
     scrolled = window[max(0, top - SCROLLED):top]
     if images(screen) == 0:
         continue
-    eligible.append((-unread, gid, name, unread, images(window), images(screen), images(scrolled), len(window)))
+    eligible.append((-unread, gid, name, unread, images(window), images(screen), images(scrolled), len(window), " ".join(it[3] or "-" for it in screen)))
 picked = sorted(eligible)[:count]
 print("\n".join(p[2] for p in picked))
 if len(sys.argv) > 3:
     with open(sys.argv[3], "w") as f:
-        f.write("group\tunread items\titems the core returns\timages in them\timages on the opening screen\timages in the 50 items scrolled up\n")
-        for _, gid, name, unread, img_window, img_screen, img_scrolled, n in picked:
-            f.write("%s\t%d\t%d\t%d\t%d\t%d\n" % (name, unread, n, img_window, img_screen, img_scrolled))
+        f.write("group\tunread items\titems the core returns\timages in them\timages on the opening screen\timages in the 50 items scrolled up\topening screen's items, oldest first\n")
+        for _, gid, name, unread, img_window, img_screen, img_scrolled, n, tags in picked:
+            f.write("%s\t%d\t%d\t%d\t%d\t%d\t%s\n" % (name, unread, n, img_window, img_screen, img_scrolled, tags))
         f.write("eligible groups: %d\n" % len(eligible))
