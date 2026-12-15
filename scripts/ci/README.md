@@ -147,6 +147,7 @@ Both run nix-ghc, the core tests and the iOS release core with the GHC of the Ni
   and the workflow saves no Actions caches, which this repository evicts within hours.
 - A pull request runs nix-ghc on each push, and a newer push cancels the older run;
   each push to master or stable that changes these files runs it once, without cancelling another push's run.
+- By hand, on any branch: `gh workflow run nix-ghc.yml --ref <branch>`, without ios-sim.
 - Local, on Apple silicon with Nix: `nix build '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"'`.
 
 #### packages

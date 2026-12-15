@@ -1,6 +1,7 @@
 name: nix-ghc
 
 on:
+  workflow_dispatch:
   workflow_call:
     outputs:
       core:
