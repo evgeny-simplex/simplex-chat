@@ -1,0 +1,66 @@
+# Layout engines alone (benchmark B1)
+
+The workflow `layout-bench` lays out the same trees with Yoga 3.2.1, Yoga main and Taffy 0.16.1
+and reports the times in the terms of a user: opening the chat list and a chat, one row, one changed row,
+a hostile tree against a 16.7 ms frame, and the size added to an armeabi-v7a library.
+It runs on pushes to the branch `ep/layout-bench`; the branch is never merged.
+
+| Engine | Source |
+|---|---|
+| yoga-3.2.1 | react/yoga 042f5013152eb81c1552dec945b88f7b95ca350f, tag v3.2.1 |
+| yoga-main | react/yoga b38f93241eed496eeceeec049f4f9da6c4b86a86 |
+| taffy-0.16.1 | crates.io `taffy = "=0.16.1"`, default features; harness at DioxusLabs/taffy d0ab9cf7344d702d2d24774d31e5237bde989c14, tag v0.16.1 |
+
+## Scenarios
+
+`gen.py` writes all trees to one file, so that every engine and every target reads the same trees.
+
+| Scenario | Tree |
+|---|---|
+| list40, list785 | chat-list rows as `ChatPreviewView.kt` lays them out: avatar 72, name and time, a two-line preview, an unread badge in 20% of rows, a 36 × 36 preview for images and voice messages |
+| chat60, chat1000 | messages of the seeded group Hiking (`seed.mjs` of the Android perf harness: senders, kinds and text lengths); the first 60 are chat60 |
+| deep50, deep100 | Taffy's "super deep" tree: per level one container and two leaves, row direction, grow 1, margin 10, sized by content |
+
+Message rows model the records I1 (the bubble as wide as its widest part, the quote stretched),
+I2 and K17 (the role at the trailing edge of the bubble, after the name when the name is longer, by one fit-content column),
+K2 (the image width caps the text, as a fixed maximum width), I7 and K3 (room for the time after the last line,
+the time positioned absolutely at the bubble's bottom end) and I6 (bubble at most 84% of the row).
+K19 belongs to the terminal layout and is not modelled.
+
+Text is measured by the fixed test measurer of layout-step1.md, section 6: 8 px per character, 20 px per line,
+lines wrapped at spaces, an emoji 2 characters wide; a text with a line limit is as wide as the available width
+when it is cut. The measurer is the same code in C++ and in Rust.
+
+Every property is set in both engines, so that the trees are equal: Taffy's CSS defaults (row, shrink 1,
+automatic minimum size, static position) are replaced by Yoga's (column, shrink 0, minimum 0, relative position)
+in the realistic scenarios; the hostile tree keeps each engine's default minimum size, as Taffy's bench does.
+Taffy's `direction` is set on every node, as it is not inherited; Yoga gets the direction at the root.
+Margins and paddings are given as start and end edges and mapped to left and right by direction for Taffy.
+
+## Measures
+
+Each executable prints one JSON line per measure; `run.py` runs every engine 3 times in a rotated order.
+
+| Measure | Steps | User term |
+|---|---|---|
+| open | the whole tree built, then laid out once, repeated for 2 s or 31 times; build and layout timed apart | layout time added to opening the list or the chat |
+| rows | each row alone under the root, best of 3 fresh trees | per-row p50 and p90 |
+| change | 100 rows spread over the list: a 5-character word added to the row's text, the node marked dirty, the tree laid out again | one changed row; measure calls |
+| whole | the hostile tree laid out once, repeated for 2 s; a run is stopped after 180 s | against a 16.7 ms frame |
+| frames | absolute frames of every node in the first layout | equal frames on every target; right to left mirrored |
+
+Yoga's capture tool records the chat trees with their measure calls, and Yoga's replay tool of the same version
+lays them out again, as a check of this harness against Yoga's own. Taffy's own harness runs its "super deep" bench
+for Taffy at 50 and 100 levels and for Yoga at 50 levels (Yoga through the `yoga` crate 0.5.0, as that harness has it).
+
+## Targets
+
+| Target | Executables |
+|---|---|
+| arm32-linux | static armhf executables on the ubuntu-24.04-arm runner; `probe32` checks first that 32-bit ARM code runs, and qemu-arm is used otherwise (target arm32-linux-qemu, times not comparable) |
+| android-emu, android-emu-slow | armeabi-v7a executables by `adb shell` on the API 30 x86_64 emulator, which translates ARM code; slowed by a CPU quota of 20% of a host core per emulated core; times relative only |
+| linux-x64, macos-arm64, windows-x64 | native executables on GitHub's runners |
+
+Size: shared libraries for armeabi-v7a, stripped, with a small layout through each engine (`probe.cpp`,
+`taffy-probe`), against a C library of one function; built with -O2 and -Os, opt-level 3 and "s".
+Yoga is linked with libc++ statically, Taffy with Rust's standard library.

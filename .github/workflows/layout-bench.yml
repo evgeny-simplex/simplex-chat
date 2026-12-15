@@ -1,0 +1,324 @@
+name: layout-bench
+
+on:
+  push:
+    branches:
+      - ep/layout-bench
+    paths:
+      - .github/workflows/layout-bench.yml
+      - scripts/ci/layout-bench/**
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  LB: scripts/ci/layout-bench
+
+jobs:
+  build:
+    name: Scenarios, 32-bit ARM builds, sizes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/layout-bench
+
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
+          arm-linux-gnueabihf-g++ --version
+          rustc --version
+          cmake --version
+
+      - name: Sources of Yoga 3.2.1, Yoga main and Taffy
+        run: $LB/build.sh sources "$RUNNER_TEMP/src"
+
+      - name: Scenarios
+        run: |
+          mkdir -p "$RUNNER_TEMP/scenarios"
+          python3 $LB/gen.py > "$RUNNER_TEMP/scenarios/scenarios.txt"
+          grep '^scenario' "$RUNNER_TEMP/scenarios/scenarios.txt"
+          awk '/^scenario/ { name = $2 } !/^scenario/ { n[name]++ } END { for (s in n) print s, n[s], "nodes" }' "$RUNNER_TEMP/scenarios/scenarios.txt"
+
+      - name: Linux armhf executables
+        run: $LB/build.sh armhf "$RUNNER_TEMP/src" "$RUNNER_TEMP/build-armhf" "$RUNNER_TEMP/bin-armhf"
+
+      - name: Android armeabi-v7a executables
+        run: $LB/build.sh android "$RUNNER_TEMP/src" "$RUNNER_TEMP/build-android" "$RUNNER_TEMP/bin-android"
+
+      - name: Size on armeabi-v7a
+        run: |
+          mkdir -p "$RUNNER_TEMP/sizes"
+          $LB/build.sh sizes "$RUNNER_TEMP/src" "$RUNNER_TEMP/build-sizes" "$RUNNER_TEMP/sizes/sizes.json"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: scenarios
+          path: ${{ runner.temp }}/scenarios
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-armhf
+          path: ${{ runner.temp }}/bin-armhf
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-android
+          path: ${{ runner.temp }}/bin-android
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: result-sizes
+          path: ${{ runner.temp }}/sizes
+
+  arm32:
+    name: 32-bit ARM Linux on the arm64 runner
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/layout-bench
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: scenarios
+          path: ${{ runner.temp }}/scenarios
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bin-armhf
+          path: ${{ runner.temp }}/bin
+
+      - name: 32-bit ARM code on this runner
+        id: arm32
+        run: |
+          chmod +x "$RUNNER_TEMP"/bin/*
+          uname -a
+          lscpu
+          grep -m 1 -i '^features' /proc/cpuinfo
+          if "$RUNNER_TEMP/bin/probe32"; then
+            echo "32-bit ARM code runs natively" >> "$GITHUB_STEP_SUMMARY"
+            echo "target=arm32-linux" >> "$GITHUB_OUTPUT"
+            echo "wrapper=" >> "$GITHUB_OUTPUT"
+          else
+            echo "32-bit ARM code does not run natively (exit $?); qemu-arm used for frames, times not comparable" >> "$GITHUB_STEP_SUMMARY"
+            sudo apt-get update
+            sudo apt-get install -y qemu-user
+            qemu-arm "$RUNNER_TEMP/bin/probe32"
+            echo "target=arm32-linux-qemu" >> "$GITHUB_OUTPUT"
+            echo "wrapper=qemu-arm" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bench
+        run: |
+          bin=$RUNNER_TEMP/bin
+          python3 $LB/run.py --target ${{ steps.arm32.outputs.target }} --wrapper "${{ steps.arm32.outputs.wrapper }}" \
+            --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out" \
+            --engine yoga-3.2.1="$bin/yoga-3.2.1-bench" --engine yoga-main="$bin/yoga-main-bench" --engine taffy-0.16.1="$bin/taffy-0.16.1-bench" \
+            --replay yoga-3.2.1="$bin/yoga-3.2.1-replay" --replay yoga-main="$bin/yoga-main-replay"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: result-${{ steps.arm32.outputs.target }}
+          path: ${{ runner.temp }}/out
+
+  emulator:
+    name: Android API 30 emulator, armeabi-v7a under translation
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/layout-bench
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: scenarios
+          path: ${{ runner.temp }}/scenarios
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bin-android
+          path: ${{ runner.temp }}/bin
+
+      - name: Emulator, platform tools and the API 30 image
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
+          sdk=$RUNNER_TEMP/android-sdk
+          $LB/emulator.sh sdk "$sdk"
+          {
+            echo "ANDROID_SDK_ROOT=$sdk"
+            echo "ANDROID_HOME=$sdk"
+            echo "ANDROID_AVD_HOME=$sdk/avd"
+          } >> "$GITHUB_ENV"
+          echo "$sdk/emulator" >> "$GITHUB_PATH"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Start the emulator
+        run: $LB/emulator.sh start "$RUNNER_TEMP/emulator.log"
+
+      - name: Push the executables
+        run: |
+          adb shell mkdir -p /data/local/tmp/lb
+          adb push "$RUNNER_TEMP"/bin/* "$RUNNER_TEMP/scenarios/scenarios.txt" /data/local/tmp/lb/
+          adb shell chmod 755 /data/local/tmp/lb/yoga-3.2.1-bench /data/local/tmp/lb/yoga-main-bench /data/local/tmp/lb/taffy-0.16.1-bench
+          adb shell file /data/local/tmp/lb/taffy-0.16.1-bench || true
+
+      - name: Bench, normal speed
+        run: |
+          python3 $LB/run.py --target android-emu --adb /data/local/tmp/lb \
+            --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out/android-emu" \
+            --engine yoga-3.2.1=yoga-3.2.1-bench --engine yoga-main=yoga-main-bench --engine taffy-0.16.1=taffy-0.16.1-bench
+
+      - name: Slow the emulated cores to 20% of a host core
+        run: $LB/emulator.sh throttle 20
+
+      - name: Bench, slowed
+        run: |
+          adb shell rm -rf /data/local/tmp/lb/frames
+          python3 $LB/run.py --target android-emu-slow --adb /data/local/tmp/lb \
+            --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out/android-emu-slow" \
+            --engine yoga-3.2.1=yoga-3.2.1-bench --engine yoga-main=yoga-main-bench --engine taffy-0.16.1=taffy-0.16.1-bench
+          $LB/emulator.sh throttled
+
+      - name: Emulator log
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/emulator.log"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: result-android-emu
+          path: ${{ runner.temp }}/out/android-emu
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: result-android-emu-slow
+          path: ${{ runner.temp }}/out/android-emu-slow
+
+  desktop:
+    name: ${{ matrix.target }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x64
+            exe: ""
+          - os: macos-15
+            target: macos-arm64
+            exe: ""
+          - os: windows-2025
+            target: windows-x64
+            exe: .exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/layout-bench
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: scenarios
+          path: ${{ runner.temp }}/scenarios
+
+      - name: Machine
+        run: |
+          uname -a
+          rustc --version
+          cmake --version
+          python --version
+
+      - name: Sources of Yoga 3.2.1 and Yoga main
+        run: $LB/build.sh sources "$RUNNER_TEMP/src"
+
+      - name: Build
+        run: $LB/build.sh host "$RUNNER_TEMP/src" "$RUNNER_TEMP/build" "$RUNNER_TEMP/bin"
+
+      - name: Bench
+        run: |
+          bin=$RUNNER_TEMP/bin
+          x="${{ matrix.exe }}"
+          python $LB/run.py --target ${{ matrix.target }} \
+            --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out" \
+            --engine yoga-3.2.1="$bin/yoga-3.2.1-bench$x" --engine yoga-main="$bin/yoga-main-bench$x" --engine taffy-0.16.1="$bin/taffy-0.16.1-bench$x" \
+            --replay yoga-3.2.1="$bin/yoga-3.2.1-replay$x" --replay yoga-main="$bin/yoga-main-replay$x"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: result-${{ matrix.target }}
+          path: ${{ runner.temp }}/out
+
+  taffy-harness:
+    name: Taffy's bench harness, super deep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/layout-bench
+
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+
+      - name: Sources
+        run: $LB/build.sh sources "$RUNNER_TEMP/src"
+
+      - name: Super deep, Taffy at 50 and 100 levels, Yoga at 50
+        run: |
+          mkdir -p "$RUNNER_TEMP/harness"
+          $LB/build.sh harness "$RUNNER_TEMP/src" "$RUNNER_TEMP/harness/taffy-harness.json"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: result-taffy-harness
+          path: ${{ runner.temp }}/harness
+
+  report:
+    name: Report
+    needs: [build, arm32, emulator, desktop, taffy-harness]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/layout-bench
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: result-*
+          path: ${{ runner.temp }}/results
+
+      - name: Report
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          python3 $LB/report.py "$RUNNER_TEMP/results" > "$RUNNER_TEMP/report/report.md"
+          cat "$RUNNER_TEMP/report/report.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/report/report.md"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: report
+          path: ${{ runner.temp }}/report
