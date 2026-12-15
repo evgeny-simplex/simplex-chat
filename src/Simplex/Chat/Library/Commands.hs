@@ -3699,12 +3699,15 @@ processChatCommand cxt nm = \case
                 ci <- withFastStore $ \db -> lookupChatItemByFileId db cxt user fileId
                 pure $ CRRcvFileCancelled user ci ftr
               Just XFTPRcvFile {agentRcvFileId} -> do
+                fcrTrace $ "FC1 fileId=" <> show fileId <> " agent=" <> maybe "none" (\(AgentRcvFileId fcrA) -> fcrEntity fcrA) agentRcvFileId
                 forM_ (liveRcvFileTransferPath ftr) $ \filePath -> do
                   fsFilePath <- lift $ toFSFilePath filePath
                   liftIO $ removeFile fsFilePath `catchOwn'` \_ -> pure ()
                 lift . forM_ agentRcvFileId $ \(AgentRcvFileId aFileId) ->
                   withAgent' (`xftpDeleteRcvFile` aFileId)
+                fcrTrace $ "FC2 fileId=" <> show fileId
                 aci_ <- fmap updatedAChatItem <$> resetRcvCIFileStatus user fileId CIFSRcvInvitation
+                fcrTrace $ "FC3 fileId=" <> show fileId
                 pure $ CRRcvFileCancelled user aci_ ftr
   FileStatus fileId -> withUser $ \user -> do
     withFastStore (\db -> lookupChatItemByFileId db cxt user fileId) >>= \case

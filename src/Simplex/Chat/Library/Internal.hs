@@ -109,11 +109,20 @@ import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Util
 import Simplex.Messaging.Version
 import System.FilePath (takeFileName, (</>))
-import System.IO (Handle, IOMode (..), hFlush)
+import GHC.Clock (getMonotonicTimeNSec)
+import System.IO (Handle, IOMode (..), hFlush, stderr)
 import UnliftIO.Concurrent (forkFinally, mkWeakThreadId)
 import UnliftIO.Directory
 import UnliftIO.IO (hClose, openFile)
 import UnliftIO.STM
+
+fcrTrace :: MonadIO m => String -> m ()
+fcrTrace fcrS = liftIO $ do
+  fcrT <- getMonotonicTimeNSec
+  B.hPutStr stderr $ B.pack $ "FCR " <> show (fcrT `div` 1000) <> " " <> fcrS <> "\n"
+
+fcrEntity :: ByteString -> String
+fcrEntity = B.unpack . strEncode
 
 maxMsgReactions :: Int
 maxMsgReactions = 3
@@ -871,6 +880,7 @@ receiveViaCompleteFD user fileId RcvFileDescr {fileDescrText, fileDescrComplete}
     receive' :: ValidFileDescription 'FRecipient -> Bool -> CM ()
     receive' rd approved = do
       aFileId <- withAgent $ \a -> xftpPrepareReceiveFile a (aUserId user) rd cfArgs approved
+      fcrTrace $ "FR fileId=" <> show fileId <> " agent=" <> fcrEntity aFileId
       startReceivingFile user fileId
       withStore' $ \db -> updateRcvFileAgentId db fileId (Just $ AgentRcvFileId aFileId)
       withAgent (`xftpStartReceiveFile` aFileId)
