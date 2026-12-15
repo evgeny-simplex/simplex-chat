@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
+      desktop: ${{ steps.plan.outputs.desktop }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -33,13 +34,20 @@ jobs:
       - id: plan
         run: |
           jobs=" $(tr '\n' ' ' < $LB/jobs.txt)"
+          desktop=$(jq -c -n --arg jobs "$jobs" '[
+            {os: "ubuntu-24.04", target: "linux-x64", exe: ""},
+            {os: "macos-15", target: "macos-arm64", exe: ""},
+            {os: "windows-2025", target: "windows-x64", exe: ".exe"}
+          ] | map(. as $e | select($jobs | contains(" " + $e.target + " ")))')
           echo "jobs:$jobs"
+          echo "desktop: $desktop"
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
 
   build:
     name: Scenarios, 32-bit ARM builds, sizes
     needs: plan
-    if: contains(needs.plan.outputs.jobs, ' arm32 ') || contains(needs.plan.outputs.jobs, ' emulator ') || contains(needs.plan.outputs.jobs, ' desktop ') || contains(needs.plan.outputs.jobs, ' sizes ')
+    if: contains(needs.plan.outputs.jobs, ' arm32 ') || contains(needs.plan.outputs.jobs, ' emulator ') || contains(needs.plan.outputs.jobs, ' sizes ') || needs.plan.outputs.desktop != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -232,20 +240,11 @@ jobs:
   desktop:
     name: ${{ matrix.target }}
     needs: [plan, build]
-    if: contains(needs.plan.outputs.jobs, ' desktop ')
+    if: needs.plan.outputs.desktop != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            target: linux-x64
-            exe: ""
-          - os: macos-15
-            target: macos-arm64
-            exe: ""
-          - os: windows-2025
-            target: windows-x64
-            exe: .exe
+        include: ${{ fromJSON(needs.plan.outputs.desktop) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:

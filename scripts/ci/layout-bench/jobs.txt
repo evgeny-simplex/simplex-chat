@@ -1,5 +1,1 @@
-arm32
-emulator
-desktop
-sizes
-taffy-harness
+macos-arm64
