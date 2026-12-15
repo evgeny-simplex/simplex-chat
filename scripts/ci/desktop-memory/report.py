@@ -96,6 +96,17 @@ def growth(session, minutes=10):
            "rss": slope([(r["epoch"], r["rss"]) for r in rows]),
            "jvm_used": slope([(r["epoch"], r["jvm_used"]) for r in rows if "jvm_used" in r]),
            "jvm_committed": slope([(r["epoch"], r["jvm_committed"]) for r in rows if "jvm_committed" in r])}
+    out["rss_mean"] = statistics.mean(r["rss"] for r in rows) if rows else None
+    s2 = session["snapshots"].get("s2")
+    if s2:
+        windows = []
+        for k in range(10):
+            a, b = s2["epoch"] + 30 + k * 180, s2["epoch"] + 30 + (k + 1) * 180
+            w = [r["rss"] for r in session["samples"] if a <= r["epoch"] < b and r["epoch"] <= end]
+            if w:
+                windows.append((a, min(w)))
+        out["floor_slope"] = slope(windows)
+        out["floor_slope_15"] = slope(windows[-5:])
     events = session.get("heap_events")
     if events:
         out["ghc_held"] = slope([(e["epoch"], e["bytes"]) for e in events["events"] if e["type"] == "heap_size" and e["epoch"] and start <= e["epoch"] <= end])
@@ -216,6 +227,17 @@ def main():
             if g:
                 f = lambda v: "" if v is None else "%+.2f" % v  # noqa: E731
                 print("| %s | %s | %s | %s | %s | %s | %s |" % (s["dir"], mb(g["rss_start"]), mb(g["rss_end"]), f(g["rss"]), f(g["jvm_used"]), f(g["jvm_committed"]), f(g.get("ghc_held"))))
+        print()
+        print("Level and growth without the sawtooth of trims and collections: the mean resident size over the last 10 minutes of messages, "
+              "and the least-squares slope of the minimum resident size in each 3-minute window of state 3 (from 30 s after the s2 snapshot), "
+              "over the whole state and over its last 15 minutes; every session of the variant.\n")
+        print("| session | mean resident, MB | minima, MB/min, state 3 | minima, MB/min, last 15 min |")
+        print("|---|---|---|---|")
+        for s in [s for s in sessions if s["variant"] == variant]:
+            g = s.get("growth")
+            if g:
+                f = lambda v: "" if v is None else "%+.2f" % v  # noqa: E731
+                print("| %s | %s | %s | %s |" % (s["dir"], mb(g.get("rss_mean")), f(g.get("floor_slope")), f(g.get("floor_slope_15"))))
         print()
     for s in sessions:
         if s["mode"] == "observe":

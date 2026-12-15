@@ -158,7 +158,8 @@ open_chat() {
   log "chat $n: \"$name\" at $x,$y"
 }
 
-# nine generated groups, the most recent with names that search finds alone (pick-chats.py), then Live, which stays open
+# nine generated groups chosen by their data (pick-chats.py): unread items and an image near the first unread one, the
+# most unread first; then Live, which stays open
 open_chats() {
   local n=0 name
   read -r search_x search_y _ < <("$ui" find "Search or paste") || {
@@ -186,8 +187,10 @@ case "$mode" in
   observe | inspect | trim) "$here/measurement-lib.sh" "$app" 2>&1 | tee -a "$out/session.log" ;;
   copying | census) "$here/measurement-lib.sh" "$app" copying 2>&1 | tee -a "$out/session.log" ;;
 esac
-python3 "$here/pick-chats.py" "$UI_STATE/data/simplex/simplex_v1_chat.db" 9 > "$out/chats.txt"
+python3 "$here/pick-chats.py" "$UI_STATE/data/simplex/simplex_v1_chat.db" 9 "$out/chats-stats.tsv" > "$out/chats.txt"
 log "chats to open: $(tr '\n' ' ' < "$out/chats.txt")"
+tee -a "$out/session.log" < "$out/chats-stats.tsv"
+[ "$(wc -l < "$out/chats.txt")" -eq 9 ] || log "error: $(wc -l < "$out/chats.txt") chats, not 9"
 
 # the prompts that a user of the app has answered long ago: delivery receipts (SimpleXAPI.kt:741) and update checks
 mkdir -p "$UI_STATE/config/simplex"
