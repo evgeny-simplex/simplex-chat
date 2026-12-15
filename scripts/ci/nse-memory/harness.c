@@ -451,8 +451,8 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
     for (int cycle = 2; cycle <= notifications; cycle++) {
         mark_cycle("activating", cycle, 0);
         free(chat_reopen_store(c));
-        limit_sqlite_cache(c);
         cmd_(c, "/_app activate restore=off");
+        limit_sqlite_cache(c);
         receive_notification(c, &r, req_of(cycle, contact, group), cycle);
         mark_cycle("handled", cycle, pause_s);
         mark_cycle("suspending", cycle, 0);
