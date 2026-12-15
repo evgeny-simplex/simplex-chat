@@ -1522,10 +1522,7 @@ testXFTPCancelRcvRepeat =
 
       fcrTrace $ "T fc " <> xftpTestPort alice
       bob ##> "/fc 1"
-      bob
-        <### [ "cancelled receiving file 1 (testfile) from alice",
-               StartsWith "chat db error: SERcvFileNotFoundXFTP"
-             ]
+      bob <## "cancelled receiving file 1 (testfile) from alice"
       fcrTrace $ "T error-line " <> xftpTestPort alice
 
       bob ##> "/fs 1"
