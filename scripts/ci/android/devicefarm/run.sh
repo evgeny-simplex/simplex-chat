@@ -7,7 +7,8 @@
 #           run-as, with the preferences of perf/device.sh swap; adb reverse from the phone to a port of the host
 #   starts  a first start that applies the migrations, the app compiled as Android does overnight (speed-profile), then
 #           4 starts from the launcher, each until the app has written the output of /sql slow, 60 s after the chat
-#           list shows rows; the page cache stays, as dropping it needs root
+#           list shows rows; before each start evict (evict.c) drops the cached pages of the app's data, run through
+#           run-as, and of its installed APK, libraries and compiled code, where the emulator drops all caches as root
 # Per start, as start.sh: am.txt, logcat.txt, markers.txt, sql-slow.json, core-timing.txt, db-files.txt, a screenshot;
 # <out dir>/<build>/start-<n> as start-report.py reads them.
 # Usage: run.sh <apk> <data dir: files_chat.db, files_agent.db, app_files> <out dir> <build>
@@ -102,11 +103,19 @@ collect() {
   adb exec-out screencap -p > "$dir/screen.png"
 }
 
+evict() {
+  local installed
+  installed=$(adb shell pm path "$package" | tr -d '\r' | sed -n 's/^package://p' | head -n 1)
+  on_phone "./evict ." | tail -n 1
+  adb shell "/data/local/tmp/evict ${installed%/*}" | tr -d '\r' | tail -n 1
+}
+
 start() {
   local dir=$1 secs=$2 status=0 pid
   mkdir -p "$dir"
   adb shell am force-stop "$package"
   sleep 2
+  evict | tee "$dir/evict.txt"
   adb logcat -c
   launch | tr -d '\r' | tee "$dir/am.txt"
   pid=$(adb shell pidof "$package" | tr -d '\r' | awk '{ print $1 }')
@@ -167,6 +176,19 @@ python3 "$here/prefs-edit.py" "$out/prefs.xml" -EncryptedDBPassphrase -Initializ
 adb exec-in "run-as $package sh -c 'cat > $prefs'" < "$out/prefs-new.xml"
 adb exec-out "run-as $package cat $prefs" | cmp -s - "$out/prefs-new.xml" || fail "the preferences on the phone are not what was written"
 log "preferences as perf/device.sh swap writes them"
+
+adb push "$here/evict" /data/local/tmp/evict > /dev/null
+adb shell chmod 755 /data/local/tmp/evict
+on_phone "cp /data/local/tmp/evict ./evict && chmod 700 ./evict"
+on_phone "cat files_chat.db > /dev/null"
+log "cache eviction, after a read of files_chat.db: $(evict | tr '\n' ' ')"
+log "cache eviction, again: $(evict | tr '\n' ' ')"
+s=$(date +%s%N)
+on_phone "cat files_chat.db > /dev/null"
+cold=$((($(date +%s%N) - s) / 1000000))
+s=$(date +%s%N)
+on_phone "cat files_chat.db > /dev/null"
+log "read of files_chat.db: $cold ms after the eviction, $((($(date +%s%N) - s) / 1000000)) ms again"
 
 python3 - "$out/reverse.txt" << 'EOF' &
 import socket

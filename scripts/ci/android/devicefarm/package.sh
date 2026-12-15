@@ -15,6 +15,8 @@ pkg=$(mktemp -d)
 mkdir -p "$pkg/tests/data" "$pkg/wheelhouse"
 cp "$here/run.sh" "$here/test_run.py" "$android/ui" "$android/screen-tree.py" "$android/prefs.py" \
   "$android/perf/prefs-edit.py" "$android/perf/start-report.py" "$pkg/tests/"
+"${ANDROID_NDK_LATEST_HOME:?the NDK of the runner}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
+  --target=armv7a-linux-android26 -O2 -Wall -Wextra -static "$here/evict.c" -o "$pkg/tests/evict"
 cp "$phone/files_agent.db" "$pkg/tests/data/"
 cp "$large" "$pkg/tests/data/files_chat.db"
 cp -r "$phone/app_files" "$pkg/tests/data/"
