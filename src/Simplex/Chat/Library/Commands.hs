@@ -3378,6 +3378,7 @@ processChatCommand cxt nm = \case
       leaveGroupSendMsg user g@(GIK gInfo _) = do
         (members, recipients) <- getRecipients user gInfo
         msg <- sendGroupMessage' user g recipients XGrpLeave
+        threadDelay 500000
         deleteMembersConnections' user members True
         pure msg
       getRecipients user gInfo
