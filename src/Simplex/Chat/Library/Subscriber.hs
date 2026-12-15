@@ -104,6 +104,7 @@ import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Transport (TransportError (..))
 import Simplex.Messaging.Util
 import Simplex.Messaging.Version
+import qualified System.IO as IO
 import System.Mem.Weak (Weak)
 import Text.Read (readMaybe)
 import UnliftIO.Concurrent (ThreadId, forkIO, mkWeakThreadId)
@@ -150,9 +151,21 @@ processAgentMessage corrId connId msg = do
     -- Missing connection/entity errors here will be sent to the view but not shown as CRITICAL alert,
     -- as in this case no need to ACK message - we can't process messages for this connection anyway.
     critical connId (withStore $ getUserEntity cxt) >>= \case
-      Just (user, entity, gks_) -> processAgentMessageConn cxt user entity gks_ corrId connId msg `catchAllErrors` eToView
+      Just (user, entity, gks_) -> do
+        traceHandled user entity
+        processAgentMessageConn cxt user entity gks_ corrId connId msg `catchAllErrors` eToView
       _ -> throwChatError $ CENoConnectionUser (AgentConnId connId)
   where
+    traceHandled :: User -> ConnectionEntity -> CM ()
+    traceHandled User {localDisplayName = u} entity = case msg of
+      MSG {} -> say "MSG"
+      SENT {} -> say "SENT"
+      _ -> pure ()
+      where
+        say t = liftIO $ IO.hPutStrLn IO.stderr $ "TRACE H " <> t <> " " <> show connId <> " " <> T.unpack u <> " " <> who
+        who = case entity of
+          RcvGroupMsgConnection _ GroupInfo {localDisplayName = g} GroupMember {localDisplayName = m} -> T.unpack g <> "/" <> T.unpack m
+          _ -> "other"
     getUserEntity :: StoreCxt -> DB.Connection -> ExceptT StoreError IO (Maybe (User, ConnectionEntity, Maybe GroupInfoKeys))
     getUserEntity cxt db =
       liftIO (getUserByAConnId db $ AgentConnId connId)

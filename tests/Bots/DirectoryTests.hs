@@ -57,7 +57,7 @@ directoryServiceTests = do
     it "should de-list if owner is removed from the group" testDelistedOwnerRemoved
     it "should NOT de-list if another member leaves the group" testNotDelistedMemberLeaves
     it "should NOT de-list if another member is removed from the group" testNotDelistedMemberRemoved
-    it "should NOT de-list if the owner rejoins via the group link and leaves the second membership" testNotDelistedOwnerRejoinsViaLink
+    forM_ [1 .. 30 :: Int] $ \i -> it ("should NOT de-list if the owner rejoins via the group link and leaves the second membership " <> show i) testNotDelistedOwnerRejoinsViaLink
     it "should de-list if service is removed from the group" testDelistedServiceRemoved
     it "should de-list if group is deleted" testDelistedGroupDeleted
     it "should de-list/re-list when service/owner roles change" testDelistedRoleChanges
