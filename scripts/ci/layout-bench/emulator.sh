@@ -69,7 +69,7 @@ throttle() {
   echo "+cpu" | sudo tee "$cg/cgroup.subtree_control" > /dev/null
   for t in $tids; do
     echo "$t" | sudo tee "$cg/vcpu-$t/cgroup.threads" > /dev/null
-    echo "$((percent * 10)) 1000" | sudo tee "$cg/vcpu-$t/cpu.max" > /dev/null
+    echo "1000 $((100000 / percent))" | sudo tee "$cg/vcpu-$t/cpu.max" > /dev/null
     echo "vCPU thread $t: cpu.max $(sudo cat "$cg/vcpu-$t/cpu.max")"
   done
 }

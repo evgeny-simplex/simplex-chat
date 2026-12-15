@@ -10,7 +10,7 @@ TARGETS = ["arm32-linux", "android-emu", "android-emu-slow", "linux-x64", "macos
 WIDTH = 360
 FRAME_MS = 16.7
 SLOW = "android-emu-slow"
-SLOW_FLOOR_US = 10_000
+SLOW_FLOOR_US = 50_000
 COSTS = [0, 2, 10, 50]
 
 

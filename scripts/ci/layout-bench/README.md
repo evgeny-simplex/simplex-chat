@@ -70,7 +70,7 @@ for Taffy at 50 and 100 levels and for Yoga at 50 levels (Yoga through the `yoga
 | Target | Executables |
 |---|---|
 | arm32-linux | static armhf executables on the ubuntu-24.04-arm runner, a Neoverse-N2 server core running 32-bit code, not a phone core; Yoga built with clang for armv7a-linux-gnueabihf (Thumb, NEON), as the NDK builds it for Android; `probe32` checks first that 32-bit ARM code runs, and qemu-arm is used otherwise (target arm32-linux-qemu, times not comparable) |
-| android-emu, android-emu-slow | armeabi-v7a executables by `adb shell` on the API 30 x86_64 emulator, which translates ARM code; slowed by a CPU quota of 0.2 ms in each 1 ms period per emulated core; times relative only, and slowed times under 10 ms are not shown |
+| android-emu, android-emu-slow | armeabi-v7a executables by `adb shell` on the API 30 x86_64 emulator, which translates ARM code; slowed by a CPU quota of 1 ms in each 5 ms period per emulated core, the shortest period for 20% as the kernel refuses quotas under 1 ms; times relative only, and slowed times under 50 ms are not shown |
 | linux-x64, macos-arm64, windows-x64 | native executables on GitHub's runners |
 
 `taffy-0.16.1-flex` is Taffy with the features std, taffy_tree and flexbox only; `taffy-0.16.1` has the default features,
