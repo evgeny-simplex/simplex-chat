@@ -2,8 +2,9 @@
 
 # Makes the test package of run.sh for AWS Device Farm (the APPIUM_PYTHON layout: tests/, requirements.txt, wheelhouse/),
 # with the data of android-perf's start measurement: seed.sh's agent database and files, gen-large.py's chat database;
-# with a release APK, also that APK as tests/data/release.apk.
-# Usage: scripts/ci/android/devicefarm/package.sh <seed.sh phone dir> <large chat .db> <out .zip> [<release .apk>]
+# with a release APK, also that APK as tests/data/release.apk and the measured APK as tests/data/measured.apk, as Device
+# Farm's copy of the uploaded APK carries another signature, which the release APK cannot replace keeping the data.
+# Usage: scripts/ci/android/devicefarm/package.sh <seed.sh phone dir> <large chat .db> <out .zip> [<release .apk> <measured .apk>]
 
 set -euo pipefail
 
@@ -23,6 +24,7 @@ cp "$large" "$pkg/tests/data/files_chat.db"
 cp -r "$phone/app_files" "$pkg/tests/data/"
 if [ -n "${4:-}" ]; then
   cp "$4" "$pkg/tests/data/release.apk"
+  cp "$5" "$pkg/tests/data/measured.apk"
 fi
 echo "six==1.16.0" > "$pkg/requirements.txt"
 pip download --quiet --no-deps --only-binary :all: -d "$pkg/wheelhouse" six==1.16.0

@@ -166,8 +166,12 @@ adb shell cat /proc/cpuinfo > "$out/cpuinfo.txt" 2>&1
 adb shell getprop > "$out/getprop.txt" 2>&1
 adb logcat -G 16M > /dev/null 2>&1 || log "logcat buffer: not resized"
 
+if adb shell pm path "$package" | grep -q '^package:'; then
+  log "installed before the run: $(adb shell dumpsys package "$package" | grep -m 1 -o 'signatures:\[[^]]*\]' | tr -d '\r'); uninstalled"
+  adb uninstall "$package" > /dev/null
+fi
 "$ui" start "$apk" || fail "the app did not install or start"
-adb shell dumpsys package "$package" | grep -E 'primaryCpuAbi|versionName|pkgFlags' | tr -d '\r' | tee -a "$out/run.log"
+adb shell dumpsys package "$package" | grep -E 'primaryCpuAbi|versionName|pkgFlags|PackageSignatures' | tr -d '\r' | tee -a "$out/run.log"
 if adb shell "run-as $package id" | tr -d '\r' | tee -a "$out/run.log" | grep -q 'uid='; then
   log "run-as: works"
 else

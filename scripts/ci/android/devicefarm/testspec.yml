@@ -14,7 +14,9 @@ phases:
   test:
     commands:
       - cd $DEVICEFARM_TEST_PACKAGE_PATH
-      - bash tests/run.sh "$DEVICEFARM_APP_PATH" tests/data "$DEVICEFARM_LOG_DIR/out" master tests/data/release.apk
+      - unzip -l "$DEVICEFARM_APP_PATH" | grep -E 'META-INF/[^/]+\.(RSA|DSA|EC)$' || true
+      - unzip -l tests/data/measured.apk | grep -E 'META-INF/[^/]+\.(RSA|DSA|EC)$' || true
+      - bash tests/run.sh tests/data/measured.apk tests/data "$DEVICEFARM_LOG_DIR/out" master tests/data/release.apk
 
   post_test:
     commands:

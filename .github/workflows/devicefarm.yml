@@ -139,7 +139,7 @@ jobs:
       - name: Test package
         run: |
           mkdir -p "$RUNNER_TEMP/testpkg"
-          scripts/ci/android/devicefarm/package.sh "$RUNNER_TEMP/work/phone" "$RUNNER_TEMP/large/files_chat.db" "$RUNNER_TEMP/testpkg/devicefarm-tests.zip" "$RUNNER_TEMP/apks/$MEASURED_NAME-release.apk"
+          scripts/ci/android/devicefarm/package.sh "$RUNNER_TEMP/work/phone" "$RUNNER_TEMP/large/files_chat.db" "$RUNNER_TEMP/testpkg/devicefarm-tests.zip" "$RUNNER_TEMP/apks/$MEASURED_NAME-release.apk" "$RUNNER_TEMP/apks/$MEASURED_NAME.apk"
 
       - name: Upload test package
         uses: actions/upload-artifact@v7
