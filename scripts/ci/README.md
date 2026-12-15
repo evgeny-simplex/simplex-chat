@@ -36,13 +36,13 @@ When a newer dispatch on the same branch starts build-linux, test-postgres or bu
 Results:
 - Run and jobs: `GET /repos/<owner>/simplex-chat/actions/runs?head_sha=<commit>&event=workflow_dispatch` returns the run id; `GET /repos/<owner>/simplex-chat/actions/runs/<run id>/jobs` returns each step with its start, end and conclusion.
 - Job log: `GET /repos/<owner>/simplex-chat/actions/jobs/<job id>/logs` returns a redirect to a text file, valid for 1 minute (https://docs.github.com/en/rest/actions/workflow-jobs#download-job-logs-for-a-workflow-run). The test summary is printed as "Finished in N seconds" and "N examples, N failures".
-- Generated files: `GET /repos/<owner>/simplex-chat/actions/runs/<run id>/artifacts` lists an artifact `generated-files-<job>` for each job in which a test changed a tracked file (step "Check generated files"). It holds generated-files.patch, which `git apply` applies to the tested commit.
+- Generated files: `GET /repos/<owner>/simplex-chat/actions/runs/<run id>/artifacts` lists an artifact `generated-files-<job>` for each job in which a test changed a tracked file or wrote a new file in tests/fixtures (step "Check generated files"). It holds generated-files.patch, which `git apply` applies to the tested commit.
 
 ### Scopes
 
-The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
-Both run nix-ghc, the core tests and the iOS release core with the GHC of the Nix files, for a change of the Nix files
-([nix-ghc](#nix-ghc)).
+The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios and ios-core, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
+Both run the macOS jobs of nix-ghc for ios-core, which build the iOS cores with Nix ([ios-core](#ios-core)),
+and for nix-ghc, which also run the core tests with the GHC of the Nix files ([nix-ghc](#nix-ghc)).
 
 #### core
 
@@ -53,8 +53,8 @@ Both run nix-ghc, the core tests and the iOS release core with the GHC of the Ni
   - `cabal build -j --enable-tests --ghc-options=-O0` (step "Build CLI");
   - the store service web app, `npm ci` and `npm run build` in apps/simplex-store-service/web with Node.js 22, for the test "serves the built web app" (step "Build badge web app for tests");
   - simplex-chat-test with the selected tests (step "Run tests"), each attempt limited to 35 minutes by `timeout`; an attempt that reaches the limit fails, and "Attempt <n> timed out." is printed;
-  - step "Check generated files": it fails if a test changed a tracked file, and uploads the change as artifact `generated-files-<job>`. The tests "verify and overwrite schema dump", "verify and overwrite query plans" and the "generate ..." tests of the API docs overwrite their files, so a stale file fails here even when the test passes on retry.
-- App test fixtures: core tests write the core's responses and events that the app tests use to tests/fixtures/api (`/names tests/` to tests/fixtures/api/names; `/contact via address/`, `/should validate link type/` and `/reject contact and notify the sender/` to tests/fixtures/api/connect; `/updated item event has the previous item/`, `/should send updated item with mentions added and removed by edit/`, `/mark call invitation missed when the caller ends the call/`, `/update as new shows the item last and unread/`, `/silent update as new/` and `/live message recorded for the apps/` to tests/fixtures/api/updates; `/record upload/` and `/send and receive small standalone file with extra information/` to tests/fixtures/api/files; `/silent, high priority and raised messages recorded for the apps/` to tests/fixtures/api/priority; `/app fixtures/`, `/should prevent removed member with notice from re-joining/` and `/blocked pending member can't be accepted/` to tests/fixtures/api/bans; `/chain addresses in a received message/`, `/chain addresses in group messages are signed/` and `/should sign as-channel post with a chain address/` to tests/fixtures/api/chain-addresses; `/phone link/` to tests/fixtures/api/links); every recording is written, and the run fails after all tests when one differs from the committed file, listing each one; hspec reports that failure under the last test of the run, such as "verify and overwrite query plans"; the rewritten files are committed, and the kotlin and ios scopes run for them.
+  - step "Check generated files": it fails if a test changed a tracked file or wrote a new file in tests/fixtures, and uploads the change as artifact `generated-files-<job>`. The tests "verify and overwrite schema dump", "verify and overwrite query plans" and the "generate ..." tests of the API docs overwrite their files, so a stale file fails here even when the test passes on retry.
+- App test fixtures: core tests write the core's responses and events that the app tests use to tests/fixtures/api (`/names tests/` to tests/fixtures/api/names; `/contact via address/`, `/should validate link type/` and `/reject contact and notify the sender/` to tests/fixtures/api/connect; `/updated item event has the previous item/`, `/should send updated item with mentions added and removed by edit/`, `/mark call invitation missed when the caller ends the call/`, `/update as new shows the item last and unread/`, `/silent update as new/` and `/live message recorded for the apps/` to tests/fixtures/api/updates; `/record upload/` and `/send and receive small standalone file with extra information/` to tests/fixtures/api/files; `/silent, high priority and raised messages recorded for the apps/` to tests/fixtures/api/priority; `/app fixtures:`, `/should prevent removed member with notice from re-joining/` and `/blocked pending member can't be accepted/` to tests/fixtures/api/bans; `/chain addresses in a received message/`, `/chain addresses in group messages are signed/` and `/should sign as-channel post with a chain address/` to tests/fixtures/api/chain-addresses; `/phone link/` to tests/fixtures/api/links; `/should refuse pending migrations without applying them via C API/` to tests/fixtures/api/migrations; `/start chat recorded for the apps/` to tests/fixtures/api/database); every recording is written, and the run fails after all tests when one differs from the committed file, listing each one; hspec reports that failure under the last test of the run, such as "verify and overwrite query plans"; the rewritten files are committed, and the kotlin and ios scopes run for them.
 - CI, in test-postgres, except on stable and v* tags: the steps of build-linux with the matrix parameter `postgres` and these job settings:
   - the Docker image and dependency cache of build-linux, and its own build directory cache `dist-postgres-<target>`;
   - simplex-chat-test built with `--constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres'` at -O0 (step "Build CLI");
@@ -108,10 +108,30 @@ Both run nix-ghc, the core tests and the iOS release core with the GHC of the Ni
   the renders and diff images are in the artifact `ios-sim-smoke-test`, in `snapshots/` and `snapshots-diff/`.
 - Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of the steps "Build iOS app" and "Run iOS unit tests" of build-ios.
 
+#### ios-core
+
+- Globs: `BUILD_CHANGES["ios-core"]` in packages_release.py:
+  the Nix files (flake.nix, flake.lock, scripts/nix/**), cabal.project and simplex-chat.cabal,
+  which set the C code of the iOS core and its compiler flags.
+- CI, in the job `core` of nix-ghc ([nix-ghc](#nix-ghc)): Nix 2.35.6 with the zw3rk Hydra's cache,
+  then `aarch64-darwin-ios:lib:simplex-chat` of flake.nix, the iOS core that Hydra builds for releases
+  (step "Build the iOS release core"),
+  and `aarch64-darwin:lib:simplex-chat`, the same core with tagged JSON
+  (step "Build the iOS core with tagged JSON").
+  Each build fails when its C compiler output has an instruction that the A7 lacks
+  (`checkCpu` in flake.nix, scripts/nix/check-cpu.awk;
+  code outside the check: [plan](../../plans/2026-12-14-ios-core-cpu.md#decisions)).
+  The core with Swift JSON is uploaded as the artifact `ios-core-nix` (14 days),
+  the package that scripts/ios/prepare.sh takes for a build on a device.
+- Local, on an Apple-silicon Mac with Nix:
+  ```sh
+  nix build '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"' '.#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
+  ```
+
 #### app workflows
 
 - Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)).
-- CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds the 32-bit core and app (`armv7a`), and ios-sim also runs for the ios scope or a core change, with `previews` unless its own CI files changed ([ios](#ios)). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
+- CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds and tests the 32-bit core and app (`armv7a`), and ios-sim also runs for the ios scope or a core change, with `previews` unless its own CI files changed ([ios](#ios)). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
   When nix-ghc built the iOS release core, ios-sim runs after it with that core (input `core`), on pushes too,
   in place of the core that it builds with cabal ([nix-ghc](#nix-ghc)).
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
@@ -122,18 +142,20 @@ Both run nix-ghc, the core tests and the iOS release core with the GHC of the Ni
   .github/workflows/nix-ghc.yml, scripts/ci/nix-ghc/**, and the scripts of scripts/ci/ios-sim that it runs
   (earlier-run.sh, use-macos26-sdk.sh, prepare-libs.sh).
 - CI: job nix-ghc of build.yml, with the reusable workflow nix-ghc.yml, on macos-26,
-  for a pull request, a queue run or a dispatch with these changes,
-  and for a push to master or stable that changes them since the commit before the push:
+  for a pull request, a queue run or a dispatch with these changes or those of [ios-core](#ios-core),
+  and for a push to master or stable that changes these since the commit before the push:
   - `compiler`: the GHC of the iOS release job `aarch64-darwin-ios:lib:simplex-chat` of flake.nix,
     found as the one GHC derivation that the job's derivation references;
     built with Nix and uploaded as `nix-ghc-<derivation hash>` (30 days),
     or taken from an earlier run of the branch, as [earlier-run.sh](ios-sim/earlier-run.sh) finds it;
-  - `core`, after `compiler`: the iOS release job, built with Nix with that GHC imported into the store,
-    uploaded as `nix-ghc-ios-core`; the app archived with it for iOS devices
+  - `core`, after `compiler`: the iOS cores of [ios-core](#ios-core),
+    built with Nix with that GHC imported into the store,
+    the release core uploaded as `ios-core-nix`; the app archived with it for iOS devices
     (`xcodebuild archive`, Release, without signing, scripts/ci/nix-ghc/archive.sh);
     the bytes of the framework, of its `__text` and `__data`, of the app bundle and of its zip
     in the job summary and in the artifact `nix-ghc-ios-app` (sizes.md, SimpleX.ipa);
-  - `tests`, after `compiler`: simplex-chat-test, and simplexmq-test of the simplexmq commit of cabal.project,
+  - `tests`, after `compiler`, for these changes only (input `tests`):
+    simplex-chat-test, and simplexmq-test of the simplexmq commit of cabal.project,
     built by cabal with that GHC (`with-compiler`) at the optimisation of the cabal files, then run whole;
     each fails unless a module of the suite's package, Markdown.o or Protocol.o, is flagged `MH_SUBSECTIONS_VIA_SYMBOLS`;
     simplexmq-test skips "/XRCP/Multicast discovery/should find paired host and connect/",
@@ -321,7 +343,7 @@ Pushes start none of the app workflows. build.yml runs each for a pull request t
 | `claude` | scripted test, then Claude | scripted test, then Claude | scripted test, then Claude |
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
-| `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), uploaded without a test |
+| `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), with the scripted test on API 30, without images |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 
