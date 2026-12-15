@@ -16,8 +16,8 @@ permissions:
 env:
   JAVA_VER: 17
   BACKEND_PKG: perf-backend.tar.gz
-  MEASURED_NAME: trace
-  MEASURED_REF: 5fd8e54c038341e26a60344460006c51f19d6aa3
+  MEASURED_NAME: fdbatch
+  MEASURED_REF: 9877801b179245771d233d4567d010a38c0838ae
   FULL_DELETE_ITEMS: 2000
 
 jobs:
@@ -70,11 +70,6 @@ jobs:
           "$apksigner" sign --ks "$RUNNER_TEMP/df.jks" --ks-pass pass:devicefarm --out "$RUNNER_TEMP/apk/$MEASURED_NAME.apk" "$RUNNER_TEMP/unsigned/$MEASURED_NAME.apk"
           "$(dirname "$apksigner")/aapt2" dump badging "$RUNNER_TEMP/apk/$MEASURED_NAME.apk" | grep -E "^package:|debuggable|testOnly|native-code"
           [ "$("$(dirname "$apksigner")/aapt2" dump badging "$RUNNER_TEMP/apk/$MEASURED_NAME.apk" | grep -c application-debuggable)" = 1 ] || { echo "::error::$MEASURED_NAME.apk is not debuggable"; exit 1; }
-          git -C app checkout HEAD~1 -- apps/multiplatform/android/build.gradle.kts
-          scripts/ci/android/perf/build-apk.sh app ~/core/*.tar.gz armeabi-v7a off "$RUNNER_TEMP/unsigned/$MEASURED_NAME-release.apk"
-          "$apksigner" sign --ks "$RUNNER_TEMP/df.jks" --ks-pass pass:devicefarm --out "$RUNNER_TEMP/apk/$MEASURED_NAME-release.apk" "$RUNNER_TEMP/unsigned/$MEASURED_NAME-release.apk"
-          "$(dirname "$apksigner")/aapt2" dump badging "$RUNNER_TEMP/apk/$MEASURED_NAME-release.apk" | grep -E "^package:|debuggable|testOnly|native-code"
-          [ "$("$(dirname "$apksigner")/aapt2" dump badging "$RUNNER_TEMP/apk/$MEASURED_NAME-release.apk" | grep -c application-debuggable)" = 0 ] || { echo "::error::$MEASURED_NAME-release.apk is debuggable"; exit 1; }
           ls -la "$RUNNER_TEMP/apk"
 
       - name: Upload APK
@@ -83,7 +78,6 @@ jobs:
           name: devicefarm-apk
           path: |
             ${{ runner.temp }}/apk/${{ env.MEASURED_NAME }}.apk
-            ${{ runner.temp }}/apk/${{ env.MEASURED_NAME }}-release.apk
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
@@ -142,7 +136,7 @@ jobs:
       - name: Test package
         run: |
           mkdir -p "$RUNNER_TEMP/testpkg"
-          scripts/ci/android/devicefarm/package.sh "$RUNNER_TEMP/work/phone" "$RUNNER_TEMP/large/files_chat.db" "$RUNNER_TEMP/testpkg/devicefarm-tests.zip" "$RUNNER_TEMP/apks/$MEASURED_NAME-release.apk"
+          scripts/ci/android/devicefarm/package.sh "$RUNNER_TEMP/work/phone" "$RUNNER_TEMP/large/files_chat.db" "$RUNNER_TEMP/testpkg/devicefarm-tests.zip"
 
       - name: Upload test package
         uses: actions/upload-artifact@v7

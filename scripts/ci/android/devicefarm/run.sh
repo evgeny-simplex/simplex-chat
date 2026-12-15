@@ -295,13 +295,71 @@ sys.exit(1)') || return 1
   log "console at uptime $up: $1"
 }
 
+# Waits until the chat console shows a response newer than the newest echo of a command sent at or after a time of the
+# phone's clock (HH:MM:SS; the console lists its newest line first), then until the database trace has not grown for
+# 30 s, and prints the response's time and text.
+# Usage: fd_response <since> <command prefix> <timeout s>
+fd_response() {
+  local since=$1 cmd=$2 deadline=$((SECONDS + $3)) t a b
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    t=$("$ui" text 2> /dev/null | awk -v s="$since" -v c="$cmd" '
+      $3 == "<" && $2 >= s && !r { r = $0 }
+      $3 == ">" && $2 >= s && index($0, c) { if (r) { sub(/^[^ ]+ /, "", r); print r }; exit }')
+    [ -n "$t" ] && break
+    sleep 5
+  done
+  [ -n "$t" ] || return 1
+  a=$(on_phone "cat files/db-trace/* | wc -c")
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    sleep 30
+    b=$(on_phone "cat files/db-trace/* | wc -c")
+    [ "$a" = "$b" ] && break
+    a=$b
+  done
+  echo "$t"
+}
+
+# One removal: the databases restored from the copy, the deletion mode in files/full-delete-mode, the data evicted
+# (cold) or read into the cache (warm), a start to the chat list, the command through the chat console 60 s later, and
+# the trace and logcat pulled once the console shows the response.
+# Usage: fd_measure <mode> <cold|warm> <group> <member>
+fd_measure() {
+  local mode=$1 cache=$2 dir="$out/fd-$1-$2" since resp
+  mkdir -p "$dir"
+  adb shell am force-stop "$package"
+  sleep 2
+  on_phone "for d in chat agent; do rm -f files/files_\$d.db-journal; cp files/fd-copy-\$d.db files/files_\$d.db; if [ -f files/fd-copy-\$d.db-journal ]; then cp files/fd-copy-\$d.db-journal files/files_\$d.db-journal; fi; done; rm -rf files/db-trace; printf %s $mode > files/full-delete-mode"
+  if [ "$cache" = cold ]; then
+    log "$mode $cache: eviction: $(evict | tr '\n' ' ')"
+  else
+    log "$mode $cache: read: $(on_phone "time cat files/files_chat.db files/files_agent.db > /dev/null" 2>&1 | tr '\n' ' ')"
+  fi
+  adb logcat -c
+  launch | tr -d '\r' > "$dir/am.txt"
+  answer_until "Search or paste" 600 Back || { log "error: $mode $cache: no chat list"; return 1; }
+  sleep 60
+  since=$(adb shell date +%H:%M:%S | tr -d '\r')
+  console_cmd "/_remove #$3 $4 messages=on" || { log "error: $mode $cache: the console command was not sent"; return 1; }
+  if resp=$(fd_response "$since" "/_remove #$3" 900); then
+    log "$mode $cache: response $resp"
+  else
+    log "error: $mode $cache: no response in 900 s"
+  fi
+  "$ui" shot "fd-$mode-$cache" > /dev/null
+  adb logcat -d -v threadtime > "$dir/logcat.txt" 2>&1
+  adb shell am force-stop "$package"
+  sleep 2
+  adb exec-out "run-as $package tar -cf - files/db-trace" > "$dir/db-trace.tar"
+  log "$mode $cache: trace: $(tar -tvf "$dir/db-trace.tar" 2>&1 | tr '\n' ' ')"
+}
+
 # A channel member removed with their messages under full delete (gen-large.py with FULL_DELETE_ITEMS; its group, the
 # member and the member's items are in full-delete.txt, from gen-large.py's output, as the host's SQLite cannot read
-# the schema): a start to the chat list with 3 minutes for the cleanup's first pass, then a start with the data
-# evicted, the command through the chat console 60 s after the chat list shows, and the app's database trace pulled
-# 10 minutes later.
+# the schema), with each deletion mode of the measurement core (files/full-delete-mode: per-item, in-lists, chunks),
+# cold and warm, on the same data: a start to the chat list with 3 minutes for the cleanup's first pass, a copy of the
+# databases, then one removal per mode and cache state from that copy.
 full_delete() {
-  local group member items
+  local group member items mode cache
   read -r group member items < "$data_dir/full-delete.txt" || fail "no $data_dir/full-delete.txt"
   log "full delete: group $group, member $member with $items items"
   adb shell am force-stop "$package"
@@ -310,21 +368,12 @@ full_delete() {
   sleep 180
   adb shell am force-stop "$package"
   sleep 2
-  on_phone "rm -rf files/db-trace"
-  log "eviction: $(evict | tr '\n' ' ')"
-  adb logcat -c
-  launch | tr -d '\r' > "$out/fd-am.txt"
-  answer_until "Search or paste" 600 Back || fail "no chat list"
-  sleep 60
-  console_cmd "/_remove #$group $member messages=on" || log "error: the console command was not sent"
-  "$ui" shot fd-console > /dev/null
-  sleep 600
-  "$ui" shot fd-after > /dev/null
-  adb logcat -d -v threadtime > "$out/fd-logcat.txt" 2>&1
-  adb shell am force-stop "$package"
-  sleep 2
-  adb exec-out "run-as $package tar -cf - files/db-trace" > "$out/fd-db-trace.tar"
-  log "trace: $(tar -tvf "$out/fd-db-trace.tar" 2>&1 | tr '\n' ' ')"
+  on_phone "for d in chat agent; do cp files/files_\$d.db files/fd-copy-\$d.db; rm -f files/fd-copy-\$d.db-journal; if [ -f files/files_\$d.db-journal ]; then cp files/files_\$d.db-journal files/fd-copy-\$d.db-journal; fi; done; ls -la files" | grep -E 'fd-copy|files_' | tee -a "$out/run.log"
+  for mode in ${FD_MODES:-per-item in-lists chunks}; do
+    for cache in cold warm; do
+      fd_measure "$mode" "$cache" "$group" "$member"
+    done
+  done
   read -r up _ < <(adb shell cat /proc/uptime | tr -d '\r')
   log "done at uptime $up"
 }
