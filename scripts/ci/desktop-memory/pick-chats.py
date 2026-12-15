@@ -11,14 +11,15 @@ from collections import Counter
 #            (item_viewed, sent or received and read), that item, and the 100 after it; the first unread item in place
 #            of the last viewed one when there is none (desktop's initial page, ChatPagination.INITIAL_COUNT = 100)
 #   screen   where the app scrolls in the window (ChatView.kt, the list state): the newest item that is not unread
-#            at the top and the 10 items after it; the 10 newest when that item is the newest; the 10 oldest when
-#            every item is unread
+#            at the top and the 6 items after it; the 6 newest when that item is the newest; the 6 oldest when every
+#            item is unread; the screenshots of check run 49454615065 showed 7-9 items of text on a screen, and an
+#            image outside it where the rule took 10
 #   scrolled the 50 items before the screen's first, which the session's three rounds of scrolling up show
 # A group qualifies with an image on the screen. Items of the main chat only, as the core reads them
 # (group_scope_tag IS NULL). Writes each chosen group's counts to <stats file>.
 # Usage: python3 pick-chats.py <chat .db> <count> [<stats file>]
 
-SCREEN = 10
+SCREEN = 6
 SCROLLED = 50
 
 
