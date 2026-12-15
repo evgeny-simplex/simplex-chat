@@ -14,7 +14,7 @@ import Control.Concurrent (isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadD
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
 import Control.Logger.Simple
-import Control.Monad (forever, void, when)
+import Control.Monad (forM_, forever, void, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Reader (runReaderT)
@@ -95,7 +95,7 @@ chatFileTests = do
     it "error receiving file" testXFTPRcvError
     it "receive accepted file whose description was redelivered after chat stop" testXFTPRedeliveredDescriptionAccepted
     it "cancel receiving file, repeat receive" testXFTPCancelRcvRepeat
-    it "cancel receiving file while a download event waits" testXFTPCancelRcvWaitingEvent
+    forM_ [1 .. 10 :: Int] $ \i -> it ("cancel receiving file while a download event waits " <> show i) testXFTPCancelRcvWaitingEvent
     it "receiving file from unknown relays resets it, the event has the previous item" testXFTPRcvRelaysNotApproved
     it "should accept file automatically with CLI option" testAutoAcceptFile
     it "should prohibit file transfers in groups based on preference" testProhibitFiles
