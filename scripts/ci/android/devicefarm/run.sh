@@ -306,11 +306,11 @@ sys.exit(1)') || return 1
 }
 
 # Waits until the chat console shows a response newer than the newest echo of a command sent at or after a time of the
-# phone's clock (HH:MM:SS; the console lists its newest line first), then until the database trace has not grown for
-# 30 s, at most 2 minutes, as the app's other work keeps writing it, and prints the response's time and text.
+# phone's clock (HH:MM:SS; the console lists its newest line first), then 30 s for the database trace's writer, which
+# flushes its file after each batch of records (simplexmq's DB.hs), and prints the response's time and text.
 # Usage: fd_response <since> <command prefix> <timeout s>
 fd_response() {
-  local since=$1 cmd=$2 deadline=$((SECONDS + $3)) t a b settled
+  local since=$1 cmd=$2 deadline=$((SECONDS + $3)) t
   while [ "$SECONDS" -lt "$deadline" ]; do
     t=$("$ui" text 2> /dev/null | awk -v s="$since" -v c="$cmd" '
       $3 == "<" && $2 >= s && !r { r = $0 }
@@ -319,14 +319,7 @@ fd_response() {
     sleep 5
   done
   [ -n "$t" ] || return 1
-  settled=$((SECONDS + 120))
-  a=$(on_phone "cat files/db-trace/* | wc -c")
-  while [ "$SECONDS" -lt "$settled" ]; do
-    sleep 30
-    b=$(on_phone "cat files/db-trace/* | wc -c")
-    [ "$a" = "$b" ] && break
-    a=$b
-  done
+  sleep 30
   echo "$t"
 }
 
@@ -366,9 +359,9 @@ fd_measure() {
 
 # A channel member removed with their messages under full delete (gen-large.py with FULL_DELETE_ITEMS; its group, the
 # member and the member's items are in full-delete.txt, from gen-large.py's output, as the host's SQLite cannot read
-# the schema), with each deletion mode of the measurement core (files/full-delete-mode: per-item, in-lists, chunks),
-# cold and warm, on the same data: a start to the chat list with 3 minutes for the cleanup's first pass, a copy of the
-# databases, then one removal per mode and cache state from that copy.
+# the schema), with each deletion mode of the measurement core (files/full-delete-mode: per-item, in-lists,
+# in-lists-txn-500, in-lists-txn-100), cold and warm, on the same data: a start to the chat list with 3 minutes for the
+# cleanup's first pass, a copy of the databases, then one removal per mode and cache state from that copy.
 full_delete() {
   local group member items mode cache
   read -r group member items < "$data_dir/full-delete.txt" || fail "no $data_dir/full-delete.txt"
@@ -380,7 +373,7 @@ full_delete() {
   adb shell am force-stop "$package"
   sleep 2
   on_phone "for d in chat agent; do cp files_\$d.db fd-copy-\$d.db; rm -f fd-copy-\$d.db-journal; if [ -f files_\$d.db-journal ]; then cp files_\$d.db-journal fd-copy-\$d.db-journal; fi; done; ls -la" | grep -E 'fd-copy|files_' | tee -a "$out/run.log"
-  for mode in ${FD_MODES:-per-item in-lists chunks}; do
+  for mode in ${FD_MODES:-per-item in-lists in-lists-txn-500 in-lists-txn-100}; do
     for cache in cold warm; do
       fd_measure "$mode" "$cache" "$group" "$member"
     done
