@@ -37,6 +37,9 @@ struct SimpleXApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if MEASURE_ADDRESS_SPACE
+            MeasureAddressSpaceView()
+            #else
             // contentAccessAuthenticationExtended has to be passed to ContentView on view initialization,
             // so that it's computed by the time view renders, and not on event after rendering
             ContentView(contentAccessAuthenticationExtended: !authenticationExpired())
@@ -120,6 +123,7 @@ struct SimpleXApp: App {
                         break
                     }
                 }
+            #endif
         }
     }
 
@@ -184,3 +188,43 @@ struct SimpleXApp: App {
         }
     }
 }
+
+#if MEASURE_ADDRESS_SPACE
+func measuredAddressSpace(_ process: String) -> String {
+    var buffer = [CChar](repeating: 0, count: 4096)
+    measure_address_space(process, &buffer, buffer.count)
+    return String(cString: buffer)
+}
+
+struct MeasureAddressSpaceView: View {
+    @State private var measured = ""
+    @State private var shared = "not shared"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button("Share to SimpleX") { share() }
+                .accessibilityIdentifier("measure-share")
+            Text(measured)
+                .font(.caption2)
+                .accessibilityIdentifier("measure-app")
+            Text(shared)
+                .font(.caption2)
+                .accessibilityIdentifier("measure-shared")
+        }
+        .padding()
+        .onAppear {
+            measured = measuredAddressSpace("app")
+            NSLog("SXMEASURE %@", measured)
+        }
+    }
+
+    private func share() {
+        shared = "presented"
+        let activity = UIActivityViewController(activityItems: ["address space"], applicationActivities: nil)
+        activity.completionWithItemsHandler = { type, completed, _, error in
+            shared = "completed \(completed), activity \(type?.rawValue ?? "none"), error \(error.map { String(describing: $0) } ?? "none")"
+        }
+        getTopViewController()?.present(activity, animated: true)
+    }
+}
+#endif

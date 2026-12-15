@@ -9,10 +9,14 @@
 #ifndef hs_init_h
 #define hs_init_h
 
+#include <stddef.h>
+
 void haskell_init(void);
 
 void haskell_init_nse(void);
 
 void haskell_init_se(void);
+
+void measure_address_space(const char *process, char *out, size_t size);
 
 #endif /* hs_init_h */

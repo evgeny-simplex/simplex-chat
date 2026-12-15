@@ -1,42 +1,87 @@
-//
-//  Tests_iOS.swift
-//  Tests iOS
-//
-//  Created by Evgeny Poberezkin on 17/01/2022.
-//
-
+import UIKit
 import XCTest
 
-class Tests_iOS: XCTestCase {
+final class AddressSpaceTests: XCTestCase {
+    private let app = XCUIApplication()
 
     override func setUpWithError() throws {
-        // Put setup code here. This method is called before the invocation of each test method in the class.
-
-        // In UI tests it is usually best to stop immediately when a failure occurs.
-        continueAfterFailure = false
-
-        // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
+        continueAfterFailure = true
     }
 
-    override func tearDownWithError() throws {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
-    }
-
-    func testExample() throws {
-        // UI tests must launch the application that they test.
-        let app = XCUIApplication()
+    func testAddressSpace() throws {
         app.launch()
-
-        // Use recording to get started writing UI tests.
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
+        report("device: \(device())")
+        let appResult = app.staticTexts["measure-app"]
+        XCTAssertTrue(appResult.waitForExistence(timeout: 60), "the app shows no measurement")
+        report(appResult.label)
+        let share = app.buttons["measure-share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 30), "the app shows no share button")
+        share.tap()
+        guard let target = shareTarget() else {
+            report("extension: SimpleX not found in the share sheet")
+            app.debugDescription.split(separator: "\n").prefix(400).forEach { report("tree: \($0)") }
+            XCTFail("SimpleX not found in the share sheet")
+            return
+        }
+        report("share target: \(target.elementType.rawValue) \(target.label)")
+        target.tap()
+        let start = Date()
+        var measured = ""
+        while Date().timeIntervalSince(start) < 60 && measured.isEmpty {
+            measured = screen()["sx-measure"] ?? ""
+            if measured.isEmpty { usleep(500_000) }
+        }
+        if measured.isEmpty {
+            report("extension: no measurement shown within 60 s")
+            app.debugDescription.split(separator: "\n").prefix(400).forEach { report("tree: \($0)") }
+            XCTFail("the extension shows no measurement")
+        } else {
+            report(measured)
+        }
+        let attachment = XCTAttachment(string: "\(appResult.label)\n\(measured)")
+        attachment.name = "address-space"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
-    func testLaunchPerformance() throws {
-        if #available(macOS 10.15, iOS 13.0, tvOS 13.0, watchOS 7.0, *) {
-            // This measures how long it takes to launch your application.
-            measure(metrics: [XCTApplicationLaunchMetric()]) {
-                XCUIApplication().launch()
+    private func shareTarget() -> XCUIElement? {
+        let simplex = NSPredicate(format: "label ==[c] 'SimpleX' OR label ==[c] 'SimpleX SE'")
+        let start = Date()
+        var moreTapped = false
+        while Date().timeIntervalSince(start) < 40 {
+            let found = app.descendants(matching: .any).matching(simplex).allElementsBoundByIndex
+            if let target = found.first(where: { $0.elementType == .cell || $0.elementType == .button }) ?? found.first {
+                return target
             }
+            if !moreTapped && Date().timeIntervalSince(start) > 15,
+               let more = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'More'")).allElementsBoundByIndex.first {
+                more.tap()
+                moreTapped = true
+            }
+            usleep(500_000)
         }
+        return nil
+    }
+
+    private func screen() -> [String: String] {
+        guard let root = try? app.snapshot() else { return [:] }
+        var texts: [String: String] = [:]
+        var pending = [root]
+        while let element = pending.popLast() {
+            if !element.identifier.isEmpty { texts[element.identifier] = element.label }
+            pending += element.children
+        }
+        return texts
+    }
+
+    private func device() -> String {
+        var name = utsname()
+        uname(&name)
+        let machine = withUnsafeBytes(of: &name.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return "\(machine), \(UIDevice.current.systemName) \(UIDevice.current.systemVersion), physical memory \(ProcessInfo.processInfo.physicalMemory >> 20) MiB"
+    }
+
+    private func report(_ text: String) {
+        print("SXMEASURE \(text)")
     }
 }

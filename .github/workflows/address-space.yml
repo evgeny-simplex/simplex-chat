@@ -1,0 +1,66 @@
+name: address-space
+
+on:
+  push:
+    branches: [ep/se-address-space]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: address-space-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+
+jobs:
+  ios:
+    name: iOS ${{ matrix.sdk }}
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [iphoneos, iphonesimulator]
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          xcodebuild -version
+          ls /Applications | grep -i xcode
+
+      - name: Stub core libraries
+        run: sh scripts/ci/address-space/stub-libs.sh ${{ matrix.sdk }}
+
+      - name: Build
+        run: bash scripts/ci/address-space/build.sh ${{ matrix.sdk }} "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/out"
+
+      - name: Upload app and UI test runner
+        if: matrix.sdk == 'iphoneos'
+        uses: actions/upload-artifact@v7
+        with:
+          name: address-space-ios
+          path: ${{ runner.temp }}/out/*.ipa
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Run the UI test in simulators
+        if: matrix.sdk == 'iphonesimulator'
+        run: bash scripts/ci/address-space/test-simulator.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/out/simulator"
+
+      - name: Upload simulator results
+        if: ${{ !cancelled() && matrix.sdk == 'iphonesimulator' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: address-space-simulator
+          path: |
+            ${{ runner.temp }}/out/simulator
+            !${{ runner.temp }}/out/simulator/**/*.xcresult
+          retention-days: 3
+          if-no-files-found: warn

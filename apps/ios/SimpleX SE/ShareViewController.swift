@@ -27,8 +27,28 @@ class ShareViewController: UIHostingController<ShareView> {
     required init?(coder aDecoder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
+        #if MEASURE_ADDRESS_SPACE
+        var buffer = [CChar](repeating: 0, count: 4096)
+        measure_address_space("extension", &buffer, buffer.count)
+        let measured = String(cString: buffer)
+        NSLog("SXMEASURE %@", measured)
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.font = .systemFont(ofSize: 9)
+        label.backgroundColor = .systemBackground
+        label.text = measured
+        label.accessibilityIdentifier = "sx-measure"
+        label.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8),
+            label.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8),
+            label.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8)
+        ])
+        #else
         ShareModel.CompletionHandler.isEventLoopEnabled = false
         model.setup(context: extensionContext!)
+        #endif
     }
 
     override func viewWillAppear(_ animated: Bool) {
