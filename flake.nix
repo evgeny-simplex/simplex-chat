@@ -464,6 +464,10 @@
                   "-optl-lffi"
                   "-optl-Wl,-z,max-page-size=16384"
                   "-j1"
+                  "-optl-Wl,-t"
+                  "-optl-Wl,-y,sandbox_now_ns"
+                  "-optl-Wl,-y,host_start"
+                  "-optl-Wl,-y,sandbox_open"
                 ]
                 # This is fairly idiotic. LLD will strip out foreign exported
                 # symbols (a GHC bug? Codegen bug?). So we need to pass `-u <sym>`

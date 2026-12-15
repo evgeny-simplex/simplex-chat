@@ -15,18 +15,6 @@ typedef struct {
 
 typedef struct {
   uint32_t message;
-  uint32_t width;
-  uint32_t height;
-  uint32_t layout;
-  uint32_t pixels;
-  uint32_t icc;
-  uint32_t icc_size;
-  uint32_t exif;
-  uint32_t exif_size;
-} Output;
-
-typedef struct {
-  uint32_t message;
   uint32_t alpha;
   uint32_t profile;
   uint32_t width;
@@ -60,8 +48,6 @@ static DecodeMemory memory;
 
 static Prepared prepared;
 
-static Output output;
-
 static Start start;
 
 static Frame frame;
@@ -73,7 +59,6 @@ static volatile uint32_t sink;
 static uint8_t *whole;
 
 #define ADDRESS(p) ((uint32_t)(uintptr_t)(p))
-#define MAX_DECODED_PIXELS ((1u << 30) - 1)
 
 __attribute__((import_module("env"), import_name("read"))) void host_read(uint64_t offset, uint8_t *bytes, uint32_t size);
 
@@ -189,11 +174,6 @@ static const char *decode_image(size_t size, uint32_t width, uint32_t height, ui
   }
 }
 
-static uint32_t ceil_div(uint32_t side, uint32_t divisor)
-{
-  return (side + divisor - 1) / divisor;
-}
-
 static uint32_t maximum(uint32_t a, uint32_t b)
 {
   return a > b ? a : b;
@@ -216,34 +196,14 @@ static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t
   if (playback == PLAYBACK_STILL && header.format == FORMAT_JPEG) {
     for (scale = 8; scale > 1 && (ceil_div(header.width, scale) < *width || ceil_div(header.height, scale) < *height); scale /= 2)
       ;
-    *width = ceil_div(header.width, scale);
-    *height = ceil_div(header.height, scale);
+    *width = (uint32_t)ceil_div(header.width, scale);
+    *height = (uint32_t)ceil_div(header.height, scale);
   } else if (playback == PLAYBACK_STILL && header.format == FORMAT_WEBP) {
     fit_within(swapped ? box_width : box_height, swapped ? box_height : box_width, &other_width, &other_height);
-    *width = maximum(maximum(*width, other_width), ceil_div(header.width, 256));
-    *height = maximum(maximum(*height, other_height), ceil_div(header.height, 256));
+    *width = maximum(maximum(*width, other_width), (uint32_t)ceil_div(header.width, 256));
+    *height = maximum(maximum(*height, other_height), (uint32_t)ceil_div(header.height, 256));
   }
-  return (uint64_t)*width * *height > MAX_DECODED_PIXELS ? guest_too_large : NULL;
-}
-
-__attribute__((export_name("decode"))) uint32_t guest_decode(uint32_t size, uint32_t box_width, uint32_t box_height, uint32_t memory_mb)
-{
-  Image image = {0};
-  uint32_t width, height;
-  const char *error = decode_size(box_width, box_height, PLAYBACK_STILL, &width, &height);
-
-  if (!error)
-    error = decode_image(size, width, height, memory_mb, 0, &image);
-  output.message = ADDRESS(error);
-  output.width = width;
-  output.height = height;
-  output.layout = image.layout;
-  output.pixels = ADDRESS(image.pixels);
-  output.icc = ADDRESS(image.icc);
-  output.icc_size = (uint32_t)image.icc_size;
-  output.exif = ADDRESS(image.exif);
-  output.exif_size = (uint32_t)image.exif_size;
-  return ADDRESS(&output);
+  return (uint64_t)*width * *height > SANDBOX_MAX_PIXELS ? guest_too_large : NULL;
 }
 
 __attribute__((export_name("start"))) uint32_t guest_start(uint32_t size, uint32_t box_width, uint32_t box_height, uint32_t memory_mb, uint32_t playback)
@@ -286,7 +246,7 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
   else if (!(error = prepare_size(header.format, header.width, header.height, &decode_memory, max_side, (options & PREPARE_FITTED) != 0, memory_mb,
                                   &decode_width, &decode_height, &display_width, &display_height)) &&
            !(error = decode_image(size, decode_width, decode_height, memory_mb, 0, &image)))
-    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, (options & PREPARE_SQUARE) != 0,
+    error = prepare_image(&image, decode_width, decode_height, display_width, display_height, header.orientation, (options & PREPARE_SQUARE) != 0,
                           (options & PREPARE_FITTED) != 0, count, requests, max_sizes, images, errors);
   prepared.message = ADDRESS(error);
   prepared.count = count;
@@ -299,11 +259,11 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
   return ADDRESS(&prepared);
 }
 
-__attribute__((export_name("next"))) uint32_t guest_next(uint32_t restart)
+__attribute__((export_name("next"))) uint32_t guest_next(void)
 {
   const uint8_t *pixels;
 
-  frame.message = ADDRESS(frames_next(restart, &pixels, &frame.duration));
+  frame.message = ADDRESS(frames_next(&pixels, &frame.duration));
   frame.pixels = ADDRESS(pixels);
   return ADDRESS(&frame);
 }

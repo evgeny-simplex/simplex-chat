@@ -14,8 +14,6 @@ typedef struct {
   uint32_t layout;
   const uint8_t *icc;
   size_t icc_size;
-  const uint8_t *exif;
-  size_t exif_size;
 } Image;
 
 typedef struct {
@@ -92,7 +90,28 @@ void colour_apply(uint8_t *pixels, size_t count);
 
 void colour_convert(Image *image, size_t count);
 
+int colour_prepare_floats(Image *image, const uint8_t *icc, size_t icc_size, int half, int alpha, int premultiplied);
+
+void colour_apply_floats(const void *floats, uint8_t *rgba, size_t count);
+
 const uint8_t *colour_display_p3(size_t *size);
+
+static inline uint8_t premultiplied(uint32_t value, uint32_t alpha)
+{
+  return (uint8_t)((value * alpha + 127) / 255);
+}
+
+static inline uint8_t cmyk_channel(uint32_t ink, uint32_t key)
+{
+  return (uint8_t)((255 - ink) * (255 - key) / 255);
+}
+
+static inline int64_t ceil_div(int64_t side, int64_t divisor)
+{
+  return (side + divisor - 1) / divisor;
+}
+
+void unpremultiply(uint8_t *pixels, size_t count);
 
 int exif_orientation(const uint8_t *tiff, size_t size);
 
@@ -103,15 +122,15 @@ int display_p3(const uint8_t *icc, size_t icc_size);
 const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const DecodeMemory *memory, uint32_t max_side, int fitted, uint32_t memory_mb,
                          uint32_t *decode_width, uint32_t *decode_height, uint32_t *display_width, uint32_t *display_height);
 
-const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, int square, int fitted,
-                          uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors);
+const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, uint32_t orientation, int square,
+                          int fitted, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors);
 
 const char *frames_still(Image *image, uint32_t width, uint32_t height, uint32_t orientation);
 
 const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, uint32_t orientation,
                            Image *metadata);
 
-const char *frames_next(uint32_t restart, const uint8_t **pixels, uint32_t *duration);
+const char *frames_next(const uint8_t **pixels, uint32_t *duration);
 
 void frames_close(void);
 

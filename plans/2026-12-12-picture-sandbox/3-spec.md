@@ -3,19 +3,21 @@
 Part 3 of the plan, for the agents who implement it and for code reviewers. Part 1:
 [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md).
 
-Line numbers are of master 50008600cd. Kotlin paths start at `apps/multiplatform/common/src/`, iOS paths at `apps/ios/`.
+Line numbers are of master e574221e16, the merge base. Kotlin paths start at `apps/multiplatform/common/src/`, iOS paths at `apps/ios/`.
 
 ## 1. Types
 
-The core's API over the sandbox, built in pull request 2 on the host API of `Simplex.Chat.MediaSandbox`
-(pull request 1: header, decode, frames and prepare, each over bytes or a reader, with the limits of each call):
+The core's API over the sandbox, the module `Simplex.Chat.Picture` over the host's C calls:
 
 ```haskell
-data Input = InputBytes ByteString | InputHandle Handle -- a descriptor is read through fdToHandle
+data Input
+  = InputBytes ByteString
+  | InputHandle Handle -- a descriptor is read through fdToHandle
+  | InputReader Word64 (Word64 -> Ptr Word8 -> Int -> IO Bool) -- the size, and a read of n bytes at an offset
 
-data Limits = Limits {maxPixels :: Int, maxFileBytes :: Int64, memoryMB :: Int}
+data Limits = Limits {maxPixels :: Int, maxFileBytes :: Int64, memoryMB :: Int, timeoutMs :: Int}
 
-pickedLimits :: Limits -- 2^28 pixels; maxDecodeMemoryMB of Simplex.Chat.Picture, as master's (512 MiB on phones, 1024 MiB on desktop), for the file and the memory
+pickedLimits :: Limits -- 2^28 pixels; maxDecodeMemoryMB, as master's (512 MiB on phones, 1024 MiB on desktop), for the file and the memory
 othersLimits :: Limits -- 4320 × 4320 pixels; 128 MiB for the file and the memory
 
 data Opened
@@ -24,32 +26,28 @@ data Opened
   | OpenedFirstFrame -- an animation outside the bounds of animations
   | OpenedBeyondOthers -- an animation beyond othersLimits by its pixels, file size or memory estimate (a received one only by the estimate), opened as OpenedFirstFrame
 
-data Info = Info
-  { width :: Int, -- after the EXIF orientation; the decode size that the sandbox computes from the box (§6.1, readers)
-    height :: Int,
-    frameCount :: Int,
-    loopCount :: Int, -- 0 for an endless animation
-    hasAlpha :: Bool,
-    profile :: ColourProfile -- of the pixels after the colour conversion
-  }
-
 data Failure = FUnsupported | FTooLarge | FRefused String | FTransient String -- FTransient: not the picture's (R6)
 
 -- the box and the outputs are PrepareBox (HalvedWithin 4320, master's display size; FittedWithin 2000, the share
--- extension's) and PrepareOutput of Simplex.Chat.MediaSandbox
+-- extension's) and PrepareOutput
 
-open :: Limits -> Input -> (Int, Int) -> IO (Either Failure (Opened, Info, Frames))
+open :: Limits -> Input -> (Int, Int) -> IO (Either Failure (Opened, Frames))
+framesSize :: Frames -> (Int, Int) -- after the EXIF orientation; the decode size that the sandbox computes from the box (§6.1, readers)
+framesHeader :: Frames -> ImageHeader -- format, size, frame count, loop count (0 for an endless animation), orientation
+framesAlpha :: Frames -> Bool
+framesProfile :: Frames -> ColourProfile -- of the pixels after the colour conversion
 nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> IO (Either String Int) -- the frame's duration in ms
 closeFrames :: Frames -> IO ()
 prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) -> IO (Either Failure (Opened, [Either String ByteString])) -- Bool: square
 bmpFileHeader :: ByteString -> ByteString -- the 14 bytes before a DIB of the Windows clipboard
 ```
 
-This API is the module `Simplex.Chat.Picture`; `ImageFormat` and `ColourProfile` are types of
-`Simplex.Chat.MediaSandbox`; master's Image.hs is renamed, unchanged, into the test suite as master's reference. The
-command `SendImage` carries its `Limits`: `pickedLimits` for `/img`, `othersLimits` when `ForwardImage` sends it.
+`open` and `prepare` share one sequence, `withSession`: the input, the call's limits, the header and its pixel check.
+Master's Image.hs is renamed, unchanged, into the test suite as master's reference.
+The command `SendImage` carries its `Limits`: `pickedLimits` for `/img`, `othersLimits` when `ForwardImage` sends it.
+The host's test calls are compiled only into the test suite, from cbits/media-sandbox/host-tests.c.
 
-Deadlines: reading the header 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel; `prepare`, 10 s and 50 µs per
+Deadlines: reading the header `timeoutMs`, 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel; `prepare`, 10 s and 50 µs per
 pixel; the pixels are those of the header, at most `maxPixels`. Animations within these bounds are played: sides of at
 most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB, 2 to 1,000 frames.
 
@@ -181,17 +179,17 @@ typedef struct {
 void *chat_image_open(const char *source, const char *crypto_args, int picked, int max_w, int max_h, chat_image_info *info);
 int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int bgra);
 void chat_image_close(void *image);
-char *chat_prepare_image(const char *path, int fd, int picked, int share, int max_size, int png, int preview_max_size, int memory_mb);
+char *chat_prepare_image(const char *path, int fd, int picked, int share, int square, int max_size, int png, int preview_max_size, int memory_mb);
 void chat_image_bmp_header(const uint8_t *dib, int len, uint8_t *header);
 ```
 
 | Export | Behaviour |
 |---|---|
-| `chat_resize_image*` (Mobile.hs:167-177) | kept: one `prepare` call with one output and `pickedLimits`; same arguments and results |
+| `chat_resize_image*` (Mobile.hs:170-180) | kept: one `prepare` call with one output and `pickedLimits`; same arguments and results |
 | `chat_image_open` | `info`'s width and height are the size that the sandbox computes from the box; `crypto_args` is the JSON of `CryptoFileArgs`; `source` is a `data:image/...;base64,` URI, with `othersLimits`, or a file path: a chat file, decrypted with `crypto_args`, with `othersLimits`, or, with `picked` 1, a file the user picked, pasted, dropped or shared, or a wallpaper file, with `pickedLimits`; the handle is NULL unless `status` is 0, 3 or 4 |
-| `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes`; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows |
+| `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes`; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows; a still's instance is freed after its frame, and a later call returns -1 |
 | `chat_image_close` | frees the handle once, after its last `next_frame` returned; handles may be used from any thread |
-| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL, with `pickedLimits`, or with `othersLimits` when `picked` is 0, as for the website picture of a link preview; with `share` 1, `FittedWithin 2000` and the memory `memory_mb` less 16 MiB, else `HalvedWithin 4320`; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64) and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`; `transient` with `failure` |
+| `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL, with `pickedLimits`, or with `othersLimits` when `picked` is 0, as for the website picture of a link preview; with `share` 1, `FittedWithin 2000` and the memory `memory_mb` less 16 MiB, else `HalvedWithin 4320`; with `square` 1, cropped to the centre square, as for a profile picture; with `max_size` 0, the preview only, as for a profile picture or the website picture of a link preview; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64), omitted with `max_size` 0, and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`; `transient` with `failure` |
 | `chat_image_bmp_header` | writes the 14-byte file header of a BMP whose remaining `len` bytes are `dib` |
 
 Why the new exports are necessary: master's exports return one encoded output per call and no pixels;
@@ -211,33 +209,62 @@ library's `c-sources` (simplexmq.cabal:348-371).
 
 | Path | Contents |
 |---|---|
-| `cbits/media-sandbox/<library>` | the submodules of the table below |
+| `cbits/media-sandbox/<library>` | the submodules of the table below, with the nested ones of hs-jpeg-turbo and wabt |
 | `cbits/media-sandbox/patches/<library>/*.patch` | patches of mozjpeg, stb and hs-jpeg-turbo with a measurable gain (D11), applied by `generate.sh` to copies of the libraries in its work directory; `SANDBOX_PATCHES` selects them for the A/B of `picture-bench`, all when unset |
-| `cbits/media-sandbox/module/*.c` | the module's own sources: the readers of the table below, frames, colour conversion, master's pipeline in C (resize, sharpen, size and quality search, encode), mozjpeg's jsimd functions in WebAssembly SIMD (`jsimd.c`, `*-wasm.c`, used with the patch of hs-jpeg-turbo's `jconfigint.h`), the entries `probe`, `decode`, `start`, `next`, `prepare`, `error` and `oversize`, and the test entries `load`, `spin`, `tree` and `grow` |
+| `cbits/media-sandbox/module/*.c` | the module's own sources: the readers of the table below, frames, colour conversion, master's pipeline in C (resize, sharpen, size and quality search, encode), mozjpeg's jsimd functions in WebAssembly SIMD (`jsimd.c`, `*-wasm.c`, used with the patch of hs-jpeg-turbo's `jconfigint.h`), the entries `probe`, `start`, `next`, `prepare`, `error` and `oversize`, and the test entries `load`, `spin`, `tree` and `grow`, which only the host's test calls reach |
 | `cbits/media-sandbox/tools/generate.sh` | clang of wasi-sdk to WebAssembly, then wasm2c, into `cbits/media-sandbox/generated`, ignored by git; checks that no memory access can end more than 2 MiB past its address, and that the module imports only the host's functions |
-| `cbits/media-sandbox/tools/prepare.sh` | the step each build runs before the core is compiled: wasi-sdk of `tools/wasi-sdk.txt` downloaded and checked by its hash, wasm2c built from the wabt submodule with `patches/wabt`, then `generate.sh` |
+| `cbits/media-sandbox/tools/prepare.sh` | the step each build runs before the core is compiled: wasi-sdk of `tools/wasi-sdk.txt` downloaded and checked by its hash, wasm2c built from the wabt submodule with `patches/wabt`, then `generate.sh`, skipped when cbits/media-sandbox has no uncommitted change and its committed tree, `SANDBOX_PATCHES` and the tools are those of the last generation (`generated/inputs`), so that a library build after the CLI's in one job generates nothing |
 | `cbits/media-sandbox/tools/sources.json`, `sources.py` | the commit and the hash of each submodule, for nix, whose flake builds see no submodules; checked equal to the submodules' commits by `sources.py` in each generation where the submodules are git checkouts (CI, the desktop, iOS and reproduction scripts, the CLI and relay images); skipped where they are copied without `.git`: nix's generation and the images of the store service and the bots; `sources.py` also checks cabal.project's hs-jpeg-turbo tag against `sources.json` where cabal.project is present |
 | `cbits/media-sandbox/patches/wabt/*.patch` | wasm2c's check of the largest offset of a memory access against the 2 MiB guard |
-| `cbits/media-sandbox/host.c`, `sandbox.h` | the host of the table below |
+| `cbits/media-sandbox/host.c`, `sandbox.h`, `host.h` | the host of the table below; `host.h` declares the session and the host's functions that the test calls use; the `host_` and `sandbox_` functions have hidden visibility, so that the shared libraries do not export them, which desktop-linux's core job checks with `nm -D` |
+| `cbits/media-sandbox/host-tests.c` | the host's test calls, in the test suite's `c-sources` only: loads, endless loops, recursions and memory growth in the module, a replaced signal handler, and the checks of the module's records placed in its memory |
 | `cbits/media-sandbox/aeabi.c` | the conversions between 64-bit integers and floating point of the 32-bit Arm ABI (`__aeabi_l2f`, `__aeabi_ul2f`, `__aeabi_l2d`, `__aeabi_ul2d`, `__aeabi_f2lz`, `__aeabi_f2ulz`, `__aeabi_d2lz`, `__aeabi_d2ulz`), which the generated module calls on armv7a: GHC's loader in the core's armv7a build, which loads the core's objects for Template Haskell, found no `__aeabi_ul2f` and `__aeabi_f2lz`; weak and hidden, so that another definition in a link replaces them and the core's library does not export them; compared with GCC's conversions for armv7 by `tools/aeabi-check.c`, run under qemu-user in the Linux Arm job |
-| `src/Simplex/Chat/MediaSandbox.hsc` | the host API, on which section 1's API is built |
 | `scripts/nix/media-sandbox.nix` | the submodules fetched from `sources.json`, wasi-sdk and wasm2c, and the generation before the core in each nix build |
 
 Submodules:
 
 | Library | Commit | Use |
 |---|---|---|
-| mozjpeg | `08265790`, master's (hs-jpeg-turbo `d0a4d954`) | JPEG decode and master's encoder |
-| hs-jpeg-turbo | `d0a4d954`, master's | master's encode.c and mozjpeg's configuration headers, compiled into the module unchanged |
-| libspng, miniz | `fb768002`, `77d0dce8`, master's | PNG decode and master's encoder |
+| hs-jpeg-turbo | `d0a4d954`, master's | master's encode.c, mozjpeg's configuration headers with the patch of `jconfigint.h`, and the files of mozjpeg's 12- and 16-bit functions (`jpeg-turbo/cbits/wrapper/j*.c`); its submodules are the module's mozjpeg, libspng and miniz, so that their versions are master's |
+| mozjpeg | `08265790`, the submodule `jpeg-turbo/cbits/mozjpeg` of hs-jpeg-turbo | JPEG decode and master's encoder |
+| libspng, miniz | `fb768002`, `77d0dce8`, the submodules `JuicyPixels-spng/cbits/libspng` and `miniz` of hs-jpeg-turbo | PNG decode and master's encoder |
 | stb | `1ee679ca`, master's (JuicyPixels-stbir `e0090e14`) | master's resize |
-| libwebp | `68dd1c30`, Chrome 158 and 159, fork in simplex-chat (D29); upstream's repository until the fork exists | WebP stills and animations |
+| libwebp | `68dd1c30`, Chrome 158 and 159, from the fork simplex-chat/libwebp (D29) | WebP stills and animations |
 | Wuffs | `3bbda65f`, 0.3.6, Chrome 158's | GIF and BMP |
-| libtiff, zlib | `d01a94be` (4.7.2), `99623ef7` | TIFF |
-| skcms | `f0bbebbe`, Chrome 158's | colour conversion |
+| libtiff, zlib | `d01a94be` (4.7.2), from the copy simplex-chat/libtiff, `99623ef7` | TIFF |
+| skcms | `f0bbebbe`, Chrome 158's, from the copy simplex-chat/skcms | colour conversion |
 | Compact-ICC-Profiles | `bdd84663` | sRGB, Display P3 and grey profiles |
 | wabt | 1.0.42 | wasm2c and its runtime, with simde |
-| emscripten | `e13ee988` (6.0.13) | SSE2 headers for libwebp, added in pull request 3 only with a measurable gain (D11) |
+| emscripten | `e13ee988` (6.0.13) | SSE2 headers for libwebp, added in part 3 only with a measurable gain (D11) |
+
+Patches, by their gain in picture-bench on Linux aarch64 (ubuntu-24.04-arm): the change of the median time of the
+branch's send when the patch is added to the patches of the second column, both measured in one job, 7 rounds each;
+"faster" when all 7 rounds with the patch were faster than all 7 without it, "slower" when all were slower, "mixed"
+otherwise. mozjpeg/0003, 0005, 0011 and 0017 were measured in these steps and removed, as they were slower.
+
+| Patch | Added to | Baseline JPEG | Progressive JPEG | Screenshot PNG | Alpha PNG | test.jpg | logo PNG | preview PNG |
+|---|---|---|---|---|---|---|---|---|
+| hs-jpeg-turbo/0001 | none | -1.0% faster | -1.2% faster | -0.5% faster | +0.3% slower | -1.6% faster | -1.0% faster | -2.0% faster |
+| mozjpeg/0001 | none | -0.4% faster | -0.2% faster | -0.9% faster | -0.3% faster | -1.7% faster | -3.1% faster | -1.0% faster |
+| mozjpeg/0002 | none | -0.1% mixed | -0.7% faster | -1.3% faster | +0.2% mixed | -2.3% faster | 0.0% mixed | -1.0% faster |
+| mozjpeg/0004 | 0002, 0003 | -1.4% faster | -1.0% faster | -1.7% faster | -0.3% faster | -0.7% faster | -2.1% mixed | -1.2% faster |
+| mozjpeg/0010 | 0002 to 0005 | -2.0% faster | -1.7% faster | -2.2% faster | -0.1% mixed | -2.2% faster | -0.3% faster | -2.0% faster |
+| mozjpeg/0006, the prerequisite of 0007 to 0009 and 0013 to 0016 | none | +0.7% slower | +0.7% slower | +0.1% slower | -0.1% mixed | +1.5% slower | +0.3% mixed | +1.4% slower |
+| mozjpeg/0007 | 0006 | -0.4% faster | -0.4% faster | -2.2% faster | +0.1% mixed | -3.5% faster | -0.3% mixed | -2.0% faster |
+| mozjpeg/0008 | 0006, 0007 | -3.8% faster | -5.1% faster | -1.6% faster | -0.1% mixed | -7.0% faster | 0.0% mixed | -7.7% faster |
+| mozjpeg/0009 | 0006 to 0008 | -0.2% mixed | -0.4% faster | -2.2% faster | +0.2% mixed | -4.9% faster | 0.0% mixed | -2.6% faster |
+| mozjpeg/0013 | 0006 to 0009 | -1.0% faster | -1.3% faster | -0.3% faster | +0.1% mixed | -0.5% faster | 0.0% mixed | -1.2% faster |
+| mozjpeg/0014 | 0006 to 0013 | -7.7% faster | -12.2% faster | -5.7% faster | -0.2% mixed | -16.5% faster | +0.3% mixed | -18.2% faster |
+| mozjpeg/0015 | 0006 to 0014 | -0.7% faster | -0.8% faster | -0.6% faster | 0.0% mixed | -2.9% faster | 0.0% mixed | -1.0% mixed |
+| mozjpeg/0016 | 0006 to 0015 | -1.1% faster | -2.0% faster | -0.7% faster | -0.1% mixed | -3.2% faster | -0.3% mixed | -2.9% faster |
+| mozjpeg/0006 to 0009, 0013 to 0016 | none | -13.6% faster | -20.2% faster | -12.5% faster | -0.2% mixed | -32.4% faster | 0.0% mixed | -30.6% faster |
+| stb/0001, the prerequisite of 0002 to 0004 | none | +25.1% slower | +14.9% slower | +30.7% slower | -1.9% faster | +2.2% slower | -7.3% faster | +4.3% slower |
+| stb/0002 | 0001 | -5.7% faster | -7.7% faster | -2.4% faster | +0.3% mixed | -1.3% faster | -3.4% faster | -3.0% faster |
+| stb/0003 | 0001, 0002 | -13.9% faster | -7.2% faster | -17.8% faster | -0.2% mixed | -0.4% mixed | -0.4% mixed | -1.5% faster |
+| stb/0004 | 0001 to 0003 | 0.0% mixed | +0.4% slower | -0.7% faster | -0.4% faster | -0.1% mixed | 0.0% mixed | -0.2% mixed |
+| stb/0001 to 0004 | none | +1.6% slower | -1.2% faster | +4.1% slower | -2.2% faster | +0.3% mixed | -10.8% faster | -0.5% mixed |
+
+The stb patches are kept as one unit until the phone benchmarks of part 4, which decide whether they stay.
 
 Readers, by the signature of the bytes:
 
@@ -247,7 +274,7 @@ Readers, by the signature of the bytes:
 | PNG | in parts | fitted to the box | a PNG cut off after its pixels is shown; one cut off within them is refused (D26) |
 | WebP | whole | covering the box in either orientation | EXIF orientation as Android's decoder; animations by libwebp's animation decoder |
 | GIF, BMP | whole | fitted to the box | |
-| TIFF | in parts: header, directory, a strip or tile at a time | fitted to the box in its orientation | codecs none, LZW, PackBits, Deflate, CCITT RLE, Group 3 and 4, NeXT, SGILog, JPEG and old-style JPEG; floating-point samples to 8 bits, linear light to sRGB; LZMA, ZSTD and 24- or 64-bit floats refused; camera RAW and BigTIFF unsupported |
+| TIFF | in parts: header, directory, a strip or tile at a time | fitted to the box in its orientation | codecs none, LZW, PackBits, Deflate, CCITT RLE, Group 3 and 4, NeXT, SGILog, JPEG and old-style JPEG; floating-point samples to 8 bits by skcms, from the picture's profile or, without a usable one, from sRGB; LZMA, ZSTD and 24- or 64-bit floats refused; camera RAW and BigTIFF unsupported |
 | Any | | | ICC profiles other than sRGB and Display P3 converted to sRGB or Display P3 (D27); a PNG profile over 8,000,000 bytes, or one that does not fit in the memory beside the pixels, ignored; a frame after the first that fails written as the last frame decoded |
 
 `prepare` with `HalvedWithin` decodes the picture as Image.hs decodes it (Image.hs:69-104), halved until both sides are
@@ -260,10 +287,10 @@ Host:
 
 | Part | Behaviour |
 |---|---|
-| Instance | one per call or animation; the input read through a callback while the instance opens, decodes, prepares or starts frames |
+| Instance | one per call or animation, and one per still until its frame is written; the input read through a callback while the instance opens, prepares or starts frames |
 | Memory | 64-bit: 4 GiB and 2 MiB of address space reserved, pages committed as the call grows, guard pages; 32-bit: the module's initial size, grown within the limit, bounds checks |
-| Threads | calls run on at most 4 host threads with 8 MiB stacks, which hold wasm2c's call depth limit of 128; the calls of instances opened for `prepare` run on at most 2 of them, so that display calls (`open`, `next_frame`) of pictures from others wait only behind other display calls; a call waits for a free host thread, and its deadline starts when one takes it; calls with a memory limit above othersLimits' (pickedLimits) run one at a time, under one lock of `Simplex.Chat.Picture`, so that `open` with `picked` 1 (a picked, pasted, dropped or shared file, or a wallpaper) also waits behind a picked prepare; the memory of running calls is at most 4 × 128 MiB = 512 MiB for pictures from others, and 512 MiB + 3 × 128 MiB = 896 MiB with a picked picture on phones (1024 MiB + 3 × 128 MiB = 1408 MiB on desktop, where maxDecodeMemoryMB is 1024); an open instance keeps its memory between its calls until `chat_image_close`: an animation's within the bounds of played animations (R7: at most five), and a still's at the size its decode grew to, so these bounds require the apps to close a still's handle after its frame (§3); the SIGSEGV and SIGBUS handlers are checked at each call on POSIX systems; Windows has no query of its vectored exception handlers |
-| Size | decode and start take the box, and the module computes the decode size by the readers' table |
+| Threads | calls run on at most 4 host threads with 8 MiB stacks, which hold wasm2c's call depth limit of 128; the calls of instances opened for `prepare` run on at most 2 of them, so that display calls (`open`, `next_frame`) of pictures from others wait only behind other display calls; a call waits for a free host thread, and its deadline starts when one takes it; calls with a memory limit above othersLimits' (pickedLimits) run one at a time, under one lock of `Simplex.Chat.Picture`, so that `open` with `picked` 1 (a picked, pasted, dropped or shared file, or a wallpaper) also waits behind a picked prepare; the memory of running calls is at most 4 × 128 MiB = 512 MiB for pictures from others, and 512 MiB + 3 × 128 MiB = 896 MiB with a picked picture on phones (1024 MiB + 3 × 128 MiB = 1408 MiB on desktop, where maxDecodeMemoryMB is 1024); an animation's instance keeps its memory between its calls until `chat_image_close`, within the bounds of played animations (R7: at most five); a still's instance is freed after its frame, and its handle keeps only the stable pointer until `chat_image_close`; the SIGSEGV and SIGBUS handlers are checked at each call on POSIX systems; Windows has no query of its vectored exception handlers |
+| Size | start and prepare take the box, and the module computes the decode size by the readers' table |
 | Deadline | one watchdog thread; at the deadline it interrupts the host thread, again every 50 ms until the call ends: `SIGUSR1` on Apple platforms, `SIGRTMAX - 4` on Linux and Android, whose handler ends the call; on Windows, `SuspendThread`, then the trap flag by `SetThreadContext`, caught by a vectored exception handler; a call fails with `FTransient`, status 5, not a refusal, while another handler replaces the host's handler of the signal or, on POSIX systems, of SIGSEGV or SIGBUS; a read of the input file (the path or file descriptor of `chat_prepare_image`, the path of `chat_image_open`) runs outside the module and is not interrupted: a call whose deadline passes during a read fails with the deadline when the read returns; so a picked file that its provider serves slowly, such as a cloud photo through a content URI on Android, holds the lock of picked calls until its read returns, and, when its descriptor is a regular file, one of the 2 prepare threads; a descriptor of another type, such as a pipe, is read, up to maxFileBytes + 1 bytes, before the call, under the lock and without a deadline |
 | Outputs | pixels, frames and encoded bytes copied out of the instance and checked against their sizes |
 
@@ -271,26 +298,26 @@ Host:
 
 | File | Change |
 |---|---|
-| `src/Simplex/Chat/Image.hs` | renamed, unchanged, to `tests/Simplex/Chat/Image.hs`, master's reference in the test suite; its callers use `Simplex.Chat.Picture`, which defines `maxDecodeMemoryMB` (:318) as master; `ColourProfile` (:48) is defined by `Simplex.Chat.MediaSandbox` |
+| `src/Simplex/Chat/Image.hs` | renamed, unchanged, to `tests/Simplex/Chat/Image.hs`, master's reference in the test suite; its callers use `Simplex.Chat.Picture`, which defines `maxDecodeMemoryMB` (:318) and `ColourProfile` (:48) as master |
 | `src/Simplex/Chat/Mobile/File.hs` | `cResizeImage` (:204) calls `prepare`; `readFilePath`, `readFd` (:171-178) give an `Input`; `hGetImage` (:179) goes; the new exports |
 | `src/Simplex/Chat/Mobile.hs` | the exports of section 4 |
 | `src/Simplex/Chat/Library/Commands.hs` | `loadImageData` (:208) and `SendImage` (:3640) with `pickedLimits`; `loadImageData` also accepts `.webp`; `ForwardImage` (:3650) with `othersLimits` |
 | `libsimplex.dll.def` | the new exports |
-| `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox in pull request 1, and drops JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:399-401) in pull request 2; the test suite keeps them as master's reference |
-| `cabal.project` | the C of simplex-chat compiled by clang on Linux (`-pgmc clang`), in pull request 3 with its measurements; the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
+| `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox, and drops JuicyPixels, JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:398-401); the test suite keeps them as master's reference, and gets the host's test calls; the C is compiled at -O2, and at -O3 on x86-64, where GCC sent pictures 8–40% faster at -O3 in picture-bench, with module.o's text 5.3% and the library's archive 0.2% larger; Linux aarch64 (GCC) and macOS aarch64 (Apple clang) showed no gain |
+| `cabal.project` | the C of simplex-chat compiled by clang on Linux (`-pgmc clang`), in part 3 only with its measurements; the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
 | `.gitmodules`, `.gitignore` | the submodules of cbits/media-sandbox; `cbits/media-sandbox/generated` |
 
 ### 6.3 iOS
 
 | File | Change |
 |---|---|
-| `SimpleXChat/ImageUtils.swift` | `imageFromBase64` (:429) and `getLoadedImage` (:22) through `chat_image_open`, a `UIImage` tagged with the profile; the refused set (R6); the GIF of `getLoadedImage` (:30) opened as frames; `getLinkPreview` (:455-489) writes the picture's data to a temporary file, prepared with `picked` 0; `downsampleImage` (:199) used only after status 1 |
+| `SimpleXChat/ImageUtils.swift` | `imageFromBase64` (:429) and `getLoadedImage` (:22) through `chat_image_open`, a `UIImage` tagged with the profile; the refused set (R6); the GIF of `getLoadedImage` (:30) opened as frames; `getLinkPreview` (:455-489) writes the picture's data to a temporary file, prepared with `picked` 0 and `max_size` 0; `downsampleImage` (:199) used only after status 1 |
 | `Shared/Views/Chat/ChatItem/AnimatedImageView.swift` | the view of core frames in place of `SwiftyGif` (:52), with the timing of section 2 and at most five playing (R7) |
 | `Shared/Views/Chat/ChatItem/CIImageView.swift`, `FullScreenMediaView.swift` | the core frames view in place of `SwiftyGif` (:110, :128; :127) |
 | `Shared/Views/Chat/ComposeMessage/ComposeView.swift` | `loadFromURL` (:366-381) and the preview (:345) from `chat_prepare_image`; status 1 decoded by `UIImage`, as now; status 3 and 4 as animations; sending (:1669) uses the prepared file |
 | `Shared/Views/Chat/ComposeMessage/NativeTextEditor.swift` | a pasted attachment (:241) kept as a file and prepared as a picked one |
 | `Shared/Views/Helpers/ImagePicker.swift` | `loadObject(ofClass: UIImage.self)` (:71, :99) replaced by the file representation |
-| `Shared/Views/UserSettings/UserProfile.swift`, `Shared/Views/Chat/Group/GroupProfileView.swift` | a pasted picture (:115; :96) written as its data to a temporary file and prepared, in place of `UIPasteboard.general.image` |
+| `Shared/Views/UserSettings/UserProfile.swift`, `Shared/Views/Chat/Group/GroupProfileView.swift` | a pasted picture (:115; :96) written as its data to a temporary file and prepared with `square` 1 and `max_size` 0, in place of `UIPasteboard.general.image` |
 | `Shared/Views/Chat/ChatItem/MarkdownFileView.swift` | each picture of `imagesWithinBudget` (:114-130) opened in the sandbox, at most 100, and re-encoded from its pixels: opaque as JPEG, others as PNG |
 | `SimpleXChat/Theme/ChatWallpaperTypes.swift` | a wallpaper file (:335) through `chat_image_open` with `picked` 1 |
 | `SimpleX SE/ShareModel.swift`, `ShareView.swift` | the picture (:435) through `chat_prepare_image` with `share` 1 and the memory left; `tooLarge` shows the alert of part 1 (D13); the chats listed before their pictures are decoded (:111; :151, :166) |
@@ -308,9 +335,9 @@ Host:
 | `desktopMain/.../platform/AnimatedImage.desktop.kt` | renamed to `commonMain/.../platform/AnimatedImage.kt`, a file rename (D15); frames from the core in place of Skia's `Codec` (:76); at most five playing |
 | `desktopMain/.../item/ImageFullScreenView.desktop.kt` | the still (:42) through `chatImageOpen` |
 | `commonMain/.../chat/ComposeView.kt`, `androidMain/.../chat/ComposeView.android.kt`, `commonMain/.../helpers/Utils.kt` | picked media (:379-393; :25-26) through `chatPrepareImage`; status 1 through the platform, as now; status 3 and 4 as animations; sending (:934; :188-235) uses the prepared file |
-| `androidMain/.../helpers/GetImageView.android.kt`, `desktopMain/.../helpers/GetImageView.desktop.kt` | the profile picture (:151; :38) through `chatPrepareImage` |
+| `androidMain/.../helpers/GetImageView.android.kt`, `desktopMain/.../helpers/GetImageView.desktop.kt` | the profile picture (:151; :38) through `chatPrepareImage` with `square` 1 and `max_size` 0 |
 | `desktopMain/.../platform/PlatformTextField.desktop.kt`, `Modifier.desktop.kt` | a pasted (:178) or dropped (:40-63) picture without a file: the bytes of section 3 |
-| `commonMain/.../helpers/ChatWallpaper.kt`, `LinkPreviews.kt` | a wallpaper file (:289) with `picked` 1; a website picture (:128) written to a temporary file and prepared with `picked` 0 |
+| `commonMain/.../helpers/ChatWallpaper.kt`, `LinkPreviews.kt` | a wallpaper file (:289) with `picked` 1; a website picture (:128) written to a temporary file and prepared with `picked` 0 and `max_size` 0 |
 | `commonMain/.../platform/Core.kt`, `commonMain/cpp/android/simplex-api.c`, `commonMain/cpp/desktop/simplex-api.c` | the JNI of the new exports |
 | `common/build.gradle.kts` | Coil removed (:113-114) |
 
@@ -320,7 +347,8 @@ Host:
   `cbits/media-sandbox/tools/prepare.sh`: `flake.nix` (iOS, Android, macOS and Linux libraries) through
   `scripts/nix/media-sandbox.nix`; the Dockerfiles of the CLI, the relay, the store service, support-bot-light, the
   support bot and the calculator bot; the desktop and iOS
-  build scripts, the Windows one included; the reproduction script; and CI, whose checkouts take the submodules.
+  build scripts, the Windows one included; the reproduction script; and CI, whose checkouts take the submodules
+  through scripts/ci/submodules.sh, without the test submodules of wabt and simde.
   wasi-sdk and wabt are pinned in each.
 - `docs/dependencies/README.md` and `docs/dependencies/licences/apps/<library>`: the notices of each library compiled
   into the module, of wasi-libc (musl, cloudlibc) and of wasm2c and simde.

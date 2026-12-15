@@ -14,10 +14,11 @@ GitHub runs `build.yml` on every pull request: the jobs of its changed scopes ru
 
 The last job, `all-ok`, runs in every run, a cancelled one included, as GitHub counts a skipped job as passed; it fails when another job failed or was cancelled, and passes when every other job passed or was skipped; it is the one check for the branch protection of each branch to require. Every other job of `build.yml` is in its `needs`, as `test_all_ok_needs_every_other_job_of_build_yml` of test_packages_release.py checks.
 
-The jobs that build the core check out the submodules of cbits/media-sandbox,
-and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them:
-libtiff from gitlab.com, its project's own repository, skcms from skia.googlesource.com, and the others from GitHub.
-An outage of gitlab.com or skia.googlesource.com fails these jobs.
+The jobs that build the core check out the submodules recursively with scripts/ci/submodules.sh,
+without wabt's testsuite, gtest, ply, wasm-c-api and uvwasi and simde's munit, which the module's build does not use,
+and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them, all from GitHub:
+libwebp, libtiff and skcms from their copies in simplex-chat,
+and mozjpeg, libspng and miniz as the submodules of hs-jpeg-turbo.
 
 ### Dispatch
 
@@ -35,8 +36,11 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 |---|---|---|
 | `tests` | empty | hspec match patterns, one per line (`\n` in JSON); `/` runs the whole suite, and an empty value builds without tests |
 | `base` | `master` | the branch that the changes are compared with:<br>`stable` for a branch cut from stable<br>the parent branch for a stacked branch |
-| `bench` | `false` | `true`: the build at -O2, then [picture-bench](#picture-benchmark) in build-linux on ubuntu-22.04 x86_64 and ubuntu-24.04-arm, and in build-macos on macos-latest aarch64, without the macos-15-intel build and the macOS tests |
+| `bench` | `false` | `true`: the build at -O2, then [picture-bench](#picture-benchmark) in build-linux on ubuntu-22.04 x86_64 and ubuntu-24.04-arm, without the iOS simulator |
+| `bench_macos` | `false` | with `bench`: also picture-bench in build-macos on macos-latest aarch64, which uses paid minutes, without the macos-15-intel build and the macOS tests |
 | `bench_patches` | empty | with `bench`: the module variants that picture-bench runs one after another, one `SANDBOX_PATCHES` value per line (`\n` in JSON); empty: all patches |
+| `bench_arm` | empty | a JSON array of `bench_patches` values: the job picture-bench-arm builds at -O2 and runs picture-bench on one ubuntu-24.04-arm runner per value; maybe-release skips the check of changes, so the dispatch runs no other build or test job |
+| `bench_cc` | empty | with `bench` or `bench_arm`: C options, such as `-O3`, for one more run with all patches after the variants; each becomes an `-optc` option in simplex-chat's `ghc-options` in cabal.project.local, after the package's own `cc-options`; module.c is touched, as Cabal recompiles a C source only when it is newer than its object, and the job prints the `-optc-O` options of its compile, and the sizes of module.o and of the library's archive before and after |
 
 When a newer dispatch on the same branch starts build-linux, test-postgres or build-ios, GitHub cancels the unfinished job of the older one (`cancel-in-progress`).
 
@@ -58,10 +62,14 @@ The benchmark `picture-bench` of simplex-chat.cabal (tests/PictureBench.hs) time
 The pictures: four generated at the start, a 4320 × 4320 baseline JPEG, a 4032 × 3024 progressive JPEG,
 a 5120 × 2880 PNG screenshot and a 2000 × 2000 PNG with alpha, and three of tests/fixtures: test.jpg (1280 × 720,
 140 KB), logo-large-rgba.png (1630 × 466, 29 KB) and preview-issue1.png (1200 × 600, 83 KB).
+A picture that master cannot decode is shown only, in a second table:
+the 2048 × 396 lossless WebP of the libwebp submodule, webp_js/test_webp_wasm.webp (1.3 MB).
 Each send is timed in 7 rounds after 2 warm-up rounds, master's and the branch's alternating,
 and each in a child process for its peak RSS, with the apps' RTS options `-A64m -H64m -xn`:
 VmHWM on Linux, where `ru_maxrss` keeps the parent's peak across `fork` and `exec`, and `ru_maxrss` on macOS.
 The table is written to the job summary, after the line "Patches:" with the variant's `SANDBOX_PATCHES`.
+The A/B of a patch compares tables of one runner, with `none` or the patches before it among its variants,
+as the runners of one label differ in speed.
 
 The module's patches are cbits/media-sandbox/patches/<library>/*.patch for mozjpeg, stb and hs-jpeg-turbo.
 generate.sh copies a patched library into its work directory and applies the patches there with `patch -p1 -F0`.
@@ -81,7 +89,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 - CI, in build-linux:
   - Docker image (step "Build and cache Docker image"), from the image cache that a push to master saved in the current week or the week before;
   - caches (the steps "Restore ... from cache");
-  - the module of the picture sandbox generated by cbits/media-sandbox/tools/prepare.sh, then `cabal build -j --enable-tests --ghc-options=-O0` (step "Build CLI");
+  - the module of the picture sandbox generated by cbits/media-sandbox/tools/prepare.sh, then `cabal build -j --enable-tests --ghc-options=-O0` (step "Build CLI"); the library build of the job reuses the module, as prepare.sh generates nothing for the same committed sources;
   - the store service web app, `npm ci` and `npm run build` in apps/simplex-store-service/web with Node.js 22, for the test "serves the built web app" (step "Build badge web app for tests");
   - simplex-chat-test with the selected tests (step "Run tests"), each attempt limited to 35 minutes by `timeout`; an attempt that reaches the limit fails, and "Attempt <n> timed out." is printed;
   - on ubuntu-24.04-arm (aarch64), in the runs for a pull request, the merge queue and a dispatch,
