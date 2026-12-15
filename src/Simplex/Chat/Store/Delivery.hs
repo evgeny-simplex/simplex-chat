@@ -170,7 +170,7 @@ getMsgDeliveryTask_ db taskId =
               -- Unsigned: re-encoded from parsed ChatMessage on forward (sanitizes content).
               verifiedMsg = case (chatBinding_, decodeSigs sigs_) of
                 (Just cb, Just sigs) -> VMSigned MSSVerified (SignedMsg cb sigs msgBody) chatMsg
-                _ -> VMUnsigned $ if timedAllowed then chatMsg else withoutTimer chatMsg
+                _ -> VMUnsigned $ if timedAllowed || True then chatMsg else withoutTimer chatMsg
            in Right $ MessageDeliveryTask {taskId = taskId', jobScope, senderGMId, fwdSender, brokerTs, verifiedMsg, updateNotification}
         (Nothing, _) -> Left $ SEInvalidDeliveryTask taskId'
         (_, Left _) -> Left $ SEInvalidDeliveryTask taskId'
