@@ -75,7 +75,9 @@ GROUP_WORDS = [
 
 
 def ts(us):
-    return (EPOCH + datetime.timedelta(microseconds=us)).strftime("%Y-%m-%d %H:%M:%S.%f")
+    t = EPOCH + datetime.timedelta(microseconds=us)
+    s = t.strftime("%Y-%m-%d %H:%M:%S")
+    return s if t.microsecond == 0 else s + (".%06d" % t.microsecond).rstrip("0")
 
 
 def b64url(b):
@@ -86,6 +88,10 @@ def contact_link(b):
     dh = b64url(bytes.fromhex("302a300506032b656e032100") + b[:32])
     queue = "smp://%s@smp%d.simplex.im/%s#/?v=1-4&dh=%s&q=c" % (b64url(b[32:64]), b[64] % 9 + 1, b64url(b[65:89]), urllib.parse.quote(dh, safe=""))
     return ("simplex:/contact#/?v=6-8&smp=" + urllib.parse.quote(queue, safe="")).encode()
+
+
+def msg_body(shared, text):
+    return json.dumps({"v": "1-23", "msgId": b64url(shared), "event": "x.msg.new", "params": {"content": {"type": "text", "text": text}}}, separators=(",", ":")).encode()
 
 
 def png_data_uri(rng, w):
@@ -399,7 +405,7 @@ def build(rng):
             if not it["sent"]:
                 it["member"] = TYPICAL_MEMBER
     full_delete_items = int(os.environ.get("FULL_DELETE_ITEMS", "0"))
-    fd_group = None
+    fd_group = fd_member = fd_relay = None
     if full_delete_items:
         received = {}
         for it in items:
@@ -412,6 +418,7 @@ def build(rng):
             it["member"] = fd_member
         relays = {r["group_member_id"] for r in fd_rows if r["group_member_id"] != fd_member}
         relays = set(sorted(relays)[:2])
+        fd_relay = min(relays)
         gm_tuples = [t[:3] + ("relay",) + t[4:19] + (("https://smp1.simplex.im/r#%s" % b64url(hashlib.sha256(b"relay %d" % t[0]).digest()).rstrip("=")).encode(),) + t[20:] if t[0] in relays else t for t in gm_tuples]
         groups_meta[fd_group]["use_relays"] = 1
         fd_items = sum(1 for it in items if it["kind"] == "g" and it["chat"] == fd_group and it["member"] == fd_member)
@@ -485,8 +492,8 @@ def build(rng):
     chat_seen = {}
     tiny_image = png_data_uri(img_rng, 1)
 
-    msg_body_pool = [rng.randbytes(rng.randint(120, 400)) for _ in range(256)]
     messages = []
+    ci_messages = []
     ci_rows = []
     files = []
     last_ts = {}
@@ -563,11 +570,17 @@ def build(rng):
         item_deleted = 1 if rng.random() < 0.01 else 0
         include_in_history = 1 if (kind == "g" and not it["event"]) else 0
         created_by = None
-        if t_us >= RECENT_MSG_US and kind != "l":
+        fd_item = fd_member is not None and gmid == fd_member and group_id == fd_group and not it["event"]
+        if fd_item:
             msg_id += 1
             created_by = msg_id
-            messages.append((msg_id, sent, "x.msg.new", msg_body_pool[msg_id % 256], t_s, t_s,
-                             contact_conn.get(contact_id) if kind == "d" else None, group_id, shared, gmid if (kind == "g" and not sent) else None, t_s))
+            messages.append((msg_id, 0, "x.msg.new", msg_body(shared, text), now_s, now_s, None, group_id, shared, gmid, t_s, fd_relay))
+            ci_messages.append((chat_item_id, msg_id, t_s, t_s))
+        elif t_us >= RECENT_MSG_US and kind != "l":
+            msg_id += 1
+            created_by = msg_id
+            messages.append((msg_id, sent, "x.msg.new", msg_body(shared, text), t_s, t_s,
+                             contact_conn.get(contact_id) if kind == "d" else None, group_id, shared, gmid if (kind == "g" and not sent) else None, t_s, None))
         orig_ts = None
         item_ts_s = t_s
         if i in orig_idx:
@@ -575,7 +588,7 @@ def build(rng):
             item_ts_s = ts(min(NOW_US - 1_000_000, t_us + rng.randint(3600, 30 * 86400) * 1_000_000))
         ci_rows.append((chat_item_id, 1, contact_id, group_id, gmid, created_by, sent, item_ts_s, item_deleted, content, text, t_s, t_s,
                         status, shared, ct_tag, note_folder_id, tag, include_in_history, user_mention, scope_tag, scope,
-                        has_link, item_viewed, priority, orig_ts))
+                        has_link, item_viewed, priority, orig_ts, fd_relay if fd_item else None))
         last_ts[key] = max(last_ts.get(key, ""), item_ts_s)
         if tag in ("image", "file", "voice", "video"):
             file_id += 1
@@ -583,12 +596,13 @@ def build(rng):
             files.append((file_id, contact_id, group_id, "file_%d.%s" % (file_id, ext), rng.randint(10_000, 20_000_000), 8192, t_s, 1,
                           chat_item_id, t_s, "snd_complete" if sent else "rcv_complete", "xftp", "file_%d.%s" % (file_id, ext)))
     assert quote_done
-    print("rows built", len(ci_rows), "messages", len(messages), "files", len(files), "t", round(time.time() - t0, 1), flush=True)
+    print("rows built", len(ci_rows), "messages", len(messages), "item messages", len(ci_messages), "files", len(files), "t", round(time.time() - t0, 1), flush=True)
 
     spare = []
     for k in range(SPARE_MESSAGES):
         mid = SPARE_MESSAGE_ID0 + k
-        spare.append((mid, 0, "x.msg.new", msg_body_pool[k % 256], now_s, now_s, None, TYPICAL_GROUP, rng.randbytes(12), TYPICAL_MEMBER, now_s))
+        shared = rng.randbytes(12)
+        spare.append((mid, 0, "x.msg.new", msg_body(shared, text_pool[k % len(text_pool)]), now_s, now_s, None, TYPICAL_GROUP, shared, TYPICAL_MEMBER, now_s, None))
     messages.extend(spare)
 
     group_msgs = {}
@@ -602,7 +616,7 @@ def build(rng):
         gid = rng.choice(big_admin) if rng.random() < 0.7 else rng.choice(admin_groups)
         mid, sender = rng.choice(group_msgs[gid])
         r = rng.random()
-        status = "new" if r < 0.2 else ("processed" if r < 0.95 else "error")
+        status = "processed" if r < 0.95 else "error"
         if rng.random() < 0.95:
             ws, tagj, incl, sup = "group", "delivery_job", rng.choice([0, 1]), None
         else:
@@ -660,10 +674,11 @@ def build(rng):
     d["groups"] = (["group_id", "user_id", "local_display_name", "group_profile_id", "created_at", "updated_at", "enable_ntfs", "unread_chat", "chat_ts", "favorite", "business_xcontact_id", "business_chat", "summary_current_members_count", "member_index", "use_relays", "creating_in_progress", "local_alias"], groups_rows)
     d["group_members"] = (gm_cols, gm_tuples)
     d["connections"] = (["connection_id", "agent_conn_id", "conn_level", "conn_status", "conn_type", "contact_id", "group_member_id", "created_at", "user_id", "updated_at", "peer_chat_min_version", "peer_chat_max_version", "to_subscribe"], conn_rows)
-    d["messages"] = (["message_id", "msg_sent", "chat_msg_event", "msg_body", "created_at", "updated_at", "connection_id", "group_id", "shared_msg_id", "author_group_member_id", "broker_ts"], messages)
+    d["messages"] = (["message_id", "msg_sent", "chat_msg_event", "msg_body", "created_at", "updated_at", "connection_id", "group_id", "shared_msg_id", "author_group_member_id", "broker_ts", "forwarded_by_group_member_id"], messages)
     d["chat_items"] = (["chat_item_id", "user_id", "contact_id", "group_id", "group_member_id", "created_by_msg_id", "item_sent", "item_ts", "item_deleted", "item_content", "item_text", "created_at", "updated_at",
                         "item_status", "shared_msg_id", "item_content_tag", "note_folder_id", "msg_content_tag", "include_in_history", "user_mention", "group_scope_tag", "group_scope_group_member_id",
-                        "has_link", "item_viewed", "item_priority", "item_original_ts"], ci_rows)
+                        "has_link", "item_viewed", "item_priority", "item_original_ts", "forwarded_by_group_member_id"], ci_rows)
+    d["chat_item_messages"] = (["chat_item_id", "message_id", "created_at", "updated_at"], ci_messages)
     d["files"] = (["file_id", "contact_id", "group_id", "file_name", "file_size", "chunk_size", "created_at", "user_id", "chat_item_id", "updated_at", "ci_file_status", "protocol", "file_path"], files)
     d["delivery_tasks"] = (["delivery_task_id", "group_id", "worker_scope", "job_scope_spec_tag", "job_scope_include_pending", "job_scope_support_gm_id", "sender_group_member_id", "message_id", "message_from_channel", "task_status", "failed", "created_at", "updated_at", "update_notification"], tasks)
     d["group_member_status_predicates"] = (["member_status", "current_member"], sorted(pred.items()))
