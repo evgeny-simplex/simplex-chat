@@ -19,7 +19,7 @@ env:
   BACKEND_PKG: perf-backend.tar.gz
   MEASURED_NAME: master
   MEASURED_REF: 9d6a9cd12b5c35672fea7cee8b9733efadeea912
-  ASM_CORE: android-core-armeabi-v7a-10e45cf8ad2c7fb89795e50953a6c7879a5bf8f348587ff5fc9d48c7da31d342
+  ASM_CORE: android-core-armeabi-v7a-cbefad7aebed3b45daaa9bce580c8f74c0cc7d0eac6c0d9dc9ca7976bace3be0
   DB_KEY: Pq7Xr2LmN9vTb4Kd8Hs3Wz6Yc1Fg5Ja0Ue7Ro2Ti9Mn4
 
 jobs:
