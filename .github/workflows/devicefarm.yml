@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - ep/devicefarm-*
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,9 +17,10 @@ permissions:
 env:
   JAVA_VER: 17
   BACKEND_PKG: perf-backend.tar.gz
-  MEASURED_NAME: fdbatch
-  MEASURED_REF: b447a9e90f1b8319cccc0bb398615546c70b5884
-  FULL_DELETE_ITEMS: 2000
+  MEASURED_NAME: master
+  MEASURED_REF: 9d6a9cd12b5c35672fea7cee8b9733efadeea912
+  ASM_CORE: android-core-armeabi-v7a-10e45cf8ad2c7fb89795e50953a6c7879a5bf8f348587ff5fc9d48c7da31d342
+  DB_KEY: Pq7Xr2LmN9vTb4Kd8Hs3Wz6Yc1Fg5Ja0Ue7Ro2Ti9Mn4
 
 jobs:
   apk:
@@ -54,6 +56,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ steps.core.outputs.run-id }}" -R "$GITHUB_REPOSITORY" -n "${{ steps.names.outputs.core }}" -D ~/core
 
+      - name: Find core library with OpenSSL's assembly
+        id: core-asm
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/ci/android/perf/find-artifact.sh "$ASM_CORE"
+          grep -q '^run-id=' "$GITHUB_OUTPUT" || { echo "::error::no $ASM_CORE"; exit 1; }
+
+      - name: Download core library with OpenSSL's assembly
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ steps.core-asm.outputs.run-id }}" -R "$GITHUB_REPOSITORY" -n "$ASM_CORE" -D ~/core-asm
+
       - name: Setup Java
         uses: actions/setup-java@v5
         with:
@@ -71,6 +86,17 @@ jobs:
           "$apksigner" sign --ks "$RUNNER_TEMP/df.jks" --ks-pass pass:devicefarm --out "$RUNNER_TEMP/apk/$MEASURED_NAME.apk" "$RUNNER_TEMP/unsigned/$MEASURED_NAME.apk"
           "$(dirname "$apksigner")/aapt2" dump badging "$RUNNER_TEMP/apk/$MEASURED_NAME.apk" | grep -E "^package:|debuggable|testOnly|native-code"
           [ "$("$(dirname "$apksigner")/aapt2" dump badging "$RUNNER_TEMP/apk/$MEASURED_NAME.apk" | grep -c application-debuggable)" = 1 ] || { echo "::error::$MEASURED_NAME.apk is not debuggable"; exit 1; }
+          git -C app checkout HEAD~1 -- apps/multiplatform/android/build.gradle.kts
+          for variant in release:core release-asm:core-asm; do
+            name=$MEASURED_NAME-${variant%%:*}
+            scripts/ci/android/perf/build-apk.sh app "$HOME/${variant#*:}"/*.tar.gz armeabi-v7a off "$RUNNER_TEMP/unsigned/$name.apk"
+            "$apksigner" sign --ks "$RUNNER_TEMP/df.jks" --ks-pass pass:devicefarm --out "$RUNNER_TEMP/apk/$name.apk" "$RUNNER_TEMP/unsigned/$name.apk"
+            "$(dirname "$apksigner")/aapt2" dump badging "$RUNNER_TEMP/apk/$name.apk" | grep -E "^package:|debuggable|testOnly|native-code"
+            [ "$("$(dirname "$apksigner")/aapt2" dump badging "$RUNNER_TEMP/apk/$name.apk" | grep -c application-debuggable)" = 0 ] || { echo "::error::$name.apk is debuggable"; exit 1; }
+            unzip -p "$RUNNER_TEMP/apk/$name.apk" lib/armeabi-v7a/libsimplex.so | sha256sum
+          done
+          tar -xzf ~/core/*.tar.gz -O ./libsimplex.so | sha256sum
+          tar -xzf ~/core-asm/*.tar.gz -O ./libsimplex.so | sha256sum
           ls -la "$RUNNER_TEMP/apk"
 
       - name: Upload APK
@@ -79,6 +105,8 @@ jobs:
           name: devicefarm-apk
           path: |
             ${{ runner.temp }}/apk/${{ env.MEASURED_NAME }}.apk
+            ${{ runner.temp }}/apk/${{ env.MEASURED_NAME }}-release.apk
+            ${{ runner.temp }}/apk/${{ env.MEASURED_NAME }}-release-asm.apk
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
@@ -95,7 +123,8 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update || true
-          sudo apt-get install -y sqlite3 zip imagemagick ffmpeg fonts-dejavu-core
+          sudo apt-get install -y sqlite3 sqlcipher zip imagemagick ffmpeg fonts-dejavu-core
+          dpkg-query -W sqlcipher
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -128,6 +157,21 @@ jobs:
           awk '/^full delete: / { print $4, $6, $8 }' "$RUNNER_TEMP/large/gen-large.log" > "$RUNNER_TEMP/large/full-delete.txt"
           sqlite3 "$RUNNER_TEMP/large/files_chat.db" "SELECT count(*) FROM migrations; SELECT count(*) FROM chat_items; SELECT count(*) FROM contacts; SELECT count(*) FROM groups;"
 
+      - name: Encrypt the databases as the core encrypts them
+        run: |
+          version=$(sqlcipher :memory: "PRAGMA cipher_version;")
+          echo "SQLCipher $version"
+          case "$version" in 4.*) ;; *) echo "::error::SQLCipher $version, not 4.x"; exit 1 ;; esac
+          for db in "$RUNNER_TEMP/large/files_chat.db" "$RUNNER_TEMP/work/phone/files_agent.db"; do
+            rm -f "$db.enc"
+            sqlcipher "$db" "ATTACH DATABASE '$db.enc' AS exported KEY '$DB_KEY'; PRAGMA exported.cipher_page_size = 4096; PRAGMA exported.kdf_iter = 256000; PRAGMA exported.cipher_hmac_algorithm = HMAC_SHA512; PRAGMA exported.cipher_kdf_algorithm = PBKDF2_HMAC_SHA512; PRAGMA exported.auto_vacuum = FULL; SELECT sqlcipher_export('exported'); DETACH DATABASE exported;"
+            ls -la "$db" "$db.enc"
+            mv "$db.enc" "$db"
+            sqlcipher "$db" "PRAGMA key = '$DB_KEY'; PRAGMA cipher_version; PRAGMA cipher_provider_version; PRAGMA cipher_page_size; PRAGMA kdf_iter; PRAGMA cipher_hmac_algorithm; PRAGMA cipher_kdf_algorithm; PRAGMA auto_vacuum; PRAGMA page_count; SELECT count(*) FROM sqlite_master;"
+          done
+          sqlcipher "$RUNNER_TEMP/large/files_chat.db" "PRAGMA key = '$DB_KEY'; SELECT count(*) FROM migrations; SELECT count(*) FROM chat_items; SELECT count(*) FROM contacts; SELECT count(*) FROM groups;"
+          if sqlite3 "$RUNNER_TEMP/large/files_chat.db" "SELECT count(*) FROM sqlite_master;"; then echo "::error::files_chat.db opens without the key"; exit 1; fi
+
       - name: Download APKs
         uses: actions/download-artifact@v8
         with:
@@ -137,7 +181,8 @@ jobs:
       - name: Test package
         run: |
           mkdir -p "$RUNNER_TEMP/testpkg"
-          EXTRA_DATA_ZIP="$RUNNER_TEMP/testpkg/devicefarm-extra.zip" scripts/ci/android/devicefarm/package.sh "$RUNNER_TEMP/work/phone" "$RUNNER_TEMP/large/files_chat.db" "$RUNNER_TEMP/testpkg/devicefarm-tests.zip"
+          EXTRA_DATA_ZIP="$RUNNER_TEMP/testpkg/devicefarm-extra.zip" MEASURED_APK="$RUNNER_TEMP/apks/$MEASURED_NAME.apk" ASM_APK="$RUNNER_TEMP/apks/$MEASURED_NAME-release-asm.apk" \
+            scripts/ci/android/devicefarm/package.sh "$RUNNER_TEMP/work/phone" "$RUNNER_TEMP/large/files_chat.db" "$RUNNER_TEMP/testpkg/devicefarm-tests.zip" "$RUNNER_TEMP/apks/$MEASURED_NAME-release.apk"
 
       - name: Upload test package
         uses: actions/upload-artifact@v7

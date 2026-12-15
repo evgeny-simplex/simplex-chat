@@ -1,0 +1,24 @@
+version: 0.1
+
+android_test_host: amazon_linux_2
+
+phases:
+  install:
+    commands:
+      - adb version
+
+  pre_test:
+    commands:
+      - adb devices
+
+  test:
+    commands:
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH
+      - MODE=asm ASM_APK=tests/data/release-asm.apk DB_KEY=Pq7Xr2LmN9vTb4Kd8Hs3Wz6Yc1Fg5Ja0Ue7Ro2Ti9Mn4 bash tests/run.sh tests/data/measured.apk tests/data "$DEVICEFARM_LOG_DIR/out" master tests/data/release.apk
+
+  post_test:
+    commands:
+      - adb shell am force-stop chat.simplex.app || true
+
+artifacts:
+  - $DEVICEFARM_LOG_DIR

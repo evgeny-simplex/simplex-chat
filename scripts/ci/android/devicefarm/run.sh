@@ -168,6 +168,10 @@ adb shell cat /proc/cpuinfo > "$out/cpuinfo.txt" 2>&1
 adb shell getprop > "$out/getprop.txt" 2>&1
 adb logcat -G 16M > /dev/null 2>&1 || log "logcat buffer: not resized"
 
+if [ "${MODE:-starts}" = asm ] && adb shell pm path "$package" | grep -q '^package:'; then
+  log "installed before the run: $(adb shell dumpsys package "$package" | grep -m 1 -o 'signatures:\[[^]]*\]' | tr -d '\r'); uninstalled"
+  adb uninstall "$package" > /dev/null
+fi
 "$ui" start "$apk" || fail "the app did not install or start"
 adb shell dumpsys package "$package" | grep -E 'primaryCpuAbi|versionName|pkgFlags' | tr -d '\r' | tee -a "$out/run.log"
 if adb shell "run-as $package id" | tr -d '\r' | tee -a "$out/run.log" | grep -q 'uid='; then
@@ -381,6 +385,117 @@ full_delete() {
   read -r up _ < <(adb shell cat /proc/uptime | tr -d '\r')
   log "done at uptime $up"
 }
+
+bench_on_phone() {
+  on_phone "./dbbench $1" | tee -a "$out/bench.tsv"
+}
+
+asm_setup() {
+  local name lib_apk
+  for name in today asm; do
+    lib_apk=$release_apk
+    [ "$name" = asm ] && lib_apk=$asm_apk
+    rm -rf "$out/lib-$name"
+    mkdir -p "$out/lib-$name"
+    unzip -o -q "$lib_apk" lib/armeabi-v7a/libsimplex.so -d "$out/lib-$name" || fail "no libsimplex.so in $lib_apk"
+    log "$name libsimplex.so: $(sha256sum "$out/lib-$name/lib/armeabi-v7a/libsimplex.so" | cut -c 1-64)"
+    to_phone "$out/lib-$name/lib/armeabi-v7a/libsimplex.so" "mkdir -p bench/$name && cat > bench/$name/libsimplex.so"
+    rm -rf "$out/lib-$name"
+  done
+  to_phone "$here/dbbench" "cat > dbbench && chmod 700 dbbench"
+  on_phone "ls -l dbbench bench/today bench/asm" | tee -a "$out/run.log"
+  for name in today asm; do
+    bench_on_phone "check-$name -1 bench/$name info files_chat.db $db_key"
+    bench_on_phone "check-$name -1 bench/$name info files_agent.db $db_key"
+  done
+  grep -q '^error' "$out/bench.tsv" && fail "dbbench did not open the databases with the key"
+  [ "$(grep -c $'\tinfo\tpage_count=' "$out/bench.tsv")" = 4 ] || fail "dbbench did not read the page counts of both databases with both cores"
+  bench_on_phone "check-today -1 bench/today scan files_chat.db $db_key \"SELECT count(*) FROM chat_items\""
+}
+
+asm_prep() {
+  local dir=$out/prep pid deadline
+  mkdir -p "$dir"
+  adb shell am force-stop "$package"
+  sleep 2
+  adb logcat -c
+  launch | tr -d '\r' > "$dir/am.txt"
+  "$ui" wait "Encrypted database" 240 > /dev/null || fail "no passphrase screen at the first start"
+  "$ui" shot passphrase > /dev/null
+  "$ui" click-text "Enter passphrase" 10 > /dev/null || log "no passphrase field by its placeholder; typing into the focused field"
+  adb shell input text "$db_key"
+  sleep 1
+  "$ui" key ENTER > /dev/null
+  sleep 5
+  if "$ui" find "Encrypted database" > /dev/null 2>&1; then
+    "$ui" shot passphrase-after-enter > /dev/null
+    "$ui" click-text "Save passphrase and open chat" 10 > /dev/null || fail "no button to open the chat"
+  fi
+  pid=$(adb shell pidof "$package" | tr -d '\r' | awk '{ print $1 }')
+  deadline=$((SECONDS + 1800))
+  until adb logcat -d --pid="$pid" -s startmeasure:W | grep -F "sql slow written" > /dev/null; do
+    answer_once Back
+    adb shell "[ -d /proc/$pid ]" || fail "the app's process $pid ended in the first start"
+    [ "$SECONDS" -lt "$deadline" ] || fail "no output of /sql slow in the first start"
+    sleep 5
+  done
+  adb exec-out screencap -p > "$dir/screen.png"
+  adb shell am force-stop "$package"
+  collect "$dir"
+  log "first start: $(grep -o 'db open end.*' "$dir/markers.txt" | tr '\n' ' ')$(grep -o 'rows drawn.*' "$dir/markers.txt" | head -n 1)"
+}
+
+asm_starts() {
+  local i variant variant_apk failed=0
+  for i in 1 2 3 4; do
+    for variant in release release-asm; do
+      variant_apk=$release_apk
+      [ "$variant" = release-asm ] && variant_apk=$asm_apk
+      if start "$out/$build-$variant/start-$i" 300 "$variant_apk"; then
+        failed=0
+      else
+        failed=$((failed + 1))
+        log "error: $build-$variant start $i did not complete"
+      fi
+      [ "$failed" -lt 2 ] || fail "two starts in a row did not complete"
+    done
+  done
+}
+
+asm_bench() {
+  local little big name cpu
+  read -r little big < <(adb shell 'for c in /sys/devices/system/cpu/cpu[0-9]*; do echo "${c##*cpu} $(cat $c/cpufreq/cpuinfo_max_freq)"; done' | tr -d '\r' | sort -k2,2n -k1,1n | awk 'NR == 1 { l = $1 } { b = $1 } END { print l, b }')
+  log "bench: little cpu $little, big cpu $big"
+  adb shell am force-stop "$package"
+  on_phone "mkdir -p benchtmp"
+  for name in today asm; do
+    for cpu in "$little" "$big"; do
+      bench_on_phone "$name-cpu$cpu $cpu bench/$name open files_agent.db $db_key 3"
+      bench_on_phone "$name-cpu$cpu $cpu bench/$name synthetic benchtmp $db_key 2048 5"
+    done
+    log "bench $name: $(on_phone "./evict files_chat.db" | tail -n 1)"
+    bench_on_phone "$name-cold -1 bench/$name integrity files_chat.db $db_key"
+    bench_on_phone "$name-warm -1 bench/$name integrity files_chat.db $db_key"
+    log "bench $name: $(on_phone "./evict files_chat.db" | tail -n 1)"
+    bench_on_phone "$name-cold -1 bench/$name scan files_chat.db $db_key \"SELECT count(*) FROM chat_items\""
+    bench_on_phone "$name-warm -1 bench/$name scan files_chat.db $db_key \"SELECT count(*) FROM chat_items\""
+  done
+  on_phone "rm -rf benchtmp"
+}
+
+if [ "${MODE:-starts}" = asm ]; then
+  db_key=${DB_KEY:?the passphrase of the databases}
+  asm_apk=$(cd "$(dirname "${ASM_APK:?the release APK with the other core}")" && pwd)/$(basename "$ASM_APK")
+  asm_setup
+  asm_prep
+  log "compile: $(adb shell cmd package compile -m speed-profile -f "$package" 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  adb shell dumpsys package "$package" | grep -E -A 4 'Dexopt state' | tr -d '\r' > "$out/$build-dexopt.txt"
+  asm_starts
+  asm_bench
+  python3 "$here/start-report.py" "$out" "$build-release" "$build-release-asm" > "$out/start-report.md" 2>&1 || log "error: start-report.py failed"
+  log "done"
+  exit 0
+fi
 
 if [ "${MODE:-starts}" = full-delete ]; then
   full_delete

@@ -54,7 +54,7 @@ run_arn=$(df schedule-run --project-arn "$project" --app-arn "$app_arn" --name "
   --device-selection-configuration "{\"filters\":[{\"attribute\":\"ARN\",\"operator\":\"IN\",\"values\":[\"$device\"]}],\"maxDevices\":1}" \
   --test "{\"type\":\"APPIUM_PYTHON\",\"testPackageArn\":\"$package_arn\",\"testSpecArn\":\"$spec_arn\"}" \
   --configuration "$configuration" \
-  --execution-configuration '{"jobTimeoutMinutes":120}' | jq -r '.run.arn')
+  --execution-configuration "{\"jobTimeoutMinutes\":${JOB_TIMEOUT_MINUTES:-120}}" | jq -r '.run.arn')
 echo "run $run_arn"
 until df get-run --arn "$run_arn" | jq -e '.run.status == "COMPLETED"' > /dev/null; do
   sleep 30
