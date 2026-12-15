@@ -463,7 +463,7 @@ asm_starts() {
 }
 
 asm_bench() {
-  local little big name cpu
+  local little big name cpu round
   read -r little big < <(adb shell 'for c in /sys/devices/system/cpu/cpu[0-9]*; do echo "${c##*cpu} $(cat $c/cpufreq/cpuinfo_max_freq)"; done' | tr -d '\r' | sort -k2,2n -k1,1n | awk 'NR == 1 { l = $1 } { b = $1 } END { print l, b }')
   log "bench: little cpu $little, big cpu $big"
   adb shell am force-stop "$package"
@@ -481,6 +481,12 @@ asm_bench() {
     bench_on_phone "$name-warm -1 bench/$name scan files_chat.db $db_key \"SELECT count(*) FROM chat_items\""
   done
   on_phone "rm -rf benchtmp"
+  for round in 1 2; do
+    for name in today asm; do
+      log "bench core $name: $(on_phone "./evict files_chat.db files_agent.db" | tail -n 1)"
+      bench_on_phone "$name-core$round -1 bench/$name core files $db_key \"/_get chats 1 pcc=on\" \"/_start main=off snd_files=off\" \"/_get chat #{group} initial=75\" \"/_get chat @{contact} initial=75\" \"/_get chat #{group} initial=75\" \"/_get chat @{contact} initial=75\" \"/_get chats 1 pcc=on\""
+    done
+  done
 }
 
 if [ "${MODE:-starts}" = asm ]; then

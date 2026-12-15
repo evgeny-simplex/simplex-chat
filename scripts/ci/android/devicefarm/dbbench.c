@@ -256,6 +256,68 @@ static void scan(const char *path, const char *key, const char *sql) {
          open_ms, ms, m, ms * 1000 / (m ? m : 1), (long long)v, (long long)rows, sql);
 }
 
+static void id_after(const char *json, const char *field, char *out, size_t n) {
+  const char *p = json ? strstr(json, field) : NULL;
+  size_t i = 0;
+  if (p) {
+    p += strlen(field);
+    while (*p >= '0' && *p <= '9' && i + 1 < n) out[i++] = *p++;
+  }
+  out[i] = '\0';
+}
+
+static void substitute(const char *cmd, const char *group, const char *contact, char *out, size_t n) {
+  size_t o = 0;
+  for (const char *p = cmd; *p && o + 1 < n;) {
+    const char *with = !strncmp(p, "{group}", 7) ? group : !strncmp(p, "{contact}", 9) ? contact : NULL;
+    if (with) {
+      for (const char *w = with; *w && o + 1 < n;) out[o++] = *w++;
+      p += *p == '{' && p[1] == 'g' ? 7 : 9;
+    } else {
+      out[o++] = *p++;
+    }
+  }
+  out[o] = '\0';
+}
+
+static void core(const char *prefix, const char *key, int ncmds, char **cmds) {
+  void (*init)(int *, char ***) = (void (*)(int *, char ***))sym("hs_init_with_rtsopts");
+  char *(*migrate)(const char *, const char *, const char *, void **) =
+    (char *(*)(const char *, const char *, const char *, void **))sym("chat_migrate_init");
+  char *(*send)(void *, const char *) = (char *(*)(void *, const char *))sym("chat_send_cmd");
+  static char *rts[] = {"simplex", "+RTS", "-A64m", "-H64m", "-xn", NULL};
+  int rts_argc = 5;
+  char **rts_argv = rts;
+  uint64_t t0 = now_ns();
+  init(&rts_argc, &rts_argv);
+  printf("result\t%s\tcore\tstep=hs_init\tms=%.1f\n", label, ms_since(t0));
+  void *ctrl = NULL;
+  t0 = now_ns();
+  char *r = migrate(prefix, key, "yesUp", &ctrl);
+  printf("result\t%s\tcore\tstep=chat_migrate_init\tms=%.1f\tresponse=%.120s\n", label, ms_since(t0), r ? r : "(null)");
+  free(r);
+  if (!ctrl) {
+    printf("error\t%s\tcore\tno controller\n", label);
+    return;
+  }
+  char group[24] = "", contact[24] = "", cmd[256], head[121];
+  for (int i = 0; i < ncmds; i++) {
+    substitute(cmds[i], group, contact, cmd, sizeof cmd);
+    t0 = now_ns();
+    r = send(ctrl, cmd);
+    double ms = ms_since(t0);
+    size_t len = r ? strlen(r) : 0;
+    snprintf(head, sizeof head, "%s", r ? r : "(null)");
+    for (char *h = head; *h; h++)
+      if (*h == '\t' || *h == '\n' || *h == '\r') *h = ' ';
+    printf("result\t%s\tcore\tstep=%d\tcmd=%s\tms=%.1f\tbytes=%zu\tresponse=%s\n", label, i, cmd, ms, len, head);
+    fflush(stdout);
+    if (!group[0]) id_after(r, "\"groupInfo\":{\"groupId\":", group, sizeof group);
+    if (!contact[0]) id_after(r, "\"contactId\":", contact, sizeof contact);
+    free(r);
+  }
+}
+
 int main(int argc, char **argv) {
   if (argc < 6) {
     fprintf(stderr,
@@ -265,7 +327,8 @@ int main(int argc, char **argv) {
             "  open <db> <key> <times>\n"
             "  synthetic <dir> <key> <pages> <reps>\n"
             "  integrity <db> <key>\n"
-            "  scan <db> <key> <sql>\n");
+            "  scan <db> <key> <sql>\n"
+            "  core <db prefix> <key> <command>...\n");
     return 2;
   }
   label = argv[1];
@@ -278,6 +341,7 @@ int main(int argc, char **argv) {
   else if (!strcmp(cmd, "synthetic") && argc == 9) synthetic(argv[5], argv[6], atoi(argv[7]), atoi(argv[8]));
   else if (!strcmp(cmd, "integrity") && argc == 7) integrity(argv[5], argv[6]);
   else if (!strcmp(cmd, "scan") && argc == 8) scan(argv[5], argv[6], argv[7]);
+  else if (!strcmp(cmd, "core") && argc >= 8) core(argv[5], argv[6], argc - 7, argv + 7);
   else {
     fprintf(stderr, "dbbench: wrong command or arguments\n");
     return 2;
