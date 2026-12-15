@@ -169,6 +169,7 @@
                   opensslAndroid = target: pkg: pkg.overrideAttrs (old: {
                       configureScript = "./Configure ${target}";
                       postPatch = old.postPatch + ''
+                        find crypto -name '*.pl' -exec sed -i -E '/^[[:space:]]*\.(comm[[:space:]]+OPENSSL_armcap_P,|hidden[[:space:]]+OPENSSL_armcap_P[[:space:]]*$)/d' {} +
                         substituteInPlace Configurations/15-android.conf --replace \
                           'die "\$ANDROID_NDK_ROOT is not defined"  if (!$ndk);' \
                           'return $android_ndk = { cflags => "", cppflags => "", bn_ops => $config{target} =~ m/64$/ ? "SIXTY_FOUR_BIT_LONG" : "BN_LLONG" } if (!$ndk);'
