@@ -1,6 +1,6 @@
 # CI on GitHub's runners
 
-Three workflows build the apps from a branch's own code and test them, when asked, for a pull request that changes their CI files or cabal.project, `android-emu` also for one that changes the Nix files, and `ios-sim` also for one in the ios scope or with a core change ([app workflows](#app-workflows)): `ios-sim` (the iOS app in a simulator on a macOS runner), `desktop-linux` (the desktop app on a Linux runner) and `android-emu` (the Android app in an emulator on a Linux runner). Each runs a scripted smoke test and, on request, a Claude session that follows a test plan, and a test backend (relay, directory, names server, peers). Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android](android/README.md).
+Three workflows build the apps from a branch's own code and test them, when asked, for a pull request that changes their CI files or cabal.project, `android-emu` also for one that changes the Nix files, and `ios-sim` also for one in the ios scope, with a core change or with a change of the Nix files ([app workflows](#app-workflows)): `ios-sim` (the iOS app in a simulator on a macOS runner), `desktop-linux` (the desktop app on a Linux runner) and `android-emu` (the Android app in an emulator on a Linux runner). Each runs a scripted smoke test and, on request, a Claude session that follows a test plan, and a test backend (relay, directory, names server, peers). Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android](android/README.md).
 
 ## Reduced build
 
@@ -41,6 +41,8 @@ Results:
 ### Scopes
 
 The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
+Both run nix-ghc, the core tests and the iOS release core with the GHC of the Nix files, for a change of the Nix files
+([nix-ghc](#nix-ghc)).
 
 #### core
 
@@ -110,7 +112,42 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 - Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)).
 - CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds the 32-bit core and app (`armv7a`), and ios-sim also runs for the ios scope or a core change, with `previews` unless its own CI files changed ([ios](#ios)). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
+  When nix-ghc built the iOS release core, ios-sim runs after it with that core (input `core`), on pushes too,
+  in place of the core that it builds with cabal ([nix-ghc](#nix-ghc)).
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
+
+#### nix-ghc
+
+- Globs: `BUILD_CHANGES["nix-ghc"]` in packages_release.py: the Nix files (flake.nix, flake.lock, scripts/nix/**),
+  .github/workflows/nix-ghc.yml, scripts/ci/nix-ghc/**, and the scripts of scripts/ci/ios-sim that it runs
+  (earlier-run.sh, use-macos26-sdk.sh, prepare-libs.sh).
+- CI: job nix-ghc of build.yml, with the reusable workflow nix-ghc.yml, on macos-26,
+  for a pull request, a queue run or a dispatch with these changes,
+  and for a push to master or stable that changes them since the commit before the push:
+  - `compiler`: the GHC of the iOS release job `aarch64-darwin-ios:lib:simplex-chat` of flake.nix,
+    found as the one GHC derivation that the job's derivation references;
+    built with Nix and uploaded as `nix-ghc-<derivation hash>` (30 days),
+    or taken from an earlier run of the branch, as [earlier-run.sh](ios-sim/earlier-run.sh) finds it;
+  - `core`, after `compiler`: the iOS release job, built with Nix with that GHC imported into the store,
+    uploaded as `nix-ghc-ios-core`; the app archived with it for iOS devices
+    (`xcodebuild archive`, Release, without signing, scripts/ci/nix-ghc/archive.sh);
+    the bytes of the framework, of its `__text` and `__data`, of the app bundle and of its zip
+    in the job summary and in the artifact `nix-ghc-ios-app` (sizes.md, SimpleX.ipa);
+  - `tests`, after `compiler`: simplex-chat-test, and simplexmq-test of the simplexmq commit of cabal.project,
+    built by cabal with that GHC (`with-compiler`) at the optimisation of the cabal files, then run whole;
+    each fails unless a module of the suite's package, Markdown.o or Protocol.o, is flagged `MH_SUBSECTIONS_VIA_SYMBOLS`;
+    simplexmq-test skips "/XRCP/Multicast discovery/should find paired host and connect/",
+    which times out on GitHub's macOS runners, where a multicast send fails with EPIPE;
+  - then ios-sim, with the core of `core` ([app workflows](#app-workflows)).
+- Time, measured with haskell.nix 7684c797 on macOS runners with 3 CPUs:
+  the compiler 119 min; the core's dependencies 54 min and the core 14 min;
+  simplex-chat-test: build 67 min, suite 31 min; simplexmq-test: build 20 min, suite 7 min.
+  With the compiler of an earlier run, its import took 40 s;
+  everything else is built again in each run, as no binary cache holds the packages of this GHC
+  and the workflow saves no Actions caches, which this repository evicts within hours.
+- A pull request runs nix-ghc on each push, and a newer push cancels the older run;
+  each push to master or stable that changes these files runs it once, without cancelling another push's run.
+- Local, on Apple silicon with Nix: `nix build '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"'`.
 
 #### packages
 
@@ -275,7 +312,7 @@ The scope commands run in build-linux after the core tests, with Node 22 and Pyt
 
 ## Starting a run
 
-Pushes start none of the app workflows. build.yml runs each for a pull request that changes its CI files or cabal.project, android-emu also for one that changes the Nix files, and ios-sim also for one in the [ios](#ios) scope or with a core change ([app workflows](#app-workflows)); otherwise a run is started by hand, on any branch, with inputs that are off by default and combine.
+Pushes start none of the app workflows. build.yml runs each for a pull request that changes its CI files or cabal.project, android-emu also for one that changes the Nix files, and ios-sim also for one in the [ios](#ios) scope, with a core change or with a change of the Nix files ([app workflows](#app-workflows)); otherwise a run is started by hand, on any branch, with inputs that are off by default and combine.
 
 | Input | iOS | Desktop | Android |
 |---|---|---|---|

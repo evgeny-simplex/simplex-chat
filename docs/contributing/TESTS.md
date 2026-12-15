@@ -27,6 +27,8 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 - With `CI=true`, set on GitHub's runners, the tests marked `xdescribe''` and `xit''` are skipped, and on macOS those marked `xitMacCI` ([ChatTests/Utils.hs](../../tests/ChatTests/Utils.hs)); the tests marked `xit'` are skipped on Linux.
 - [tests/fixtures](../../tests/fixtures): images and files sent in the tests, TLS credentials of the test servers, and the [app fixtures](#app-fixtures) in `api`.
 - In the full matrix of build.yml, the whole suite runs on Linux x86_64 and on macOS aarch64; on a draft pull request, the tests matched by its `ci-tests` block run.
+- For a change of the Nix files, the whole suite and simplexmq-test also run on macOS aarch64,
+  compiled by the GHC that builds the iOS release core ([CI guide, nix-ghc](../../scripts/ci/README.md#nix-ghc)).
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 
 ### Suites
@@ -261,7 +263,8 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
 - CI: build-ios runs check-previews.py; ios-sim renders and compares at the end of the smoke test,
   whose step fails on a difference.
   build.yml runs ios-sim for a pull request in the ios scope or with a core change,
-  with `testPreviews` and `VoicePlaybackTests` only;
+  with `testPreviews` and `VoicePlaybackTests` only,
+  and for a change of the Nix files with the iOS release core;
   the renders and diff images are in its artifact `ios-sim-smoke-test`.
 - Details: [ios-sim README](../../scripts/ci/ios-sim/README.md), "Snapshots".
 

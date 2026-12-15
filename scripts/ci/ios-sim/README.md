@@ -8,6 +8,8 @@ build.yml runs the workflow for a pull request that changes it or its scripts
 ([app workflows](../README.md#app-workflows)), and for one in the ios scope or with a core change,
 with the input `previews`, which limits the snapshots to `testPreviews` and `VoicePlaybackTests`
 ([ios](../README.md#ios)).
+For a change of the Nix files, build.yml runs it after nix-ghc, with the iOS release core that nix-ghc built
+(input `core`) in place of the core that this workflow builds ([nix-ghc](../README.md#nix-ghc)).
 Otherwise it runs when started by hand, on any branch, from the Actions tab or with `gh workflow run`:
 [CI on GitHub's runners](../README.md) says how and lists the inputs.
 
@@ -16,7 +18,7 @@ Results: the job logs, the Claude job's summary (Claude's usage) and the artifac
 ## How long it takes, what it costs
 
 - `app` (macOS), in its first steps ("Choose jobs" to "Choose builds", 10 s), reads what the run asks for, names the core library and the backend after their sources, `hashFiles` over the Haskell sources, `cabal.project`, `simplex-chat.cabal` and the build script, and reuses an artifact of the same name that an earlier run of the same branch uploaded (30 days). So every run builds the core library, and the backend when asked, from the branch's own Haskell code, and rebuilds only when those sources change.
-- `app` then builds what no earlier run built, and uploads it for later runs: `build-core.sh` (30–45 min) builds `lib:simplex-chat` with cabal and the iOS flags, as the Nix iOS build does, into the package `scripts/ios/prepare.sh` expects; `build-backend.sh` (20–45 min, only when asked) builds `simplex-chat`, `simplex-directory-service` and `smp-server`. `prepare-libs.sh` then marks the core library for the simulator (`mac2ios`). The Xcode build takes 8–22 min, the smoke test about 10 min, the snapshots about 18 min more, the backend start about 10 min when asked.
+- `app` then builds what no earlier run built, and uploads it for later runs: `build-core.sh` (30–45 min) builds `lib:simplex-chat` with cabal and the iOS flags, as the Nix iOS build does, into the package `scripts/ios/prepare.sh` expects; `build-backend.sh` (20–45 min, only when asked) builds `simplex-chat`, `simplex-directory-service` and `smp-server`. `prepare-libs.sh` then marks the core library for the simulator (`mac2ios`). The SimpleXChat framework is linked with its export list in the Debug configuration too, so the linker removes the core's unused code in the simulator app as in the release app. The Xcode build takes 8–22 min, the smoke test about 10 min, the snapshots about 18 min more, the backend start about 10 min when asked.
 - `claude` (macOS, only when asked, after `app` passed): a new simulator with the app job's build and the smoke test, about 7 min, then the sessions (the smoke plan's took 2.6 min).
 
 A run with reused builds and no extras takes about 25 minutes plus the wait for a macOS runner. Everything but the Claude sessions runs on one macOS runner, so a run waits for one runner, not one per build. Hosted minutes are free for this public repository; the limit is the repository's five concurrent macOS jobs, shared with PR builds (each `build.yml` run takes two), so queue waits can be long. The workflow saves no Actions caches, which this repository evicts within hours and shares with `build.yml`: builds are reused only as the artifacts above, and a core or backend rebuild compiles its dependencies too.

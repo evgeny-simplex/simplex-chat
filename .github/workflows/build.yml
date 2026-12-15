@@ -94,6 +94,7 @@ jobs:
       android: ${{ steps.changes.outputs.android }}
       desktop-linux: ${{ steps.changes.outputs.desktop-linux }}
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
+      nix-ghc: ${{ steps.changes.outputs.nix-ghc }}
       vlc: ${{ steps.changes.outputs.vlc }}
       store-service: ${{ steps.changes.outputs.store-service }}
       addon_tag: ${{ steps.addon.outputs.tag }}
@@ -124,6 +125,7 @@ jobs:
         shell: bash
         env:
           BASE_BRANCH: ${{ inputs.base }}
+          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
           case "$GITHUB_EVENT_NAME" in
@@ -142,6 +144,11 @@ jobs:
                 echo "ios=true"
                 echo "vlc=true"
                 python3 scripts/ci/packages_release.py scopes
+                if git fetch -q --depth=1 origin "$BEFORE"; then
+                  python3 scripts/ci/packages_release.py changes "$BEFORE" | grep '^nix-ghc='
+                else
+                  echo "nix-ghc=true"
+                fi
               fi
               ;;
           esac >> "$GITHUB_OUTPUT"
@@ -1522,6 +1529,14 @@ jobs:
             DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER=
 
+  nix-ghc:
+    needs: maybe-release
+    if: needs.maybe-release.outputs.nix-ghc == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/nix-ghc.yml
+
 # =========================
 #      App workflows
 # =========================
@@ -1545,14 +1560,15 @@ jobs:
     uses: ./.github/workflows/desktop-linux.yml
 
   ios-sim:
-    needs: maybe-release
-    if: needs.maybe-release.outputs.ios-sim == 'true' || ((needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.core_changed == 'true') && github.event_name != 'push')
+    needs: [maybe-release, nix-ghc]
+    if: ${{ !cancelled() && (needs.maybe-release.outputs.ios-sim == 'true' || needs.nix-ghc.outputs.core != '' || ((needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.core_changed == 'true') && github.event_name != 'push')) }}
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/ios-sim.yml
     with:
       previews: ${{ needs.maybe-release.outputs.ios-sim != 'true' }}
+      core: ${{ needs.nix-ghc.outputs.core }}
 
 # =========================
 #      Windows Build
@@ -2073,7 +2089,7 @@ jobs:
             --types "$TYPES" --nodejs "$NODEJS" --mcp "$MCP" --python "$PYTHON"
 
   all-ok:
-    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-postgres, test-postgres, build-macos, build-ios, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
+    needs: [variables, maybe-release, build-linux, build-linux-full, build-linux-push, build-linux-postgres, test-postgres, build-macos, build-ios, nix-ghc, android-emu, desktop-linux, ios-sim, build-windows, releases, publish, record]
     if: always()
     runs-on: ubuntu-latest
     steps:

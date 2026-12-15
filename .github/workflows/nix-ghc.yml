@@ -1,0 +1,280 @@
+name: nix-ghc
+
+on:
+  workflow_call:
+    outputs:
+      core:
+        description: The artifact of this run with the iOS release core built with the GHC of the Nix files
+        value: ${{ jobs.core.outputs.artifact }}
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nix-ghc-${{ github.event_name == 'push' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+env:
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+  CORE_JOB: '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"'
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+jobs:
+  compiler:
+    name: GHC of the Nix files, macos-26 aarch64
+    runs-on: macos-26
+    timeout-minutes: 300
+    outputs:
+      artifact: ${{ steps.find.outputs.artifact }}
+      run-id: ${{ steps.find.outputs.run-id || github.run_id }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        run: scripts/ci/nix-ghc/install-nix.sh
+
+      - name: Find the compiler
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          core=$(nix path-info --derivation "$CORE_JOB")
+          ghc=$(nix-store -q --references "$core" | grep -E -- '-ghc-[0-9.]+\.drv$')
+          echo "core: $core"
+          echo "compiler: $ghc"
+          [ "$(echo "$ghc" | wc -l)" -eq 1 ]
+          echo "GHC_DRV=$ghc" >> "$GITHUB_ENV"
+          artifact=nix-ghc-$(basename "$ghc" | cut -d- -f1)
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+          scripts/ci/ios-sim/earlier-run.sh "$artifact"
+
+      - name: Build the compiler
+        if: steps.find.outputs.run-id == ''
+        run: |
+          nix build -L --no-link "$GHC_DRV^*"
+          "$(nix path-info "$GHC_DRV^out")/bin/ghc" --info | grep -E '"(target has subsections via symbols|C compiler command)"'
+          scripts/ci/nix-ghc/ghc.sh export "$GHC_DRV" "$RUNNER_TEMP/ghc"
+
+      - name: Upload the compiler
+        if: steps.find.outputs.run-id == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.find.outputs.artifact }}
+          path: ${{ runner.temp }}/ghc
+          compression-level: 1
+          retention-days: 30
+          overwrite: true
+          if-no-files-found: error
+
+  core:
+    name: iOS release core and app sizes, macos-26 aarch64
+    needs: compiler
+    runs-on: macos-26
+    timeout-minutes: 300
+    outputs:
+      artifact: ${{ steps.upload.outcome == 'success' && 'nix-ghc-ios-core' || '' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        run: scripts/ci/nix-ghc/install-nix.sh
+
+      - name: Download the compiler
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.compiler.outputs.artifact }}
+          path: ${{ runner.temp }}/ghc
+          run-id: ${{ needs.compiler.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Import the compiler
+        run: |
+          scripts/ci/nix-ghc/ghc.sh import "$RUNNER_TEMP/ghc"
+          rm -rf "$RUNNER_TEMP/ghc"
+
+      - name: Build the iOS release core
+        run: |
+          nix build -L --out-link "$RUNNER_TEMP/result" "$CORE_JOB"
+          mkdir -p ~/Downloads
+          cp "$RUNNER_TEMP/result/$CORE_PKG" ~/Downloads/
+          chmod u+w ~/Downloads/$CORE_PKG
+
+      - name: Upload the iOS release core
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: nix-ghc-ios-core
+          path: ~/Downloads/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 14
+          overwrite: true
+          if-no-files-found: error
+
+      - name: Archive the app with the core
+        run: |
+          scripts/ci/nix-ghc/archive.sh "$RUNNER_TEMP/app"
+          cat "$RUNNER_TEMP/app/sizes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the app and its sizes
+        uses: actions/upload-artifact@v7
+        with:
+          name: nix-ghc-ios-app
+          path: ${{ runner.temp }}/app
+          compression-level: 0
+          retention-days: 14
+          overwrite: true
+          if-no-files-found: error
+
+  tests:
+    name: ${{ matrix.suite }}-test with the GHC of the Nix files, macos-26 aarch64
+    needs: compiler
+    runs-on: macos-26
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: simplex-chat
+            dir: .
+            object: Simplex/Chat/Markdown.o
+          - suite: simplexmq
+            dir: smq
+            object: Simplex/Messaging/Protocol.o
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Clone simplexmq at the commit of cabal.project
+        if: matrix.suite == 'simplexmq'
+        working-directory: .
+        run: |
+          commit=$(grep -A 1 'simplex-chat/simplexmq.git' cabal.project | sed -n 's/^ *tag: *//p')
+          echo "simplexmq: $commit"
+          git clone --filter=blob:none https://github.com/simplex-chat/simplexmq.git smq
+          git -C smq checkout "$commit"
+          git -C smq submodule update --init --recursive
+
+      - name: Use the macOS 26 SDK
+        working-directory: .
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        run: brew install openssl@3.0 zlib
+
+      - name: Install Nix
+        working-directory: .
+        run: scripts/ci/nix-ghc/install-nix.sh
+
+      - name: Download the compiler
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.compiler.outputs.artifact }}
+          path: ${{ runner.temp }}/ghc
+          run-id: ${{ needs.compiler.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Prepare cabal.project.local
+        run: |
+          ghc=$("$GITHUB_WORKSPACE/scripts/ci/nix-ghc/ghc.sh" import "$RUNNER_TEMP/ghc")
+          rm -rf "$RUNNER_TEMP/ghc"
+          "$ghc/bin/ghc" --info | grep -E '"(target has subsections via symbols|C compiler command)"'
+          openssl=$(brew --prefix openssl@3.0)
+          zlib=$(brew --prefix zlib)
+          {
+            echo "ignore-project: False"
+            echo "with-compiler: $ghc/bin/ghc"
+            printf 'package simplexmq\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n\n' "$openssl" "$openssl"
+            printf 'package direct-sqlcipher\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n    flags: +openssl\n\n' "$openssl" "$openssl"
+            for pkg in digest zlib; do
+              printf 'package %s\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n\n' "$pkg" "$zlib" "$zlib"
+            done
+          } >> cabal.project.local
+          cat cabal.project.local
+
+      - name: Build tests
+        run: |
+          cabal update
+          cabal build -j --enable-tests ${{ matrix.suite }}-test
+
+      - name: Check that the compiler marks the objects for dead code removal
+        run: |
+          object=$(find dist-newstyle/build -path "*/${{ matrix.suite }}-[0-9]*/build/${{ matrix.object }}" | head -n 1)
+          otool -hv "$object"
+          otool -hv "$object" | grep -q SUBSECTIONS_VIA_SYMBOLS
+
+      - name: Mount RAM disk for tests
+        if: matrix.suite == 'simplex-chat'
+        run: |
+          disk=$(hdiutil attach -nomount ram://4194304 | tr -d '[:space:]')
+          diskutil erasevolume APFS tests "$disk"
+          ln -s /Volumes/tests tests/tmp
+
+      - name: Put /usr/bin/sqlite3 first on PATH
+        run: |
+          mkdir "$RUNNER_TEMP/sqlite3"
+          ln -s /usr/bin/sqlite3 "$RUNNER_TEMP/sqlite3/sqlite3"
+          echo "$RUNNER_TEMP/sqlite3" >> "$GITHUB_PATH"
+
+      - name: Setup Node.js
+        if: matrix.suite == 'simplexmq'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Build xftp-web for tests
+        if: matrix.suite == 'simplexmq'
+        working-directory: smq/xftp-web
+        run: |
+          npm install
+          ln -sf ../../../libsodium-sumo/dist/modules-sumo-esm/libsodium-sumo.mjs node_modules/libsodium-wrappers-sumo/dist/modules-sumo-esm/libsodium-sumo.mjs
+          npm run build
+
+      - name: Run simplex-chat tests
+        if: matrix.suite == 'simplex-chat'
+        timeout-minutes: 120
+        run: cabal test --test-show-details=direct test:simplex-chat-test
+
+      - name: Run simplexmq tests
+        if: matrix.suite == 'simplexmq'
+        timeout-minutes: 120
+        run: |
+          ulimit -n 10240
+          "$(cabal list-bin simplexmq-test)" --skip "/XRCP/Multicast discovery/should find paired host and connect/"
+
+      - name: Check generated files
+        id: generated
+        if: ${{ !cancelled() }}
+        run: |
+          git diff > "$RUNNER_TEMP/generated-files.patch"
+          git diff --stat --exit-code
+
+      - name: Upload generated files
+        if: ${{ !cancelled() && steps.generated.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: generated-files-nix-ghc-${{ matrix.suite }}
+          path: ${{ runner.temp }}/generated-files.patch

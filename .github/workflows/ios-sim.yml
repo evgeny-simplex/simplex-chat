@@ -17,6 +17,10 @@ on:
         description: Run only the preview renders and the voice playback tests of the SimpleX Snapshots tests
         type: boolean
         default: false
+      core:
+        description: An artifact of this run with the core library, tested in place of the core that this workflow builds
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -87,6 +91,7 @@ jobs:
 
       - name: Find core library
         id: core
+        if: inputs.core == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/ios-sim/earlier-run.sh "${{ steps.names.outputs.core }}"
@@ -101,7 +106,7 @@ jobs:
       - name: Choose builds
         run: |
           echo "START_BACKEND=${{ steps.jobs.outputs.backend }}" >> "$GITHUB_ENV"
-          echo "BUILD_CORE=${{ steps.core.outputs.run-id == '' }}" >> "$GITHUB_ENV"
+          echo "BUILD_CORE=${{ inputs.core == '' && steps.core.outputs.run-id == '' }}" >> "$GITHUB_ENV"
           echo "BUILD_BACKEND=${{ steps.jobs.outputs.backend == 'true' && steps.backend.outputs.run-id == '' }}" >> "$GITHUB_ENV"
 
       - name: Show runner
@@ -146,9 +151,9 @@ jobs:
         if: env.BUILD_CORE != 'true'
         uses: actions/download-artifact@v8
         with:
-          name: ${{ steps.names.outputs.core }}
+          name: ${{ inputs.core || steps.names.outputs.core }}
           path: ~/Downloads
-          run-id: ${{ steps.core.outputs.run-id }}
+          run-id: ${{ steps.core.outputs.run-id || github.run_id }}
           github-token: ${{ github.token }}
 
       - name: Prepare libraries

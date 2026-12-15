@@ -94,6 +94,16 @@ BUILD_CHANGES = {
     ],
     "desktop-linux": [".github/workflows/desktop-linux.yml", "scripts/ci/desktop-linux/**", ":!scripts/ci/desktop-linux/README.md", "cabal.project"],
     "ios-sim": [".github/workflows/ios-sim.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md"],
+    "nix-ghc": [
+        ".github/workflows/nix-ghc.yml",
+        "scripts/ci/nix-ghc/**",
+        "scripts/ci/ios-sim/earlier-run.sh",
+        "scripts/ci/ios-sim/use-macos26-sdk.sh",
+        "scripts/ci/ios-sim/prepare-libs.sh",
+        "flake.nix",
+        "flake.lock",
+        "scripts/nix/**",
+    ],
     "vlc": [
         "scripts/desktop/*vlc*",
         "scripts/ci/vlc-test.py",
