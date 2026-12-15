@@ -3,8 +3,10 @@
 # Makes the test package of run.sh for AWS Device Farm (the APPIUM_PYTHON layout: tests/, requirements.txt, wheelhouse/),
 # with the data of android-perf's start measurement: seed.sh's agent database and files, gen-large.py's chat database;
 # with a release APK, also that APK as tests/data/release.apk; with a non-empty full-delete.txt beside the chat
-# database, also that file.
-# Usage: scripts/ci/android/devicefarm/package.sh <seed.sh phone dir> <large chat .db> <out .zip> [<release .apk>]
+# database, also that file. With EXTRA_DATA_ZIP, the chat database goes into that zip as devicefarm-data/files_chat.db,
+# Device Farm's extra data, which it extracts to the phone's external storage, and the package has its SHA-256 in
+# tests/data/files_chat.db.sha256.
+# Usage: [EXTRA_DATA_ZIP=<out .zip>] scripts/ci/android/devicefarm/package.sh <seed.sh phone dir> <large chat .db> <out .zip> [<release .apk>]
 
 set -euo pipefail
 
@@ -20,7 +22,19 @@ cp "$here/run.sh" "$here/test_run.py" "$android/ui" "$android/screen-tree.py" "$
 "${ANDROID_NDK_LATEST_HOME:?the NDK of the runner}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
   --target=armv7a-linux-android26 -O2 -Wall -Wextra -static "$here/evict.c" -o "$pkg/tests/evict"
 cp "$phone/files_agent.db" "$pkg/tests/data/"
-cp "$large" "$pkg/tests/data/files_chat.db"
+if [ -n "${EXTRA_DATA_ZIP:-}" ]; then
+  extra_out=$(cd "$(dirname "$EXTRA_DATA_ZIP")" && pwd)/$(basename "$EXTRA_DATA_ZIP")
+  extra=$(mktemp -d)
+  mkdir -p "$extra/devicefarm-data"
+  cp "$large" "$extra/devicefarm-data/files_chat.db"
+  sha256sum "$large" | cut -c 1-64 > "$pkg/tests/data/files_chat.db.sha256"
+  rm -f "$extra_out"
+  (cd "$extra" && zip -q -r -X "$extra_out" devicefarm-data)
+  rm -rf "$extra"
+  ls -la "$extra_out"
+else
+  cp "$large" "$pkg/tests/data/files_chat.db"
+fi
 if [ -s "$(dirname "$large")/full-delete.txt" ]; then
   cp "$(dirname "$large")/full-delete.txt" "$pkg/tests/data/"
 fi

@@ -137,13 +137,15 @@ jobs:
       - name: Test package
         run: |
           mkdir -p "$RUNNER_TEMP/testpkg"
-          scripts/ci/android/devicefarm/package.sh "$RUNNER_TEMP/work/phone" "$RUNNER_TEMP/large/files_chat.db" "$RUNNER_TEMP/testpkg/devicefarm-tests.zip"
+          EXTRA_DATA_ZIP="$RUNNER_TEMP/testpkg/devicefarm-extra.zip" scripts/ci/android/devicefarm/package.sh "$RUNNER_TEMP/work/phone" "$RUNNER_TEMP/large/files_chat.db" "$RUNNER_TEMP/testpkg/devicefarm-tests.zip"
 
       - name: Upload test package
         uses: actions/upload-artifact@v7
         with:
           name: devicefarm-tests
-          path: ${{ runner.temp }}/testpkg/devicefarm-tests.zip
+          path: |
+            ${{ runner.temp }}/testpkg/devicefarm-tests.zip
+            ${{ runner.temp }}/testpkg/devicefarm-extra.zip
           compression-level: 0
           retention-days: 14
           if-no-files-found: error

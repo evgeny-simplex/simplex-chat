@@ -3,8 +3,9 @@
 # Runs run.sh on one device of AWS Device Farm (us-west-2): uploads the APK, the test package and the test spec,
 # schedules the run, waits for it, and downloads its files: the test spec's output, logcat and the customer
 # artifacts (run.sh's out dir). Prints the run's result and device minutes. Needs the aws CLI with Device Farm access.
+# With <extra data .zip>, also that zip as the run's extra data, which Device Farm extracts to the phone's external storage.
 # Usage: scripts/ci/android/devicefarm/schedule.sh <project arn> <device arn> <apk> <test package .zip> <test spec .yml>
-#        <run name> <out dir>
+#        <run name> <out dir> [<extra data .zip>]
 
 set -euo pipefail
 
@@ -45,9 +46,14 @@ upload() {
 app_arn=$(upload "$apk" ANDROID_APP)
 package_arn=$(upload "$package" APPIUM_PYTHON_TEST_PACKAGE)
 spec_arn=$(upload "$spec" APPIUM_PYTHON_TEST_SPEC)
+configuration='{}'
+if [ -n "${8:-}" ]; then
+  configuration="{\"extraDataPackageArn\":\"$(upload "$8" EXTERNAL_DATA)\"}"
+fi
 run_arn=$(df schedule-run --project-arn "$project" --app-arn "$app_arn" --name "$name" \
   --device-selection-configuration "{\"filters\":[{\"attribute\":\"ARN\",\"operator\":\"IN\",\"values\":[\"$device\"]}],\"maxDevices\":1}" \
   --test "{\"type\":\"APPIUM_PYTHON\",\"testPackageArn\":\"$package_arn\",\"testSpecArn\":\"$spec_arn\"}" \
+  --configuration "$configuration" \
   --execution-configuration '{"jobTimeoutMinutes":120}' | jq -r '.run.arn')
 echo "run $run_arn"
 until df get-run --arn "$run_arn" | jq -e '.run.status == "COMPLETED"' > /dev/null; do

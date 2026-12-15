@@ -13,6 +13,8 @@
 # Per start, as start.sh: am.txt, logcat.txt, markers.txt, sql-slow.json, core-timing.txt, db-files.txt, a screenshot;
 # <out dir>/<build>/start-<n> and <out dir>/<build>-release/start-<n> as start-report.py reads them.
 # Usage: run.sh <apk> <data dir: files_chat.db, files_agent.db, app_files> <out dir> <build> [<release apk>]
+# Without files_chat.db in the data dir, its files_chat.db.sha256 checks the database that Device Farm's extra data put
+# on the phone (package.sh with EXTRA_DATA_ZIP).
 
 set -uo pipefail
 
@@ -189,13 +191,21 @@ log "onboarded"
 on_phone "rm -f files_chat.db* files_agent.db* && rm -rf files/app_files && mkdir -p files"
 for db in files_agent.db files_chat.db; do
   t=$SECONDS
-  to_phone "$data_dir/$db" "cat > $db"
+  if [ -f "$data_dir/$db" ]; then
+    to_phone "$data_dir/$db" "cat > $db"
+  else
+    adb shell "cat /sdcard/devicefarm-data/$db | run-as $package sh -c 'cat > $db'"
+  fi
   log "$db in through run-as in $((SECONDS - t)) s: $(on_phone "ls -l $db")"
 done
-host_sum=$(sha256sum "$data_dir/files_chat.db" | cut -c 1-64)
+if [ -f "$data_dir/files_chat.db" ]; then
+  host_sum=$(sha256sum "$data_dir/files_chat.db" | cut -c 1-64)
+else
+  host_sum=$(cut -c 1-64 "$data_dir/files_chat.db.sha256")
+fi
 phone_sum=$(on_phone "sha256sum files_chat.db" | cut -c 1-64)
 [ "$host_sum" = "$phone_sum" ] || fail "files_chat.db differs on the phone: $phone_sum, not $host_sum"
-log "files_chat.db on the phone has the host's SHA-256"
+log "files_chat.db on the phone has the package's SHA-256"
 tar -C "$data_dir" -cf "$out/app_files.tar" app_files
 to_phone "$out/app_files.tar" "cd files && tar -xf -"
 rm -f "$out/app_files.tar"
@@ -328,11 +338,11 @@ fd_measure() {
   mkdir -p "$dir"
   adb shell am force-stop "$package"
   sleep 2
-  on_phone "for d in chat agent; do rm -f files/files_\$d.db-journal; cp files/fd-copy-\$d.db files/files_\$d.db; if [ -f files/fd-copy-\$d.db-journal ]; then cp files/fd-copy-\$d.db-journal files/files_\$d.db-journal; fi; done; rm -rf files/db-trace; printf %s $mode > files/full-delete-mode"
+  on_phone "for d in chat agent; do rm -f files_\$d.db-journal; cp fd-copy-\$d.db files_\$d.db; if [ -f fd-copy-\$d.db-journal ]; then cp fd-copy-\$d.db-journal files_\$d.db-journal; fi; done; rm -rf files/db-trace; printf %s $mode > files/full-delete-mode"
   if [ "$cache" = cold ]; then
     log "$mode $cache: eviction: $(evict | tr '\n' ' ')"
   else
-    log "$mode $cache: read: $(on_phone "time cat files/files_chat.db files/files_agent.db > /dev/null" 2>&1 | tr '\n' ' ')"
+    log "$mode $cache: read: $(on_phone "time cat files_chat.db files_agent.db > /dev/null" 2>&1 | tr '\n' ' ')"
   fi
   adb logcat -c
   launch | tr -d '\r' > "$dir/am.txt"
@@ -368,7 +378,7 @@ full_delete() {
   sleep 180
   adb shell am force-stop "$package"
   sleep 2
-  on_phone "for d in chat agent; do cp files/files_\$d.db files/fd-copy-\$d.db; rm -f files/fd-copy-\$d.db-journal; if [ -f files/files_\$d.db-journal ]; then cp files/files_\$d.db-journal files/fd-copy-\$d.db-journal; fi; done; ls -la files" | grep -E 'fd-copy|files_' | tee -a "$out/run.log"
+  on_phone "for d in chat agent; do cp files_\$d.db fd-copy-\$d.db; rm -f fd-copy-\$d.db-journal; if [ -f files_\$d.db-journal ]; then cp files_\$d.db-journal fd-copy-\$d.db-journal; fi; done; ls -la" | grep -E 'fd-copy|files_' | tee -a "$out/run.log"
   for mode in ${FD_MODES:-per-item in-lists chunks}; do
     for cache in cold warm; do
       fd_measure "$mode" "$cache" "$group" "$member"
