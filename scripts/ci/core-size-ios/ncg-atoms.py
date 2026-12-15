@@ -138,7 +138,12 @@ def main():
             continue
         flags, syms = result
         counts["objects"] += 1
-        if not flags & MH_SUBSECTIONS_VIA_SYMBOLS or not syms:
+        if not flags & MH_SUBSECTIONS_VIA_SYMBOLS:
+            counts["objects without the flag"] += 1
+            if len(examples["objects without the flag"]) < 20:
+                examples["objects without the flag"].append(member)
+            continue
+        if not syms:
             continue
         counts["flagged objects with text symbols"] += 1
         names = {name for _, name, _ in syms}

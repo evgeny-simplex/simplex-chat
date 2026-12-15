@@ -4,27 +4,42 @@ on:
   workflow_dispatch:
     inputs:
       variants:
-        description: NCG variants to test, a JSON list of ncg (unchanged), svs (setting only) and alt (setting and alt entries)
+        description: NCG variants to test, a JSON list of ncg (unchanged), svs (setting only), alt (setting and alt entries) and ghc (the GHC patch of the haskell.nix branch)
         default: '["alt"]'
+      suites:
+        description: Test suites, a JSON list of simplex-chat and simplexmq (at the commit of cabal.project)
+        default: '["simplex-chat"]'
       runner:
         description: macOS arm64 runner label
         default: macos-26
       match:
-        description: hspec match pattern of the tests to run, all when empty
+        description: hspec match pattern of the simplex-chat tests to run, all when empty
         default: ''
+      repeat:
+        description: Runs of the selected simplex-chat tests
+        default: '1'
+      haskell-nix:
+        description: haskell.nix commit of the ghc variant
+        default: evgeny-simplex/haskell.nix/7684c7972f72e7c4e28d65e6fa15af7a6d7e6ce4
 
 permissions:
   contents: read
+  actions: read
 
 env:
   GHC_VER: 9.14.2
   CABAL_VER: 3.16.1.0
+  OPENSSL_DIR: /opt/homebrew/opt/openssl@3.0
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
+  CACHES: |
+    substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
 
 jobs:
   tests:
     name: simplex-chat-test, ${{ matrix.variant }}, ${{ inputs.runner || 'macos-26' }} aarch64
+    if: contains(fromJSON(inputs.suites || '["simplex-chat"]'), 'simplex-chat')
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 355
     strategy:
@@ -61,24 +76,64 @@ jobs:
           {
             echo "ignore-project: False"
             echo "package simplexmq"
-            echo "    extra-include-dirs: /opt/homebrew/opt/openssl@3.0/include"
-            echo "    extra-lib-dirs: /opt/homebrew/opt/openssl@3.0/lib"
+            echo "    extra-include-dirs: $OPENSSL_DIR/include"
+            echo "    extra-lib-dirs: $OPENSSL_DIR/lib"
             echo ""
             echo "package direct-sqlcipher"
-            echo "    extra-include-dirs: /opt/homebrew/opt/openssl@3.0/include"
-            echo "    extra-lib-dirs: /opt/homebrew/opt/openssl@3.0/lib"
+            echo "    extra-include-dirs: $OPENSSL_DIR/include"
+            echo "    extra-lib-dirs: $OPENSSL_DIR/lib"
             echo "    flags: +openssl"
           } >> cabal.project.local
 
       - name: Select the GHC settings of the variant
-        if: matrix.variant != 'ncg'
+        if: matrix.variant == 'svs' || matrix.variant == 'alt'
         run: bash scripts/ci/core-size-ios/ncg-ghc.sh settings "$(ghc --print-libdir)/settings" ${{ matrix.variant }} "$RUNNER_TEMP/ghc-ncg"
+
+      - name: Install Nix
+        if: matrix.variant == 'ghc'
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Find patched GHC
+        id: ghc
+        if: matrix.variant == 'ghc'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HASKELL_NIX: ${{ inputs.haskell-nix }}
+        run: |
+          drv=$(nix path-info --derivation --override-input haskellNix "github:$HASKELL_NIX" '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios-ghc"')
+          name=patched-ghc-$(basename "$drv" | cut -d- -f1)
+          echo "ghc: $drv"
+          echo "GHC_DRV=$drv" >> "$GITHUB_ENV"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          scripts/ci/ios-sim/earlier-run.sh "$name"
+
+      - name: Download patched GHC
+        if: matrix.variant == 'ghc' && steps.ghc.outputs.run-id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.ghc.outputs.name }}
+          path: ${{ runner.temp }}/patched-ghc
+          run-id: ${{ steps.ghc.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Use the patched GHC
+        if: matrix.variant == 'ghc'
+        run: |
+          ghc=$(bash scripts/ci/core-size-ios/patched-ghc.sh import "$RUNNER_TEMP/patched-ghc" "$GHC_DRV")
+          "$ghc/bin/ghc" --info | grep -E '"(target has subsections via symbols|C compiler command)"'
+          echo "with-compiler: $ghc/bin/ghc" >> cabal.project.local
+          echo "GHC_BIN=$ghc/bin/ghc" >> "$GITHUB_ENV"
+          rm -rf "$RUNNER_TEMP/patched-ghc"
 
       - name: Show cabal.project.local
         run: cat cabal.project.local
 
       - name: Restore build from cache
         id: restore
+        if: matrix.variant != 'ghc'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -97,7 +152,7 @@ jobs:
           echo "built in $(((SECONDS - started) / 60)) min"
 
       - name: Save build to cache
-        if: ${{ !cancelled() && steps.restore.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && matrix.variant != 'ghc' && steps.restore.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |
@@ -116,9 +171,13 @@ jobs:
             otool -hv "$o" | tail -n 1
             echo "alt-entry symbols: $(nm -m "$o" | grep -c 'alt entry' || true)"
           done
+          libdir=$("${GHC_BIN:-ghc}" --print-libdir)
           tmp=$(mktemp -d)
-          for lib in vector aeson; do
-            a=$(find "$STORE" dist-newstyle -name "libHS$lib-*.a" ! -name "libHS$lib-[a-z]*" -print | head -1)
+          for a in \
+            "$(find "$STORE" dist-newstyle -name 'libHSvector-[0-9]*.a' ! -name '*_p.a' | head -1)" \
+            "$(find "$STORE" dist-newstyle -name 'libHSaeson-[0-9]*.a' ! -name '*_p.a' | head -1)" \
+            "$(find -L "$libdir" -name 'libHSghc-internal-[0-9]*.a' ! -name '*_p.a' | head -1)" \
+            "$(find -L "$libdir" -name 'libHSrts-*_thr.a' | head -1)"; do
             echo "== $a"
             [ -n "$a" ] || continue
             (cd "$tmp" && ar x "$a")
@@ -147,8 +206,184 @@ jobs:
         timeout-minutes: 150
         env:
           MATCH: ${{ inputs.match }}
-        run: cabal test --test-show-details=direct test:simplex-chat-test ${MATCH:+"--test-option=--match=$MATCH"}
+          REPEAT: ${{ inputs.repeat || '1' }}
+        run: |
+          failed=0
+          for run in $(seq "$REPEAT"); do
+            echo "== run $run of $REPEAT"
+            cabal test --test-show-details=direct test:simplex-chat-test ${MATCH:+"--test-option=--match=$MATCH"} || failed=$((failed + 1))
+          done
+          echo "failed runs: $failed of $REPEAT"
+          [ "$failed" -eq 0 ]
 
       - name: Check generated files
         if: ${{ !cancelled() }}
+        run: git diff --stat --exit-code
+
+  simplexmq:
+    name: simplexmq-test, ${{ matrix.variant }}, ${{ inputs.runner || 'macos-26' }} aarch64
+    if: contains(fromJSON(inputs.suites || '["simplex-chat"]'), 'simplexmq')
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(inputs.variants || '["alt"]') }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Clone simplexmq at the commit of cabal.project
+        run: |
+          commit=$(grep -A 1 'simplex-chat/simplexmq.git' cabal.project | sed -n 's/^ *tag: *//p')
+          echo "simplexmq: $commit"
+          git clone --filter=blob:none https://github.com/simplex-chat/simplexmq.git smq
+          git -C smq checkout "$commit"
+          git -C smq submodule update --init --recursive
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Setup Haskell
+        id: setup
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install OpenSSL
+        run: brew install openssl@3.0
+
+      - name: Prepare cabal.project.local
+        working-directory: smq
+        run: |
+          {
+            echo "package simplexmq"
+            echo "    extra-include-dirs: $OPENSSL_DIR/include"
+            echo "    extra-lib-dirs: $OPENSSL_DIR/lib"
+            echo ""
+            echo "package direct-sqlcipher"
+            echo "    extra-include-dirs: $OPENSSL_DIR/include"
+            echo "    extra-lib-dirs: $OPENSSL_DIR/lib"
+            echo "    flags: +openssl"
+          } >> cabal.project.local
+
+      - name: Select the GHC settings of the variant
+        if: matrix.variant == 'svs' || matrix.variant == 'alt'
+        run: bash scripts/ci/core-size-ios/ncg-ghc.sh settings "$(ghc --print-libdir)/settings" ${{ matrix.variant }} "$RUNNER_TEMP/ghc-ncg"
+
+      - name: Install Nix
+        if: matrix.variant == 'ghc'
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Find patched GHC
+        id: ghc
+        if: matrix.variant == 'ghc'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HASKELL_NIX: ${{ inputs.haskell-nix }}
+        run: |
+          drv=$(nix path-info --derivation --override-input haskellNix "github:$HASKELL_NIX" '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios-ghc"')
+          name=patched-ghc-$(basename "$drv" | cut -d- -f1)
+          echo "ghc: $drv"
+          echo "GHC_DRV=$drv" >> "$GITHUB_ENV"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          scripts/ci/ios-sim/earlier-run.sh "$name"
+
+      - name: Download patched GHC
+        if: matrix.variant == 'ghc' && steps.ghc.outputs.run-id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.ghc.outputs.name }}
+          path: ${{ runner.temp }}/patched-ghc
+          run-id: ${{ steps.ghc.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Use the patched GHC
+        if: matrix.variant == 'ghc'
+        run: |
+          ghc=$(bash scripts/ci/core-size-ios/patched-ghc.sh import "$RUNNER_TEMP/patched-ghc" "$GHC_DRV")
+          "$ghc/bin/ghc" --info | grep -E '"(target has subsections via symbols|C compiler command)"'
+          echo "with-compiler: $ghc/bin/ghc" >> smq/cabal.project.local
+          echo "GHC_BIN=$ghc/bin/ghc" >> "$GITHUB_ENV"
+          rm -rf "$RUNNER_TEMP/patched-ghc"
+
+      - name: Show cabal.project.local
+        working-directory: smq
+        run: cat cabal.project.local
+
+      - name: Build tests
+        working-directory: smq
+        timeout-minutes: 300
+        run: |
+          started=$SECONDS
+          cabal update
+          cabal build -j --enable-tests simplexmq-test
+          echo "built in $(((SECONDS - started) / 60)) min"
+
+      - name: Objects and the test executable
+        working-directory: smq
+        continue-on-error: true
+        env:
+          STORE: ${{ steps.setup.outputs.cabal-store }}
+        run: |
+          build=dist-newstyle/build/aarch64-osx/ghc-$GHC_VER/simplexmq-$(sed -n 's/^version: *//p' simplexmq.cabal)/build
+          for o in "$build"/Simplex/Messaging/Protocol.o "$build"/Simplex/Messaging/Crypto.o; do
+            echo "== $o"
+            otool -hv "$o" | tail -n 1
+            echo "alt-entry symbols: $(nm -m "$o" | grep -c 'alt entry' || true)"
+          done
+          libdir=$("${GHC_BIN:-ghc}" --print-libdir)
+          tmp=$(mktemp -d)
+          for a in \
+            "$(find "$STORE" dist-newstyle -name 'libHSvector-[0-9]*.a' ! -name '*_p.a' | head -1)" \
+            "$(find "$STORE" dist-newstyle -name 'libHStls-[0-9]*.a' ! -name '*_p.a' | head -1)" \
+            "$(find -L "$libdir" -name 'libHSghc-internal-[0-9]*.a' ! -name '*_p.a' | head -1)" \
+            "$(find -L "$libdir" -name 'libHSrts-*_thr.a' | head -1)"; do
+            echo "== $a"
+            [ -n "$a" ] || continue
+            (cd "$tmp" && ar x "$a")
+            for o in "$tmp"/*.o; do
+              otool -hv "$o" | tail -1
+            done | sort | uniq -c
+            rm -f "$tmp"/*.o
+          done
+          exe=$(cabal list-bin simplexmq-test)
+          ls -la "$exe"
+          size -m "$exe" | grep -E 'Section __text|Section __data|total'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Build xftp-web for tests
+        working-directory: smq/xftp-web
+        run: |
+          npm install
+          ln -sf ../../../libsodium-sumo/dist/modules-sumo-esm/libsodium-sumo.mjs node_modules/libsodium-wrappers-sumo/dist/modules-sumo-esm/libsodium-sumo.mjs
+          npm run build
+
+      - name: Test
+        working-directory: smq
+        timeout-minutes: 150
+        env:
+          TESTS: /
+        run: |
+          ulimit -n 10240
+          openssl version
+          scripts/ci/run-tests.sh "$(cabal list-bin simplexmq-test)" --skip "/XRCP/Multicast discovery/should find paired host and connect/"
+
+      - name: Check generated files
+        if: ${{ !cancelled() }}
+        working-directory: smq
         run: git diff --stat --exit-code

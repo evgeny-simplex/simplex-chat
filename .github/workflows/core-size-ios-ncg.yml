@@ -70,6 +70,32 @@ jobs:
           echo "JOB_DRV=$drv" >> "$GITHUB_ENV"
           nix build --dry-run "$drv^out" 2>&1 | tee "$OUT/dry-run.txt"
 
+      - name: Patched GHC, exported for the test jobs
+        if: matrix.variant == 'ghc'
+        shell: bash
+        run: |
+          started=$SECONDS
+          drv=$(nix path-info --derivation $NIX_OVERRIDE '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios-ghc"')
+          echo "ghc: $drv"
+          if ! ghc=$(nix build --no-link --print-out-paths "$drv^out"); then
+            nix log "$drv" | tail -300
+            exit 1
+          fi
+          echo "built in $(((SECONDS - started) / 60)) min"
+          "$ghc/bin/ghc" --info | grep -E '"(target has subsections via symbols|C compiler command)"'
+          bash scripts/ci/core-size-ios/patched-ghc.sh export "$ghc" "$RUNNER_TEMP/patched-ghc"
+          echo "GHC_ARTIFACT=patched-ghc-$(basename "$drv" | cut -d- -f1)" >> "$GITHUB_ENV"
+
+      - name: Upload patched GHC
+        if: matrix.variant == 'ghc'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.GHC_ARTIFACT }}
+          path: ${{ runner.temp }}/patched-ghc
+          compression-level: 1
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Build tools compiled with the variant's settings
         continue-on-error: true
         shell: bash
@@ -130,12 +156,42 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Upload core library for ios-sim
-        if: matrix.variant == 'alt'
+      - name: Build release core library with the patched GHC
+        if: matrix.variant == 'ghc'
+        shell: bash
+        run: |
+          started=$SECONDS
+          drv=$(nix path-info --derivation $NIX_OVERRIDE '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"')
+          echo "release job: $drv"
+          nix build --dry-run "$drv^out" 2>&1 | tee "$OUT/release-dry-run.txt"
+          if ! out=$(nix build --no-link --print-out-paths "$drv^out"); then
+            nix log "$drv" | tail -300
+            exit 1
+          fi
+          echo "built in $(((SECONDS - started) / 60)) min"
+          nix log "$drv" | grep -E 'strip|sha256sum|\.a$' | tail -n 40 || true
+          mkdir -p "$RUNNER_TEMP/release"
+          cp "$out/$CORE_PKG" "$RUNNER_TEMP/release/"
+          chmod u+w "$RUNNER_TEMP/release/$CORE_PKG"
+          shasum -a 256 "$RUNNER_TEMP/release/$CORE_PKG"
+          unzip -l "$RUNNER_TEMP/release/$CORE_PKG"
+
+      - name: Upload release core library
+        if: matrix.variant == 'ghc'
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-size-ios-ncg-ghc-release-core
+          path: ${{ runner.temp }}/release/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload release core library for ios-sim
+        if: matrix.variant == 'ghc'
         uses: actions/upload-artifact@v7
         with:
           name: ios-sim-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}
-          path: ~/Downloads/${{ env.CORE_PKG }}
+          path: ${{ runner.temp }}/release/${{ env.CORE_PKG }}
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
@@ -186,7 +242,21 @@ jobs:
           lib=$(ls apps/ios/Libraries/ios/libHSsimplex-chat-*-ghc*.a)
           python3 -I scripts/ci/core-size-ios/ncg-atoms.py "$lib" "$OUT/unstripped/SimpleXChat-LinkMap.txt.gz" | tee "$OUT/atoms.txt"
 
+      - name: Download release core library
+        if: matrix.variant == 'ghc'
+        uses: actions/download-artifact@v8
+        with:
+          name: core-size-ios-ncg-ghc-release-core
+          path: ${{ runner.temp }}/release
+
+      - name: Use the release core library
+        if: matrix.variant == 'ghc'
+        run: |
+          cp -f "$RUNNER_TEMP/release/$CORE_PKG" ~/Downloads/
+          shasum -a 256 ~/Downloads/$CORE_PKG
+
       - name: Strip local symbols of the core archives, as flake.nix does for releases
+        if: matrix.variant != 'ghc'
         run: |
           pkg=$(mktemp -d)
           unzip -q ~/Downloads/$CORE_PKG -d "$pkg"
