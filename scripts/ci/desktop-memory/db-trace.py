@@ -334,17 +334,17 @@ def main():
                 print("| %s | %d | %.2f |" % (c.replace("|", "\\|"), n, w / 1e9))
             print()
         # a command call of the app runs in its own Haskell thread (each call through the FFI starts one), so the
-        # transactions of a thread with a fast (command) transaction are that call's; so are those of a thread that
-        # starts within 3 s of a console command, as some commands, such as /_ttl, use only the other queue; a store
-        # without fast transactions (the agent's) has no command calls
+        # transactions of a thread with a fast (command) transaction, within 60 s, are that call's; so are those of a
+        # thread that starts within 3 s of a console command, however long, as some commands, such as /_ttl, use only
+        # the other queue; a store without fast transactions (the agent's) has no command calls
         threads = collections.defaultdict(list)
         for t in ts:
             threads[t["thread"]].append(t)
         consoles = console_times(log_path) if log_path else []
         calls = [g for g in threads.values()
                  if any(t["priority"] for t in ts)
-                 and max(t["rel"] for t in g) - min(t["req"] for t in g) < 60e9
-                 and (any(t["priority"] for t in g) or any(abs(min(t["req"] for t in g) - u) <= 3e9 for u in consoles))]
+                 and (any(abs(min(t["req"] for t in g) - u) <= 3e9 for u in consoles)
+                      or (max(t["rel"] for t in g) - min(t["req"] for t in g) < 60e9 and any(t["priority"] for t in g)))]
         if calls:
             db = [sum(t["rel"] - t["req"] for t in g) / MS for g in calls]
             print("Database time per command call (all its transactions: waits and holds), %d calls: p50 %.1f, p90 %.1f, p99 %.1f, max %.1f ms; total %.1f s.\n" % (
