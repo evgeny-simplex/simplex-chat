@@ -210,7 +210,14 @@ s.settimeout(30)
 try:
     c, _ = s.accept()
     c.settimeout(10)
-    result = "received: " + c.recv(100).decode(errors="replace").strip()
+    c.sendall(b"probe-from-host\n")
+    got = b""
+    while True:
+        b = c.recv(100)
+        if not b:
+            break
+        got += b
+    result = "accepted, received %d bytes: %s" % (len(got), got.decode(errors="replace").strip())
 except Exception as e:
     result = "error: %s" % e
 open(sys.argv[1], "w").write(result)
@@ -218,9 +225,9 @@ EOF
 listener=$!
 sleep 1
 adb reverse tcp:5223 tcp:5223 2>&1 | tee -a "$out/run.log"
-adb shell "echo probe-reverse | nc -w 3 127.0.0.1 5223 || echo probe-reverse | toybox nc -w 3 127.0.0.1 5223" 2>&1 | tee -a "$out/run.log"
+log "adb reverse, the phone's side: $(adb shell '(echo probe-from-phone; sleep 2) | timeout 6 toybox nc 127.0.0.1 5223; echo " nc exit $?"' 2>&1 | tr -d '\r' | tr '\n' ' ')"
 wait "$listener"
-log "adb reverse: $(cat "$out/reverse.txt")"
+log "adb reverse, the host's side: $(cat "$out/reverse.txt")"
 adb reverse --remove-all
 
 ANSWER=yes start "$out/prep" 1800 || fail "the first start with the large database did not reach the output of /sql slow"
