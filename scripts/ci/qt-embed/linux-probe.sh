@@ -91,7 +91,7 @@ start_display() {
   done
   xdpyinfo | grep -E 'dimensions|resolution' | tee -a "$UI_OUT/display.txt"
   if [ "$mode" = hidpi ]; then
-    echo "Xft.dpi: 192" | xrdb -merge
+    echo "Xft.dpi: 192" | xrdb -nocpp -merge
     xrdb -query | tee -a "$UI_OUT/display.txt"
   fi
   if [ "$mode" != xwayland ]; then
@@ -155,7 +155,29 @@ stop_app() {
 }
 
 geometry() {
-  eval "$(xdotool getwindowgeometry --shell "$win")"
+  local info
+  info=$(timeout 10 xwininfo -id "$win")
+  X=$(sed -n 's/.*Absolute upper-left X: *//p' <<< "$info")
+  Y=$(sed -n 's/.*Absolute upper-left Y: *//p' <<< "$info")
+  WIDTH=$(sed -n 's/^ *Width: *//p' <<< "$info")
+  HEIGHT=$(sed -n 's/^ *Height: *//p' <<< "$info")
+  layout
+}
+
+calibrate() {
+  local x y
+  [ "$mode" != xwayland ] || return 0
+  if ! read -r x y _ < <("$ui" find "Compose menu"); then
+    log "calibration: \"Compose menu\" not found, keeping the window's position"
+    return 0
+  fi
+  log "calibration: \"Compose menu\" at $x,$y; expected at $menu_x,$buttons_y"
+  Y=$((y - 30 * s))
+  X=$((x - 87 * s - WIDTH + pane_width))
+  layout
+}
+
+layout() {
   s=${scale:-1}
   pane_width=$(((WIDTH + 1) / 2))
   pane_x=$((X + WIDTH - pane_width))
@@ -182,29 +204,29 @@ shot() {
   n=$(find "$UI_OUT" -maxdepth 1 -name '[0-9][0-9]-*.png' | wc -l)
   f=$(printf '%s/%02d-%s.png' "$UI_OUT" $((n + 1)) "$1")
   if [ "$mode" = xwayland ]; then
-    import -window "$win" "$f"
+    timeout 20 import -window "$win" "$f"
   else
-    import -window root "$f"
+    timeout 20 import -window root "$f"
   fi
   log "shot $(basename "$f")"
 }
 
 click() {
-  xdotool mousemove --sync "$1" "$2" click "${3:-1}"
+  timeout 10 xdotool mousemove "$1" "$2" click "${3:-1}"
   sleep 1
   log "click $1,$2"
 }
 
 key() {
   for k in "$@"; do
-    xdotool key --delay 80 -- "$k"
+    timeout 10 xdotool key --delay 80 -- "$k"
   done
   sleep 1
   log "key $*"
 }
 
 type_text() {
-  xdotool type --delay 60 -- "$1"
+  timeout 20 xdotool type --delay 60 -- "$1"
   sleep 1
   log "type \"$1\""
 }
@@ -254,6 +276,10 @@ loaded_qt_files() {
   local pid
   pid=$(cat "$state/app.pid")
   grep -o '/[^ ]*/resources/qt/[^ ]*' "/proc/$pid/maps" | sort -u > "$UI_OUT/qt-loaded.txt"
+  if [ ! -s "$UI_OUT/qt-loaded.txt" ]; then
+    log "no Qt files mapped by the app"
+    return 0
+  fi
   xargs -a "$UI_OUT/qt-loaded.txt" du -b | sort -n | tee "$UI_OUT/qt-loaded-sizes.txt"
   awk '{ s += $1 } END { printf "Qt files mapped by the app: %d files, %.1f MB\n", NR, s / 1e6 }' "$UI_OUT/qt-loaded-sizes.txt" | tee -a "$UI_OUT/memory.txt"
   tar -C / -cJf "$UI_OUT/qt-loaded.tar.xz" $(sed 's|^/||' "$UI_OUT/qt-loaded.txt")
@@ -262,8 +288,8 @@ loaded_qt_files() {
 }
 
 windows_tree() {
-  xwininfo -root -tree > "$UI_OUT/x-windows-$1.txt" 2>&1
-  xwininfo -tree -id "$win" > "$UI_OUT/x-app-window-$1.txt" 2>&1
+  timeout 10 xwininfo -root -tree > "$UI_OUT/x-windows-$1.txt" 2>&1
+  timeout 10 xwininfo -tree -id "$win" > "$UI_OUT/x-app-window-$1.txt" 2>&1
   log "x window trees saved ($1)"
 }
 
@@ -381,14 +407,14 @@ input_method() {
 }
 
 scrolling() {
-  xdotool mousemove --sync "$field_x" "$(row_y 2)"
+  timeout 10 xdotool mousemove "$field_x" "$(row_y 2)"
   sleep 0.5
-  xdotool click --repeat 5 --delay 120 5
+  timeout 10 xdotool click --repeat 5 --delay 120 5
   sleep 2
   qt_state | grep -oE 'contentY=[0-9.]+' | tee -a "$UI_OUT/scroll.txt"
   check "the mouse wheel over the Qt list scrolls it down" scrolled_down
   shot wheel-scrolled
-  xdotool click --repeat 5 --delay 120 4
+  timeout 10 xdotool click --repeat 5 --delay 120 4
   sleep 2
   qt_state | grep -oE 'contentY=[0-9.]+' | tee -a "$UI_OUT/scroll.txt"
 }
@@ -409,21 +435,24 @@ stacking() {
 }
 
 resize_and_move() {
-  xdotool windowsize --sync "$win" 1100 700
-  sleep 2
+  timeout 20 xdotool windowsize "$win" 1100 700
+  sleep 3
   geometry
+  calibrate
   shot resized-smaller
   check "the Qt view follows the window's resize to $qt_size" state_shows "geometry=0,0 $qt_size "
   qt_state | tee -a "$UI_OUT/resize.txt"
-  xdotool windowmove --sync "$win" 200 120
-  sleep 2
+  timeout 20 xdotool windowmove "$win" 200 120
+  sleep 3
   geometry
+  calibrate
   shot moved
   windows_tree moved
-  xdotool windowsize --sync "$win" 1366 768
-  xdotool windowmove --sync "$win" 0 0
-  sleep 2
+  timeout 20 xdotool windowsize "$win" 1366 768
+  timeout 20 xdotool windowmove "$win" 0 0
+  sleep 3
   geometry
+  calibrate
   qt_state | tee -a "$UI_OUT/resize.txt"
   shot restored
 }
@@ -458,6 +487,7 @@ case "$mode" in
     onboarding || log "onboarding did not reach the chat list"
     start_app 1
     "$ui" wait "Show Qt view" 120
+    calibrate
     shot pane-before-qt
     show_qt
     shot qt-shown
@@ -486,6 +516,7 @@ case "$mode" in
   layers)
     start_app shown "-Dcompose.layers.type=WINDOW"
     sleep 10
+    calibrate
     shot qt-shown
     stacking
     stop_app
@@ -495,6 +526,7 @@ case "$mode" in
     start_app shown
     sleep 12
     geometry
+    calibrate
     shot qt-shown-scale-2
     grep -aE 'sxqt .* attached|qt-probe .* attach:' "$probe_log" | tee -a "$UI_OUT/scale.txt"
     qt_state | tee -a "$UI_OUT/scale.txt"
@@ -512,6 +544,7 @@ case "$mode" in
     windows_tree shown
     atspi_tree shown
     check "AT-SPI lists the Qt rows with names under XWayland" grep -q 'list item "Alice Wong, See you at ten tomorrow, 10:42"' "$UI_OUT/atspi-tree-shown.txt"
+    check "the app window still exists under XWayland" timeout 10 xwininfo -id "$win"
     click "$field_x" "$above_y"
     type_text "above"
     key Tab

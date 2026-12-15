@@ -23,6 +23,7 @@ import com.sun.jna.Native
 import java.awt.Canvas
 import java.awt.Component
 import java.awt.Graphics
+import java.awt.GraphicsEnvironment
 import java.awt.KeyboardFocusManager
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
@@ -51,7 +52,7 @@ private interface SxQt : Library {
     fun invoke(event: Int, text: String?)
   }
 
-  fun sxqt_start(qtDir: String, callback: EventCallback): Int
+  fun sxqt_start(qtDir: String, scale: Double, callback: EventCallback): Int
   fun sxqt_attach(parent: Long, width: Int, height: Int, scale: Double)
   fun sxqt_resize(width: Int, height: Int, scale: Double)
   fun sxqt_focus(edge: Int)
@@ -81,10 +82,11 @@ private object QtEmbed {
   }
 
   private val started: CompletableFuture<Unit> by lazy {
+    val scale = GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.defaultTransform.scaleX
     CompletableFuture.supplyAsync {
       val start = System.nanoTime()
-      val result = sxqt.sxqt_start(dir.absolutePath, callback)
-      probeLog("qt started: result $result, ${(System.nanoTime() - start) / 1_000_000} ms including library load")
+      val result = sxqt.sxqt_start(dir.absolutePath, scale, callback)
+      probeLog("qt started: result $result, scale $scale, ${(System.nanoTime() - start) / 1_000_000} ms including library load")
     }
   }
 

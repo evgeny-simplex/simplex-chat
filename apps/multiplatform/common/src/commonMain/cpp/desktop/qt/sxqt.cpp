@@ -196,12 +196,15 @@ void focusEdge(Embed &e, int edge)
     QMetaObject::invokeMethod(e.root, "focusEdge", Q_ARG(QVariant, QVariant(edge)));
 }
 
-void runQt(QString dir)
+void runQt(QString dir, double scale)
 {
     QElapsedTimer timer;
     timer.start();
 #ifdef Q_OS_LINUX
     qputenv("QT_QPA_PLATFORM", "xcb");
+    qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
+    qputenv("QT_SCALE_FACTOR", QByteArray::number(scale));
+    qputenv("QT_FONT_DPI", "96");
 #endif
     qputenv("QT_PLUGIN_PATH", QFile::encodeName(dir + QStringLiteral("/plugins")));
     qputenv("QML_IMPORT_PATH", QFile::encodeName(dir + QStringLiteral("/qml")));
@@ -248,11 +251,12 @@ void runQt(QString dir)
         QObject::connect(&stateTimer, &QTimer::timeout, &view, [&e] { logState(e); });
         stateTimer.start(250);
     }
-    logLine(QStringLiteral("started: application %1 ms, qml %2 ms, platform %3, graphics api %4")
+    logLine(QStringLiteral("started: application %1 ms, qml %2 ms, platform %3, graphics api %4, java scale %5")
                 .arg(appMs)
                 .arg(timer.elapsed() - appMs)
                 .arg(QGuiApplication::platformName())
-                .arg(int(QQuickWindow::graphicsApi())));
+                .arg(int(QQuickWindow::graphicsApi()))
+                .arg(scale));
     {
         std::lock_guard<std::mutex> lock(startMutex);
         embed = &e;
@@ -274,7 +278,7 @@ void onQt(F f, Qt::ConnectionType type = Qt::QueuedConnection)
 
 using namespace sxqt;
 
-SXQT_API int sxqt_start(const char *qtDir, sxqt_callback cb)
+SXQT_API int sxqt_start(const char *qtDir, double scale, sxqt_callback cb)
 {
     std::unique_lock<std::mutex> lock(startMutex);
     if (!startRequested) {
@@ -282,7 +286,7 @@ SXQT_API int sxqt_start(const char *qtDir, sxqt_callback cb)
         callback = cb;
         if (const char *path = std::getenv("SXQT_LOG"))
             logFile = std::fopen(path, "a");
-        std::thread(runQt, QString::fromUtf8(qtDir)).detach();
+        std::thread(runQt, QString::fromUtf8(qtDir), scale).detach();
     }
     startCondition.wait(lock, [] { return startDone; });
     return startResult;

@@ -102,22 +102,26 @@ jobs:
           rm "$RUNNER_TEMP/qt.tar.xz" "$RUNNER_TEMP/app.tar.xz"
 
       - name: Probe under Xvfb
+        timeout-minutes: 25
         run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/xvfb" xvfb
 
       - name: Probe Compose popups in their own windows
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
+        timeout-minutes: 10
         run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/layers" layers
 
       - name: Probe at scale 2
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
+        timeout-minutes: 10
         run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/hidpi" hidpi
 
       - name: Probe under XWayland
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
+        timeout-minutes: 12
         run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/xwayland" xwayland
 
       - name: Upload probe results
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
           name: probe-linux
@@ -140,11 +144,22 @@ jobs:
       - name: Install Qt
         shell: pwsh
         run: |
-          pipx install aqtinstall
-          aqt version
-          aqt list-qt windows desktop --arch $env:QT_VERSION
-          aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 -O "$env:RUNNER_TEMP\Qt"
-          "QT_DIR=$env:RUNNER_TEMP\Qt\$env:QT_VERSION\msvc2022_64" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          $v = $env:QT_VERSION -replace '\.', ''
+          $base = "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_$v/qt6_${v}_msvc2022_64/qt.qt6.$v.win64_msvc2022_64/"
+          $listing = (Invoke-WebRequest -UseBasicParsing $base).Content
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\Qt" | Out-Null
+          foreach ($module in "qtbase", "qtdeclarative", "qtsvg") {
+            $name = [regex]::Match($listing, "href=`"([^`"]*$module-Windows[^`"]*\.7z)`"").Groups[1].Value
+            Write-Host "$module`: $name"
+            curl.exe -fsSL -o "$env:RUNNER_TEMP\$module.7z" "$base$name"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            7z x -y "-o$env:RUNNER_TEMP\Qt" "$env:RUNNER_TEMP\$module.7z" | Out-Null
+          }
+          $config = Get-ChildItem -Recurse -Filter Qt6Config.cmake "$env:RUNNER_TEMP\Qt" | Select-Object -First 1
+          $qtDir = $config.Directory.Parent.Parent.Parent.FullName
+          Write-Host "Qt in $qtDir"
+          Get-ChildItem "$qtDir\bin" -Filter windeployqt*
+          "QT_DIR=$qtDir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - name: Build the Qt bridge
         shell: pwsh
@@ -229,11 +244,12 @@ jobs:
           ) | Tee-Object "$env:RUNNER_TEMP\probe\sizes.txt"
 
       - name: Probe
+        timeout-minutes: 30
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\qt-embed\windows-probe.ps1 -App apps\multiplatform\release\main\app\SimpleX -Out "$env:RUNNER_TEMP\probe\windows"
 
       - name: Upload probe results
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
           name: probe-windows
