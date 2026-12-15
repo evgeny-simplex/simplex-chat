@@ -26,12 +26,27 @@ public func getLoadedPicture(_ file: CIFile?) -> LoadedPicture? {
     guard let file, let fileSource = getLoadedFileSource(file) else { return nil }
     let path = getAppFilePath(fileSource.filePath).path
     let key = "\(file.fileId) \(path)" as NSString
-    if let picture = loadedPictureCache.object(forKey: key) {
+    if pictureCacheMode == "weak" {
+        weakPicturesLock.lock()
+        let image = weakPictures.object(forKey: key)
+        let info = weakPictureInfo[key]
+        weakPicturesLock.unlock()
+        if let image, let info {
+            return LoadedPicture(image: image, source: .file(path, fileSource.cryptoArgs), frameCount: info.frameCount, animated: info.animated)
+        }
+    } else if let picture = loadedPictureCache.object(forKey: key) {
         return picture.picture
     }
     let picture = loadPicture(.file(path, fileSource.cryptoArgs), key: key as String)
     if let picture {
-        loadedPictureCache.setObject(CachedPicture(picture), forKey: key, cost: Int(picture.image.size.width * picture.image.size.height) * 4)
+        if pictureCacheMode == "weak" {
+            weakPicturesLock.lock()
+            weakPictures.setObject(picture.image, forKey: key)
+            weakPictureInfo[key] = (picture.frameCount, picture.animated)
+            weakPicturesLock.unlock()
+        } else if (Int(pictureCacheMode) ?? 0) > 0 {
+            loadedPictureCache.setObject(CachedPicture(picture), forKey: key, cost: Int(picture.image.size.width * picture.image.size.height) * 4)
+        }
     }
     return picture
 }
@@ -196,9 +211,19 @@ private final class CachedPicture {
     }
 }
 
+private let pictureCacheMode = ProcessInfo.processInfo.environment["PICTURE_CACHE"] ?? "128"
+
+private let previewCacheMB = Int(ProcessInfo.processInfo.environment["PREVIEW_CACHE"] ?? "")
+
+private let weakPicturesLock = NSLock()
+
+private let weakPictures = NSMapTable<NSString, UIImage>.strongToWeakObjects()
+
+private var weakPictureInfo: [NSString: (frameCount: Int, animated: Bool)] = [:]
+
 private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
     let cache = NSCache<NSString, CachedPicture>()
-    cache.totalCostLimit = 128 << 20
+    cache.totalCostLimit = (Int(pictureCacheMode) ?? 0) << 20
     return cache
 }()
 
@@ -601,8 +626,10 @@ public func imageFromBase64(_ base64Encoded: String?) -> UIImage? {
         if let img = imageCache.object(forKey: base64Encoded as NSString) {
             return img
         } else if let img = loadPicture(.dataUri(base64Encoded.hasPrefix("data:image/") ? base64Encoded : "data:image/jpg;base64,\(base64Encoded)"), key: base64Encoded)?.image {
-            imageCacheQueue.async {
-                imageCache.setObject(img, forKey: base64Encoded as NSString)
+            if previewCacheMB != 0 {
+                imageCacheQueue.async {
+                    imageCache.setObject(img, forKey: base64Encoded as NSString, cost: Int(img.size.width * img.size.height) * 4)
+                }
             }
             return img
         } else {
@@ -618,6 +645,9 @@ private let imageCacheQueue = DispatchQueue.global(qos: .background)
 private var imageCache: NSCache<NSString, UIImage> = {
     var cache = NSCache<NSString, UIImage>()
     cache.countLimit = 1000
+    if let previewCacheMB, previewCacheMB > 0 {
+        cache.totalCostLimit = previewCacheMB << 20
+    }
     return cache
 }()
 

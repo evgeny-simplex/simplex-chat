@@ -1,0 +1,112 @@
+name: picture-memory
+
+on:
+  push:
+    branches: [ep/ios-picture-memory]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: picture-memory-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GHC_VER: 9.6.3
+  CABAL_VER: 3.10.2.0
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+  MASTER: 7232f692d3b1fd064b4b54553c29c84c6c28dd30
+
+jobs:
+  measure:
+    name: memory and scroll times, master and branch
+    runs-on: macos-26
+    timeout-minutes: 300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Artifact names
+        id: names
+        run: echo "core=ios-sim-core-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/ios-sim/earlier-run.sh "${{ steps.names.outputs.core }}"
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Setup Haskell
+        if: steps.core.outputs.run-id == ''
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        if: steps.core.outputs.run-id == ''
+        run: brew install openssl@3 libffi gmp
+
+      - name: Build core library
+        if: steps.core.outputs.run-id == ''
+        run: scripts/ci/ios-sim/build-core.sh ~/Downloads/${{ env.CORE_PKG }}
+
+      - name: Upload core library
+        if: steps.core.outputs.run-id == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.names.outputs.core }}
+          path: ~/Downloads/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Download core library
+        if: steps.core.outputs.run-id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.names.outputs.core }}
+          path: ~/Downloads
+          run-id: ${{ steps.core.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Prepare libraries
+        run: |
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+
+      - name: Checkout master
+        run: |
+          git fetch --depth 1 origin "$MASTER"
+          git worktree add --detach "$RUNNER_TEMP/master" FETCH_HEAD
+          cp -R apps/ios/Libraries "$RUNNER_TEMP/master/apps/ios/"
+          cd "$RUNNER_TEMP/master"
+          "$GITHUB_WORKSPACE/scripts/ios/update-pbxproj.sh"
+
+      - name: Measure
+        run: bash scripts/ci/picture-memory/measure.sh "$RUNNER_TEMP/master" "$RUNNER_TEMP/memory" 3
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: picture-memory
+          path: ${{ runner.temp }}/memory
+          retention-days: 7
+          if-no-files-found: warn
