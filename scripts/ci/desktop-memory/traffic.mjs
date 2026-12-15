@@ -2,7 +2,8 @@
 // Bob or Carol every <group period> seconds; to the app's user directly, a message from Bob every <direct period>
 // seconds. Texts of one to several sentences; every 8th group message is a photo preview and every 12th a link with a
 // preview, as received photos and links carry them. With <burst period>, also a burst of <burst count> group messages,
-// sent in batches of 10, every <burst period> seconds from the middle of the first period. Stops after <minutes>.
+// sent in batches of 10, every <burst period> seconds from the middle of the first period. Stops after <minutes>. Its
+// line "started at <ms since the epoch> ms" times the bursts.
 // Usage: node traffic.mjs <peers port> <state .json> <minutes> <group period> <direct period> <preview .txt>
 //          [<burst period> <burst count>]
 
@@ -50,6 +51,7 @@ async function asPeer(name, cmd) {
 }
 
 const started = Date.now();
+console.log(`started at ${started} ms`);
 const end = started + Number(minutes) * 60_000;
 let nextGroup = started;
 let nextDirect = started + (Number(directPeriod) * 1000) / 2;

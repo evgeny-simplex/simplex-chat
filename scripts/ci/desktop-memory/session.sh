@@ -178,11 +178,14 @@ hide_console() {
   xdotool windowactivate --sync "$(head -n 1 "$UI_STATE/window")" || true
 }
 
-# Sends a command through the chat console: its window raised, its compose field clicked and emptied, the command typed
-# and found in the field, at most three times; the log line has the time since boot, the clock of the core's trace
-# (GHC.Clock, CLOCK_MONOTONIC).
+# Sends a command through the chat console at <time>, in ms since the epoch: from 20 s before it, its window raised, its
+# compose field clicked and emptied, the command typed and found in the field, at most three times; Return at <time>.
+# The log lines have the time since boot, the clock of the core's trace (GHC.Clock, CLOCK_MONOTONIC), and the delay
+# after <time>. The main window stays focused until then, as the app polls the subscriptions only while it is.
+# Usage: console_cmd <command> <time>
 console_cmd() {
-  local w up X Y WIDTH HEIGHT attempt
+  local w up X Y WIDTH HEIGHT attempt sent
+  while [ "$(date +%s%3N)" -lt $(($2 - 20000)) ]; do sleep 0.2; done
   dismiss_crash
   if ! w=$(xdotool search --name '^Chat console$' | head -n 1); then
     log "error: no console window, not sent: $1"
@@ -207,9 +210,13 @@ console_cmd() {
       return 0
     fi
   done
+  while [ "$(date +%s%3N)" -lt "$2" ]; do sleep 0.02; done
+  xdotool windowactivate --sync "$w" || true
   xdotool key Return
   read -r up _ < /proc/uptime
+  sent=$(date +%s%3N)
   log "console at uptime $up: $1"
+  log "console sent $((sent - $2)) ms after its time"
   sleep 3
   "$ui" shot console
   hide_console
@@ -339,27 +346,32 @@ if [ "$mode" = heaptrack ]; then
   kill -KILL "$pid"
   sleep 10
 elif [ "$mode" = trace ] || [ "$mode" = untraced ]; then
-  log "state 3: $minutes min of messages, bursts of 100 group messages every 120 s, chats opened meanwhile, from the second burst on a console command 1 s into each burst"
+  log "state 3: $minutes min of messages, bursts of 100 group messages every 120 s, chats opened meanwhile, from the second burst on a console command 0.3 s into each burst"
   mapfile -t groups < <(python3 "$here/pick-groups.py" "$UI_STATE/data/simplex/simplex_v1_chat.db" 8)
   log "largest groups by items: ${groups[*]}"
   node "$here/traffic.mjs" 6002 "$work/state.json" "$minutes" "$group_period" "$direct_period" "$work/media/image-1.txt" 120 100 > "$out/traffic.log" 2>&1 &
   traffic=$!
-  traffic_start=$(date +%s)
+  traffic_start=
+  while [ -z "$traffic_start" ] && kill -0 "$traffic" 2> /dev/null; do
+    sleep 0.1
+    traffic_start=$(sed -n 's/^started at \([0-9]*\) ms$/\1/p' "$out/traffic.log")
+  done
   burst=1
   n=0
   while kill -0 "$traffic" 2> /dev/null; do
     while read -r name && kill -0 "$traffic" 2> /dev/null; do
-      # the traffic's bursts start 60 s after it and follow every 120 s (traffic.mjs)
-      next=$((traffic_start + 60 + burst * 120))
-      if [ $((next - $(date +%s))) -lt 70 ]; then
-        while [ "$(date +%s)" -lt $((next + 1)) ]; do sleep 0.2; done
+      # the traffic's bursts start 60 s after it and follow every 120 s (traffic.mjs); the command is sent 0.3 s into
+      # one, as the app received a burst's 100 messages within about 1 s of its start (run 49438572068)
+      next=$((traffic_start + 60000 + burst * 120000))
+      if [ $((next - $(date +%s%3N))) -lt 70000 ]; then
         burst=$((burst + 1))
         cycle=$(((burst - 2) / 3))
         case $(((burst - 2) % 3)) in
-          0) console_cmd "/_read user 1" < /dev/null ;;
-          1) console_cmd "/_ttl 1 #${groups[$((cycle % ${#groups[@]}))]} 86400" < /dev/null ;;
-          2) console_cmd "/_get chat #${groups[$(((cycle + 4) % ${#groups[@]}))]} count=50 search=coffee" < /dev/null ;;
+          0) cmd="/_read user 1" ;;
+          1) cmd="/_ttl 1 #${groups[$((cycle % ${#groups[@]}))]} 86400" ;;
+          2) cmd="/_get chat #${groups[$(((cycle + 4) % ${#groups[@]}))]} count=50 search=coffee" ;;
         esac
+        console_cmd "$cmd" $((next + 300)) < /dev/null
       fi
       n=$((n + 1))
       open_chat "$name" "s3-$n" < /dev/null || true

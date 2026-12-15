@@ -129,6 +129,37 @@ def console_times(log_path):
     return [float(m.group(1)) * 1e9 for m in re.finditer(r"console at uptime ([0-9.]+): ", open(log_path, errors="replace").read())]
 
 
+def console_bursts(log_path, txns, by_txn, queries, src):
+    """Each console command's send time against the burst it was aimed at: the first and the last received message
+    (createNewRcvMessage) of the burst, a run of at least 20 received messages less than 1 s apart, that starts last
+    before the command or within 5 s after it."""
+    received = sorted(t["req"] for t in txns.values() if by_txn.get(t["n"]) and "createNewRcvMessage" in src.find(queries.get(by_txn[t["n"]][0]["q"], "")))
+    bursts, run = [], []
+    for r in received:
+        if run and r - run[-1] >= 1e9:
+            if len(run) >= 20:
+                bursts.append((run[0], run[-1], len(run)))
+            run = []
+        run.append(r)
+    if len(run) >= 20:
+        bursts.append((run[0], run[-1], len(run)))
+    consoles = [(float(m.group(1)) * 1e9, m.group(2)) for m in re.finditer(r"console at uptime ([0-9.]+): (.*)", open(log_path, errors="replace").read())]
+    if not consoles:
+        return
+    print("## Console commands against the bursts\n")
+    print("Bursts: %d, of %s received messages.\n" % (len(bursts), "/".join(str(n) for _, _, n in bursts) or "no"))
+    print("| console command | sent after the burst's first received message, s | before its last, s | during the burst |")
+    print("|---|---|---|---|")
+    for u, cmd in consoles:
+        bs = [b for b in bursts if b[0] <= u + 5e9]
+        if not bs:
+            print("| `%s` | no burst | | |" % cmd)
+            continue
+        first, last, _ = bs[-1]
+        print("| `%s` | %.1f | %.1f | %s |" % (cmd, (u - first) / 1e9, (last - u) / 1e9, "yes" if first <= u <= last else "no"))
+    print()
+
+
 def user_actions(log_path, calls, caller):
     """Database time of the command calls of each chat opened and each console command of session.log, whose lines
     give the time since boot, the clock of the trace."""
@@ -321,6 +352,9 @@ def main():
             print()
             if log_path:
                 user_actions(log_path, calls, caller)
+
+    if log_path:
+        console_bursts(log_path, txns, by_txn, queries, src)
 
     # time inside a transaction's action (between BEGIN and COMMIT) outside its statements and outside the trace's own
     # work (hashing and queueing its records): decoding of the rows read beyond the statement's own conversion, and the
