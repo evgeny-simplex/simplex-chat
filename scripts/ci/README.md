@@ -16,7 +16,8 @@ The last job, `all-ok`, runs in every run, a cancelled one included, as GitHub c
 
 The jobs that build the core check out the submodules recursively with scripts/ci/submodules.sh,
 without wabt's testsuite, gtest, ply, wasm-c-api and uvwasi and simde's munit, which the module's build does not use,
-and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them, all from GitHub:
+and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them,
+all from GitHub:
 libwebp, libtiff and skcms from their copies in simplex-chat,
 and mozjpeg, libspng and miniz as the submodules of hs-jpeg-turbo.
 
@@ -343,6 +344,7 @@ Pushes start none of the app workflows. build.yml runs each for a pull request t
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
 | `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), uploaded without a test |
+| `runner` | `macos-15-intel`: the run on an Intel runner, the core library and the app built for the x86_64 simulator | — | — |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 
