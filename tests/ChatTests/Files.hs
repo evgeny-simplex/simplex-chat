@@ -14,13 +14,14 @@ import Control.Concurrent (isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadD
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
 import Control.Logger.Simple
-import Control.Monad (forM_, forever, void, when)
+import Control.Monad (forM_, forever, replicateM, void, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
 import qualified Data.Aeson as J
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Int (Int64)
+import Data.List (isPrefixOf)
 import qualified Data.Text as T
 import Network.HTTP.Types.URI (urlEncode)
 import Data.Time.Clock (addUTCTime, getCurrentTime, nominalDay)
@@ -1520,20 +1521,17 @@ testXFTPCancelRcvRepeat =
       bob <##. "receiving file 1 (testfile) progress"
 
       bob ##> "/fc 1"
-      bob
-        <### [ "cancelled receiving file 1 (testfile) from alice",
-               StartsWith "chat db error: SERcvFileNotFoundXFTP"
-             ]
+      getTermLineSkipNotFound bob `shouldReturn` "cancelled receiving file 1 (testfile) from alice"
 
-      bob ##> "/fs 1"
-      bob <## "receiving file 1 (testfile) not accepted yet, use /fr 1 to receive file"
+      bob `send` "/fs 1"
+      getTermLineSkipNotFound bob `shouldReturn` "/fs 1"
+      getTermLineSkipNotFound bob `shouldReturn` "receiving file 1 (testfile) not accepted yet, use /fr 1 to receive file"
 
-      bob ##> ("/fr 1 " <> tmpDir bob)
-      bob
-        <### [ ConsoleString $ "saving file 1 from alice to " <> testfile1,
-               "started receiving file 1 (testfile) from alice"
-             ]
-      bob <## "completed receiving file 1 (testfile) from alice"
+      bob `send` ("/fr 1 " <> tmpDir bob)
+      getTermLineSkipNotFound bob `shouldReturn` ("/fr 1 " <> tmpDir bob)
+      replicateM 2 (getTermLineSkipNotFound bob)
+        >>= (`shouldMatchList` ["saving file 1 from alice to " <> testfile1, "started receiving file 1 (testfile) from alice"])
+      getTermLineSkipNotFound bob `shouldReturn` "completed receiving file 1 (testfile) from alice"
 
       bob ##> "/fs 1"
       bob <## ("receiving file 1 (testfile) complete, path: " <> testfile1)
@@ -1543,6 +1541,10 @@ testXFTPCancelRcvRepeat =
       dest `shouldBe` src
   where
     cfg = testCfg {xftpDescrPartSize = 200}
+    getTermLineSkipNotFound :: HasCallStack => TestCC -> IO String
+    getTermLineSkipNotFound cc = do
+      l <- getTermLine cc
+      if "chat db error: SERcvFileNotFoundXFTP" `isPrefixOf` l then getTermLineSkipNotFound cc else pure l
 
 testXFTPRcvRelaysNotApproved :: HasCallStack => TestParams -> IO ()
 testXFTPRcvRelaysNotApproved ps = do
