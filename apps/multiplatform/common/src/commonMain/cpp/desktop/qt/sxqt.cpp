@@ -123,16 +123,21 @@ constexpr Qt::CaseSensitivity pathCase = Qt::CaseInsensitive;
 constexpr Qt::CaseSensitivity pathCase = Qt::CaseSensitive;
 #endif
 
+bool ownUrl(const QUrl &url, const QString &root)
+{
+    if (url.scheme() == QStringLiteral("qrc"))
+        return url.authority().isEmpty();
+    return url.isLocalFile() && url.host().isEmpty() && QDir::cleanPath(url.toLocalFile()).startsWith(root, pathCase);
+}
+
 class LocalOnly : public QQmlAbstractUrlInterceptor
 {
 public:
-    explicit LocalOnly(const QString &dir) : root(QDir::cleanPath(dir) + QLatin1Char('/')) {}
+    explicit LocalOnly(const QString &root) : root(root) {}
 
     QUrl intercept(const QUrl &url, DataType) override
     {
-        if (url.scheme() == QStringLiteral("qrc") && url.authority().isEmpty())
-            return url;
-        if (url.isLocalFile() && url.host().isEmpty() && QDir::cleanPath(url.toLocalFile()).startsWith(root, pathCase))
+        if (ownUrl(url, root))
             return url;
         logLine(QStringLiteral("url refused: ") + url.toString());
         return QUrl();
@@ -145,22 +150,30 @@ private:
 class OfflineAccessManager : public QNetworkAccessManager
 {
 public:
-    using QNetworkAccessManager::QNetworkAccessManager;
+    OfflineAccessManager(const QString &root, QObject *parent) : QNetworkAccessManager(parent), root(root) {}
 
 protected:
     QNetworkReply *createRequest(Operation op, const QNetworkRequest &request, QIODevice *data) override
     {
-        if ((request.url().isLocalFile() && request.url().host().isEmpty()) || request.url().scheme() == QStringLiteral("qrc"))
+        if (ownUrl(request.url(), root))
             return QNetworkAccessManager::createRequest(op, request, data);
         logLine(QStringLiteral("network request refused: ") + request.url().toString());
         return QNetworkAccessManager::createRequest(op, QNetworkRequest(QUrl(QStringLiteral("refused:"))), data);
     }
+
+private:
+    QString root;
 };
 
 class OfflineNetwork : public QQmlNetworkAccessManagerFactory
 {
 public:
-    QNetworkAccessManager *create(QObject *parent) override { return new OfflineAccessManager(parent); }
+    explicit OfflineNetwork(const QString &root) : root(root) {}
+
+    QNetworkAccessManager *create(QObject *parent) override { return new OfflineAccessManager(root, parent); }
+
+private:
+    QString root;
 };
 
 QByteArray inputModules()
@@ -314,8 +327,9 @@ void runQt(QString dir, double scale)
     const qint64 appMs = timer.elapsed();
 
     Embed e;
-    LocalOnly urls(dir);
-    OfflineNetwork network;
+    const QString root = QDir::cleanPath(dir) + QLatin1Char('/');
+    LocalOnly urls(root);
+    OfflineNetwork network(root);
     QQuickView view;
     view.setTitle(QStringLiteral("Qt Quick chats"));
     view.setResizeMode(QQuickView::SizeRootObjectToView);

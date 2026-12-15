@@ -461,9 +461,22 @@ function SmbConnections {
   @(Get-NetTCPConnection -RemotePort 445, 139 -ErrorAction SilentlyContinue | Where-Object { $_.State -ne "Listen" }).Count
 }
 
+function FocusAfterRemoval {
+  Click $script:fieldX (RowY 1)
+  Log "AWT focus before the removal: $(AwtFocusOwner)"
+  ProbeCommand "toggle-qt"
+  Start-Sleep 2
+  ProbeCommand "toggle-qt"
+  Start-Sleep 3
+  Click $script:fieldX $script:aboveY
+  Click $script:fieldX (RowY 2)
+  Log "AWT focus after Qt was removed while focused, shown again, and clicked from Compose: $(AwtFocusOwner)"
+  Check "after Qt is removed while focused and shown again, a click from Compose into a row moves AWT's focus to the canvas" { (AwtFocusOwner).Contains("QtHost") }
+}
+
 function MaliciousRows($tag) {
   Click $script:fieldX (RowY 0)
-  for ($i = 0; $i -lt 13; $i++) {
+  for ($i = 0; $i -lt 14; $i++) {
     [System.Windows.Forms.SendKeys]::SendWait("{DOWN}")
     Start-Sleep -Milliseconds 300
     if ($i -eq 11) { $script:focusAtMallory = UiaFocus }
@@ -471,7 +484,7 @@ function MaliciousRows($tag) {
   Start-Sleep 3
   Shot "malicious-rows-$tag"
   Get-NetTCPConnection -RemotePort 445, 139 -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-File (Join-Path $Out "smb-$tag.txt") -Encoding utf8
-  for ($i = 0; $i -lt 13; $i++) { [System.Windows.Forms.SendKeys]::SendWait("{UP}") }
+  for ($i = 0; $i -lt 14; $i++) { [System.Windows.Forms.SendKeys]::SendWait("{UP}") }
   Start-Sleep 1
 }
 
@@ -484,6 +497,7 @@ function Privacy {
   Check "no SMB connection follows the file URL with a host" { $smb -le $script:smbBefore }
   Check "the image loader refused the malicious http URL" { Select-String -Path $probeLog -Pattern "url refused: http://127.0.0.1:8765/avatar.png" -SimpleMatch -Quiet }
   Check "the image loader refused the file URL with a host" { Select-String -Path $probeLog -Pattern "url refused: file://127.0.0.1/share/avatar.png" -SimpleMatch -Quiet }
+  Check "the image loader refused the hostless file URL of a UNC path" { Select-String -Path $probeLog -Pattern 'url refused: file:.*127\.0\.0\.1/share/x\.png' -Quiet }
   Check "the malicious name reaches UI Automation as literal text" { $script:focusAtMallory.Contains('Mallory <img src=') }
 }
 
@@ -823,6 +837,7 @@ ResizeAndMove
 MinimiseRestore
 InputMethod
 Reshow
+FocusAfterRemoval
 TrayAndExit
 StopApp
 

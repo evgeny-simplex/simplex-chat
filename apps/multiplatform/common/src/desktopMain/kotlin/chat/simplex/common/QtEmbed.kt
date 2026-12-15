@@ -52,6 +52,8 @@ import kotlin.concurrent.thread
 
 val qtProbeMode: String? = System.getenv("SIMPLEX_QT_PROBE")
 
+private val probeShowQt = mutableStateOf(qtProbeMode == "shown")
+
 private val probeLogFile = System.getenv("SXQT_LOG")?.let { Paths.get(it) }
 
 private fun probeLog(line: String) {
@@ -145,6 +147,7 @@ private object QtEmbed {
           }
           "close-behavior" -> SwingUtilities.invokeLater { ChatController.appPrefs.closeBehavior.set(CloseBehavior.valueOf(argument)) }
           "show-window" -> SwingUtilities.invokeLater { showWindow() }
+          "toggle-qt" -> SwingUtilities.invokeLater { probeShowQt.value = !probeShowQt.value }
         }
       }
       done = lines.size
@@ -160,6 +163,7 @@ private object QtEmbed {
     started.thenRun {
       if (host === canvas) {
         sxqt.sxqt_set_zoom(zoom.first, zoom.second)
+        sxqt.sxqt_host_focus(if (canvas.isFocusOwner) 1 else 0)
         sxqt.sxqt_attach(parent, canvas.width, canvas.height, scale)
       }
     }
@@ -187,7 +191,10 @@ private object QtEmbed {
   fun detach(canvas: QtHost) {
     if (host !== canvas) return
     host = null
-    if (started.isDone) sxqt.sxqt_detach()
+    if (started.isDone) {
+      sxqt.sxqt_host_focus(0)
+      sxqt.sxqt_detach()
+    }
   }
 }
 
@@ -284,7 +291,7 @@ fun QtProbeOverlay() {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QtProbePane() {
-  var showQt by remember { mutableStateOf(qtProbeMode == "shown") }
+  var showQt by probeShowQt
   val menu = remember { mutableStateOf(false) }
   val above = remember { mutableStateOf("") }
   val below = remember { mutableStateOf("") }

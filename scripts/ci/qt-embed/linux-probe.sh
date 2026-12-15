@@ -429,7 +429,7 @@ malicious_rows() {
   events=$!
   sleep 2
   click "$field_x" "$(row_y 0)"
-  for _ in $(seq 13); do
+  for _ in $(seq 14); do
     timeout 10 xdotool key Down
     sleep 0.3
   done
@@ -446,9 +446,10 @@ privacy() {
   check "no connection reached the listener of the malicious row's URL" bash -c "[ ! -s '$UI_OUT/listener.log' ]"
   check "the image loader refused the malicious http URL" grep -aq "url refused: http://127.0.0.1:8765/avatar.png" "$probe_log"
   check "the image loader refused the file URL with a host" grep -aq "url refused: file://127.0.0.1/share/avatar.png" "$probe_log"
+  check "the image loader refused the hostless file URL of a UNC path" grep -aqE 'url refused: file:.*127\.0\.0\.1/share/x\.png' "$probe_log"
   check "the malicious name reaches AT-SPI as literal text" grep -q 'Mallory <img src=' "$UI_OUT/atspi-events-filtered.txt"
   check "the malicious name is drawn as literal text" ocr_has "Mallory <img"
-  for _ in $(seq 13); do timeout 10 xdotool key Up; done
+  for _ in $(seq 14); do timeout 10 xdotool key Up; done
   sleep 1
 }
 
@@ -467,6 +468,20 @@ unfiltered() {
   log "control without the filters: listener lines $before before, $(wc -l < "$UI_OUT/listener.log") after"
   check "control: without the filters, the http URL reaches the listener" [ "$(wc -l < "$UI_OUT/listener.log")" -gt "$before" ]
   stop_app
+}
+
+focus_after_removal() {
+  click "$field_x" "$(row_y 1)"
+  log "AWT focus before the removal: $(grep -a 'awt focusOwner: [^n]' "$probe_log" | tail -n 1)"
+  echo "toggle-qt" >> "$commands"
+  sleep 2
+  echo "toggle-qt" >> "$commands"
+  sleep 3
+  click "$field_x" "$above_y"
+  click "$field_x" "$(row_y 2)"
+  log "AWT focus after Qt was removed while focused, shown again, and clicked from Compose: $(grep -a 'awt focusOwner: [^n]' "$probe_log" | tail -n 1)"
+  check "after Qt is removed while focused and shown again, a click from Compose into a row moves AWT's focus to the canvas" \
+    bash -c "grep -a 'awt focusOwner: [^n]' '$probe_log' | tail -n 1 | grep -q QtHost"
 }
 
 click_focus() {
@@ -914,6 +929,7 @@ case "$mode" in
     atspi_tree end
     orca_reads
     reshow
+    focus_after_removal
     exit_app
     unfiltered
     ;;
