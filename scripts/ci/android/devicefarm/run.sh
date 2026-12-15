@@ -1,0 +1,203 @@
+#!/bin/bash
+
+# On a phone of AWS Device Farm, from its test host, with adb and without root: the probe, then the app's start as
+# perf/start.sh measures it in the emulator.
+#   probe   the phone and the host; run-as of the measurement build, which is debuggable; onboarding as
+#           perf/device.sh onboard; the seeded agent database, the large chat database and the files put in through
+#           run-as, with the preferences of perf/device.sh swap; adb reverse from the phone to a port of the host
+#   starts  a first start that applies the migrations, the app compiled as Android does overnight (speed-profile), then
+#           4 starts from the launcher, each until the app has written the output of /sql slow, 60 s after the chat
+#           list shows rows; the page cache stays, as dropping it needs root
+# Per start, as start.sh: am.txt, logcat.txt, markers.txt, sql-slow.json, core-timing.txt, db-files.txt, a screenshot;
+# <out dir>/<build>/start-<n> as start-report.py reads them.
+# Usage: run.sh <apk> <data dir: files_chat.db, files_agent.db, app_files> <out dir> <build>
+
+set -uo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+apk=$1
+data_dir=$(cd "$2" && pwd)
+mkdir -p "$3"
+out=$(cd "$3" && pwd)
+build=$4
+package=chat.simplex.app
+prefs=shared_prefs/$package.SIMPLEX_APP_PREFS.xml
+ui=$here/ui
+export UI_OUT=$out/ui UI_STATE=$out/ui-state UI_DEVICE=phone
+export ANDROID_HOME=${ANDROID_HOME:-$(dirname "$(dirname "$(command -v adb)")")}
+mkdir -p "$UI_OUT" "$UI_STATE"
+
+log() {
+  echo "$(date -u +%H:%M:%S) $*" | tee -a "$out/run.log"
+}
+
+fail() {
+  log "error: $*"
+  adb logcat -d -v threadtime > "$out/logcat-at-failure.txt" 2>&1
+  "$ui" shot failure > /dev/null 2>&1
+  exit 1
+}
+
+on_phone() {
+  adb shell "run-as $package sh -c '$1'" | tr -d '\r'
+}
+
+answer_once() {
+  local answer pos screen
+  screen=$("$ui" text 2> /dev/null)
+  for answer in "Allow" "Accept" "OK" "Not now" "Later" "Close" "Cancel" "$@"; do
+    pos=$(awk -v t="$answer" '{ s = substr($0, index($0, " ") + 1); if (s == t) { split($1, p, ","); print p[1], p[2]; exit } }' <<< "$screen")
+    if [ -n "$pos" ]; then
+      log "answered \"$answer\""
+      "$ui" click "${pos% *}" "${pos#* }" > /dev/null
+      return 0
+    fi
+  done
+  return 1
+}
+
+answer_until() {
+  local text=$1 deadline=$((SECONDS + $2))
+  until "$ui" find "$text" > /dev/null 2>&1; do
+    answer_once
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 2
+  done
+}
+
+launch() {
+  local activity
+  activity=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$package" | tail -n 1 | tr -d '\r')
+  adb shell am start -W -n "$activity"
+}
+
+wait_marker() {
+  local text=$1 deadline=$((SECONDS + $2)) pid=$3
+  until adb logcat -d --pid="$pid" -s startmeasure:W | grep -F "$text" > /dev/null; do
+    [ "${ANSWER:-}" = yes ] && answer_once Back
+    if adb logcat -d --pid="$pid" -s startmeasure:W | grep -F "ok=false" > /dev/null; then
+      log "error: the database did not open"
+      return 1
+    fi
+    if ! adb shell "[ -d /proc/$pid ]"; then
+      log "error: the app's process $pid ended"
+      return 1
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      log "error: no \"$text\" after $2 s"
+      return 1
+    fi
+    sleep 5
+  done
+}
+
+collect() {
+  local dir=$1
+  adb logcat -d -v threadtime > "$dir/logcat.txt" 2>&1
+  adb logcat -d -s startmeasure:W > "$dir/markers.txt" 2>&1
+  adb exec-out "run-as $package cat files/sql-slow.json" > "$dir/sql-slow.json" 2> /dev/null
+  adb exec-out "run-as $package cat files/core-timing.txt" > "$dir/core-timing.txt" 2> /dev/null
+  on_phone "rm -f files/sql-slow.json files/core-timing.txt files/chats.json"
+  on_phone "ls -la" | grep files_ > "$dir/db-files.txt"
+  adb exec-out screencap -p > "$dir/screen.png"
+}
+
+start() {
+  local dir=$1 secs=$2 status=0 pid
+  mkdir -p "$dir"
+  adb shell am force-stop "$package"
+  sleep 2
+  adb logcat -c
+  launch | tr -d '\r' | tee "$dir/am.txt"
+  pid=$(adb shell pidof "$package" | tr -d '\r' | awk '{ print $1 }')
+  echo "pid $pid" > "$dir/pid.txt"
+  if [ -n "$pid" ]; then
+    wait_marker "sql slow written" "$secs" "$pid" || status=1
+  else
+    log "error: the app has no process after the launch"
+    status=1
+  fi
+  collect "$dir"
+  adb shell am force-stop "$package"
+  log "$(basename "$dir"): $(grep -E 'TotalTime|WaitTime' "$dir/am.txt" | tr '\n' ' ')$(grep -o 'rows drawn.*' "$dir/markers.txt" | head -n 1)"
+  return "$status"
+}
+
+log "phone: $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r'), ABIs $(adb shell getprop ro.product.cpu.abilist | tr -d '\r'), $(adb shell nproc | tr -d '\r') cores, $(adb shell grep MemTotal /proc/meminfo | tr -d '\r')"
+log "host: $(uname -srm), $(python3 --version 2>&1), $(adb version | head -n 1), $(nproc) cores, free disk $(df -h "$out" | awk 'NR == 2 { print $4 }')"
+log "measurement build: Kotlin runs debuggable, so its times are not a release build's; the core's native code is the same"
+adb shell cat /proc/cpuinfo > "$out/cpuinfo.txt" 2>&1
+adb shell getprop > "$out/getprop.txt" 2>&1
+adb logcat -G 16M > /dev/null 2>&1 || log "logcat buffer: not resized"
+
+"$ui" start "$apk" || fail "the app did not install or start"
+adb shell dumpsys package "$package" | grep -E 'primaryCpuAbi|versionName|pkgFlags' | tr -d '\r' | tee -a "$out/run.log"
+if adb shell "run-as $package id" | tr -d '\r' | tee -a "$out/run.log" | grep -q 'uid='; then
+  log "run-as: works"
+else
+  fail "run-as does not reach the app's data"
+fi
+
+"$ui" wait "Get started" 180 > /dev/null || fail "no first onboarding screen"
+"$ui" click-text "Get started" > /dev/null
+"$ui" click-text "Enter profile name" 30 > /dev/null
+"$ui" type citester > /dev/null
+"$ui" wait citester 10 > /dev/null
+"$ui" click-text "Create profile" > /dev/null
+"$ui" wait "Continue" 60 > /dev/null || fail "no Your network screen"
+"$ui" click-text "Continue" > /dev/null
+answer_until "Talk to someone" 180 || fail "no chat list after onboarding"
+log "onboarded"
+"$ui" stop > /dev/null
+
+on_phone "rm -f files_chat.db* files_agent.db* && rm -rf files/app_files && mkdir -p files"
+for db in files_agent.db files_chat.db; do
+  t=$SECONDS
+  adb exec-in "run-as $package sh -c 'cat > $db'" < "$data_dir/$db"
+  log "$db in through run-as in $((SECONDS - t)) s: $(on_phone "ls -l $db")"
+done
+host_sum=$(sha256sum "$data_dir/files_chat.db" | cut -c 1-64)
+phone_sum=$(on_phone "sha256sum files_chat.db" | cut -c 1-64)
+[ "$host_sum" = "$phone_sum" ] || fail "files_chat.db differs on the phone: $phone_sum, not $host_sum"
+log "files_chat.db on the phone has the host's SHA-256"
+tar -C "$data_dir" -cf - app_files | adb exec-in "run-as $package sh -c 'cd files && tar -xf -'"
+log "app_files: $(on_phone "ls files/app_files | wc -l") files"
+adb exec-out "run-as $package cat $prefs" > "$out/prefs.xml"
+python3 "$here/prefs-edit.py" "$out/prefs.xml" -EncryptedDBPassphrase -InitializationVectorDBPassphrase string:NetworkSMPProxyMode=Never boolean:LANoticeShown=true > "$out/prefs-new.xml" || fail "the preferences were not edited"
+adb exec-in "run-as $package sh -c 'cat > $prefs'" < "$out/prefs-new.xml"
+adb exec-out "run-as $package cat $prefs" | cmp -s - "$out/prefs-new.xml" || fail "the preferences on the phone are not what was written"
+log "preferences as perf/device.sh swap writes them"
+
+python3 - "$out/reverse.txt" << 'EOF' &
+import socket
+import sys
+
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", 5223))
+s.listen(1)
+s.settimeout(30)
+try:
+    c, _ = s.accept()
+    c.settimeout(10)
+    result = "received: " + c.recv(100).decode(errors="replace").strip()
+except Exception as e:
+    result = "error: %s" % e
+open(sys.argv[1], "w").write(result)
+EOF
+listener=$!
+sleep 1
+adb reverse tcp:5223 tcp:5223 2>&1 | tee -a "$out/run.log"
+adb shell "echo probe-reverse | nc -w 3 127.0.0.1 5223 || echo probe-reverse | toybox nc -w 3 127.0.0.1 5223" 2>&1 | tee -a "$out/run.log"
+wait "$listener"
+log "adb reverse: $(cat "$out/reverse.txt")"
+adb reverse --remove-all
+
+ANSWER=yes start "$out/prep" 1800 || fail "the first start with the large database did not reach the output of /sql slow"
+log "compile: $(adb shell cmd package compile -m speed-profile -f "$package" 2>&1 | tr -d '\r' | tr '\n' ' ')"
+adb shell dumpsys package "$package" | grep -E -A 4 'Dexopt state' | tr -d '\r' > "$out/$build-dexopt.txt"
+for i in 1 2 3 4; do
+  start "$out/$build/start-$i" 600 || log "error: $build start $i did not complete"
+done
+python3 "$here/start-report.py" "$out" "$build" > "$out/start-report.md" 2>&1 || log "error: start-report.py failed"
+log "done"

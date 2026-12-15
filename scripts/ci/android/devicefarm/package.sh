@@ -1,0 +1,27 @@
+#!/bin/bash
+
+# Makes the test package of run.sh for AWS Device Farm (the APPIUM_PYTHON layout: tests/, requirements.txt, wheelhouse/),
+# with the data of android-perf's start measurement: seed.sh's agent database and files, gen-large.py's chat database.
+# Usage: scripts/ci/android/devicefarm/package.sh <seed.sh phone dir> <large chat .db> <out .zip>
+
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+android=$(cd "$here/.." && pwd)
+phone=$1
+large=$2
+zip_out=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")
+pkg=$(mktemp -d)
+mkdir -p "$pkg/tests/data" "$pkg/wheelhouse"
+cp "$here/run.sh" "$here/test_run.py" "$android/ui" "$android/screen-tree.py" "$android/prefs.py" \
+  "$android/perf/prefs-edit.py" "$android/perf/start-report.py" "$pkg/tests/"
+cp "$phone/files_agent.db" "$pkg/tests/data/"
+cp "$large" "$pkg/tests/data/files_chat.db"
+cp -r "$phone/app_files" "$pkg/tests/data/"
+echo "six==1.16.0" > "$pkg/requirements.txt"
+pip download --quiet --no-deps --only-binary :all: -d "$pkg/wheelhouse" six==1.16.0
+rm -f "$zip_out"
+(cd "$pkg" && zip -q -r -X "$zip_out" tests requirements.txt wheelhouse)
+rm -rf "$pkg"
+ls -la "$zip_out"
+unzip -l "$zip_out" | tail -n 25

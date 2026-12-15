@@ -1,0 +1,135 @@
+name: devicefarm
+
+# Builds what scripts/ci/android/devicefarm/run.sh runs on a phone of AWS Device Farm: the release APK of the measured
+# commit for armeabi-v7a, made debuggable on its branch so that run-as reaches the app's data on an unrooted phone,
+# and the test package with the data of android-perf's start measurement. schedule.sh runs them on Device Farm.
+
+on:
+  push:
+    branches:
+      - ep/devicefarm-*
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  JAVA_VER: 17
+  BACKEND_PKG: perf-backend.tar.gz
+  MEASURED_NAME: master
+  MEASURED_REF: 9d6a9cd12b5c35672fea7cee8b9733efadeea912
+
+jobs:
+  apk:
+    name: release APK, debuggable, armeabi-v7a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout the measured commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.MEASURED_REF }}
+          path: app
+          submodules: recursive
+
+      - name: Artifact names
+        id: names
+        run: echo "core=android-core-armeabi-v7a-${{ hashFiles('app/src/**', 'app/cabal.project', 'app/simplex-chat.cabal', 'app/PRIVACY.md', 'app/flake.nix', 'app/flake.lock', 'app/scripts/nix/**', 'app/scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/ci/android/perf/find-artifact.sh "${{ steps.names.outputs.core }}"
+          grep -q '^run-id=' "$GITHUB_OUTPUT" || { echo "::error::no ${{ steps.names.outputs.core }}"; exit 1; }
+
+      - name: Download core library
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ steps.core.outputs.run-id }}" -R "$GITHUB_REPOSITORY" -n "${{ steps.names.outputs.core }}" -D ~/core
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Build and sign APK
+        run: |
+          scripts/ci/android/perf/build-apk.sh app ~/core/*.tar.gz armeabi-v7a off "$RUNNER_TEMP/unsigned/$MEASURED_NAME.apk"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/df.jks" -storepass devicefarm -keypass devicefarm -alias df \
+            -keyalg RSA -keysize 2048 -validity 30 -dname CN=devicefarm > /dev/null
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner
+          mkdir -p "$RUNNER_TEMP/apk"
+          "$apksigner" sign --ks "$RUNNER_TEMP/df.jks" --ks-pass pass:devicefarm --out "$RUNNER_TEMP/apk/$MEASURED_NAME.apk" "$RUNNER_TEMP/unsigned/$MEASURED_NAME.apk"
+          "$(dirname "$apksigner")/aapt2" dump badging "$RUNNER_TEMP/apk/$MEASURED_NAME.apk" | grep -E "^package:|debuggable|native-code"
+          ls -la "$RUNNER_TEMP/apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: devicefarm-apk
+          path: ${{ runner.temp }}/apk/${{ env.MEASURED_NAME }}.apk
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  package:
+    name: test package with the start data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install tools
+        run: |
+          sudo apt-get update || true
+          sudo apt-get install -y sqlite3 zip
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Find backend
+        id: backend
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=perf-backend-${{ hashFiles('src/**', 'apps/simplex-chat/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/android/perf/build-backend.sh') }}
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          scripts/ci/android/perf/find-artifact.sh "$name"
+          grep -q '^run-id=' "$GITHUB_OUTPUT" || { echo "::error::no $name: android-perf builds it"; exit 1; }
+
+      - name: Download backend
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ steps.backend.outputs.run-id }}" -R "$GITHUB_REPOSITORY" -n "${{ steps.backend.outputs.name }}" -D ~/backend
+
+      - name: Seed chats
+        run: scripts/ci/android/perf/seed.sh ~/backend/${{ env.BACKEND_PKG }} "$RUNNER_TEMP/work"
+
+      - name: Large chat database
+        run: |
+          mkdir -p "$RUNNER_TEMP/large"
+          python3 scripts/ci/android/perf/gen-large.py app "$RUNNER_TEMP/large/files_chat.db" scripts/ci/android/perf/large-chat-schema.sql scripts/ci/android/perf/large-migrations.txt
+          sqlite3 "$RUNNER_TEMP/large/files_chat.db" "SELECT count(*) FROM migrations; SELECT count(*) FROM chat_items; SELECT count(*) FROM contacts; SELECT count(*) FROM groups;"
+
+      - name: Test package
+        run: |
+          mkdir -p "$RUNNER_TEMP/testpkg"
+          scripts/ci/android/devicefarm/package.sh "$RUNNER_TEMP/work/phone" "$RUNNER_TEMP/large/files_chat.db" "$RUNNER_TEMP/testpkg/devicefarm-tests.zip"
+
+      - name: Upload test package
+        uses: actions/upload-artifact@v7
+        with:
+          name: devicefarm-tests
+          path: ${{ runner.temp }}/testpkg/devicefarm-tests.zip
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error

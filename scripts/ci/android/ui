@@ -89,6 +89,10 @@ next_file() {
 
 screenshot() {
   local dir=$state/screenshot png
+  if [ "${UI_DEVICE:-}" = phone ]; then
+    adb exec-out screencap -p > "$1"
+    return 0
+  fi
   rm -rf "$dir"
   mkdir -p "$dir"
   # without a window the emulator composes the screen on the host, where the guest's screencap can't read it
