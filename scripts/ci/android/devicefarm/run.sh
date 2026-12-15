@@ -71,7 +71,7 @@ answer_once() {
 answer_until() {
   local text=$1 deadline=$((SECONDS + $2))
   until "$ui" find "$text" > /dev/null 2>&1; do
-    answer_once
+    answer_once "${@:3}"
     [ "$SECONDS" -lt "$deadline" ] || return 1
     sleep 2
   done
@@ -295,23 +295,18 @@ sys.exit(1)') || return 1
   log "console at uptime $up: $1"
 }
 
-# A channel member removed with their messages under full delete (gen-large.py with FULL_DELETE_ITEMS): a start to
-# the chat list with 3 minutes for the cleanup's first pass, then a start with the data evicted, the command through
-# the chat console 60 s after the chat list shows, and the app's database trace pulled 10 minutes later.
+# A channel member removed with their messages under full delete (gen-large.py with FULL_DELETE_ITEMS; its group, the
+# member and the member's items are in full-delete.txt, from gen-large.py's output, as the host's SQLite cannot read
+# the schema): a start to the chat list with 3 minutes for the cleanup's first pass, then a start with the data
+# evicted, the command through the chat console 60 s after the chat list shows, and the app's database trace pulled
+# 10 minutes later.
 full_delete() {
   local group member items
-  read -r group member items < <(python3 - "$data_dir/files_chat.db" << 'EOF'
-import sqlite3, sys
-db = sqlite3.connect(sys.argv[1])
-g = db.execute("SELECT g.group_id FROM groups g JOIN group_profiles p ON p.group_profile_id = g.group_profile_id WHERE p.preferences LIKE '%fullDelete%'").fetchone()[0]
-m, n = db.execute("SELECT group_member_id, count(*) FROM chat_items WHERE group_id = ? AND group_member_id IS NOT NULL GROUP BY group_member_id ORDER BY 2 DESC LIMIT 1", (g,)).fetchone()
-print(g, m, n)
-EOF
-)
+  read -r group member items < "$data_dir/full-delete.txt" || fail "no $data_dir/full-delete.txt"
   log "full delete: group $group, member $member with $items items"
   adb shell am force-stop "$package"
   launch | tr -d '\r' > "$out/fd-settle-am.txt"
-  "$ui" wait "Search or paste" 600 > /dev/null || fail "no chat list in the settling start"
+  answer_until "Search or paste" 600 Back || fail "no chat list in the settling start"
   sleep 180
   adb shell am force-stop "$package"
   sleep 2
@@ -319,7 +314,7 @@ EOF
   log "eviction: $(evict | tr '\n' ' ')"
   adb logcat -c
   launch | tr -d '\r' > "$out/fd-am.txt"
-  "$ui" wait "Search or paste" 600 > /dev/null || fail "no chat list"
+  answer_until "Search or paste" 600 Back || fail "no chat list"
   sleep 60
   console_cmd "/_remove #$group $member messages=on" || log "error: the console command was not sent"
   "$ui" shot fd-console > /dev/null

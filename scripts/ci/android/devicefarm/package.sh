@@ -2,7 +2,8 @@
 
 # Makes the test package of run.sh for AWS Device Farm (the APPIUM_PYTHON layout: tests/, requirements.txt, wheelhouse/),
 # with the data of android-perf's start measurement: seed.sh's agent database and files, gen-large.py's chat database;
-# with a release APK, also that APK as tests/data/release.apk.
+# with a release APK, also that APK as tests/data/release.apk; with a non-empty full-delete.txt beside the chat
+# database, also that file.
 # Usage: scripts/ci/android/devicefarm/package.sh <seed.sh phone dir> <large chat .db> <out .zip> [<release .apk>]
 
 set -euo pipefail
@@ -20,6 +21,9 @@ cp "$here/run.sh" "$here/test_run.py" "$android/ui" "$android/screen-tree.py" "$
   --target=armv7a-linux-android26 -O2 -Wall -Wextra -static "$here/evict.c" -o "$pkg/tests/evict"
 cp "$phone/files_agent.db" "$pkg/tests/data/"
 cp "$large" "$pkg/tests/data/files_chat.db"
+if [ -s "$(dirname "$large")/full-delete.txt" ]; then
+  cp "$(dirname "$large")/full-delete.txt" "$pkg/tests/data/"
+fi
 cp -r "$phone/app_files" "$pkg/tests/data/"
 if [ -n "${4:-}" ]; then
   cp "$4" "$pkg/tests/data/release.apk"

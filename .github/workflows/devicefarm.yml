@@ -127,8 +127,10 @@ jobs:
 
       - name: Large chat database
         run: |
+          set -o pipefail
           mkdir -p "$RUNNER_TEMP/large"
-          python3 scripts/ci/android/perf/gen-large.py app "$RUNNER_TEMP/large/files_chat.db" scripts/ci/android/perf/large-chat-schema.sql scripts/ci/android/perf/large-migrations.txt
+          python3 scripts/ci/android/perf/gen-large.py app "$RUNNER_TEMP/large/files_chat.db" scripts/ci/android/perf/large-chat-schema.sql scripts/ci/android/perf/large-migrations.txt | tee "$RUNNER_TEMP/large/gen-large.log"
+          awk '/^full delete: / { print $4, $6, $8 }' "$RUNNER_TEMP/large/gen-large.log" > "$RUNNER_TEMP/large/full-delete.txt"
           sqlite3 "$RUNNER_TEMP/large/files_chat.db" "SELECT count(*) FROM migrations; SELECT count(*) FROM chat_items; SELECT count(*) FROM contacts; SELECT count(*) FROM groups;"
 
       - name: Download APKs
