@@ -124,6 +124,11 @@ def pct(xs, p):
     return xs[min(len(xs) - 1, int(p * len(xs)))]
 
 
+def console_times(log_path):
+    """The time since boot of each console command of session.log, in ns."""
+    return [float(m.group(1)) * 1e9 for m in re.finditer(r"console at uptime ([0-9.]+): ", open(log_path, errors="replace").read())]
+
+
 def user_actions(log_path, calls, caller):
     """Database time of the command calls of each chat opened and each console command of session.log, whose lines
     give the time since boot, the clock of the trace."""
@@ -290,11 +295,15 @@ def main():
                 print("| %s | %d | %.2f |" % (c.replace("|", "\\|"), n, w / 1e9))
             print()
         # a command call of the app runs in its own Haskell thread (each call through the FFI starts one), so the
-        # transactions of a thread with a fast (command) transaction are that call's
+        # transactions of a thread with a fast (command) transaction are that call's; so are those of a thread that
+        # starts within 3 s of a console command, as some commands, such as /_ttl, use only the other queue
         threads = collections.defaultdict(list)
         for t in ts:
             threads[t["thread"]].append(t)
-        calls = [g for g in threads.values() if any(t["priority"] for t in g) and max(t["rel"] for t in g) - min(t["req"] for t in g) < 60e9]
+        consoles = console_times(log_path) if log_path else []
+        calls = [g for g in threads.values()
+                 if max(t["rel"] for t in g) - min(t["req"] for t in g) < 60e9
+                 and (any(t["priority"] for t in g) or any(abs(min(t["req"] for t in g) - u) <= 3e9 for u in consoles))]
         if calls:
             db = [sum(t["rel"] - t["req"] for t in g) / MS for g in calls]
             print("Database time per command call (all its transactions: waits and holds), %d calls: p50 %.1f, p90 %.1f, p99 %.1f, max %.1f ms; total %.1f s.\n" % (
@@ -311,16 +320,17 @@ def main():
                 print("| %s | %d | %.1f / %.1f | %.1f | %.1f |" % (c.replace("|", "\\|"), len(gs), pct(per, .5), max(per), max(waits), sum(len(g) for g in gs) / len(gs)))
             print()
             if log_path:
-                user_actions(log_path, [g for g in threads.values() if any(t["priority"] for t in g)], caller)
+                user_actions(log_path, calls, caller)
 
-    # time inside a transaction's action (between BEGIN and COMMIT) outside its statements: decoding of the rows read
-    # beyond the statement's own conversion, and the store function's other work; shared out per statement
+    # time inside a transaction's action (between BEGIN and COMMIT) outside its statements and outside the trace's own
+    # work (hashing and queueing its records): decoding of the rows read beyond the statement's own conversion, and the
+    # store function's other work; shared out per statement
     processing = {}
     for n, spans in actions.items():
         a0, a1 = spans[-1]
         ss = by_txn.get(n, [])
         if ss:
-            processing[n] = max(0, (a1 - a0) - sum(s["dur"] for s in ss if a0 <= s["t"] <= a1)) / len(ss)
+            processing[n] = max(0, (a1 - a0) - sum(s["dur"] for s in ss if a0 <= s["t"] <= a1) - txns.get(n, {}).get("self", 0)) / len(ss)
 
     print("## E2: reads of the same statement and parameters again\n")
     print("Reads of the same statement and parameters as an earlier read of the session, writes ignored; each read with its share of the transaction's time outside statements:\n")
