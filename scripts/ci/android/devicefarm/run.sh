@@ -418,7 +418,7 @@ asm_setup() {
 }
 
 asm_prep() {
-  local dir=$out/prep pid deadline
+  local dir=$out/prep pid deadline entered
   mkdir -p "$dir"
   adb shell am force-stop "$package"
   sleep 2
@@ -436,11 +436,16 @@ asm_prep() {
     "$ui" click-text "Save passphrase and open chat" 10 > /dev/null || fail "no button to open the chat"
   fi
   pid=$(adb shell pidof "$package" | tr -d '\r' | awk '{ print $1 }')
-  deadline=$((SECONDS + 1800))
+  entered=$SECONDS
+  deadline=$((SECONDS + 600))
   until adb logcat -d --pid="$pid" -s startmeasure:W | grep -F "sql slow written" > /dev/null; do
     answer_once Back
     adb shell "[ -d /proc/$pid ]" || fail "the app's process $pid ended in the first start"
     [ "$SECONDS" -lt "$deadline" ] || fail "no output of /sql slow in the first start"
+    if [ $((SECONDS - entered)) -gt 60 ] && "$ui" find "Encrypted database" > /dev/null 2>&1; then
+      "$ui" shot passphrase-refused > /dev/null
+      fail "the passphrase screen stays 60 s after the passphrase"
+    fi
     sleep 5
   done
   adb exec-out screencap -p > "$dir/screen.png"
