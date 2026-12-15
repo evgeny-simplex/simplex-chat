@@ -23,10 +23,18 @@ checkout() {
   echo "$2 $(git -C "$1" rev-parse HEAD)"
 }
 
+replay_reads_undefined() {
+  local f=$1/benchmark/Benchmark.cpp
+  perl -pi -e 's/= layoutInputs\["(available-(?:width|height))"\];/= layoutInputs["$1"].is_null() ? YGUndefined : layoutInputs["$1"].get<float>();/' "$f"
+  grep -n 'layoutInputs\["available' "$f"
+  test "$(grep -c 'is_null() ? YGUndefined' "$f")" = 2
+}
+
 sources() {
   local v
   for v in "${VERSIONS[@]}"; do
     checkout "$1/yoga-$v" https://github.com/react/yoga.git "$(commit "$v")"
+    replay_reads_undefined "$1/yoga-$v"
   done
   checkout "$1/taffy" https://github.com/DioxusLabs/taffy.git "$TAFFY"
 }

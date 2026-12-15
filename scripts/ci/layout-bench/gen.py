@@ -177,16 +177,17 @@ class Chat:
             row = s.box(root, dir="row", jc="end", p=(4 if first else 0, 12, 0, 75))
             bubble = s.box(row, shrink=1, maxw="84%")
         elif first:
+            column = WIDTH - 8 - 75
             wrapper = s.box(root, ai="start", p=(8, 75, 0, 8))
-            member = s.box(wrapper, gap=4, shrink=1)
+            member = s.box(wrapper, gap=4, shrink=1, maxw=column)
             names = s.box(member, dir="row", jc="between", p=(0, 0, 2, 0))
             s.text(names, [[len(sender)]], lines=1, shrink=1, m=(0, 0, 0, 41))
             if sender == OWNER:
                 s.text(names, [[5]], lines=1, m=(0, 10, 0, 15))
             item = s.box(member, dir="row", as_="start", ai="start")
             s.box(item, w=37, h=37)
-            holder = s.box(item, shrink=1, p=(2, 0, 0, 4))
-            bubble = s.box(holder, as_="start", shrink=1)
+            holder = s.box(item, shrink=1, p=(2, 0, 0, 4), maxw=column - 37)
+            bubble = s.box(holder, as_="start", shrink=1, maxw=column - 37 - 4)
         else:
             row = s.box(root, dir="row", p=(0, 75, 0, 49))
             bubble = s.box(row, shrink=1, maxw="84%")

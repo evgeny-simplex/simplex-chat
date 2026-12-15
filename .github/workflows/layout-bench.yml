@@ -19,8 +19,27 @@ env:
   LB: scripts/ci/layout-bench
 
 jobs:
+  plan:
+    name: Jobs to run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/layout-bench
+
+      - id: plan
+        run: |
+          jobs=" $(tr '\n' ' ' < $LB/jobs.txt)"
+          echo "jobs:$jobs"
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+
   build:
     name: Scenarios, 32-bit ARM builds, sizes
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, ' arm32 ') || contains(needs.plan.outputs.jobs, ' emulator ') || contains(needs.plan.outputs.jobs, ' desktop ') || contains(needs.plan.outputs.jobs, ' sizes ')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -79,7 +98,8 @@ jobs:
 
   arm32:
     name: 32-bit ARM Linux on the arm64 runner
-    needs: build
+    needs: [plan, build]
+    if: contains(needs.plan.outputs.jobs, ' arm32 ')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
@@ -133,7 +153,8 @@ jobs:
 
   emulator:
     name: Android API 30 emulator, armeabi-v7a under translation
-    needs: build
+    needs: [plan, build]
+    if: contains(needs.plan.outputs.jobs, ' emulator ')
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -210,7 +231,8 @@ jobs:
 
   desktop:
     name: ${{ matrix.target }}
-    needs: build
+    needs: [plan, build]
+    if: contains(needs.plan.outputs.jobs, ' desktop ')
     strategy:
       fail-fast: false
       matrix:
@@ -270,6 +292,8 @@ jobs:
 
   taffy-harness:
     name: Taffy's bench harness, super deep
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, ' taffy-harness ')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -280,7 +304,7 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y libclang-dev
+          sudo apt-get install -y libclang-dev libfontconfig-dev
 
       - name: Sources
         run: $LB/build.sh sources "$RUNNER_TEMP/src"
@@ -297,7 +321,7 @@ jobs:
 
   report:
     name: Report
-    needs: [build, arm32, emulator, desktop, taffy-harness]
+    needs: [plan, build, arm32, emulator, desktop, taffy-harness]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15

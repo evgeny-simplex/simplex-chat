@@ -173,41 +173,67 @@ def replay(entries, out):
         table("Yoga's capture-and-replay tool against this harness: layout median, ms", ["target", "engine", "capture", "Yoga's tool", "this harness"], rows, out)
 
 
+def compare(a, b):
+    if a is None or b is None:
+        return None
+    if len(a) != len(b):
+        return -1
+    return sum(1 for x, y in zip(a, b) if x != y)
+
+
+def compared(diff, total):
+    if diff is None:
+        return "—"
+    if diff < 0:
+        return "node count differs"
+    return "equal" if diff == 0 else f"{diff} of {total} differ"
+
+
 def frames(root, out):
     found = frame_files(root)
     if not found:
         return
-    reference_target = "linux-x64"
-    rows = []
+    reference = "linux-x64"
     keys = sorted({(s, d) for (_, _, s, d) in found})
-    combos = sorted({(t, e) for (t, e, _, _) in found}, key=lambda te: (TARGETS.index(te[0]) if te[0] in TARGETS else 99, te[1]))
-    for t, e in combos:
-        r = [t, e]
-        for s, d in keys:
-            ref = found.get((reference_target, "yoga-3.2.1", s, d))
-            mine = found.get((t, e, s, d))
-            if ref is None or mine is None:
+    targets = [t for t in TARGETS if any(k[0] == t for k in found)] + sorted({k[0] for k in found} - set(TARGETS))
+    rows = []
+    for e in ENGINES:
+        r = [e]
+        for t in targets:
+            diffs = [compare(found.get((reference, e, s, d)), found.get((t, e, s, d))) for s, d in keys]
+            total = sum(len(found.get((reference, e, s, d)) or []) for s, d in keys)
+            if any(x is None for x in diffs):
                 r.append("—")
-            elif len(ref) != len(mine):
+            elif any(x < 0 for x in diffs):
                 r.append("node count differs")
             else:
-                diff = sum(1 for a, b in zip(ref, mine) if a != b)
-                r.append("equal" if diff == 0 else f"{diff} of {len(ref)} differ")
+                r.append(compared(sum(diffs), total))
         rows.append(r)
-    table("Frames against Yoga 3.2.1 on linux-x64, every node", ["target", "engine"] + [f"{s} {d}" for s, d in keys], rows, out)
+    table(f"Each engine's frames on every target against its frames on {reference}, all nodes of {len(keys)} layouts", ["engine"] + targets, rows, out)
     rows = []
-    for t, e in combos:
-        r = [t, e]
+    for e in ENGINES:
+        r = [e]
+        for s, d in keys:
+            ref = found.get((reference, "yoga-3.2.1", s, d))
+            r.append(compared(compare(ref, found.get((reference, e, s, d))), len(ref or [])))
+        rows.append(r)
+    table(f"Frames against Yoga 3.2.1 on {reference}, every node", ["engine"] + [f"{s} {d}" for s, d in keys], rows, out)
+    rows = []
+    for e in ENGINES:
+        r = [e]
         for s in sorted({s for (s, _) in keys}):
-            ltr = found.get((t, e, s, "ltr"))
-            rtl = found.get((t, e, s, "rtl"))
+            ltr = found.get((reference, e, s, "ltr"))
+            rtl = found.get((reference, e, s, "rtl"))
             if ltr is None or rtl is None:
                 r.append("—")
                 continue
-            bad = sum(1 for a, b in zip(ltr, rtl) if b != (WIDTH - a[0] - a[2], a[1], a[2], a[3]))
-            r.append("mirrored" if bad == 0 else f"{bad} of {len(ltr)} not mirrored")
+            off = [abs(b[0] - (WIDTH - a[0] - a[2])) if b[1:] == a[1:] else None for a, b in zip(ltr, rtl)]
+            bad = sum(1 for x in off if x is None or x > 1)
+            pixel = sum(1 for x in off if x == 1)
+            text = "mirrored" if bad == 0 else f"{bad} of {len(ltr)} not mirrored"
+            r.append(text + (f", {pixel} of {len(ltr)} off by 1 px" if pixel else ""))
         rows.append(r)
-    table("Right to left: every frame the mirror of its left-to-right frame", ["target", "engine"] + sorted({s for (s, _) in keys}), rows, out)
+    table(f"Right to left on {reference}: every frame the mirror of its left-to-right frame", ["engine"] + sorted({s for (s, _) in keys}), rows, out)
 
 
 def sizes(root, out):

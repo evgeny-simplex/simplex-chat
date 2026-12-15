@@ -1,0 +1,5 @@
+arm32
+emulator
+desktop
+sizes
+taffy-harness
