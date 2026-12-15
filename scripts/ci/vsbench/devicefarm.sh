@@ -24,6 +24,7 @@ step() {
   adb shell 'for c in /sys/devices/system/cpu/cpu[0-9]*; do echo "${c##*/} $(cat $c/cpufreq/cpuinfo_max_freq) $(cat $c/cpufreq/scaling_governor)"; done'
   adb shell cat /proc/cpuinfo
   adb shell cat /proc/meminfo
+  adb shell dumpsys display | grep -iE 'refresh|fps' | head -n 20
 } > "$out/device.txt" 2>&1
 
 read -r little big < <(adb shell 'for c in /sys/devices/system/cpu/cpu[0-9]*; do echo "${c##*cpu} $(cat $c/cpufreq/cpuinfo_max_freq)"; done' |
