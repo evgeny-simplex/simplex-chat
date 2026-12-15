@@ -115,8 +115,11 @@ jobs:
           "$RUNNER_TEMP/vsbench" pil mem "$r/x86-pil-mem" 1,2 $SEED $MEM_WARMUP $MEM_OPS "$RUNNER_TEMP/pil"
           "$RUNNER_TEMP/vsbench-hs" hs mem "$r/x86-hs-mem" 1,2 $SEED $MEM_WARMUP $MEM_OPS - -A64m -H64m -T
           "$RUNNER_TEMP/vsbench" pil parse "$r/x86-pil-parse" 1,2 $SEED $MEM_WARMUP $MEM_OPS "$RUNNER_TEMP/pil"
+          "$RUNNER_TEMP/vsbench" pil encode "$r/x86-pil-encode" 1,2 $SEED $MEM_WARMUP $MEM_OPS "$RUNNER_TEMP/pil"
+          "$RUNNER_TEMP/vsbench-hs" hs encode "$r/x86-hs-encode" 1,2 $SEED $MEM_WARMUP $MEM_OPS - -A64m -H64m -xn -T
           grep -h '^checksum' "$r"/*-info.tsv | sort | uniq -c
           [ "$(grep -h '^checksum' "$r"/*-time-info.tsv | sort -u | wc -l)" = 2 ]
+          [ "$(grep -h '^checksum' "$r"/*-mem-info.tsv "$r"/*-encode-info.tsv | sort -u | wc -l)" = 2 ]
           column -t -s $'\t' "$r"/x86-*-time-summary.tsv
 
       - name: Diffs of the first operations
@@ -197,6 +200,7 @@ jobs:
           setarch linux32 "$RUNNER_TEMP/vsbench" pil time "$r/n2-pil-time" 1,2 $SEED $WARMUP $OPS "$RUNNER_TEMP/pil"
           setarch linux32 "$RUNNER_TEMP/vsbench" pil mem "$r/n2-pil-mem" 1,2 $SEED $MEM_WARMUP $MEM_OPS "$RUNNER_TEMP/pil"
           setarch linux32 "$RUNNER_TEMP/vsbench" pil parse "$r/n2-pil-parse" 1,2 $SEED $MEM_WARMUP $MEM_OPS "$RUNNER_TEMP/pil"
+          setarch linux32 "$RUNNER_TEMP/vsbench" pil encode "$r/n2-pil-encode" 1,2 $SEED $MEM_WARMUP $MEM_OPS "$RUNNER_TEMP/pil"
 
       - name: Measure Haskell in an armhf container
         if: steps.host.outputs.aarch32 == 'yes'
@@ -210,6 +214,7 @@ jobs:
           r="$RUNNER_TEMP/results"
           grep -h '^checksum' "$r"/*-info.tsv | sort | uniq -c
           [ "$(grep -h '^checksum' "$r"/*-time-info.tsv | sort -u | wc -l)" = 2 ]
+          [ "$(grep -h '^checksum' "$r"/*-mem-info.tsv "$r"/*-encode-info.tsv | sort -u | wc -l)" = 2 ]
           column -t -s $'\t' "$r"/n2-*-time-summary.tsv
 
       - name: Upload

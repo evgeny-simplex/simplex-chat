@@ -27,3 +27,4 @@ export PATH=/opt/ghc/bin:$PATH
 file "$work/vsbench-hs"
 "$work/vsbench-hs" hs time "$results/$3-hs-time" "$4" "$5" "$6" "$7" - -A64m -H64m -xn -T
 "$work/vsbench-hs" hs mem "$results/$3-hs-mem" "$4" "$5" "$8" "$9" - -A64m -H64m -T
+"$work/vsbench-hs" hs encode "$results/$3-hs-encode" "$4" "$5" "$8" "$9" - -A64m -H64m -xn -T

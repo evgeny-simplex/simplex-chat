@@ -65,8 +65,8 @@ typedef struct {
 typedef struct {
   uint8_t kind, gc;
   int32_t nops, bytes;
-  uint32_t apply_ns, emit_ns;
-  int64_t alloc_apply, alloc_emit, gc_ns, last_gc_ns;
+  uint32_t apply_ns, emit_ns, emit_first_ns;
+  int64_t alloc_apply, alloc_emit, alloc_emit_first, gc_ns, last_gc_ns;
   uint64_t hash;
 } rec;
 
@@ -82,11 +82,13 @@ static uint64_t rnd(void) {
   return z ^ (z >> 31);
 }
 
-static uint64_t now_ns(void) {
+static uint64_t clock_ns(clockid_t clock) {
   struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
+  clock_gettime(clock, &t);
   return (uint64_t)t.tv_sec * 1000000000ULL + (uint64_t)t.tv_nsec;
 }
+
+static uint64_t now_ns(void) { return clock_ns(CLOCK_MONOTONIC); }
 
 static void die(const char *msg, const char *arg) {
   fprintf(stderr, "vsbench: %s %s\n", msg, arg ? arg : "");
@@ -367,6 +369,7 @@ static void lisp_op(buf *b, const op *o) {
 static int pil;
 static int mem_mode;
 static int parse_mode;
+static int encode_mode;
 
 static int (*pil_init)(char *, int, int, char **);
 static char *(*pil_eval)(char *);
@@ -517,11 +520,20 @@ static uint64_t checksum = 0xcbf29ce484222325ULL;
 static FILE *dump;
 static long dump_from = -1, dump_to = -1;
 
+static char *emit_diff(int *len) {
+  if (!pil) return (char *)hs_emit(hs_st, len);
+  char *diff = pil_call("*Diff");
+  *len = (int)strlen(diff);
+  return diff;
+}
+
 static void run_op(const op *o, long index, rec *r) {
   size_t f0 = 0, f1 = 0, f2 = 0;
   int gc_apply = 0, gc_emit = 0;
-  int len = 0;
-  char *diff;
+  int len = 0, first_len = 0;
+  char *diff, *first = NULL;
+  uint64_t first_ns = 0;
+  int64_t first_alloc = -1;
   if (pil) lisp_op(&in, o); else bin_op(&in, o);
   if (parse_mode) {
     size_t name = strcspn(in.p, " ");
@@ -534,7 +546,7 @@ static void run_op(const op *o, long index, rec *r) {
     memset(r, 0, sizeof(*r));
     r->kind = (uint8_t)o->kind;
     r->apply_ns = (uint32_t)(t1 - t0);
-    r->alloc_apply = r->alloc_emit = -1;
+    r->alloc_apply = r->alloc_emit = r->alloc_emit_first = -1;
     if (pil_collected()) {
       r->gc = 3;
       pil_plant();
@@ -549,11 +561,22 @@ static void run_op(const op *o, long index, rec *r) {
     gc_apply = pil_collected();
     f1 = pil_plant();
   }
+  if (encode_mode) {
+    uint64_t e0 = now_ns();
+    first = emit_diff(&first_len);
+    first_ns = now_ns() - e0;
+    if (!pil) {
+      int64_t s[HS_STATS];
+      hs_stats(hs_st, s);
+      first_alloc = s[1];
+    }
+  }
   uint64_t t2 = now_ns();
-  diff = pil ? pil_call("*Diff") : (char *)hs_emit(hs_st, &len);
+  diff = emit_diff(&len);
   uint64_t t3 = now_ns();
-  if (pil) len = (int)strlen(diff);
   if (n < 0) die("apply failed:", in.p);
+  if (first && (first_len != len || memcmp(first, diff, (size_t)len))) die("the two emits differ:", in.p);
+  free(first);
   uint64_t h = fnv(0xcbf29ce484222325ULL, diff, (size_t)len);
   checksum = fnv(checksum, diff, (size_t)len);
   checksum = fnv(checksum, "\n", 1);
@@ -565,8 +588,10 @@ static void run_op(const op *o, long index, rec *r) {
   r->bytes = len;
   r->apply_ns = (uint32_t)(t1 - t0);
   r->emit_ns = (uint32_t)(t3 - t2);
+  r->emit_first_ns = (uint32_t)first_ns;
   r->hash = h;
   r->alloc_apply = r->alloc_emit = -1;
+  r->alloc_emit_first = first_alloc;
   if (pil) {
     if (mem_mode) {
       gc_emit = pil_collected();
@@ -589,6 +614,19 @@ static void run_op(const op *o, long index, rec *r) {
       r->last_gc_ns = s[15];
     }
     memcpy(hs_prev, s, sizeof(s));
+  }
+}
+
+static void open_op(op *o) {
+  memset(o, 0, sizeof(*o));
+  range(o, OPEN, lo, HELD);
+}
+
+static void run_ops(rec *recs, long from, long to, void (*make_op)(op *)) {
+  op o;
+  for (long k = from; k < to; k++) {
+    make_op(&o);
+    run_op(&o, k, &recs[k]);
   }
 }
 
@@ -655,13 +693,14 @@ static FILE *out_file(const char *prefix, const char *suffix) {
 
 int main(int argc, char **argv) {
   if (argc < 9) {
-    fprintf(stderr, "usage: vsbench pil|hs time|mem|parse <out prefix> <cpu,cpu..|-1> <seed> <warm-up ops> <ops> <lib dir|lib|-> [RTS options]\n");
+    fprintf(stderr, "usage: vsbench pil|hs time|mem|parse|encode <out prefix> <cpu,cpu..|-1> <seed> <warm-up ops> <ops> <lib dir|lib|-> [RTS options]\n");
     return 2;
   }
   const char *impl = argv[1];
   pil = !strcmp(impl, "pil");
   mem_mode = !strcmp(argv[2], "mem");
   parse_mode = !strcmp(argv[2], "parse");
+  encode_mode = !strcmp(argv[2], "encode");
   if (parse_mode && !pil) die("parse mode measures PicoLisp's reader only", NULL);
   const char *prefix = argv[3];
   const char *cpus = argv[4];
@@ -691,22 +730,19 @@ int main(int argc, char **argv) {
   int64_t heap0 = 0, heap1 = 0, heap2 = 0, live0 = 0, live1 = 0, live2 = 0;
   if (mem_mode) live0 = live_bytes(&heap0);
 
-  long total = OPENS + warmup + nops;
+  long measured_from = OPENS + warmup + OPENS, total = measured_from + nops;
   rec *recs = calloc((size_t)total, sizeof(rec));
-  op o;
-  for (long k = 0; k < OPENS; k++) {
-    memset(&o, 0, sizeof(o));
-    range(&o, OPEN, lo, HELD);
-    run_op(&o, k, &recs[k]);
-  }
+  run_ops(recs, 0, OPENS, open_op);
   long rss_open = rss_kb();
   if (mem_mode) live1 = live_bytes(&heap1);
   uint64_t checksum_open = checksum;
   uint64_t t_run = now_ns();
-  for (long k = OPENS; k < total; k++) {
-    next_op(&o);
-    run_op(&o, k, &recs[k]);
-  }
+  run_ops(recs, OPENS, OPENS + warmup, next_op);
+  run_ops(recs, OPENS + warmup, measured_from, open_op);
+  uint64_t cpu_process = clock_ns(CLOCK_PROCESS_CPUTIME_ID), cpu_thread = clock_ns(CLOCK_THREAD_CPUTIME_ID);
+  run_ops(recs, measured_from, total, next_op);
+  cpu_process = clock_ns(CLOCK_PROCESS_CPUTIME_ID) - cpu_process;
+  cpu_thread = clock_ns(CLOCK_THREAD_CPUTIME_ID) - cpu_thread;
   t_run = now_ns() - t_run;
   long rss_end = rss_kb();
 
@@ -726,19 +762,21 @@ int main(int argc, char **argv) {
   if (mem_mode) live2 = live_bytes(&heap2);
 
   FILE *f = out_file(prefix, "ops.tsv");
-  fprintf(f, "index\tkind\tapply_ns\temit_ns\tdiff_ops\tdiff_bytes\tgc\tgc_ns\tlast_gc_ns\talloc_apply\talloc_emit\thash\n");
+  fprintf(f, "index\tkind\tapply_ns\temit_ns\tdiff_ops\tdiff_bytes\tgc\tgc_ns\tlast_gc_ns\talloc_apply\talloc_emit\thash\temit_first_ns\talloc_emit_first\n");
   for (long k = 0; k < total; k++) {
     rec *r = &recs[k];
-    fprintf(f, "%ld\t%s\t%u\t%u\t%d\t%d\t%u\t%lld\t%lld\t%lld\t%lld\t%016llx\n", k, kind_names[r->kind], r->apply_ns, r->emit_ns, r->nops, r->bytes, r->gc,
-            (long long)r->gc_ns, (long long)r->last_gc_ns, (long long)r->alloc_apply, (long long)r->alloc_emit, (unsigned long long)r->hash);
+    fprintf(f, "%ld\t%s\t%u\t%u\t%d\t%d\t%u\t%lld\t%lld\t%lld\t%lld\t%016llx\t%u\t%lld\n", k, kind_names[r->kind], r->apply_ns, r->emit_ns, r->nops, r->bytes,
+            r->gc, (long long)r->gc_ns, (long long)r->last_gc_ns, (long long)r->alloc_apply, (long long)r->alloc_emit, (unsigned long long)r->hash,
+            r->emit_first_ns, (long long)r->alloc_emit_first);
   }
   fclose(f);
 
   f = out_file(prefix, "summary.tsv");
   fprintf(f, "impl\tkind\tcount\tapply_p50\tapply_p90\tapply_p99\tapply_max\temit_p50\temit_p99\ttotal_p50\ttotal_p99\ttotal_max\ttotal_mean\t"
              "diff_bytes_p50\tdiff_ops_p50\talloc_apply_p50\talloc_emit_p50\tgc_ops\n");
-  summary(f, impl, "open", recs, OPENS, OPEN);
-  rec *measured = recs + OPENS + warmup;
+  summary(f, impl, "open-cold", recs, OPENS, OPEN);
+  summary(f, impl, "open", recs + OPENS + warmup, OPENS, OPEN);
+  rec *measured = recs + measured_from;
   for (int kind = NEW; kind < KINDS; kind++) summary(f, impl, kind_names[kind], measured, (size_t)nops, kind);
   summary(f, impl, "all", measured, (size_t)nops, -1);
   fclose(f);
@@ -748,6 +786,8 @@ int main(int argc, char **argv) {
   for (int k = 9; k < argc; k++) fprintf(f, "rts\t%s\n", argv[k]);
   fprintf(f, "checksum_open\t%016llx\nchecksum\t%016llx\n", (unsigned long long)checksum_open, (unsigned long long)checksum);
   fprintf(f, "init_ns\t%llu\nrun_ns\t%llu\n", (unsigned long long)t_init, (unsigned long long)t_run);
+  fprintf(f, "measured_from\t%ld\ncpu_process_ns\t%llu\ncpu_thread_ns\t%llu\n", measured_from, (unsigned long long)cpu_process,
+          (unsigned long long)cpu_thread);
   fprintf(f, "rss_start_kb\t%ld\nrss_init_kb\t%ld\nrss_open_kb\t%ld\nrss_end_kb\t%ld\n", rss_start, rss_init, rss_open, rss_end);
   fprintf(f, "nop_p50_ns\t%u\nnop_p99_ns\t%u\n", pct(nop_ns, NOPS, 0.5), pct(nop_ns, NOPS, 0.99));
   fprintf(f, "forced_gc_p50_ns\t%u\nforced_gc_max_ns\t%u\n", pct(gc_ns, FORCED_GCS, 0.5), gc_ns[FORCED_GCS - 1]);
@@ -767,7 +807,7 @@ int main(int argc, char **argv) {
   }
   fclose(f);
   if (dump) fclose(dump);
-  if (pil && !mem_mode && !parse_mode) {
+  if (pil && !mem_mode && !parse_mode && !encode_mode) {
     char *profile = pil_eval("(vsProfile 1000)");
     char path[4096];
     snprintf(path, sizeof(path), "%s-info.tsv", prefix);

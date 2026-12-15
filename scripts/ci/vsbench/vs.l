@@ -1,8 +1,13 @@
 (setq *Held NIL  *Shown NIL  *Diff NIL)
 
 (de vsClock (Ts)
-   (let S (% Ts 86400)
-      (pack (pad 2 (/ S 3600)) ":" (pad 2 (/ (% S 3600) 60))) ) )
+   (let (S (% Ts 86400)  H (/ S 3600)  M (/ (% S 3600) 60))
+      (pack
+         (char (+ 48 (/ H 10)))
+         (char (+ 48 (% H 10)))
+         ":"
+         (char (+ 48 (/ M 10)))
+         (char (+ 48 (% M 10))) ) ) )
 
 (de vsRender (I)
    (let L (cddddr I)
@@ -51,14 +56,9 @@
 
 (de vsId (X) X)
 
-(de vsClockDigits (Ts)
-   (let (S (% Ts 86400)  H (/ S 3600)  M (/ (% S 3600) 60))
-      (pack
-         (char (+ 48 (/ H 10)))
-         (char (+ 48 (% H 10)))
-         ":"
-         (char (+ 48 (/ M 10)))
-         (char (+ 48 (% M 10))) ) ) )
+(de vsClockPad (Ts)
+   (let S (% Ts 86400)
+      (pack (pad 2 (/ S 3600)) ":" (pad 2 (/ (% S 3600) 60))) ) )
 
 (de vsProfile (N)
    (let (Vis (tail 60 *Held)  Rows (mapcar vsRender Vis)  Ts (list (usec)))
@@ -90,7 +90,7 @@
       (push 'Ts (usec))
       (do N (for I Vis (vsChanges I I)))
       (push 'Ts (usec))
-      (do N (for I Vis (vsClockDigits (caddr I))))
+      (do N (for I Vis (vsClockPad (caddr I))))
       (push 'Ts (usec))
       (let L (flip Ts)
          (conc
@@ -98,7 +98,7 @@
                (while (cdr L)
                   (link (- (cadr L) (car L)))
                   (pop 'L) ) )
-            (list (if (find '((I) (<> (vsClock (caddr I)) (vsClockDigits (caddr I)))) Vis) 0 1)) ) ) ) )
+            (list (if (find '((I) (<> (vsClock (caddr I)) (vsClockPad (caddr I)))) Vis) 0 1)) ) ) ) )
 
 (de vsOpen (Items)
    (====)
