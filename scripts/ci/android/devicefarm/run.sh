@@ -43,6 +43,12 @@ on_phone() {
   adb shell "run-as $package sh -c '$1'" | tr -d '\r'
 }
 
+to_phone() {
+  adb push "$1" /data/local/tmp/simplex-in > /dev/null || fail "adb push of $1 failed"
+  adb shell "cat /data/local/tmp/simplex-in | run-as $package sh -c '$2'"
+  adb shell rm -f /data/local/tmp/simplex-in
+}
+
 answer_once() {
   local answer pos screen
   screen=$("$ui" text 2> /dev/null)
@@ -162,24 +168,26 @@ log "onboarded"
 on_phone "rm -f files_chat.db* files_agent.db* && rm -rf files/app_files && mkdir -p files"
 for db in files_agent.db files_chat.db; do
   t=$SECONDS
-  adb exec-in "run-as $package sh -c 'cat > $db'" < "$data_dir/$db"
+  to_phone "$data_dir/$db" "cat > $db"
   log "$db in through run-as in $((SECONDS - t)) s: $(on_phone "ls -l $db")"
 done
 host_sum=$(sha256sum "$data_dir/files_chat.db" | cut -c 1-64)
 phone_sum=$(on_phone "sha256sum files_chat.db" | cut -c 1-64)
 [ "$host_sum" = "$phone_sum" ] || fail "files_chat.db differs on the phone: $phone_sum, not $host_sum"
 log "files_chat.db on the phone has the host's SHA-256"
-tar -C "$data_dir" -cf - app_files | adb exec-in "run-as $package sh -c 'cd files && tar -xf -'"
+tar -C "$data_dir" -cf "$out/app_files.tar" app_files
+to_phone "$out/app_files.tar" "cd files && tar -xf -"
+rm -f "$out/app_files.tar"
 log "app_files: $(on_phone "ls files/app_files | wc -l") files"
 adb exec-out "run-as $package cat $prefs" > "$out/prefs.xml"
 python3 "$here/prefs-edit.py" "$out/prefs.xml" -EncryptedDBPassphrase -InitializationVectorDBPassphrase string:NetworkSMPProxyMode=Never boolean:LANoticeShown=true > "$out/prefs-new.xml" || fail "the preferences were not edited"
-adb exec-in "run-as $package sh -c 'cat > $prefs'" < "$out/prefs-new.xml"
+to_phone "$out/prefs-new.xml" "cat > $prefs"
 adb exec-out "run-as $package cat $prefs" | cmp -s - "$out/prefs-new.xml" || fail "the preferences on the phone are not what was written"
 log "preferences as perf/device.sh swap writes them"
 
 adb push "$here/evict" /data/local/tmp/evict > /dev/null
 adb shell chmod 755 /data/local/tmp/evict
-on_phone "cp /data/local/tmp/evict ./evict && chmod 700 ./evict"
+adb shell "cat /data/local/tmp/evict | run-as $package sh -c 'cat > evict && chmod 700 evict'"
 on_phone "cat files_chat.db > /dev/null"
 log "cache eviction, after a read of files_chat.db: $(evict | tr '\n' ' ')"
 log "cache eviction, again: $(evict | tr '\n' ' ')"
