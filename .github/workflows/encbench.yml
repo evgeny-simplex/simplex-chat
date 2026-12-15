@@ -1,0 +1,93 @@
+name: encbench
+
+on:
+  push:
+    branches:
+      - ep/encbench
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: armv7 Android binaries and the Device Farm package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Build
+        run: scripts/ci/encbench/build.sh android "$RUNNER_TEMP/work" "$RUNNER_TEMP/out"
+
+      - name: Device Farm package
+        run: |
+          mkdir -p "$RUNNER_TEMP/pkg/tests" "$RUNNER_TEMP/pkg/wheelhouse"
+          cp "$RUNNER_TEMP/out/encbench" "$RUNNER_TEMP/out/corebench" scripts/ci/encbench/devicefarm.sh scripts/ci/encbench/test_run.py "$RUNNER_TEMP/pkg/tests/"
+          echo "six==1.16.0" > "$RUNNER_TEMP/pkg/requirements.txt"
+          pip download --quiet --no-deps --only-binary :all: -d "$RUNNER_TEMP/pkg/wheelhouse" six==1.16.0
+          (cd "$RUNNER_TEMP/pkg" && zip -q -r -X "$RUNNER_TEMP/out/encbench-tests.zip" tests requirements.txt wheelhouse)
+          cp scripts/ci/encbench/testspec.yml "$RUNNER_TEMP/out/"
+          ls -la "$RUNNER_TEMP/out"
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: encbench-android
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: error
+
+  n2:
+    name: armv7 on arm64, host ${{ matrix.n }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Host and AArch32 support
+        id: host
+        run: |
+          lscpu
+          grep -m 1 -i '^features' /proc/cpuinfo
+          if lscpu | grep -q '32-bit, 64-bit'; then
+            echo "aarch32=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "aarch32=no" >> "$GITHUB_OUTPUT"
+            echo "### No AArch32: $(lscpu | grep 'Model name')" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Toolchain
+        if: steps.host.outputs.aarch32 == 'yes'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf file
+
+      - name: Build
+        if: steps.host.outputs.aarch32 == 'yes'
+        run: scripts/ci/encbench/build.sh linux "$RUNNER_TEMP/work" "$RUNNER_TEMP/out"
+
+      - name: Measure under the 32-bit personality
+        if: steps.host.outputs.aarch32 == 'yes'
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          cd "$RUNNER_TEMP/results"
+          lscpu > lscpu.txt
+          echo "linux32 machine: $(setarch linux32 uname -m)"
+          setarch linux32 "$RUNNER_TEMP/out/encbench" n2 -1 info mlock check sodium openssl crypton | tee n2.tsv
+          OPENSSL_armcap=0 setarch linux32 "$RUNNER_TEMP/out/encbench" n2-armcap0 -1 openssl | tee n2-armcap0.tsv
+          OPENSSL_armcap=1 setarch linux32 "$RUNNER_TEMP/out/encbench" n2-armcap1 -1 openssl | tee n2-armcap1.tsv
+
+      - name: Upload
+        if: steps.host.outputs.aarch32 == 'yes'
+        uses: actions/upload-artifact@v7
+        with:
+          name: encbench-n2-${{ matrix.n }}
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+          if-no-files-found: error
