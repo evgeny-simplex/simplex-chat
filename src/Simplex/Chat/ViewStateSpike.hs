@@ -10,14 +10,20 @@ import Data.Bits (shiftL, (.|.))
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Builder as BB
+import Data.ByteString.Builder.Prim ((>$<), (>*<))
+import qualified Data.ByteString.Builder.Prim as BP
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Unsafe as BU
+import Data.Char (intToDigit)
 import Data.Foldable (toList)
 import Data.IORef
 import Data.Int (Int64)
 import Data.List (intersperse)
 import Data.Sequence (Seq, (><), (|>))
 import qualified Data.Sequence as S
+import Data.Text (Text)
+import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
 import Data.Word (Word8)
 import Foreign.C.Types (CInt (..))
 import Foreign.Marshal.Alloc (mallocBytes)
@@ -30,35 +36,35 @@ import System.Mem (getAllocationCounter, performMajorGC)
 
 data Item = Item
   { itemId :: Int,
-    sender :: ByteString,
+    sender :: Text,
     itemTs :: Int,
     status :: Int,
-    content :: ByteString,
+    content :: Text,
     reactions :: [Reaction],
     quote :: Maybe Quote
   }
 
-data Reaction = Reaction ByteString Int
+data Reaction = Reaction Text Int
   deriving (Eq)
 
-data Quote = Quote Int ByteString
+data Quote = Quote Int Text
   deriving (Eq)
 
 data Row = Row
   { rowId :: Int,
-    rowSender :: ByteString,
-    rowTime :: ByteString,
+    rowSender :: Text,
+    rowTime :: Text,
     rowStatus :: Int,
-    rowText :: ByteString,
+    rowText :: Text,
     rowReactions :: [Reaction],
     rowQuote :: Maybe Quote
   }
 
 data Field
-  = FSender ByteString
-  | FTime ByteString
+  = FSender Text
+  | FTime Text
   | FStatus Int
-  | FText ByteString
+  | FText Text
   | FReactions [Reaction]
   | FQuote (Maybe Quote)
 
@@ -71,8 +77,8 @@ data Op
   = Open (Seq Item)
   | New Item
   | SetStatus Int Int
-  | React Int ByteString
-  | Edit Int ByteString
+  | React Int Text
+  | Edit Int Text
   | ScrollUp (Seq Item)
   | ScrollDown (Seq Item)
 
@@ -114,7 +120,7 @@ applyOp op items = case op of
 lastHeld :: Seq a -> Seq a
 lastHeld s = S.drop (S.length s - heldCount) s
 
-addReaction :: ByteString -> [Reaction] -> [Reaction]
+addReaction :: Text -> [Reaction] -> [Reaction]
 addReaction e rs
   | any (\(Reaction e' _) -> e' == e) rs = map (\r@(Reaction e' n) -> if e' == e then Reaction e (n + 1) else r) rs
   | otherwise = rs ++ [Reaction e 1]
@@ -126,13 +132,12 @@ render :: Item -> Row
 render Item {itemId, sender, itemTs, status, content, reactions, quote} =
   Row itemId sender (clock itemTs) status content reactions quote
 
-clock :: Int -> ByteString
-clock ts = B.pack [digit (h `div` 10), digit (h `mod` 10), 58, digit (m `div` 10), digit (m `mod` 10)]
+clock :: Int -> Text
+clock ts = T.pack [intToDigit (h `div` 10), intToDigit (h `mod` 10), ':', intToDigit (m `div` 10), intToDigit (m `mod` 10)]
   where
     s = ts `mod` 86400
     h = s `div` 3600
     m = (s `mod` 3600) `div` 60
-    digit n = fromIntegral (48 + n)
 
 diffRows :: [Row] -> [Row] -> [DiffOp]
 diffRows = go 0
@@ -193,24 +198,17 @@ pair a b = BB.char7 '(' <> a <> " . " <> b <> BB.char7 ')'
 int :: Int -> BB.Builder
 int = BB.intDec
 
-str :: ByteString -> BB.Builder
+str :: Text -> BB.Builder
 str s
-  | B.null s = "NIL"
-  | otherwise = BB.char7 '"' <> escaped s <> BB.char7 '"'
+  | T.null s = "NIL"
+  | otherwise = BB.char7 '"' <> TE.encodeUtf8BuilderEscaped escapePrim s <> BB.char7 '"'
 
-escaped :: ByteString -> BB.Builder
-escaped s = case B.break special s of
-  (a, b)
-    | B.null b -> BB.byteString a
-    | otherwise -> BB.byteString a <> escape (BU.unsafeHead b) <> escaped (BU.unsafeTail b)
-  where
-    special c = c < 32 || c == 127 || c == 34 || c == 92 || c == 94
-
-escape :: Word8 -> BB.Builder
-escape c
-  | c == 127 = "^?"
-  | c < 32 = BB.word8 94 <> BB.word8 (c .|. 64)
-  | otherwise = BB.word8 92 <> BB.word8 c
+escapePrim :: BP.BoundedPrim Word8
+escapePrim =
+  BP.condB (== 127) (BP.liftFixedToBounded (const (94, 63) >$< BP.word8 >*< BP.word8)) $
+    BP.condB (< 32) (BP.liftFixedToBounded ((\c -> (94, c .|. 64)) >$< BP.word8 >*< BP.word8)) $
+      BP.condB (\c -> c == 34 || c == 92 || c == 94) (BP.liftFixedToBounded ((\c -> (92, c)) >$< BP.word8 >*< BP.word8)) $
+        BP.liftFixedToBounded BP.word8
 
 newtype Get a = Get {runGet :: ByteString -> Maybe (a, ByteString)}
 
@@ -230,18 +228,18 @@ wordG = Get $ \s ->
     then Nothing
     else Just (foldr (\k acc -> acc `shiftL` 8 .|. fromIntegral (BU.unsafeIndex s k)) 0 [0 .. 3], B.drop 4 s)
 
-bytesG :: Get ByteString
-bytesG =
+textG :: Get Text
+textG =
   wordG >>= \n -> Get $ \s ->
     if B.length s < n
       then Nothing
-      else Just (B.copy (B.take n s), B.drop n s)
+      else either (const Nothing) (\t -> Just (t, B.drop n s)) (TE.decodeUtf8' (B.take n s))
 
 itemG :: Get Item
-itemG = Item <$> wordG <*> bytesG <*> wordG <*> wordG <*> bytesG <*> reactionsG <*> quoteG
+itemG = Item <$> wordG <*> textG <*> wordG <*> wordG <*> textG <*> reactionsG <*> quoteG
   where
-    reactionsG = wordG >>= \n -> replicateM n (Reaction <$> bytesG <*> wordG)
-    quoteG = wordG >>= \q -> if q == 0 then pure Nothing else Just . Quote q <$> bytesG
+    reactionsG = wordG >>= \n -> replicateM n (Reaction <$> textG <*> wordG)
+    quoteG = wordG >>= \q -> if q == 0 then pure Nothing else Just . Quote q <$> textG
 
 itemsG :: Get (Seq Item)
 itemsG = wordG >>= \n -> S.replicateA n itemG
@@ -252,8 +250,8 @@ opG =
     0 -> Open <$> itemsG
     1 -> New <$> itemG
     2 -> SetStatus <$> wordG <*> wordG
-    3 -> React <$> wordG <*> bytesG
-    4 -> Edit <$> wordG <*> bytesG
+    3 -> React <$> wordG <*> textG
+    4 -> Edit <$> wordG <*> textG
     5 -> ScrollUp <$> itemsG
     6 -> ScrollDown <$> itemsG
     _ -> Get (const Nothing)

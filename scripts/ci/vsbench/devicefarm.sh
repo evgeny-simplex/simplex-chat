@@ -44,6 +44,7 @@ for core in little big; do
   step "hs-$core-time" "cd $dev && LD_LIBRARY_PATH=$dev VS_PRELOAD=$dev/libvsstub.so ./vsbench hs time out/a13-$core-hs-time $cpus $seed 2000 10000 $dev/libsimplex.so -A64m -H64m -xn -T"
   step "pil-$core-mem" "cd $dev && ./vsbench pil mem out/a13-$core-pil-mem $cpus $seed 500 3000 $dev"
   step "hs-$core-mem" "cd $dev && LD_LIBRARY_PATH=$dev VS_PRELOAD=$dev/libvsstub.so ./vsbench hs mem out/a13-$core-hs-mem $cpus $seed 500 3000 $dev/libsimplex.so -A64m -H64m -T"
+  step "pil-$core-parse" "cd $dev && ./vsbench pil parse out/a13-$core-pil-parse $cpus $seed 500 3000 $dev"
 done
 
 adb pull $dev/out "$out/results" >> "$out/log.txt" 2>&1

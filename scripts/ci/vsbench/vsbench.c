@@ -362,6 +362,7 @@ static void lisp_op(buf *b, const op *o) {
 
 static int pil;
 static int mem_mode;
+static int parse_mode;
 
 static int (*pil_init)(char *, int, int, char **);
 static char *(*pil_eval)(char *);
@@ -520,6 +521,24 @@ static void run_op(const op *o, long index, rec *r) {
   int len = 0;
   char *diff;
   if (pil) lisp_op(&in, o); else bin_op(&in, o);
+  if (parse_mode) {
+    size_t name = strcspn(in.p, " ");
+    char *expr = malloc(in.len + 16);
+    snprintf(expr, in.len + 16, "(vsParse%s", in.p + name);
+    uint64_t t0 = now_ns();
+    free(pil_call(expr));
+    uint64_t t1 = now_ns();
+    free(expr);
+    memset(r, 0, sizeof(*r));
+    r->kind = (uint8_t)o->kind;
+    r->apply_ns = (uint32_t)(t1 - t0);
+    r->alloc_apply = r->alloc_emit = -1;
+    if (pil_collected()) {
+      r->gc = 3;
+      pil_plant();
+    }
+    return;
+  }
   if (pil && mem_mode) f0 = pil_plant();
   uint64_t t0 = now_ns();
   int n = pil ? (int)pil_number(in.p) : hs_apply(hs_st, (const uint8_t *)in.p, (int)in.len);
@@ -634,12 +653,14 @@ static FILE *out_file(const char *prefix, const char *suffix) {
 
 int main(int argc, char **argv) {
   if (argc < 9) {
-    fprintf(stderr, "usage: vsbench pil|hs time|mem <out prefix> <cpu,cpu..|-1> <seed> <warm-up ops> <ops> <lib dir|lib|-> [RTS options]\n");
+    fprintf(stderr, "usage: vsbench pil|hs time|mem|parse <out prefix> <cpu,cpu..|-1> <seed> <warm-up ops> <ops> <lib dir|lib|-> [RTS options]\n");
     return 2;
   }
   const char *impl = argv[1];
   pil = !strcmp(impl, "pil");
   mem_mode = !strcmp(argv[2], "mem");
+  parse_mode = !strcmp(argv[2], "parse");
+  if (parse_mode && !pil) die("parse mode measures PicoLisp's reader only", NULL);
   const char *prefix = argv[3];
   const char *cpus = argv[4];
   rng = strtoull(argv[5], NULL, 10);

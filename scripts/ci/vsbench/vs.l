@@ -45,6 +45,10 @@
          (mapcar '((X) (if (== X P) (cons E (inc (cdr X))) X)) Lst)
          (append Lst (cons (cons E 1))) ) ) )
 
+(de vsParse @
+   (====)
+   0 )
+
 (de vsOpen (Items)
    (====)
    (vsStep Items T) )
