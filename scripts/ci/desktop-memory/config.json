@@ -1,7 +1,7 @@
 {
-  "variants": ["files"],
-  "repeats": 0,
-  "modes": [],
+  "variants": ["files", "no-files"],
+  "repeats": 3,
+  "modes": ["trim"],
   "minutes": 30,
   "group_period": 5,
   "direct_period": 30,

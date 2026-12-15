@@ -343,7 +343,8 @@ jobs:
             ${{ runner.temp }}/results/report.json
           retention-days: 30
 
-  # The owner's command (app-memory.sh) on macOS, with the latest release, which starts at onboarding without data.
+  # The owner's instructions (owner-mac.md) on macOS: their code blocks run as written, by zsh in the home directory,
+  # with the latest release installed into /Applications as from its DMG; the release starts at onboarding without data.
   mac-check:
     name: owner's command on macOS
     needs: plan
@@ -354,31 +355,38 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      - name: Setup Java
-        uses: actions/setup-java@v5
-        with:
-          distribution: corretto
-          java-version: ${{ env.JAVA_VER }}
-
       - name: Install the latest release
         run: |
           curl -fsSL -o "$RUNNER_TEMP/simplex.dmg" https://github.com/simplex-chat/simplex-chat/releases/latest/download/simplex-desktop-macos-x86_64.dmg
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/simplex.dmg"
-          ls -la "$RUNNER_TEMP/dmg"
-          mkdir -p "$RUNNER_TEMP/apps"
-          cp -R "$RUNNER_TEMP/dmg/SimpleX.app" "$RUNNER_TEMP/apps/"
+          cp -R "$RUNNER_TEMP/dmg/SimpleX.app" /Applications/
           hdiutil detach "$RUNNER_TEMP/dmg"
-          defaults read "$RUNNER_TEMP/apps/SimpleX.app/Contents/Info.plist" CFBundleShortVersionString
+          defaults read /Applications/SimpleX.app/Contents/Info.plist CFBundleShortVersionString
 
-      - name: Launch and snapshot
-        env:
-          SIMPLEX_APP: ${{ runner.temp }}/apps/SimpleX.app
+      - name: The owner's instructions
         run: |
-          scripts/ci/desktop-memory/app-memory.sh launch "$RUNNER_TEMP/mem"
-          sleep 90
-          screencapture -x "$RUNNER_TEMP/mem/screen.png" || true
-          scripts/ci/desktop-memory/app-memory.sh snapshot "$RUNNER_TEMP/mem"
-          tail -n 30 "$RUNNER_TEMP/mem/app.log"
+          python3 - scripts/ci/desktop-memory/owner-mac.md "$RUNNER_TEMP/blocks" << 'EOF'
+          import os, re, sys
+          os.makedirs(sys.argv[2], exist_ok=True)
+          blocks = re.findall(r"^```sh\n(.*?)^```$", open(sys.argv[1]).read(), re.S | re.M)
+          for i, b in enumerate(blocks):
+              open(os.path.join(sys.argv[2], "%d.sh" % i), "w").write(b)
+          print("%d blocks" % len(blocks))
+          EOF
+          unset JAVA_HOME
+          start=$SECONDS
+          (cd ~ && zsh -e -x "$RUNNER_TEMP/blocks/0.sh")
+          echo "JDK: $((SECONDS - start)) s"
+          start=$SECONDS
+          (cd ~ && zsh -e -x "$RUNNER_TEMP/blocks/1.sh")
+          echo "launch: $((SECONDS - start)) s"
+          sleep 120
+          screencapture -x ~/simplex-memory/screen.png || true
+          start=$SECONDS
+          (cd ~ && zsh -e -x "$RUNNER_TEMP/blocks/2.sh")
+          echo "snapshot: $((SECONDS - start)) s"
+          tail -n 30 ~/simplex-memory/app.log
+          cp -R ~/simplex-memory "$RUNNER_TEMP/mem"
 
       - name: Upload results
         if: ${{ !cancelled() }}
