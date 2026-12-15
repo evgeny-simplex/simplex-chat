@@ -55,9 +55,9 @@ static void *sym(const char *name) {
 
 static void load(const char *dir) {
   char path[512];
-  snprintf(path, sizeof path, "%s/libsimplex.so", dir);
   uint64_t t0 = now_ns();
-  lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+  snprintf(path, sizeof path, "%s/libapp-lib.so", dir);
+  lib = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
   if (!lib) {
     printf("error\t%s\tdlopen\t%s\n", label, dlerror());
     exit(1);

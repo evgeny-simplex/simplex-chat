@@ -387,7 +387,9 @@ full_delete() {
 }
 
 bench_on_phone() {
-  on_phone "./dbbench $1" | tee -a "$out/bench.tsv"
+  local dir
+  dir=$(awk '{ print $3 }' <<< "$1")
+  on_phone "LD_LIBRARY_PATH=\$PWD/$dir ./dbbench $1" | tee -a "$out/bench.tsv"
 }
 
 asm_setup() {
@@ -397,9 +399,11 @@ asm_setup() {
     [ "$name" = asm ] && lib_apk=$asm_apk
     rm -rf "$out/lib-$name"
     mkdir -p "$out/lib-$name"
-    unzip -o -q "$lib_apk" lib/armeabi-v7a/libsimplex.so -d "$out/lib-$name" || fail "no libsimplex.so in $lib_apk"
+    unzip -o -q "$lib_apk" lib/armeabi-v7a/libsimplex.so lib/armeabi-v7a/libsupport.so lib/armeabi-v7a/libapp-lib.so -d "$out/lib-$name" || fail "no core libraries in $lib_apk"
     log "$name libsimplex.so: $(sha256sum "$out/lib-$name/lib/armeabi-v7a/libsimplex.so" | cut -c 1-64)"
     to_phone "$out/lib-$name/lib/armeabi-v7a/libsimplex.so" "mkdir -p bench/$name && cat > bench/$name/libsimplex.so"
+    to_phone "$out/lib-$name/lib/armeabi-v7a/libsupport.so" "cat > bench/$name/libsupport.so"
+    to_phone "$out/lib-$name/lib/armeabi-v7a/libapp-lib.so" "cat > bench/$name/libapp-lib.so"
     rm -rf "$out/lib-$name"
   done
   to_phone "$here/dbbench" "cat > dbbench && chmod 700 dbbench"
