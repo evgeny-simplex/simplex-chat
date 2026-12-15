@@ -157,6 +157,7 @@ sampler_pid=$!
 "$ui" wait "Live" $((180 * ${WAIT_SCALE:-1}))
 "$ui" shot chat-list > /dev/null
 read -r field_x field_y _ < <("$ui" find "Search or paste")
+log "trace at the chat list: $(adb shell ls -la "/data/data/$package/files/db-trace" 2>&1 | tr -d '\r' | tr '\n' ' ')"
 log "state 1: chat list shown, 60 s idle; search field at $field_x,$field_y"
 sleep 60
 
@@ -168,13 +169,13 @@ while read -r name; do
 done < <(cat "$out/chats.txt"; echo Live)
 sleep 30
 
-# the profile image of the chat list's toolbar opens the menu with Settings: the user has no image, and the toolbar
-# is at the bottom (the reachable toolbar, the default), below the rows' images
+# the profile image of the chat list's toolbar opens the menu with Settings: the toolbar is at the bottom (the
+# reachable toolbar, the default), below the rows' images
 read -r avatar_x avatar_y < <("$ui" text | python3 -c '
 import re, sys
 found = []
 for line in sys.stdin:
-    m = re.match(r"^(\d+),(\d+) profile image placeholder$", line.rstrip("\n"))
+    m = re.match(r"^(\d+),(\d+) profile image( placeholder)?$", line.rstrip("\n"))
     if m:
         found.append((int(m.group(2)), int(m.group(1))))
 y, x = max(found) if found else (1540, 60)
@@ -210,6 +211,9 @@ sleep 30
 kill "$sampler_pid" 2> /dev/null || true
 adb shell am force-stop "$package"
 sleep 2
-adb pull "/data/data/$package/files/db-trace" "$out/" > /dev/null
-ls -la "$out/db-trace"
+if adb pull "/data/data/$package/files/db-trace" "$out/" > /dev/null; then
+  ls -la "$out/db-trace"
+else
+  log "error: no trace on the device: $(adb shell ls -la "/data/data/$package/files" 2>&1 | tr -d '\r' | tr '\n' ' ')"
+fi
 log "session done"

@@ -164,6 +164,7 @@ jobs:
           adb shell 'chown -R $(stat -c %u /data/data/chat.simplex.app):$(stat -c %u /data/data/chat.simplex.app) /data/data/chat.simplex.app/shared_prefs && restorecon -RF /data/data/chat.simplex.app/shared_prefs'
           # a first start that settles the data, as the desktop sessions' settling start; its trace removed
           WAIT_SCALE=1 scripts/ci/android/perf/device.sh prep "$OUT/prep" Live
+          adb shell ls -la /data/data/chat.simplex.app/files/db-trace || echo "no trace after the first start"
           adb shell rm -rf /data/data/chat.simplex.app/files/db-trace
 
       - name: Session
