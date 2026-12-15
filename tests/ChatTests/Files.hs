@@ -14,7 +14,7 @@ import Control.Concurrent (isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadD
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
 import Control.Logger.Simple
-import Control.Monad (forever, void, when)
+import Control.Monad (forM_, forever, void, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
 import qualified Data.Aeson as J
@@ -93,7 +93,7 @@ chatFileTests = do
     it "receive file whose description was redelivered after chat stop" testXFTPRedeliveredDescription
     it "error receiving file" testXFTPRcvError
     it "receive accepted file whose description was redelivered after chat stop" testXFTPRedeliveredDescriptionAccepted
-    it "cancel receiving file, repeat receive" testXFTPCancelRcvRepeat
+    forM_ [1 .. 200 :: Int] $ \i -> it ("cancel receiving file, repeat receive " <> show i) testXFTPCancelRcvRepeat
     it "receiving file from unknown relays resets it, the event has the previous item" testXFTPRcvRelaysNotApproved
     it "should accept file automatically with CLI option" testAutoAcceptFile
     it "should prohibit file transfers in groups based on preference" testProhibitFiles
@@ -1520,10 +1520,7 @@ testXFTPCancelRcvRepeat =
       bob <##. "receiving file 1 (testfile) progress"
 
       bob ##> "/fc 1"
-      bob
-        <### [ "cancelled receiving file 1 (testfile) from alice",
-               StartsWith "chat db error: SERcvFileNotFoundXFTP"
-             ]
+      bob <## "cancelled receiving file 1 (testfile) from alice"
 
       bob ##> "/fs 1"
       bob <## "receiving file 1 (testfile) not accepted yet, use /fr 1 to receive file"
