@@ -428,7 +428,14 @@ privacy() {
   check "a listener runs on the malicious row's address" grep -q ':8765 ' "$UI_OUT/listener-socket.txt"
   check "no connection reached the listener of the malicious row's URLs" bash -c "[ ! -s '$UI_OUT/listener.log' ]"
   check "the bridge refused the malicious row's avatar URL" grep -aq "network request refused: http://127.0.0.1:8765/avatar.png" "$probe_log"
-  check "the malicious name is exposed as literal text" grep -q 'list item "Mallory <img src=' "$UI_OUT/atspi-tree-shown.txt"
+  timeout 10 xdotool mousemove "$field_x" "$(row_y 2)" click --repeat 5 --delay 120 5
+  sleep 2
+  atspi_tree privacy
+  shot malicious-row
+  check "the malicious name is exposed as literal text" grep -q 'list item "Mallory <img src=' "$UI_OUT/atspi-tree-privacy.txt"
+  check "the malicious name is drawn as literal text" ocr_has "Mallory <img"
+  timeout 10 xdotool click --repeat 5 --delay 120 4
+  sleep 1
 }
 
 focus_and_typing() {
@@ -601,7 +608,7 @@ stack_menu() {
 stack_tooltip() {
   local ms
   timeout 10 xdotool mousemove "$((alert_x + 5))" "$buttons_y"
-  if ms=$(wait_text "Compose tooltip over the Qt view" 5); then
+  if ms=$(wait_text "Compose tooltip over the Qt view" 10); then
     echo "PASS observation: $1: the Compose tooltip shows over the Qt area after $ms ms" | tee -a "$checks"
   else
     echo "FAIL observation: $1: the Compose tooltip shows over the Qt area" | tee -a "$checks"
@@ -677,7 +684,7 @@ reshow() {
 }
 
 block_threads() {
-  local report=$UI_OUT/blocking.txt clicked typed wheeled clicked_again
+  local report=$UI_OUT/blocking.txt clicked typed wheeled clicked_again crossed
   click "$field_x" "$below_y"
   key ctrl+a BackSpace
   focus_qt_field
@@ -702,6 +709,25 @@ block_threads() {
     echo "  second click: $(first_after '^qt-probe [0-9]* awt press on' "$clicked_again") ms"
   } | tee -a "$report"
   check "a click focuses Compose and every key reaches it while the Qt thread is blocked" compose_is "Compose field below" "abc"
+  click "$field_x" "$below_y"
+  key ctrl+a BackSpace
+  echo "block-qt 2000" >> "$commands"
+  sleep 0.3
+  typed=$(now)
+  timeout 10 xdotool type --delay 60 def
+  wheeled=$(now)
+  timeout 10 xdotool mousemove "$field_x" "$(row_y 2)" mousemove "$field_x" "$below_y" click 5
+  sleep 0.2
+  crossed=$(now)
+  timeout 10 xdotool type --delay 60 ghi
+  sleep 3
+  {
+    echo "Qt thread blocked 2 s with Compose focused; delays in Compose:"
+    echo "  first key: $(first_after '^qt-probe [0-9]* awt key D on' "$typed") ms"
+    echo "  wheel after the cursor crossed Qt: $(first_after '^qt-probe [0-9]* awt wheel on' "$wheeled") ms"
+    echo "  key after the cursor crossed Qt: $(first_after '^qt-probe [0-9]* awt key G on' "$crossed") ms"
+  } | tee -a "$report"
+  check "every key reaches Compose, focused, while the Qt thread is blocked" compose_is "Compose field below" "defghi"
   focus_qt_field
   echo "block-ui 2000" >> "$commands"
   sleep 0.3

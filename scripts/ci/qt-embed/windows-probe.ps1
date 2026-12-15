@@ -508,6 +508,27 @@ function BlockThreads {
     "  wheel: $(FirstAfter '^qt-probe [0-9]+ awt wheel on' $wheeled) ms",
     "  second click: $(FirstAfter '^qt-probe [0-9]+ awt press on' $clickedAgain) ms")
   Check "a click focuses Compose and every key reaches it while the Qt thread is blocked" { ComposeIs "Compose field below" "abc" }
+  Click $script:fieldX $script:belowY
+  Keys "^a{BACKSPACE}"
+  ProbeCommand "block-qt 2000"
+  Start-Sleep -Milliseconds 300
+  $typed = Now
+  [System.Windows.Forms.SendKeys]::SendWait("def")
+  $wheeled = Now
+  [void][Win]::SetCursorPos($script:fieldX, (RowY 2))
+  Start-Sleep -Milliseconds 50
+  [void][Win]::SetCursorPos($script:fieldX, $script:belowY)
+  [Win]::mouse_event(0x800, 0, 0, -120, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 200
+  $crossed = Now
+  [System.Windows.Forms.SendKeys]::SendWait("ghi")
+  Start-Sleep 3
+  Report $report @(
+    "Qt thread blocked 2 s with Compose focused; delays in Compose:",
+    "  first key: $(FirstAfter '^qt-probe [0-9]+ awt key D on' $typed) ms",
+    "  wheel after the cursor crossed Qt: $(FirstAfter '^qt-probe [0-9]+ awt wheel on' $wheeled) ms",
+    "  key after the cursor crossed Qt: $(FirstAfter '^qt-probe [0-9]+ awt key G on' $crossed) ms")
+  Check "every key reaches Compose, focused, while the Qt thread is blocked" { ComposeIs "Compose field below" "defghi" }
   foreach ($block in "block-ui", "block-host") {
     QtFieldFocused
     ProbeCommand "$block 2000"
