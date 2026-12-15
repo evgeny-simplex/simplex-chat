@@ -175,6 +175,7 @@ jobs:
         with:
           distribution: corretto
           java-version: ${{ env.JAVA_VER }}
+          cache: gradle
 
       - name: Build app
         working-directory: apps/multiplatform
