@@ -74,7 +74,9 @@ GROUP_WORDS = [
 
 
 def ts(us):
-    return (EPOCH + datetime.timedelta(microseconds=us)).strftime("%Y-%m-%d %H:%M:%S.%f")
+    t = EPOCH + datetime.timedelta(microseconds=us)
+    s = t.strftime("%Y-%m-%d %H:%M:%S")
+    return s if t.microsecond == 0 else s + (".%06d" % t.microsecond).rstrip("0")
 
 
 def png_data_uri(rng, w):
