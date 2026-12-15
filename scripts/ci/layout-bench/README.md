@@ -55,11 +55,13 @@ On arm32-linux and linux-x64, every engine runs again on the four chat scenarios
 | Option | Effect |
 |---|---|
 | `--cost <µs>` | each measurement waits that long in a busy loop, as a platform measurer would take; 2, 10 and 50 µs |
-| `--memo` | each text keeps its results by width mode and width; a call with a kept key returns at once, without the cost |
+| `--memo` | width memo: each text keeps its results by width mode and width; a call with a kept key returns at once, without the cost |
+| `--line-memo` | line memo: each text keeps its line layouts; a layout at width W, or unbounded, serves every width from its longest shown line up to W, or without bound, and an unwrapped layout also serves max-content, as Yoga's `canUseCachedMeasurement` (yoga/algorithm/Cache.cpp) reuses a measurement |
 | `--trace <file>` | every measure call of the first layout is written with its arguments; Taffy's with run mode, sizing mode, axis, known and available sizes |
 
-The memo stands for a measurer that keeps the text layout of each call, as layout-step1.md 4.4 plans.
-Its results are thrown away when the tree is built again and when a text changes.
+The memos stand for a measurer that keeps the text layout of each call, as layout-step1.md 4.4 plans.
+Their results are thrown away when the tree is built again and when a text changes.
+The frames of every run with a memo are checked against those without it by their hash.
 
 Yoga's capture tool records the chat trees with their measure calls, and Yoga main's replay tool
 lays them out again, as a check of this harness against Yoga's own. Taffy's own harness runs its "super deep" bench

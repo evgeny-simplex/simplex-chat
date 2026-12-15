@@ -12,6 +12,12 @@ FRAME_MS = 16.7
 SLOW = "android-emu-slow"
 SLOW_FLOOR_US = 50_000
 COSTS = [0, 2, 10, 50]
+MEMOS = ["none", "width memo", "line memo"]
+MEMO_FIELDS = {
+    "none": {"memo": False, "line_memo": False},
+    "width memo": {"memo": True, "line_memo": False},
+    "line memo": {"memo": False, "line_memo": True},
+}
 
 
 def load(root):
@@ -117,21 +123,25 @@ def calls(base, costed, out):
     for e in ENGINES:
         r = [e]
         for s in ["list40", "chat60", "list785", "chat1000"]:
-            open_calls = [x["calls"] for x in pick(base, measure="open", engine=e, scenario=s, dir="ltr")]
-            distinct = [x["measured"] for x in pick(costed, measure="open", engine=e, scenario=s, dir="ltr", memo=True)]
-            change = [x["calls_p50"] for x in pick(base, measure="change", engine=e, scenario=s, dir="ltr")]
-            if not open_calls:
+            base_open = pick(base, measure="open", engine=e, scenario=s, dir="ltr")
+            if not base_open:
                 r.append("—")
                 continue
-            text = f"{open_calls[0]:,}"
-            if distinct:
-                text += f" ({distinct[0]:,})"
+            parts = [f"{base_open[0]['calls']:,}"]
+            for variant in MEMOS[1:]:
+                memo_open = pick(costed, measure="open", engine=e, scenario=s, dir="ltr", cost_us=0, **MEMO_FIELDS[variant])
+                parts.append(f"{memo_open[0]['measured']:,}" if memo_open else "—")
+            text = " / ".join(parts)
+            memo_hashes = {x["hash"] for x in costed if x.get("measure") == "open" and x.get("engine") == e and x.get("scenario") == s and x.get("dir") == "ltr"}
+            if memo_hashes and memo_hashes != {base_open[0]["hash"]}:
+                text += " (frames differ with a memo)"
+            change = [x["calls_p50"] for x in pick(base, measure="change", engine=e, scenario=s, dir="ltr")]
             if change:
                 text += f"; {change[0]:.0f}"
             r.append(text)
         rows.append(r)
     table(
-        "Text measure calls: first layout (with a measurer memo of each text's results by width mode and width, the calls that measure); one changed row, p50",
+        "Text measure calls in the first layout / measurements with the width memo / with the line memo; calls for one changed row, p50",
         ["engine", "list40", "chat60", "list785", "chat1000"],
         rows,
         out,
@@ -148,16 +158,16 @@ def costs(costed, base, out):
         ]:
             rows = []
             for cost in COSTS:
-                for memo in (False, True):
-                    r = [f"{cost} µs" + (", memo" if memo else "")]
+                for variant in MEMOS:
+                    r = [f"{cost} µs" + (f", {variant}" if variant != "none" else "")]
                     for e in ENGINES:
-                        source = base if cost == 0 and not memo else costed
+                        source = base if cost == 0 and variant == "none" else costed
                         match = {"target": t, "engine": e, "scenario": scenario, "dir": "ltr"}
                         if source is costed:
-                            match.update(cost_us=cost, memo=memo)
+                            match.update(cost_us=cost, **MEMO_FIELDS[variant])
                         r.append(cell(source, measure, key, unit, **match))
                     rows.append(r)
-            table(f"{title}, {t}: measurer of fixed cost per call (busy wait), without and with a memo", ["cost per measure call"] + ENGINES, rows, out)
+            table(f"{title}, {t}: measurer of fixed cost per call (busy wait), without a memo, with the width memo and with the line memo", ["cost per measure call"] + ENGINES, rows, out)
 
 
 def trace_patterns(root, out):

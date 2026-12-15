@@ -109,9 +109,10 @@ class Runner:
 
     def costly(self):
         costs = [float(c) for c in self.args.costs.split(",") if c]
-        configs = [(0.0, True)] + [(c, m) for c in costs for m in (False, True)]
+        memos = [[], ["--memo"], ["--line-memo"]]
+        configs = [(0.0, m) for m in memos[1:]] + [(c, m) for c in costs for m in memos]
         for cost, memo in configs:
-            extra = ["--cost", f"{cost:g}"] + (["--memo"] if memo else [])
+            extra = ["--cost", f"{cost:g}"] + memo
             for scenario in ROWS:
                 for engine, path in pairs(self.args.engine):
                     self.bench(engine, path, scenario, "ltr", "cost", False, extra)

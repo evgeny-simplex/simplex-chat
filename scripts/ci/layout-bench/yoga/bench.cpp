@@ -37,6 +37,15 @@ struct Memo {
   Measured result;
 };
 
+struct Span {
+  float low;
+  float high;
+  bool unwrapped;
+  int count;
+  float visible;
+  bool truncated;
+};
+
 struct Text {
   int id = 0;
   std::vector<std::vector<int>> paragraphs;
@@ -44,6 +53,15 @@ struct Text {
   int reserve = 0;
   bool extra = false;
   std::vector<Memo> memo;
+  std::vector<Span> spans;
+  bool hasMin = false;
+  Measured minResult{0, 0};
+
+  void forget() {
+    memo.clear();
+    spans.clear();
+    hasMin = false;
+  }
 };
 
 struct Spec {
@@ -67,6 +85,7 @@ uint64_t gCalls = 0;
 uint64_t gMeasured = 0;
 double gCostUs = 0;
 bool gMemo = false;
+bool gLineMemo = false;
 std::FILE* gTrace = nullptr;
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -162,6 +181,9 @@ Text parseText(const Spec& spec) {
 struct Lines {
   int count;
   float longest;
+  float visible;
+  bool truncated;
+  bool wrapped;
 };
 
 template <typename F>
@@ -202,13 +224,16 @@ Lines lay(const Text& t, bool bounded, float maxWidth) {
     });
     emit(cur < 0 ? 0 : cur);
   }
-  if (t.maxLines > 0 && count > t.maxLines) {
+  bool wrapped = count > static_cast<int>(t.paragraphs.size());
+  float visible = longest;
+  bool truncated = t.maxLines > 0 && count > t.maxLines;
+  if (truncated) {
     count = t.maxLines;
     if (bounded) {
       longest = maxWidth;
     }
   }
-  return {count, longest};
+  return {count, longest, visible, truncated, wrapped};
 }
 
 float longestWord(const Text& t) {
@@ -220,6 +245,9 @@ float longestWord(const Text& t) {
 }
 
 void spend(double us) {
+  if (us <= 0) {
+    return;
+  }
   auto end = std::chrono::steady_clock::now() + std::chrono::nanoseconds(static_cast<int64_t>(us * 1000));
   while (std::chrono::steady_clock::now() < end) {
   }
@@ -227,8 +255,48 @@ void spend(double us) {
 
 Measured lineBox(const Text& t, Mode mode, float width);
 
+Measured fromSpan(const Span& s, Mode mode, float width) {
+  float height = s.count * kLineHeight;
+  switch (mode) {
+    case Mode::Undefined:
+      return {s.visible, height};
+    case Mode::Exactly:
+      return {width, height};
+    default:
+      return {s.truncated ? width : std::min(s.visible, width), height};
+  }
+}
+
+Measured measureByLines(Text& t, Mode mode, float width) {
+  if (mode == Mode::MinContent) {
+    if (!t.hasMin) {
+      gMeasured++;
+      spend(gCostUs);
+      t.minResult = lineBox(t, mode, width);
+      t.hasMin = true;
+    }
+    return t.minResult;
+  }
+  for (const Span& s : t.spans) {
+    bool serves = mode == Mode::Undefined ? (std::isinf(s.high) || s.unwrapped) : (s.low <= width + 0.01f && width <= s.high);
+    if (serves) {
+      return fromSpan(s, mode, width);
+    }
+  }
+  gMeasured++;
+  spend(gCostUs);
+  bool bounded = mode != Mode::Undefined;
+  Lines l = lay(t, bounded, width);
+  Span s{l.visible, bounded ? width : INFINITY, !l.wrapped, l.count, l.visible, l.truncated};
+  t.spans.push_back(s);
+  return fromSpan(s, mode, width);
+}
+
 Measured measure(Text& t, Mode mode, float width) {
   gCalls++;
+  if (gLineMemo) {
+    return measureByLines(t, mode, width);
+  }
   if (gMemo) {
     for (const Memo& m : t.memo) {
       if (m.mode == static_cast<int>(mode) && (mode == Mode::Undefined || mode == Mode::MinContent || m.width == width)) {
@@ -487,7 +555,7 @@ class Bench {
 
   void resetMemo() {
     for (Text& t : texts_) {
-      t.memo.clear();
+      t.forget();
     }
   }
 
@@ -593,13 +661,14 @@ uint64_t hashFrames(const std::vector<Frame>& fs) {
 
 void head(const char* measure, const Scenario& sc, const char* dir) {
   std::printf(
-      "{\"engine\":\"%s\",\"scenario\":\"%s\",\"dir\":\"%s\",\"measure\":\"%s\",\"cost_us\":%g,\"memo\":%s",
+      "{\"engine\":\"%s\",\"scenario\":\"%s\",\"dir\":\"%s\",\"measure\":\"%s\",\"cost_us\":%g,\"memo\":%s,\"line_memo\":%s",
       LB_ENGINE,
       sc.name.c_str(),
       dir,
       measure,
       gCostUs,
-      gMemo ? "true" : "false");
+      gMemo ? "true" : "false",
+      gLineMemo ? "true" : "false");
 }
 
 void open(Bench& b, YGDirection dir, const char* dirName, const std::string& framesDir, const std::string& tracePath) {
@@ -609,7 +678,7 @@ void open(Bench& b, YGDirection dir, const char* dirName, const std::string& fra
   std::vector<Frame> fs;
   double spent = 0;
   while (layouts.empty() || (spent < 2e6 && layouts.size() < 31)) {
-    if (gMemo) {
+    if (gMemo || gLineMemo) {
       b.resetMemo();
     }
     if (layouts.empty() && !tracePath.empty()) {
@@ -670,7 +739,7 @@ void rows(Bench& b, YGDirection dir, const char* dirName) {
   for (int r : b.scenario().nodes[0].children) {
     double best = 0;
     for (int k = 0; k < 3; k++) {
-      if (gMemo) {
+      if (gMemo || gLineMemo) {
         b.resetMemo();
       }
       Tree tree = b.build({r});
@@ -706,7 +775,7 @@ void change(Bench& b, YGDirection dir, const char* dirName) {
   if (k == 0) {
     return;
   }
-  if (gMemo) {
+  if (gMemo || gLineMemo) {
     b.resetMemo();
   }
   Tree tree = b.buildAll();
@@ -715,7 +784,7 @@ void change(Bench& b, YGDirection dir, const char* dirName) {
   for (size_t j = 0; j < k; j++) {
     int i = targets[j * targets.size() / k];
     b.text(i).extra = !b.text(i).extra;
-    b.text(i).memo.clear();
+    b.text(i).forget();
     YGNodeMarkDirty(tree.nodes[i]);
     gCalls = 0;
     gMeasured = 0;
@@ -726,7 +795,7 @@ void change(Bench& b, YGDirection dir, const char* dirName) {
     calls.push_back(static_cast<double>(gCalls));
     measured.push_back(static_cast<double>(gMeasured));
     b.text(i).extra = !b.text(i).extra;
-    b.text(i).memo.clear();
+    b.text(i).forget();
     YGNodeMarkDirty(tree.nodes[i]);
     b.layout(tree, dir);
   }
@@ -754,7 +823,7 @@ void capture(Bench& b, YGDirection dir, const std::string& path) {
 #endif
 
 int usage() {
-  std::fprintf(stderr, "usage: yoga-bench <scenarios> <scenario> ltr|rtl [frames dir] [--cost <us>] [--memo] [--trace <file>]\n");
+  std::fprintf(stderr, "usage: yoga-bench <scenarios> <scenario> ltr|rtl [frames dir] [--cost <us>] [--memo | --line-memo] [--trace <file>]\n");
 #ifdef LB_CAPTURE
   std::fprintf(stderr, "       yoga-bench capture <scenarios> <scenario> ltr|rtl <capture.json>\n");
 #endif
@@ -785,6 +854,8 @@ int main(int argc, char** argv) {
       gCostUs = std::stod(args[++i]);
     } else if (args[i] == "--memo") {
       gMemo = true;
+    } else if (args[i] == "--line-memo") {
+      gLineMemo = true;
     } else if (args[i] == "--trace" && i + 1 < args.size()) {
       tracePath = args[++i];
     } else {

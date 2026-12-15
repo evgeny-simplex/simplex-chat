@@ -15,6 +15,16 @@ const CHAR_WIDTH: f32 = 8.0;
 const LINE_HEIGHT: f32 = 20.0;
 const EXTRA_WORD: u32 = 5;
 
+#[derive(Clone, Copy)]
+struct Span {
+    low: f32,
+    high: f32,
+    unwrapped: bool,
+    count: u32,
+    visible: f32,
+    truncated: bool,
+}
+
 #[derive(Default, Clone)]
 struct Text {
     id: usize,
@@ -23,13 +33,32 @@ struct Text {
     reserve: u32,
     extra: bool,
     memo: Vec<(u8, f32, (f32, f32))>,
+    spans: Vec<Span>,
+    min: Option<(f32, f32)>,
+}
+
+impl Text {
+    fn forget(&mut self) {
+        self.memo.clear();
+        self.spans.clear();
+        self.min = None;
+    }
 }
 
 #[derive(Default)]
 struct Options {
     cost_us: f64,
     memo: bool,
+    line_memo: bool,
     trace: Option<String>,
+}
+
+struct Lines {
+    count: u32,
+    longest: f32,
+    visible: f32,
+    truncated: bool,
+    wrapped: bool,
 }
 
 #[derive(Default)]
@@ -132,7 +161,7 @@ fn each_word(t: &Text, paragraph: usize, mut f: impl FnMut(u32)) {
     }
 }
 
-fn lay(t: &Text, bounded: bool, max_width: f32) -> (u32, f32) {
+fn lay(t: &Text, bounded: bool, max_width: f32) -> Lines {
     let mut count = 0u32;
     let mut longest = 0f32;
     let mut emit = |chars: u32| {
@@ -156,13 +185,16 @@ fn lay(t: &Text, bounded: bool, max_width: f32) -> (u32, f32) {
         });
         emit(if cur < 0 { 0 } else { cur as u32 });
     }
-    if t.max_lines > 0 && count > t.max_lines {
+    let wrapped = count as usize > t.paragraphs.len();
+    let visible = longest;
+    let truncated = t.max_lines > 0 && count > t.max_lines;
+    if truncated {
         count = t.max_lines;
         if bounded {
             longest = max_width;
         }
     }
-    (count, longest)
+    Lines { count, longest, visible, truncated, wrapped }
 }
 
 fn longest_word(t: &Text) -> f32 {
@@ -176,31 +208,78 @@ fn longest_word(t: &Text) -> f32 {
 fn measure(t: &Text, mode: Mode, width: f32) -> (f32, f32) {
     match mode {
         Mode::Undefined => {
-            let (count, longest) = lay(t, false, 0.0);
-            (longest, count as f32 * LINE_HEIGHT)
+            let l = lay(t, false, 0.0);
+            (l.longest, l.count as f32 * LINE_HEIGHT)
         }
         Mode::Exactly => {
-            let (count, _) = lay(t, true, width);
-            (width, count as f32 * LINE_HEIGHT)
+            let l = lay(t, true, width);
+            (width, l.count as f32 * LINE_HEIGHT)
         }
         Mode::AtMost => {
-            let (count, longest) = lay(t, true, width);
-            (longest.min(width), count as f32 * LINE_HEIGHT)
+            let l = lay(t, true, width);
+            (l.longest.min(width), l.count as f32 * LINE_HEIGHT)
         }
         Mode::MinContent => {
             let w = longest_word(t);
-            let (count, _) = lay(t, true, w);
-            (w, count as f32 * LINE_HEIGHT)
+            let l = lay(t, true, w);
+            (w, l.count as f32 * LINE_HEIGHT)
         }
     }
 }
 
 fn spend(us: f64) {
+    if us <= 0.0 {
+        return;
+    }
     let end = Instant::now() + Duration::from_nanos((us * 1000.0) as u64);
     while Instant::now() < end {}
 }
 
+fn from_span(s: &Span, mode: Mode, width: f32) -> (f32, f32) {
+    let height = s.count as f32 * LINE_HEIGHT;
+    match mode {
+        Mode::Undefined => (s.visible, height),
+        Mode::Exactly => (width, height),
+        _ => (if s.truncated { width } else { s.visible.min(width) }, height),
+    }
+}
+
+fn measure_by_lines(t: &mut Text, mode: Mode, width: f32, opts: &Options, counters: &mut Counters) -> (f32, f32) {
+    if let Mode::MinContent = mode {
+        if t.min.is_none() {
+            counters.measured += 1;
+            spend(opts.cost_us);
+            t.min = Some(measure(t, mode, width));
+        }
+        return t.min.unwrap();
+    }
+    let serves = |s: &Span| match mode {
+        Mode::Undefined => s.high.is_infinite() || s.unwrapped,
+        _ => s.low <= width + 0.01 && width <= s.high,
+    };
+    if let Some(s) = t.spans.iter().find(|s| serves(*s)) {
+        return from_span(s, mode, width);
+    }
+    counters.measured += 1;
+    spend(opts.cost_us);
+    let bounded = !matches!(mode, Mode::Undefined);
+    let l = lay(t, bounded, width);
+    let s = Span {
+        low: l.visible,
+        high: if bounded { width } else { f32::INFINITY },
+        unwrapped: !l.wrapped,
+        count: l.count,
+        visible: l.visible,
+        truncated: l.truncated,
+    };
+    t.spans.push(s);
+    from_span(&s, mode, width)
+}
+
 fn measure_counted(t: &mut Text, mode: Mode, width: f32, opts: &Options, counters: &mut Counters) -> (f32, f32) {
+    if opts.line_memo {
+        return measure_by_lines(t, mode, width, opts, counters);
+    }
     let key = mode as u8;
     if opts.memo {
         let width_free = matches!(mode, Mode::Undefined | Mode::MinContent);
@@ -478,11 +557,12 @@ fn hash_frames(fs: &[[i64; 4]]) -> u64 {
 
 fn head(measure: &str, b: &Bench) -> String {
     format!(
-        "{{\"engine\":\"{ENGINE}\",\"scenario\":\"{}\",\"dir\":\"{}\",\"measure\":\"{measure}\",\"cost_us\":{},\"memo\":{}",
+        "{{\"engine\":\"{ENGINE}\",\"scenario\":\"{}\",\"dir\":\"{}\",\"measure\":\"{measure}\",\"cost_us\":{},\"memo\":{},\"line_memo\":{}",
         b.sc.name,
         if b.rtl { "rtl" } else { "ltr" },
         b.opts.cost_us,
-        b.opts.memo
+        b.opts.memo,
+        b.opts.line_memo
     )
 }
 
@@ -566,7 +646,7 @@ fn toggle(built: &mut Built, i: usize) {
     let id = built.ids[i].unwrap();
     let t = built.tree.get_node_context_mut(id).unwrap();
     t.extra = !t.extra;
-    t.memo.clear();
+    t.forget();
     built.tree.mark_dirty(id).unwrap();
 }
 
@@ -616,12 +696,13 @@ fn main() {
         match arg.as_str() {
             "--cost" => opts.cost_us = args.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| fail("--cost needs microseconds")),
             "--memo" => opts.memo = true,
+            "--line-memo" => opts.line_memo = true,
             "--trace" => opts.trace = Some(args.next().unwrap_or_else(|| fail("--trace needs a file"))),
             _ => positional.push(arg),
         }
     }
     if positional.len() < 3 || positional.len() > 4 {
-        fail("usage: taffy-bench <scenarios> <scenario> ltr|rtl [frames dir] [--cost <us>] [--memo] [--trace <file>]");
+        fail("usage: taffy-bench <scenarios> <scenario> ltr|rtl [frames dir] [--cost <us>] [--memo | --line-memo] [--trace <file>]");
     }
     let b = Bench::new(load(&positional[0], &positional[1]), positional[2] == "rtl", opts);
     open(&b, positional.get(3).map(String::as_str));
