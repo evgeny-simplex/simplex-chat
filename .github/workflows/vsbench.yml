@@ -1,0 +1,276 @@
+name: vsbench
+
+on:
+  push:
+    branches:
+      - ep/view-state-spike
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PIL21_REPO: simplex-chat/picolisp
+  PIL21_REF: a7dae9af7845a85b158f5dcccd26187af682fad5
+  SEED: 1
+  WARMUP: 2000
+  OPS: 10000
+  MEM_WARMUP: 500
+  MEM_OPS: 3000
+  CORE32_PKG: android-core-armeabi-v7a.tar.gz
+
+jobs:
+  plan:
+    name: find the armv7a core of an earlier run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      core32: ${{ steps.names.outputs.core32 }}
+      core32-run: ${{ steps.core32.outputs.run-id }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Artifact names
+        id: names
+        run: echo "core32=android-core-armeabi-v7a-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library for armv7a
+        id: core32
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core32 }}"
+
+  core32:
+    name: core library for Android armv7a
+    needs: plan
+    if: needs.plan.outputs.core32-run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Build core library
+        run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE32_PKG }} armv7a
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.plan.outputs.core32 }}
+          path: ~/core/${{ env.CORE32_PKG }}
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  x86:
+    name: x86-64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout PicoLisp
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.PIL21_REPO }}
+          ref: ${{ env.PIL21_REF }}
+          path: pil21
+
+      - name: Host
+        run: |
+          lscpu
+          nproc
+
+      - name: PicoLisp shared library and driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make clang llvm libreadline-dev libffi-dev pkg-config
+          make -C pil21/src ../lib/sysdefs ../bin/picolisp
+          make -C pil21/src so
+          mkdir -p "$RUNNER_TEMP/pil"
+          cp pil21/lib/picolisp.so pil21/lib.l scripts/ci/vsbench/vs.l "$RUNNER_TEMP/pil/"
+          cc -O2 -Wall scripts/ci/vsbench/vsbench.c -ldl -o "$RUNNER_TEMP/vsbench"
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.6.3
+          cabal-version: 3.10.2.0
+
+      - name: Haskell view state and driver
+        run: scripts/ci/vsbench/hs.sh -O2 "$RUNNER_TEMP/hs" "$RUNNER_TEMP/vsbench-hs"
+
+      - name: Measure
+        run: |
+          r="$RUNNER_TEMP/results"
+          mkdir -p "$r"
+          lscpu > "$r/lscpu.txt"
+          "$RUNNER_TEMP/vsbench" pil time "$r/x86-pil-time" 1,2 $SEED $WARMUP $OPS "$RUNNER_TEMP/pil"
+          "$RUNNER_TEMP/vsbench-hs" hs time "$r/x86-hs-time" 1,2 $SEED $WARMUP $OPS - -A64m -H64m -xn -T
+          "$RUNNER_TEMP/vsbench" pil mem "$r/x86-pil-mem" 1,2 $SEED $MEM_WARMUP $MEM_OPS "$RUNNER_TEMP/pil"
+          "$RUNNER_TEMP/vsbench-hs" hs mem "$r/x86-hs-mem" 1,2 $SEED $MEM_WARMUP $MEM_OPS - -A64m -H64m -T
+          grep -h '^checksum' "$r"/*-info.tsv | sort | uniq -c
+          [ "$(grep -h '^checksum' "$r"/*-time-info.tsv | sort -u | wc -l)" = 2 ]
+          column -t -s $'\t' "$r"/x86-*-time-summary.tsv
+
+      - name: Diffs of the first operations
+        if: failure()
+        run: |
+          VS_DUMP=0:40 "$RUNNER_TEMP/vsbench" pil time "$RUNNER_TEMP/results/dump-pil" -1 $SEED 50 50 "$RUNNER_TEMP/pil" || true
+          VS_DUMP=0:40 "$RUNNER_TEMP/vsbench-hs" hs time "$RUNNER_TEMP/results/dump-hs" -1 $SEED 50 50 - -T || true
+          diff "$RUNNER_TEMP/results/dump-pil-dump.txt" "$RUNNER_TEMP/results/dump-hs-dump.txt" | head -n 40 || true
+
+      - name: Upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: vsbench-x86
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+          if-no-files-found: warn
+
+  n2:
+    name: armv7 on arm64, host ${{ matrix.n }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - name: Host and AArch32 support
+        id: host
+        run: |
+          lscpu
+          if lscpu | grep -q '^CPU op-mode(s): *32-bit, 64-bit'; then
+            echo "aarch32=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "aarch32=no" >> "$GITHUB_OUTPUT"
+            echo "### No AArch32: $(lscpu | grep 'Model name')" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Checkout code
+        if: steps.host.outputs.aarch32 == 'yes'
+        uses: actions/checkout@v6
+
+      - name: Checkout PicoLisp
+        if: steps.host.outputs.aarch32 == 'yes'
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.PIL21_REPO }}
+          ref: ${{ env.PIL21_REF }}
+          path: pil21
+
+      - name: PicoLisp shared library and driver for armv7
+        if: steps.host.outputs.aarch32 == 'yes'
+        run: |
+          sudo dpkg --add-architecture armhf
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+          echo 'deb [arch=arm64 signed-by=/usr/share/keyrings/llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main' |
+             sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y make clang-23 llvm-23 lld-23 libreadline-dev libffi-dev pkg-config \
+             gcc-arm-linux-gnueabihf libc6:armhf libreadline-dev:armhf libffi-dev:armhf
+          export PATH=/usr/lib/llvm-23/bin:$PATH
+          git -C pil21 worktree add --detach "$RUNNER_TEMP/pil21-host"
+          make -C "$RUNNER_TEMP/pil21-host/src" ../lib/sysdefs ../bin/picolisp
+          PKG_CONFIG_LIBDIR=/usr/lib/arm-linux-gnueabihf/pkgconfig make -C pil21/src ../lib/picolisp.so \
+             TARGET=armv7a-linux-gnueabihf CPU=armv7l PIL="$RUNNER_TEMP/pil21-host/pil"
+          mkdir -p "$RUNNER_TEMP/pil"
+          cp pil21/lib/picolisp.so pil21/lib.l scripts/ci/vsbench/vs.l "$RUNNER_TEMP/pil/"
+          clang --target=armv7a-linux-gnueabihf -fuse-ld=lld -O2 -Wall scripts/ci/vsbench/vsbench.c -ldl -o "$RUNNER_TEMP/vsbench"
+          file "$RUNNER_TEMP/vsbench" "$RUNNER_TEMP/pil/picolisp.so"
+
+      - name: Measure PicoLisp under the 32-bit personality
+        if: steps.host.outputs.aarch32 == 'yes'
+        run: |
+          r="$RUNNER_TEMP/results"
+          mkdir -p "$r"
+          lscpu > "$r/lscpu.txt"
+          echo "linux32 machine: $(setarch linux32 uname -m)"
+          setarch linux32 "$RUNNER_TEMP/vsbench" pil time "$r/n2-pil-time" 1,2 $SEED $WARMUP $OPS "$RUNNER_TEMP/pil"
+          setarch linux32 "$RUNNER_TEMP/vsbench" pil mem "$r/n2-pil-mem" 1,2 $SEED $MEM_WARMUP $MEM_OPS "$RUNNER_TEMP/pil"
+
+      - name: Measure Haskell in an armhf container
+        if: steps.host.outputs.aarch32 == 'yes'
+        run: |
+          docker run --rm --platform linux/arm/v7 -v "$GITHUB_WORKSPACE:/w" -v "$RUNNER_TEMP:/t" -w /w ubuntu:22.04 \
+            setarch linux32 bash scripts/ci/vsbench/armhf.sh /t/hs-work /t/results n2 1,2 $SEED $WARMUP $OPS $MEM_WARMUP $MEM_OPS
+
+      - name: Compare
+        if: steps.host.outputs.aarch32 == 'yes'
+        run: |
+          r="$RUNNER_TEMP/results"
+          grep -h '^checksum' "$r"/*-info.tsv | sort | uniq -c
+          [ "$(grep -h '^checksum' "$r"/*-time-info.tsv | sort -u | wc -l)" = 2 ]
+          column -t -s $'\t' "$r"/n2-*-time-summary.tsv
+
+      - name: Upload
+        if: ${{ !cancelled() && steps.host.outputs.aarch32 == 'yes' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: vsbench-n2-${{ matrix.n }}
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+          if-no-files-found: warn
+
+  android:
+    name: armeabi-v7a binaries and the Device Farm package
+    needs: [plan, core32]
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout PicoLisp
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.PIL21_REPO }}
+          ref: ${{ env.PIL21_REF }}
+          path: pil21
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.plan.outputs.core32 }}
+          path: ~/core
+          run-id: ${{ needs.plan.outputs.core32-run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: LLVM 23
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+          echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main' |
+             sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y make clang-23 llvm-23 lld-23 libreadline-dev libffi-dev pkg-config
+          echo /usr/lib/llvm-23/bin >> "$GITHUB_PATH"
+
+      - name: Build
+        run: scripts/ci/vsbench/android.sh pil21 ~/core/${{ env.CORE32_PKG }} "$RUNNER_TEMP/out"
+
+      - name: Device Farm package
+        run: |
+          mkdir -p "$RUNNER_TEMP/pkg/tests" "$RUNNER_TEMP/pkg/wheelhouse" "$RUNNER_TEMP/dist"
+          cp "$RUNNER_TEMP"/out/* scripts/ci/vsbench/devicefarm.sh scripts/ci/vsbench/test_run.py "$RUNNER_TEMP/pkg/tests/"
+          echo "six==1.16.0" > "$RUNNER_TEMP/pkg/requirements.txt"
+          pip download --quiet --no-deps --only-binary :all: -d "$RUNNER_TEMP/pkg/wheelhouse" six==1.16.0
+          (cd "$RUNNER_TEMP/pkg" && zip -q -r -X "$RUNNER_TEMP/dist/vsbench-tests.zip" tests requirements.txt wheelhouse)
+          cp scripts/ci/vsbench/testspec.yml "$RUNNER_TEMP/dist/"
+          ls -la "$RUNNER_TEMP/pkg/tests" "$RUNNER_TEMP/dist"
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: vsbench-android
+          path: ${{ runner.temp }}/dist
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
