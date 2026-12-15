@@ -29,7 +29,12 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 - In the full matrix of build.yml, the whole suite runs on Linux x86_64, with GHC 9.6.3 and 8.10.7,
   and on macOS aarch64; on a draft pull request, the tests matched by its `ci-tests` block run.
   For a core change, in the runs for a pull request, the merge queue and a dispatch,
-  `/Media sandbox/` and `/Image resize/` also run on Linux aarch64.
+  `/Media sandbox/` and `/Image resize/` also run on Linux aarch64,
+  and in the full matrix on Windows x86_64 and macOS x86_64.
+  The picture sandbox is also tested in the apps' processes:
+  `PictureSandboxTest` in the Android emulator (android-emu), `PictureSandboxTests` in the iOS simulator (ios-sim),
+  and `PictureSandboxTest` of desktopTest in the JVM (desktop-linux), when `PICTURE_SANDBOX_LIBS` names the directory
+  of the built libapp-lib and core.
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 - The whole suite runs under `parallel` (Test.hs). A test that changes process-wide state, such as signal handlers,
   or that times calls of the picture sandbox's pool runs alone in a child process of the test binary:
@@ -215,7 +220,7 @@ In apps/multiplatform:
 | common/src/commonTest | `:common:desktopTest` | tests of common code (kotlin.test) |
 | common/src/desktopTest | `:common:desktopTest` | JVM tests: Compose views with `runComposeUiTest`, layout positions with `renderScene` and `Modifier.record` ([LayoutRecorder.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/LayoutRecorder.kt)), files with `withTempDir`, [app fixtures](#app-fixtures), [snapshots](#desktop-snapshots) |
 | android/src/test | `:android:testFossDebugUnitTest` | a template test, `ExampleUnitTest` |
-| android/src/androidTest | `connectedFossDebugAndroidTest`, with a device or an emulator | a template test, `ExampleInstrumentedTest` |
+| android/src/androidTest | `connectedFossDebugAndroidTest`, with a device or an emulator; android-emu runs `PictureSandboxTest` after its smoke test | `PictureSandboxTest`: the core's picture exports in the app's process (stills, animations, refusals, `chat_prepare_image`, concurrent calls), with the GIF fixtures of tests/fixtures/gif as assets; a template test, `ExampleInstrumentedTest` |
 
 - Run: `./gradlew :common:desktopTest`; one class: `./gradlew :common:desktopTest --tests chat.simplex.app.ChatItemUpdateTest`. The CI command: [CI guide, kotlin](../../scripts/ci/README.md#kotlin).
 - CI: build.yml, step "Build and test Kotlin apps" (kotlin scope); desktop-linux, app job.
@@ -246,7 +251,7 @@ In apps/ios, SimpleX.xcodeproj:
 | Target | Kind | Scheme | CI |
 |---|---|---|---|
 | SimpleX Unit Tests | unit tests hosted by the app | SimpleX Unit Tests | build.yml, build-ios, step "Run iOS unit tests" (ios scope) |
-| SimpleX Snapshots | unit tests hosted by the app: preview renders and tests of a running chat | SimpleX (iOS) | ios-sim, after the smoke test; in build.yml, `testPreviews` and `VoicePlaybackTests` only (ios scope or a core change) |
+| SimpleX Snapshots | unit tests hosted by the app: preview renders, tests of a running chat, and `PictureSandboxTests` of the core's picture exports in the app's process | SimpleX (iOS) | ios-sim, after the smoke test; in build.yml, `testPreviews`, `VoicePlaybackTests` and `PictureSandboxTests` only (ios scope or a core change) |
 | Tests iOS | UI tests of Xcode's template | SimpleX (iOS) | local runs only |
 
 A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBXFileReference, the target's group and its Sources phase.
@@ -270,7 +275,7 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
 - CI: build-ios runs check-previews.py; ios-sim renders and compares at the end of the smoke test,
   whose step fails on a difference.
   build.yml runs ios-sim for a pull request in the ios scope or with a core change,
-  with `testPreviews` and `VoicePlaybackTests` only;
+  with `testPreviews`, `VoicePlaybackTests` and `PictureSandboxTests` only;
   the renders and diff images are in its artifact `ios-sim-smoke-test`.
 - Details: [ios-sim README](../../scripts/ci/ios-sim/README.md), "Snapshots".
 
