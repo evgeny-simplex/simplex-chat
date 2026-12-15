@@ -327,7 +327,7 @@ composing() {
 }
 
 first_after() {
-  grep -a "$1" "$probe_log" | awk -v since="$2" '$2 >= since { print $2 - since; exit }'
+  grep -a "$1" "$probe_log" | awk -v since="$2" '$2 >= since { print $2 - since; found = 1; exit } END { if (!found) print "never" }'
 }
 
 compose_value() {
@@ -677,28 +677,52 @@ reshow() {
 }
 
 block_threads() {
-  local sent delay
+  local report=$UI_OUT/blocking.txt clicked typed wheeled clicked_again
   click "$field_x" "$below_y"
   key ctrl+a BackSpace
+  focus_qt_field
   echo "block-qt 2000" >> "$commands"
-  sleep 0.5
-  timeout 10 xdotool mousemove "$field_x" "$(row_y 3)"
-  sent=$(now)
-  type_text "abc"
-  delay=$(first_after "^qt-probe [0-9]* awt key A on" "$sent")
-  echo "Qt thread blocked 2 s: the first Compose key reached AWT ${delay:-never} ms after it was sent" | tee -a "$UI_OUT/blocking.txt"
-  check "Compose gets every key while the Qt thread is blocked" compose_is "Compose field below" "abc"
-  sleep 2
+  sleep 0.3
+  clicked=$(now)
+  timeout 10 xdotool mousemove "$field_x" "$below_y" click 1
+  sleep 0.2
+  typed=$(now)
+  timeout 10 xdotool type --delay 60 abc
+  wheeled=$(now)
+  timeout 10 xdotool mousemove "$field_x" "$above_y" click 5
+  clicked_again=$(now)
+  timeout 10 xdotool click 1
+  sleep 3
+  {
+    echo "Qt thread blocked 2 s with Qt focused; delays in Compose:"
+    echo "  click on the Compose field below: $(first_after '^qt-probe [0-9]* awt press on' "$clicked") ms"
+    echo "  focus to Compose: $(first_after '^qt-probe [0-9]* awt focusOwner: org.jetbrains' "$clicked") ms"
+    echo "  first key: $(first_after '^qt-probe [0-9]* awt key A on' "$typed") ms"
+    echo "  wheel: $(first_after '^qt-probe [0-9]* awt wheel on' "$wheeled") ms"
+    echo "  second click: $(first_after '^qt-probe [0-9]* awt press on' "$clicked_again") ms"
+  } | tee -a "$report"
+  check "a click focuses Compose and every key reaches it while the Qt thread is blocked" compose_is "Compose field below" "abc"
   focus_qt_field
   echo "block-ui 2000" >> "$commands"
-  sleep 0.5
-  sent=$(now)
-  type_text "xyz"
-  delay=$(first_after "^sxqt [0-9]* key 88$" "$sent")
-  echo "UI thread blocked 2 s: the first Qt key reached Qt ${delay:-never} ms after it was sent" | tee -a "$UI_OUT/blocking.txt"
-  check "Qt gets every key while the UI thread is blocked" state_shows 'field="xyz"'
-  grep -aE 'thread (un)?blocked' "$probe_log" | tee -a "$UI_OUT/blocking.txt"
-  sleep 2
+  sleep 0.3
+  clicked=$(now)
+  timeout 10 xdotool mousemove "$field_x" "$qt_field_y" click 1
+  sleep 0.2
+  typed=$(now)
+  timeout 10 xdotool type --delay 60 xyz
+  wheeled=$(now)
+  timeout 10 xdotool mousemove "$field_x" "$(row_y 2)" click 5
+  sleep 3
+  {
+    echo "UI thread blocked 2 s with Qt focused; delays in Qt:"
+    echo "  click on the Qt field: $(first_after '^sxqt [0-9]* press$' "$clicked") ms"
+    echo "  first key: $(first_after '^sxqt [0-9]* key 88$' "$typed") ms"
+    echo "  wheel: $(first_after '^sxqt [0-9]* wheel ' "$wheeled") ms"
+  } | tee -a "$report"
+  check "every key reaches Qt while the UI thread is blocked" state_shows 'field="xyz"'
+  timeout 10 xdotool click 4
+  grep -aE 'thread (un)?blocked' "$probe_log" | tee -a "$report"
+  sleep 1
 }
 
 orca_reads() {

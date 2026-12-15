@@ -16,6 +16,7 @@
 #include <QTextStream>
 #include <QTimer>
 #include <QUrl>
+#include <QWheelEvent>
 #include <QWindow>
 
 #include <atomic>
@@ -95,8 +96,13 @@ class PressFilter : public QObject
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (event->type() == QEvent::MouseButtonPress && QGuiApplication::focusWindow() != watched)
-            emitEvent(EventFocusRequest, "press");
+        if (event->type() == QEvent::MouseButtonPress) {
+            logLine(QStringLiteral("press"));
+            if (QGuiApplication::focusWindow() != watched)
+                emitEvent(EventFocusRequest, "press");
+        }
+        if (event->type() == QEvent::Wheel)
+            logLine(QStringLiteral("wheel %1").arg(static_cast<QWheelEvent *>(event)->angleDelta().y()));
         if (event->type() == QEvent::KeyPress)
             logLine(QStringLiteral("key %1").arg(static_cast<QKeyEvent *>(event)->key()));
         return false;

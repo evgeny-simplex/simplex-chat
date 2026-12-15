@@ -41,6 +41,7 @@ import java.awt.event.FocusEvent
 import java.awt.event.FocusListener
 import java.awt.event.HierarchyEvent
 import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -117,8 +118,12 @@ private object QtEmbed {
       }
     }
     Toolkit.getDefaultToolkit().addAWTEventListener({ e ->
-      if (e.id == KeyEvent.KEY_PRESSED) probeLog("awt key ${KeyEvent.getKeyText((e as KeyEvent).keyCode)} on ${describe(e.component)}")
-    }, AWTEvent.KEY_EVENT_MASK)
+      when (e.id) {
+        KeyEvent.KEY_PRESSED -> probeLog("awt key ${KeyEvent.getKeyText((e as KeyEvent).keyCode)} on ${describe(e.component)}")
+        MouseEvent.MOUSE_PRESSED -> probeLog("awt press on ${describe((e as MouseEvent).component)}")
+        MouseEvent.MOUSE_WHEEL -> probeLog("awt wheel on ${describe((e as MouseEvent).component)}")
+      }
+    }, AWTEvent.KEY_EVENT_MASK or AWTEvent.MOUSE_EVENT_MASK or AWTEvent.MOUSE_WHEEL_EVENT_MASK)
     System.getenv("SXQT_COMMANDS")?.let { path -> thread(isDaemon = true, name = "qt-probe-commands") { runCommands(File(path)) } }
   }
 

@@ -469,31 +469,65 @@ function Clipboard {
   Shot "clipboard"
 }
 
+function ClickNow($x, $y) {
+  [void][Win]::SetCursorPos($x, $y)
+  [Win]::mouse_event(0x2, 0, 0, 0, [UIntPtr]::Zero)
+  [Win]::mouse_event(0x4, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+function Report($report, $lines) {
+  foreach ($line in $lines) {
+    Log $line
+    Add-Content $report $line -Encoding utf8
+  }
+}
+
 function BlockThreads {
   $report = Join-Path $Out "blocking.txt"
   Click $script:fieldX $script:belowY
   Keys "^a{BACKSPACE}"
+  QtFieldFocused
   ProbeCommand "block-qt 2000"
-  Start-Sleep -Milliseconds 500
-  [void][Win]::SetCursorPos($script:fieldX, (RowY 3))
-  $sent = Now
+  Start-Sleep -Milliseconds 300
+  $clicked = Now
+  ClickNow $script:fieldX $script:belowY
+  Start-Sleep -Milliseconds 200
+  $typed = Now
   [System.Windows.Forms.SendKeys]::SendWait("abc")
+  $wheeled = Now
+  [void][Win]::SetCursorPos($script:fieldX, $script:aboveY)
+  [Win]::mouse_event(0x800, 0, 0, -120, [UIntPtr]::Zero)
+  $clickedAgain = Now
+  ClickNow $script:fieldX $script:aboveY
   Start-Sleep 3
-  $line = "Qt thread blocked 2 s, the cursor over Qt: the first Compose key reached AWT $(FirstAfter '^qt-probe [0-9]+ awt key A on' $sent) ms after it was sent"
-  Log $line
-  Add-Content $report $line -Encoding utf8
-  Check "Compose gets every key while the Qt thread is blocked" { ComposeIs "Compose field below" "abc" }
+  Report $report @(
+    "Qt thread blocked 2 s with Qt focused; delays in Compose:",
+    "  click on the Compose field below: $(FirstAfter '^qt-probe [0-9]+ awt press on' $clicked) ms",
+    "  focus to Compose: $(FirstAfter '^qt-probe [0-9]+ awt focusOwner: org.jetbrains' $clicked) ms",
+    "  first key: $(FirstAfter '^qt-probe [0-9]+ awt key A on' $typed) ms",
+    "  wheel: $(FirstAfter '^qt-probe [0-9]+ awt wheel on' $wheeled) ms",
+    "  second click: $(FirstAfter '^qt-probe [0-9]+ awt press on' $clickedAgain) ms")
+  Check "a click focuses Compose and every key reaches it while the Qt thread is blocked" { ComposeIs "Compose field below" "abc" }
   foreach ($block in "block-ui", "block-host") {
     QtFieldFocused
     ProbeCommand "$block 2000"
-    Start-Sleep -Milliseconds 500
-    $sent = Now
+    Start-Sleep -Milliseconds 300
+    $clicked = Now
+    ClickNow $script:fieldX $script:qtFieldY
+    Start-Sleep -Milliseconds 200
+    $typed = Now
     [System.Windows.Forms.SendKeys]::SendWait("xyz")
+    $wheeled = Now
+    [void][Win]::SetCursorPos($script:fieldX, (RowY 2))
+    [Win]::mouse_event(0x800, 0, 0, -120, [UIntPtr]::Zero)
     Start-Sleep 3
-    $line = "${block} 2 s: the first Qt key reached Qt $(FirstAfter '^sxqt [0-9]+ key 88$' $sent) ms after it was sent"
-    Log $line
-    Add-Content $report $line -Encoding utf8
-    Check "Qt gets every key during $block" { StateShows 'field="xyz"' }
+    Report $report @(
+      "$block 2 s with Qt focused; delays in Qt:",
+      "  click on the Qt field: $(FirstAfter '^sxqt [0-9]+ press$' $clicked) ms",
+      "  first key: $(FirstAfter '^sxqt [0-9]+ key 88$' $typed) ms",
+      "  wheel: $(FirstAfter '^sxqt [0-9]+ wheel ' $wheeled) ms")
+    Check "every key reaches Qt during $block" { StateShows 'field="xyz"' }
+    Wheel 120 1
   }
   Select-String -Path $probeLog -Pattern 'thread (un)?blocked' -Encoding utf8 | ForEach-Object { $_.Line } | Add-Content $report -Encoding utf8
 }
