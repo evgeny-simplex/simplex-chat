@@ -105,6 +105,7 @@ library
       Simplex.Chat.Types.Shared
       Simplex.Chat.Types.UITheme
       Simplex.Chat.Util
+      Simplex.Chat.ViewStateSpike
       Simplex.Chat.Web
   if !flag(client_library)
       exposed-modules:
