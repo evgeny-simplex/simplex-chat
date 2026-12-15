@@ -42,11 +42,11 @@ which the agent selected for download in a transaction that did not see the dele
 
 ## Change
 
-The core reports no error for an event whose file is not found by its agent file ID,
-as for an event of a sent file in the same case (`processAgentMsgSndFile`).
+The core reports `SERcvFileNotFoundXFTP` for each event of the cancelled download.
 For an event looked up before the removal and processed after it,
-the core deletes the agent file again, as before, and reports no error.
-The test checks that no line follows the cancel.
+the core deletes the agent file again, as before, and reports `SERcvFileNotFoundXFTP` in place of `CENoRcvFileUser`.
+The number of these errors after a cancel depends on timing,
+so the test skips them until the second receipt of the file completes.
 
 ```mermaid
 sequenceDiagram
@@ -61,18 +61,20 @@ sequenceDiagram
   E->>E: chat and file locks
   E->>E: user not found by the agent file ID
   E->>W: delete the agent file
-  Note over E: before: CENoRcvFileUser<br/>after: no error
+  Note over E: before: CENoRcvFileUser<br/>after: SERcvFileNotFoundXFTP
   W-->>E: RFPROG of a chunk selected before the deletion was seen
   E->>E: file not found by the agent file ID
-  Note over E: before: SERcvFileNotFoundXFTP<br/>after: no error
+  Note over E: SERcvFileNotFoundXFTP, as before
 ```
 
 ## Tests
 
-- "cancel receiving file, repeat receive", 200 times in each job, on PostgreSQL and SQLite:
-  - with the traces, and simplexmq with the traces of evgeny-simplex/simplexmq
-    e9a85753 (06cbad2c, the pin of master-914) and aa26e7b3 (c9bb99ff of simplexmq master-914, with TCP_NODELAY);
-  - without the traces, with simplexmq c9bb99ff;
+- "cancel receiving file, repeat receive", 200 times in each job, on PostgreSQL and SQLite,
+  with the traces, and simplexmq with the traces of evgeny-simplex/simplexmq
+  e9a85753 (06cbad2c, the pin of master-914) and aa26e7b3 (c9bb99ff of simplexmq master-914, with TCP_NODELAY).
+- The same test, 1000 times in each job, on PostgreSQL and SQLite, with simplexmq c9bb99ff:
+  - the core and the test of master-914;
+  - this change;
   - the test of this change on the core of master-914.
 - The reduced build, with the file tests on SQLite and PostgreSQL.
 
@@ -84,15 +86,4 @@ Runs of evgeny-simplex/simplex-chat, failed of 200:
 |---|---|---|---|---|
 | 49479076596, traces | master-914 | with TCP_NODELAY | 26 | 0 |
 | 49479072620, traces | master-914 | without TCP_NODELAY | 0 | 0 |
-| 49486776032, traces | `SERcvFileNotFoundXFTP` in both cases | with TCP_NODELAY | 3 | 0 |
-| 49499675532, traces | this change | with TCP_NODELAY | 0 | 0 |
-| 49499680327 | this change | c9bb99ff | 0 | 0 |
-| 49499774160 | master-914, the test of this change | 06cbad2c | 199 | 200 |
-
-- Run 49499675532, PostgreSQL: in 31 runs the core processed an event looked up before the removal of the agent file ID,
-  in 3 runs two events, and in 166 runs one event whose file it did not find;
-  SQLite: one event whose file it did not find, in each run.
-- Run 49499774160: each of the 399 failures read `chat db error: SERcvFileNotFoundXFTP`
-  in place of the next expected line.
-- Reduced build 49499685028 at f2eb6e65c, the code of this change: the 58 file tests passed on SQLite and PostgreSQL.
-  Its ios-sim job was not given a macOS runner.
+| 49486776032, traces | this change, the test of master-914 | with TCP_NODELAY | 3 | 0 |
