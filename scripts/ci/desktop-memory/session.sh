@@ -346,9 +346,10 @@ if [ "$mode" = heaptrack ]; then
   kill -KILL "$pid"
   sleep 10
 elif [ "$mode" = trace ] || [ "$mode" = untraced ]; then
-  log "state 3: $minutes min of messages, bursts of 100 group messages every 120 s, chats opened meanwhile, from the second burst on a console command 0.3 s into each burst"
-  mapfile -t groups < <(python3 "$here/pick-groups.py" "$UI_STATE/data/simplex/simplex_v1_chat.db" 8)
-  log "largest groups by items: ${groups[*]}"
+  log "state 3: $minutes min of messages, bursts of 100 group messages every 120 s, chats opened meanwhile, from the second burst on a console command 0.3 s into each burst, and after each TTL command in a burst another one 50 s after the burst's start, before the traffic's end"
+  mapfile -t group_items < <(python3 "$here/pick-groups.py" "$UI_STATE/data/simplex/simplex_v1_chat.db" 14)
+  groups=("${group_items[@]%% *}")
+  log "largest groups by items (id items): ${group_items[*]}"
   node "$here/traffic.mjs" 6002 "$work/state.json" "$minutes" "$group_period" "$direct_period" "$work/media/image-1.txt" 120 100 > "$out/traffic.log" 2>&1 &
   traffic=$!
   traffic_start=
@@ -358,8 +359,15 @@ elif [ "$mode" = trace ] || [ "$mode" = untraced ]; then
   done
   burst=1
   n=0
+  gap_cmd=
   while kill -0 "$traffic" 2> /dev/null; do
     while read -r name && kill -0 "$traffic" 2> /dev/null; do
+      # a TTL command between bursts, on the group next in size to the one of the burst before, so that both run on
+      # this runner (run 49467020699 compared them across runners)
+      if [ -n "$gap_cmd" ] && [ $((gap_at - $(date +%s%3N))) -lt 70000 ]; then
+        console_cmd "$gap_cmd" "$gap_at" < /dev/null
+        gap_cmd=
+      fi
       # the traffic's bursts start 60 s after it and follow every 120 s (traffic.mjs); the command is sent 0.3 s into
       # one, as the app received a burst's 100 messages within about 1 s of its start (run 49438572068)
       next=$((traffic_start + 60000 + burst * 120000))
@@ -368,8 +376,12 @@ elif [ "$mode" = trace ] || [ "$mode" = untraced ]; then
         cycle=$(((burst - 2) / 3))
         case $(((burst - 2) % 3)) in
           0) cmd="/_read user 1" ;;
-          1) cmd="/_ttl 1 #${groups[$((cycle % ${#groups[@]}))]} 86400" ;;
-          2) cmd="/_get chat #${groups[$(((cycle + 4) % ${#groups[@]}))]} count=50 search=coffee" ;;
+          1)
+            cmd="/_ttl 1 #${groups[$((2 * cycle))]} 86400"
+            gap_cmd="/_ttl 1 #${groups[$((2 * cycle + 1))]} 86400"
+            gap_at=$((next + 50000))
+            ;;
+          2) cmd="/_get chat #${groups[$((10 + cycle % 4))]} count=50 search=coffee" ;;
         esac
         console_cmd "$cmd" $((next + 300)) < /dev/null
       fi
