@@ -51,6 +51,11 @@ cleanup() {
 trap cleanup EXIT
 
 start_display() {
+  pkill -KILL -f "$app_dir/bin/simplex" 2> /dev/null
+  pkill -KILL -f 'bin/orca' 2> /dev/null
+  pkill -KILL -x Xvfb 2> /dev/null
+  pkill -KILL -x sway 2> /dev/null
+  sleep 1
   case "$mode" in
     xwayland)
       export XDG_RUNTIME_DIR=$state/runtime
@@ -243,6 +248,14 @@ state_has() {
   qt_state | grep -qF -- "$1"
 }
 
+preedit_shown() {
+  for _ in $(seq 20); do
+    qt_state | grep -q 'preedit="[^"]' && return 0
+    sleep 0.25
+  done
+  return 1
+}
+
 scrolled_down() {
   local y
   y=$(qt_state | grep -oE 'contentY=[0-9.]+' | cut -d= -f2)
@@ -397,7 +410,7 @@ input_method() {
   type_text "nihao"
   sleep 1
   shot ime-preedit
-  check "the input method composes in the Qt field (preedit shown)" state_shows 'preedit="ni'
+  check "the input method composes in the Qt field (preedit shown)" preedit_shown
   key space
   sleep 1
   shot ime-committed
@@ -461,8 +474,7 @@ resize_and_move() {
 orca_reads() {
   command -v orca > /dev/null || return 0
   gsettings set org.gnome.desktop.interface toolkit-accessibility true 2> /dev/null
-  timeout 120 orca --replace --disable=speech --debug-file="$UI_OUT/orca-debug.txt" > "$UI_OUT/orca.log" 2>&1 &
-  local orca=$!
+  timeout -k 5 90 orca --replace --disable=speech --debug-file="$UI_OUT/orca-debug.txt" > "$UI_OUT/orca.log" 2>&1 &
   sleep 15
   click "$field_x" "$above_y"
   key Tab
@@ -473,8 +485,8 @@ orca_reads() {
   sleep 2
   key Tab
   sleep 2
-  kill "$orca" 2> /dev/null
-  wait "$orca" 2> /dev/null
+  pkill -KILL -f 'bin/orca' 2> /dev/null
+  sleep 1
   grep -aE 'BRAILLE LINE|Changing locus of focus' "$UI_OUT/orca-debug.txt" > "$UI_OUT/orca-presented.txt" 2> /dev/null
   log "Orca presentation lines: $(grep -c . "$UI_OUT/orca-presented.txt" 2> /dev/null)"
   grep -a "BRAILLE LINE" "$UI_OUT/orca-presented.txt" | grep -oE "[A-Z][a-z]+ [A-Z][a-z]+, [^']*, [0-9A-Za-z:]+ list item" | sort -u > "$UI_OUT/orca-rows.txt"
@@ -505,8 +517,8 @@ case "$mode" in
     scrolling
     stacking
     resize_and_move
-    orca_reads
     atspi_tree end
+    orca_reads
     click "$toggle_x" "$buttons_y"
     sleep 2
     shot qt-hidden

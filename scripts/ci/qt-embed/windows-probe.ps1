@@ -50,6 +50,22 @@ public static class Win {
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint tid);
   [DllImport("imm32.dll")] public static extern IntPtr ImmGetDefaultIMEWnd(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+
+  public static string TopWindows() {
+    var sb = new StringBuilder();
+    EnumWindows((h, l) => {
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      RECT r;
+      GetWindowRect(h, out r);
+      sb.AppendFormat("{0:X} pid={1} visible={2} class={3} text=\"{4}\" rect={5},{6} {7}x{8}\n",
+        h.ToInt64(), pid, IsWindowVisible(h), ClassOf(h), TextOf(h), r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+      return true;
+    }, IntPtr.Zero);
+    return sb.ToString();
+  }
 
   public static string ClassOf(IntPtr h) { var sb = new StringBuilder(256); GetClassName(h, sb, 256); return sb.ToString(); }
   public static string TextOf(IntPtr h) { var sb = new StringBuilder(256); GetWindowText(h, sb, 256); return sb.ToString(); }
@@ -247,7 +263,11 @@ function StartApp($tag, $probe, $javaOptions, $softwareQt, $qtScale) {
     }
     Start-Sleep -Milliseconds 500
   }
-  if ($script:hwnd -eq [IntPtr]::Zero) { Log "error: no app window"; return $false }
+  if ($script:hwnd -eq [IntPtr]::Zero) {
+    Log "error: no app window"
+    Diagnose $tag
+    return $false
+  }
   Log "window $($script:hwnd) after $([int]((Get-Date) - $started).TotalMilliseconds) ms"
   Start-Sleep 15
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -256,6 +276,24 @@ function StartApp($tag, $probe, $javaOptions, $softwareQt, $qtScale) {
   Start-Sleep 3
   Layout
   return $true
+}
+
+function Diagnose($tag) {
+  Shot "no-window-$tag"
+  $script:proc.Refresh()
+  if ($script:proc.HasExited) {
+    Log "process $($script:proc.Id) exited with code $($script:proc.ExitCode)"
+  } else {
+    Log "process $($script:proc.Id) is running: working set $([int]($script:proc.WorkingSet64 / 1MB)) MB, threads $($script:proc.Threads.Count), main window '$($script:proc.MainWindowTitle)'"
+    $script:proc.Modules | ForEach-Object { $_.FileName } | Set-Content (Join-Path $Out "modules-$tag.txt") -Encoding utf8
+  }
+  [Win]::TopWindows() | Set-Content (Join-Path $Out "top-windows-$tag.txt") -Encoding utf8
+  Get-ChildItem -Recurse "$env:APPDATA\SimpleX", "$env:LOCALAPPDATA\SimpleX" -ErrorAction SilentlyContinue |
+    ForEach-Object { "{0} {1}" -f $_.Length, $_.FullName } | Set-Content (Join-Path $Out "appdata-$tag.txt") -Encoding utf8
+  Get-ChildItem -Recurse -Filter "hs_err_pid*.log" $App, $PWD.Path, $env:TEMP -ErrorAction SilentlyContinue | Copy-Item -Destination $Out
+  Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProviderName -match "Application Error|Windows Error Reporting|Application Hang" } |
+    Format-List TimeCreated, ProviderName, Message | Out-File (Join-Path $Out "events-$tag.txt") -Encoding utf8
 }
 
 function StopApp {
@@ -401,22 +439,25 @@ function ResizeAndMove {
 
 Log "screen $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
 
-if (StartApp "main" "1" "" $true $null) {
-  Shot "pane-before-qt"
-  ShowQt
-  Shot "qt-shown"
-  [Win]::Tree($script:hwnd) | Set-Content (Join-Path $Out "hwnd-tree-shown.txt") -Encoding utf8
-  Check "a Qt window is a child window inside the app window" { (Get-Content (Join-Path $Out "hwnd-tree-shown.txt")) -match "class=Qt" }
-  DumpUia "shown"
-  Check "UI Automation lists the Qt rows with names under the app window" { (Get-Content (Join-Path $Out "uia-shown.txt") -Encoding utf8) -match 'ListItem "Alice Wong, See you at ten tomorrow, 10:42"' }
-  FocusAndTyping
-  DumpUia "after-focus"
-  Scrolling
-  Stacking
-  ResizeAndMove
-  InputMethod
+if (-not (StartApp "main" "1" "" $true $null)) {
   StopApp
+  Get-Content $checks
+  exit 0
 }
+Shot "pane-before-qt"
+ShowQt
+Shot "qt-shown"
+[Win]::Tree($script:hwnd) | Set-Content (Join-Path $Out "hwnd-tree-shown.txt") -Encoding utf8
+Check "a Qt window is a child window inside the app window" { (Get-Content (Join-Path $Out "hwnd-tree-shown.txt")) -match "class=Qt" }
+DumpUia "shown"
+Check "UI Automation lists the Qt rows with names under the app window" { (Get-Content (Join-Path $Out "uia-shown.txt") -Encoding utf8) -match 'ListItem "Alice Wong, See you at ten tomorrow, 10:42"' }
+FocusAndTyping
+DumpUia "after-focus"
+Scrolling
+Stacking
+ResizeAndMove
+InputMethod
+StopApp
 
 if (StartApp "hardware" "shown" "" $false $null) {
   Shot "qt-shown-default-graphics"

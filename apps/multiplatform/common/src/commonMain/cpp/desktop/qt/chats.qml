@@ -9,8 +9,17 @@ Rectangle {
             chats.forceActiveFocus(Qt.TabFocusReason)
         else if (edge === 2)
             field.forceActiveFocus(Qt.BacktabFocusReason)
-        else if (!chats.activeFocus && !field.activeFocus)
-            chats.forceActiveFocus(Qt.OtherFocusReason)
+        else
+            focusFallback.restart()
+    }
+
+    Timer {
+        id: focusFallback
+        interval: 150
+        onTriggered: {
+            if (!chats.activeFocus && !field.activeFocus)
+                chats.forceActiveFocus(Qt.OtherFocusReason)
+        }
     }
 
     Text {
