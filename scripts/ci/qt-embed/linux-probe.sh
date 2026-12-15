@@ -1,8 +1,10 @@
 #!/bin/bash
 
-# Probes Qt Quick inside the desktop app's Compose window: xvfb (Xvfb, openbox), hidpi (the same at scale 2),
-# xwayland (Xwayland of a headless Weston) or layers (Compose popups in their own windows).
-# Usage: scripts/ci/qt-embed/linux-probe.sh <app dir> <output dir> <xvfb|hidpi|xwayland|layers>
+# Probes Qt Quick inside the desktop app's Compose window. Modes: xvfb (Xvfb, openbox, IBus), fcitx (the same with
+# Fcitx 5), hidpi (scale 2), zoom (the app's zoom 1.5 and font scale 1.25), layers (Compose popups in their own windows),
+# xwayland (Xwayland of a headless sway), layers-sway (popups in their own windows under sway, with the xvfb mode's
+# profile from STATE_FROM).
+# Usage: scripts/ci/qt-embed/linux-probe.sh <app dir> <output dir> <mode>
 
 set -uo pipefail
 
@@ -15,14 +17,28 @@ export UI_STATE=$UI_OUT/state
 state=$UI_STATE
 probe_log=$UI_OUT/probe.log
 checks=$UI_OUT/checks.txt
+commands=$UI_OUT/commands.txt
 mkdir -p "$UI_OUT" "$state/data" "$state/config" "$state/tmp" "$state/ocr"
 : > "$checks"
 : > "$probe_log"
-export SXQT_LOG=$probe_log
+: > "$commands"
+export SXQT_LOG=$probe_log SXQT_COMMANDS=$commands
 pids=()
+case "$mode" in
+  xwayland | layers-sway) wayland=yes ;;
+  *) wayland=no ;;
+esac
+case "$mode" in
+  fcitx) im=fcitx ;;
+  *) im=ibus ;;
+esac
 
 log() {
   echo "$(date -u +%H:%M:%S) $*" | tee -a "$UI_OUT/steps.log"
+}
+
+now() {
+  date +%s%3N
 }
 
 check() {
@@ -38,6 +54,7 @@ check() {
 cleanup() {
   [ -f "$state/app.pid" ] && kill "$(cat "$state/app.pid")" 2> /dev/null
   ibus exit 2> /dev/null
+  pkill -x fcitx5 2> /dev/null
   for pid in "${pids[@]}"; do kill "$pid" 2> /dev/null; done
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "$checks" ]; then
     {
@@ -55,53 +72,46 @@ start_display() {
   pkill -KILL -f 'bin/orca' 2> /dev/null
   pkill -KILL -x Xvfb 2> /dev/null
   pkill -KILL -x sway 2> /dev/null
+  pkill -KILL -x fcitx5 2> /dev/null
   sleep 1
-  case "$mode" in
-    xwayland)
-      export XDG_RUNTIME_DIR=$state/runtime
-      mkdir -p "$XDG_RUNTIME_DIR"
-      chmod 700 "$XDG_RUNTIME_DIR"
-      local before
-      before=$(ls /tmp/.X11-unix 2> /dev/null)
-      printf 'xwayland force\noutput HEADLESS-1 resolution 1440x900\n' > "$state/sway.conf"
-      WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway --config "$state/sway.conf" \
-        > "$UI_OUT/sway.log" 2>&1 &
-      pids+=($!)
-      for _ in $(seq 40); do
-        WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | head -n 1)
-        [ -n "$WAYLAND_DISPLAY" ] && break
-        sleep 0.5
-      done
-      export WAYLAND_DISPLAY
-      for _ in $(seq 40); do
-        x=$(comm -13 <(echo "$before") <(ls /tmp/.X11-unix 2> /dev/null) | head -n 1)
-        [ -n "$x" ] && break
-        sleep 0.5
-      done
-      export UI_DISPLAY=":${x#X}"
-      ;;
-    hidpi)
-      export UI_DISPLAY=:99
-      Xvfb "$UI_DISPLAY" -screen 0 2880x1800x24 -nolisten tcp > "$UI_OUT/xvfb.log" 2>&1 &
-      pids+=($!)
-      ;;
-    *)
-      export UI_DISPLAY=:99
-      Xvfb "$UI_DISPLAY" -screen 0 1440x900x24 -nolisten tcp > "$UI_OUT/xvfb.log" 2>&1 &
-      pids+=($!)
-      ;;
-  esac
+  if [ "$wayland" = yes ]; then
+    export XDG_RUNTIME_DIR=$state/runtime
+    mkdir -p "$XDG_RUNTIME_DIR"
+    chmod 700 "$XDG_RUNTIME_DIR"
+    local before
+    before=$(ls /tmp/.X11-unix 2> /dev/null)
+    printf 'xwayland force\noutput HEADLESS-1 resolution 1440x900\n' > "$state/sway.conf"
+    WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway --config "$state/sway.conf" \
+      > "$UI_OUT/sway.log" 2>&1 &
+    pids+=($!)
+    for _ in $(seq 40); do
+      WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | head -n 1)
+      [ -n "$WAYLAND_DISPLAY" ] && break
+      sleep 0.5
+    done
+    export WAYLAND_DISPLAY
+    for _ in $(seq 40); do
+      x=$(comm -13 <(echo "$before") <(ls /tmp/.X11-unix 2> /dev/null) | head -n 1)
+      [ -n "$x" ] && break
+      sleep 0.5
+    done
+    export UI_DISPLAY=":${x#X}"
+  elif [ "$mode" = hidpi ]; then
+    export UI_DISPLAY=:99
+    Xvfb "$UI_DISPLAY" -screen 0 2880x1800x24 -nolisten tcp > "$UI_OUT/xvfb.log" 2>&1 &
+    pids+=($!)
+  else
+    export UI_DISPLAY=:99
+    Xvfb "$UI_DISPLAY" -screen 0 1440x900x24 -nolisten tcp > "$UI_OUT/xvfb.log" 2>&1 &
+    pids+=($!)
+  fi
   export DISPLAY=$UI_DISPLAY
   for _ in $(seq 40); do
     xdpyinfo > /dev/null 2>&1 && break
     sleep 0.5
   done
   xdpyinfo | grep -E 'dimensions|resolution' | tee -a "$UI_OUT/display.txt"
-  if [ "$mode" = hidpi ]; then
-    echo "Xft.dpi: 192" | xrdb -nocpp -merge
-    xrdb -query | tee -a "$UI_OUT/display.txt"
-  fi
-  if [ "$mode" != xwayland ]; then
+  if [ "$wayland" = no ]; then
     openbox --sm-disable > "$UI_OUT/openbox.log" 2>&1 &
     pids+=($!)
   fi
@@ -113,17 +123,30 @@ start_services() {
   pids+=("$DBUS_SESSION_BUS_PID")
   /usr/libexec/at-spi-bus-launcher --launch-immediately > "$UI_OUT/at-spi.log" 2>&1 &
   pids+=($!)
-  ibus-daemon --daemonize --replace --verbose > "$UI_OUT/ibus.log" 2>&1
-  for _ in $(seq 40); do
-    ibus list-engine > /dev/null 2>&1 && break
-    sleep 0.5
-  done
-  export IBUS_ADDRESS IBUS_ADDRESS_FILE
-  IBUS_ADDRESS=$(ibus address)
-  IBUS_ADDRESS_FILE=$(ls -t "$HOME"/.config/ibus/bus/* | head -n 1)
-  gsettings set org.freedesktop.ibus.general use-global-engine true 2> /dev/null
-  ibus list-engine | grep -iE 'pinyin|xkb:us::eng' | tee "$UI_OUT/ibus-engines.txt"
-  log "session bus $DBUS_SESSION_BUS_ADDRESS, ibus $IBUS_ADDRESS from $IBUS_ADDRESS_FILE"
+  if [ "$im" = fcitx ]; then
+    mkdir -p "$HOME/.config/fcitx5"
+    printf '%s\n' '[Groups/0]' 'Name=Default' 'Default Layout=us' 'DefaultIM=pinyin' '' \
+      '[Groups/0/Items/0]' 'Name=keyboard-us' 'Layout=' '' '[Groups/0/Items/1]' 'Name=pinyin' 'Layout=' '' \
+      '[GroupOrder]' '0=Default' > "$HOME/.config/fcitx5/profile"
+    fcitx5 -d -r > "$UI_OUT/fcitx5.log" 2>&1
+    for _ in $(seq 40); do
+      fcitx5-remote > /dev/null 2>&1 && break
+      sleep 0.5
+    done
+    export XMODIFIERS=@im=fcitx
+    log "session bus $DBUS_SESSION_BUS_ADDRESS, fcitx5 state $(fcitx5-remote), XMODIFIERS $XMODIFIERS"
+  else
+    ibus-daemon --daemonize --replace --verbose > "$UI_OUT/ibus.log" 2>&1
+    for _ in $(seq 40); do
+      ibus list-engine > /dev/null 2>&1 && break
+      sleep 0.5
+    done
+    export IBUS_ADDRESS_FILE
+    IBUS_ADDRESS_FILE=$(ls -t "$HOME"/.config/ibus/bus/* | head -n 1)
+    gsettings set org.freedesktop.ibus.general use-global-engine true 2> /dev/null
+    export XMODIFIERS=@im=ibus
+    log "session bus $DBUS_SESSION_BUS_ADDRESS, ibus address file $IBUS_ADDRESS_FILE, XMODIFIERS $XMODIFIERS"
+  fi
 }
 
 start_app() {
@@ -131,23 +154,29 @@ start_app() {
   log "start app: probe \"$probe\", JVM options \"$java_options\""
   (
     [ -n "$probe" ] && export SIMPLEX_QT_PROBE=$probe
-    unset WAYLAND_DISPLAY
+    unset WAYLAND_DISPLAY QT_IM_MODULE QT_IM_MODULES
     export XDG_DATA_HOME=$state/data XDG_CONFIG_HOME=$state/config
     export JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$state/tmp -Dskiko.renderApi=SOFTWARE $java_options"
     export LD_LIBRARY_PATH=$app_dir/lib/app/resources
-    export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 QT_IM_MODULE=ibus SXQT_SOFTWARE=1 QT_LOGGING_RULES="qt.qpa.input.methods=true"
+    export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 SXQT_SOFTWARE=1 QT_LOGGING_RULES="qt.qpa.input.methods=true"
     [ "$mode" = hidpi ] && export GDK_SCALE=2
     exec setsid "$app_dir/bin/simplex" < /dev/null >> "$UI_OUT/app.log" 2>&1
   ) &
-  echo $! > "$state/app.pid"
-  started_at=$(date +%s%3N)
+  app_pid=$!
+  echo "$app_pid" > "$state/app.pid"
+  : > "$commands"
+  started_at=$(now)
   win=$(timeout 180 xdotool search --sync --onlyvisible --name '^SimpleX$' | head -n 1)
   if [ -z "$win" ]; then
     log "error: no app window"
     return 1
   fi
-  log "app window $win after $(($(date +%s%3N) - started_at)) ms"
+  log "app window $win after $(($(now) - started_at)) ms"
   geometry
+}
+
+alive() {
+  ps -o stat= -p "$1" | grep -qv Z
 }
 
 stop_app() {
@@ -155,7 +184,7 @@ stop_app() {
   pid=$(cat "$state/app.pid")
   kill "$pid" 2> /dev/null
   for _ in $(seq 20); do
-    kill -0 "$pid" 2> /dev/null || break
+    alive "$pid" || break
     sleep 0.5
   done
   kill -9 "$pid" 2> /dev/null
@@ -175,8 +204,7 @@ geometry() {
 
 calibrate() {
   local x y
-  [ "$mode" != xwayland ] || return 0
-  if ! read -r x y _ < <("$ui" find "Compose menu"); then
+  if ! read -r x y _ < <(ocr_find "Compose menu"); then
     log "calibration: \"Compose menu\" not found, keeping the window's position"
     return 0
   fi
@@ -208,16 +236,46 @@ row_y() {
   echo $((qt_top + (31 + 32 + 64 * $1) * s))
 }
 
+grab() {
+  if [ "$wayland" = yes ]; then
+    timeout 20 grim "$1"
+  else
+    timeout 20 import -window root "$1"
+  fi
+}
+
 shot() {
   local n f
   n=$(find "$UI_OUT" -maxdepth 1 -name '[0-9][0-9]-*.png' | wc -l)
   f=$(printf '%s/%02d-%s.png' "$UI_OUT" $((n + 1)) "$1")
-  if [ "$mode" = xwayland ]; then
-    timeout 20 import -window "$win" "$f"
-  else
-    timeout 20 import -window root "$f"
-  fi
+  grab "$f"
   log "shot $(basename "$f")"
+}
+
+ocr_find() {
+  local o=$state/ocr
+  grab "$o/screen.png" || return 1
+  convert "$o/screen.png" -colorspace Gray -depth 8 "$o/gray.pgm"
+  convert "$o/gray.pgm" -resize 200% -lat 60x60-5% "$o/dark.png"
+  convert "$o/gray.pgm" \( +clone -morphology Erode Rectangle:9x1 -morphology Erode Rectangle:1x9 -morphology Dilate Rectangle:9x1 -morphology Dilate Rectangle:1x9 \) -compose Difference -composite -negate -resize 200% "$o/light.png"
+  tesseract "$o/dark.png" "$o/dark" --psm 11 tsv > /dev/null 2>&1
+  tesseract "$o/light.png" "$o/light" --psm 11 tsv > /dev/null 2>&1
+  python3 "$here/../desktop-linux/screen-text.py" 2 "$o" find "$1"
+}
+
+ocr_has() {
+  ocr_find "$1" > /dev/null 2>&1
+}
+
+wait_text() {
+  local start deadline
+  start=$(now)
+  deadline=$((start + $2 * 1000))
+  until ocr_has "$1"; do
+    [ "$(now)" -lt "$deadline" ] || return 1
+    sleep 0.2
+  done
+  echo $(($(now) - start))
 }
 
 click() {
@@ -248,20 +306,6 @@ state_has() {
   qt_state | grep -qF -- "$1"
 }
 
-preedit_shown() {
-  for _ in $(seq 20); do
-    qt_state | grep -q 'preedit="[^"]' && return 0
-    sleep 0.25
-  done
-  return 1
-}
-
-scrolled_down() {
-  local y
-  y=$(qt_state | grep -oE 'contentY=[0-9.]+' | cut -d= -f2)
-  awk -v y="${y:-0}" 'BEGIN { exit !(y > 0) }'
-}
-
 state_shows() {
   for _ in $(seq 20); do
     state_has "$1" && return 0
@@ -270,8 +314,32 @@ state_shows() {
   return 1
 }
 
-ocr_has() {
-  [ "$mode" != xwayland ] && "$ui" find "$1" > /dev/null 2>&1
+state_value() {
+  qt_state | grep -oE "$1=[^ ]+" | cut -d= -f2
+}
+
+composing() {
+  for _ in $(seq 20); do
+    qt_state | grep -q 'field="" preedit="[^"]' && return 0
+    sleep 0.25
+  done
+  return 1
+}
+
+first_after() {
+  grep -a "$1" "$probe_log" | awk -v since="$2" '$2 >= since { print $2 - since; exit }'
+}
+
+compose_value() {
+  grep -a "qt-probe .* compose field \"$1\": " "$probe_log" | tail -n 1 | sed 's/.*compose field "[^"]*": "\(.*\)"$/\1/'
+}
+
+compose_is() {
+  for _ in $(seq 20); do
+    [ "$(compose_value "$1")" = "$2" ] && return 0
+    sleep 0.25
+  done
+  return 1
 }
 
 memory() {
@@ -312,7 +380,10 @@ windows_tree() {
 
 atspi_tree() {
   timeout 60 python3 "$here/atspi.py" tree > "$UI_OUT/atspi-tree-$1.txt" 2>&1
-  log "AT-SPI tree saved ($1): $(grep -c 'list item' "$UI_OUT/atspi-tree-$1.txt") list items"
+  local rows
+  rows=$(grep -c 'list item' "$UI_OUT/atspi-tree-$1.txt")
+  echo "$1: $rows of 24 rows exposed" | tee -a "$UI_OUT/atspi-counts.txt"
+  log "AT-SPI tree saved ($1): $rows list items"
 }
 
 onboarding() {
@@ -340,16 +411,24 @@ onboarding() {
 show_qt() {
   memory before-qt
   local shown_at
-  shown_at=$(date +%s%3N)
+  shown_at=$(now)
   click "$toggle_x" "$buttons_y"
   for _ in $(seq 60); do
     grep -aq 'qt event Ready' "$probe_log" && break
     sleep 0.5
   done
-  log "Qt view shown: first frame event $(($(date +%s%3N) - shown_at)) ms after the click"
-  grep -aE 'sxqt .* (started|attached|xlib handlers)|qt started|qt event Ready' "$probe_log" | tee -a "$UI_OUT/timings.txt"
+  log "Qt view shown: first frame event $(($(now) - shown_at)) ms after the click"
+  grep -aE 'sxqt .* (started|attached|xlib handlers|input modules)|qt started|qt event Ready|qt first frame' "$probe_log" | tee -a "$UI_OUT/timings.txt"
   sleep 5
   memory after-qt
+}
+
+privacy() {
+  ss -ltn | grep ':8765 ' | tee -a "$UI_OUT/listener-socket.txt"
+  check "a listener runs on the malicious row's address" grep -q ':8765 ' "$UI_OUT/listener-socket.txt"
+  check "no connection reached the listener of the malicious row's URLs" bash -c "[ ! -s '$UI_OUT/listener.log' ]"
+  check "the bridge refused the malicious row's avatar URL" grep -aq "network request refused: http://127.0.0.1:8765/avatar.png" "$probe_log"
+  check "the malicious name is exposed as literal text" grep -q 'list item "Mallory <img src=' "$UI_OUT/atspi-tree-shown.txt"
 }
 
 focus_and_typing() {
@@ -358,6 +437,7 @@ focus_and_typing() {
   sleep 2
   click "$field_x" "$above_y"
   type_text "above"
+  check "typing reaches the Compose field above" compose_is "Compose field above" "above"
   shot compose-field-above-typed
   key Tab
   check "Tab from the Compose field above focuses the first Qt row" state_shows "focusItem=QQuickRectangle/:Alice Wong"
@@ -370,11 +450,13 @@ focus_and_typing() {
   check "Tab moves to the Qt text field" state_shows "focusItem=QQuickTextInput/field"
   type_text "hello qt"
   check "typing reaches the Qt text field" state_shows 'field="hello qt"'
+  check "typing in Qt does not reach the Compose field above" compose_is "Compose field above" "above"
   shot qt-field-typed
   key Tab
   check "Tab from the Qt text field leaves Qt" state_shows "focusWindow=none"
   type_text "below"
-  check "typing after Tab out reaches the Compose field below, not Qt" state_has 'field="hello qt"'
+  check "typing after Tab out reaches the Compose field below" compose_is "Compose field below" "below"
+  check "typing after Tab out does not reach Qt" state_has 'field="hello qt"'
   shot compose-field-below-typed
   key shift+Tab
   check "Shift+Tab from the Compose field below returns to the Qt text field" state_shows "focusItem=QQuickTextInput/field"
@@ -383,6 +465,7 @@ focus_and_typing() {
   key shift+Tab
   check "Shift+Tab from the Qt list leaves Qt" state_shows "focusWindow=none"
   type_text "X"
+  check "Shift+Tab out reaches the Compose field above" compose_is "Compose field above" "aboveX"
   shot shift-tab-out
   click "$field_x" "$(row_y 4)"
   check "a click on the fifth Qt row selects it and focuses Qt" state_shows "currentIndex=4"
@@ -393,65 +476,147 @@ focus_and_typing() {
   check "a click on the Qt field and typing reach it" state_shows 'field="hello qt click"'
   click "$field_x" "$below_y"
   type_text "Z"
-  check "a click on the Compose field below takes the typing from Qt" state_has 'field="hello qt click"'
+  check "a click on the Compose field below takes the typing" compose_is "Compose field below" "belowZ"
+  check "typing after the click on Compose does not reach Qt" state_has 'field="hello qt click"'
   check "Qt is not focused after the click on Compose" state_shows "focusWindow=none"
   shot click-back-to-compose
   sleep 2
   kill "$events" 2> /dev/null
   wait "$events" 2> /dev/null
-  grep -c . "$UI_OUT/atspi-events.txt" | xargs -I{} log "AT-SPI events recorded: {}"
 }
 
-input_method() {
-  if [ "$mode" = xwayland ]; then
+wheel_keeps_focus() {
+  click "$field_x" "$below_y"
+  key ctrl+a BackSpace
+  type_text "w1"
+  timeout 10 xdotool mousemove "$field_x" "$(row_y 2)"
+  sleep 0.5
+  timeout 10 xdotool click --repeat 3 --delay 150 5
+  sleep 1
+  type_text "w2"
+  check "a wheel scroll over Qt leaves the keyboard focus in Compose" compose_is "Compose field below" "w1w2"
+  check "Qt does not take focus on a wheel scroll" state_shows "focusWindow=none"
+  grep -ac "canvas focus request without a cause ignored" "$probe_log" | xargs -I{} log "focus requests without a cause ignored: {}"
+  timeout 10 xdotool click --repeat 3 --delay 150 4
+  sleep 1
+}
+
+focus_qt_field() {
+  if [ "$wayland" = yes ]; then
     click "$field_x" "$above_y"
     key Tab Tab
   else
     click "$field_x" "$qt_field_y"
   fi
   key ctrl+a BackSpace
-  ibus engine libpinyin
-  log "ibus engine: $(ibus engine)"
+}
+
+input_method() {
+  focus_qt_field
+  check "Qt chose the session's input method module ($im)" grep -aq "input modules: QT_IM_MODULE \"\", QT_IM_MODULES \"$im;compose\"" "$probe_log"
+  if [ "$im" = fcitx ]; then
+    fcitx5-remote -s pinyin
+    log "fcitx5 input method: $(fcitx5-remote -n)"
+  else
+    ibus engine libpinyin
+    log "ibus engine: $(ibus engine)"
+  fi
   type_text "nihao"
   sleep 1
   shot ime-preedit
-  check "the input method composes in the Qt field (preedit shown)" preedit_shown
+  log "composing: $(qt_state | grep -o 'field=.*preedit="[^"]*"')"
+  check "the $im input method composes in the Qt field: a preedit, the field still empty" composing
   key space
   sleep 1
   shot ime-committed
-  check "the input method commits Chinese text into the Qt field" state_shows 'field="你好'
+  check "the $im input method commits exactly 你好 into the Qt field" state_shows 'field="你好"'
   python3 "$here/atspi.py" text "Qt message" > "$UI_OUT/atspi-field-text.txt" 2>&1
   log "the field's text over AT-SPI: $(cat "$UI_OUT/atspi-field-text.txt")"
-  ibus engine xkb:us::eng
+  if [ "$im" = fcitx ]; then
+    fcitx5-remote -s keyboard-us
+  else
+    ibus engine xkb:us::eng
+  fi
 }
 
 scrolling() {
+  local before after
+  before=$(state_value contentY)
   timeout 10 xdotool mousemove "$field_x" "$(row_y 2)"
   sleep 0.5
   timeout 10 xdotool click --repeat 5 --delay 120 5
   sleep 2
-  qt_state | grep -oE 'contentY=[0-9.]+' | tee -a "$UI_OUT/scroll.txt"
-  check "the mouse wheel over the Qt list scrolls it down" scrolled_down
+  after=$(state_value contentY)
+  log "wheel: contentY $before -> $after"
+  check "the mouse wheel over the Qt list scrolls it down" awk -v a="${before:-0}" -v b="${after:-0}" 'BEGIN { exit !(b > a) }'
   shot wheel-scrolled
   timeout 10 xdotool click --repeat 5 --delay 120 4
   sleep 2
-  qt_state | grep -oE 'contentY=[0-9.]+' | tee -a "$UI_OUT/scroll.txt"
+}
+
+clipboard() {
+  focus_qt_field
+  type_text "clip-from-qt"
+  key ctrl+a ctrl+c
+  click "$field_x" "$below_y"
+  key ctrl+a ctrl+v
+  check "text copied in the Qt field pastes into a Compose field" compose_is "Compose field below" "clip-from-qt"
+  click "$field_x" "$above_y"
+  key ctrl+a BackSpace
+  type_text "clip-from-compose"
+  key ctrl+a ctrl+c
+  focus_qt_field
+  key ctrl+v
+  check "text copied in a Compose field pastes into the Qt field" state_shows 'field="clip-from-compose"'
+  shot clipboard
+}
+
+stack_alert() {
+  local ms
+  timeout 10 xdotool mousemove "$alert_x" "$buttons_y" click 1 mousemove 5 5
+  if ms=$(wait_text "A Compose dialog over the Qt view" 10); then
+    log "alert text readable after $ms ms"
+    echo "PASS observation: $1: the Compose alert shows its text over the Qt area, after $ms ms" | tee -a "$checks"
+  else
+    echo "FAIL observation: $1: the Compose alert shows its text over the Qt area" | tee -a "$checks"
+  fi
+  shot "alert-$1"
+  key Return
+  sleep 1
+}
+
+stack_menu() {
+  local ms
+  timeout 10 xdotool mousemove "$menu_x" "$buttons_y" click 1
+  if ms=$(wait_text "Menu item four" 5); then
+    echo "PASS observation: $1: \"Menu item four\", over the Qt area, shows after $ms ms" | tee -a "$checks"
+  else
+    echo "FAIL observation: $1: \"Menu item four\", over the Qt area, shows" | tee -a "$checks"
+  fi
+  shot "menu-$1"
+  key Escape
+  sleep 1
+}
+
+stack_tooltip() {
+  local ms
+  timeout 10 xdotool mousemove "$((alert_x + 5))" "$buttons_y"
+  if ms=$(wait_text "Compose tooltip over the Qt view" 5); then
+    echo "PASS observation: $1: the Compose tooltip shows over the Qt area after $ms ms" | tee -a "$checks"
+  else
+    echo "FAIL observation: $1: the Compose tooltip shows over the Qt area" | tee -a "$checks"
+  fi
+  shot "tooltip-$1"
+  timeout 10 xdotool mousemove 5 5
+  sleep 1
 }
 
 stacking() {
-  click "$alert_x" "$buttons_y"
-  sleep 2
-  shot compose-alert-over-qt
-  check "observation: the Compose alert shows its text over the Qt area" ocr_has "A Compose dialog over the Qt view"
-  key Return
-  sleep 1
-  click "$menu_x" "$buttons_y"
-  sleep 1
-  shot compose-menu-over-qt
-  check "observation: \"Menu item four\" (over the Qt area) is visible" ocr_has "Menu item four"
-  check "observation: \"Menu item one\" (over Compose) is visible" ocr_has "Menu item one"
-  key Escape
-  sleep 1
+  stack_alert "$1, alert first"
+  stack_menu "$1, menu after the alert"
+  stack_menu "$1, menu first"
+  stack_alert "$1, alert after the menu"
+  stack_tooltip "$1"
 }
 
 resize_and_move() {
@@ -461,7 +626,7 @@ resize_and_move() {
   calibrate
   shot resized-smaller
   check "the Qt view follows the window's resize to $qt_size" state_shows "geometry=0,0 $qt_size "
-  qt_state | tee -a "$UI_OUT/resize.txt"
+  atspi_tree resized
   timeout 20 xdotool windowmove "$win" 200 120
   sleep 3
   geometry
@@ -473,8 +638,67 @@ resize_and_move() {
   sleep 3
   geometry
   calibrate
-  qt_state | tee -a "$UI_OUT/resize.txt"
   shot restored
+}
+
+minimise_restore() {
+  timeout 10 xdotool windowminimize "$win"
+  sleep 2
+  shot minimised
+  timeout 10 xdotool windowactivate "$win"
+  sleep 3
+  geometry
+  calibrate
+  shot restored-after-minimise
+  check "the Qt view shows after the window is minimised and restored" ocr_has "Qt Quick list"
+}
+
+reshow() {
+  local before after clicked frame
+  timeout 10 xdotool mousemove "$field_x" "$(row_y 2)"
+  timeout 10 xdotool click --repeat 3 --delay 120 5
+  sleep 2
+  before=$(state_value contentY)
+  click "$toggle_x" "$buttons_y"
+  sleep 2
+  shot qt-hidden
+  memory qt-hidden
+  clicked=$(now)
+  click "$toggle_x" "$buttons_y"
+  sleep 3
+  shot qt-shown-again
+  after=$(state_value contentY)
+  frame=$(first_after 'qt event Ready' "$clicked")
+  log "shown again: first frame ${frame:-?} ms after the click; contentY before hiding $before, after showing again $after"
+  echo "shown again: first frame ${frame:-?} ms after the click; $(grep -a 'qt first frame' "$probe_log" | tail -n 1)" | tee -a "$UI_OUT/timings.txt"
+  check "the Qt view shows again after it was hidden" ocr_has "Qt Quick list"
+  check "the Qt list keeps its scroll position ($before) across hide and show" \
+    awk -v a="${before:-x}" -v b="${after:-y}" 'BEGIN { exit !(a > 0 && a - b < 1 && b - a < 1) }'
+}
+
+block_threads() {
+  local sent delay
+  click "$field_x" "$below_y"
+  key ctrl+a BackSpace
+  echo "block-qt 2000" >> "$commands"
+  sleep 0.5
+  timeout 10 xdotool mousemove "$field_x" "$(row_y 3)"
+  sent=$(now)
+  type_text "abc"
+  delay=$(first_after "^qt-probe [0-9]* awt key A on" "$sent")
+  echo "Qt thread blocked 2 s: the first Compose key reached AWT ${delay:-never} ms after it was sent" | tee -a "$UI_OUT/blocking.txt"
+  check "Compose gets every key while the Qt thread is blocked" compose_is "Compose field below" "abc"
+  sleep 2
+  focus_qt_field
+  echo "block-ui 2000" >> "$commands"
+  sleep 0.5
+  sent=$(now)
+  type_text "xyz"
+  delay=$(first_after "^sxqt [0-9]* key 88$" "$sent")
+  echo "UI thread blocked 2 s: the first Qt key reached Qt ${delay:-never} ms after it was sent" | tee -a "$UI_OUT/blocking.txt"
+  check "Qt gets every key while the UI thread is blocked" state_shows 'field="xyz"'
+  grep -aE 'thread (un)?blocked' "$probe_log" | tee -a "$UI_OUT/blocking.txt"
+  sleep 2
 }
 
 orca_reads() {
@@ -494,11 +718,32 @@ orca_reads() {
   pkill -KILL -f 'bin/orca' 2> /dev/null
   sleep 1
   grep -aE 'BRAILLE LINE|Changing locus of focus' "$UI_OUT/orca-debug.txt" > "$UI_OUT/orca-presented.txt" 2> /dev/null
-  log "Orca presentation lines: $(grep -c . "$UI_OUT/orca-presented.txt" 2> /dev/null)"
   grep -a "BRAILLE LINE" "$UI_OUT/orca-presented.txt" | grep -oE "[A-Z][a-z]+ [A-Z][a-z]+, [^']*, [0-9A-Za-z:]+ list item" | sort -u > "$UI_OUT/orca-rows.txt"
   check "Orca presents the focused Qt row by its name" [ -s "$UI_OUT/orca-rows.txt" ]
   check "Orca follows the Down key to the next Qt rows" [ "$(wc -l < "$UI_OUT/orca-rows.txt")" -ge 2 ]
   check "Orca follows Tab to the Qt text field" grep -q "BRAILLE LINE.*Qt message" "$UI_OUT/orca-presented.txt"
+}
+
+exit_app() {
+  local closed status
+  timeout 10 xdotool windowactivate "$win"
+  closed=$(now)
+  key alt+F4
+  for _ in $(seq 40); do
+    alive "$app_pid" || break
+    sleep 0.5
+  done
+  if alive "$app_pid"; then
+    echo "FAIL the app exits within 20 s of closing its window, with the Qt thread running" | tee -a "$checks"
+    shot exit-hung
+    stop_app
+    return
+  fi
+  wait "$app_pid"
+  status=$?
+  rm -f "$state/app.pid"
+  log "the app exited with status $status, $(($(now) - closed)) ms after alt+F4"
+  check "the app exits with status 0 after closing its window, with the Qt thread running" [ "$status" -eq 0 ]
 }
 
 start_display
@@ -506,6 +751,8 @@ start_services
 
 case "$mode" in
   xvfb)
+    nc -lk 127.0.0.1 8765 > "$UI_OUT/listener.log" 2>&1 &
+    pids+=($!)
     onboarding || log "onboarding did not reach the chat list"
     start_app 1
     "$ui" wait "Show Qt view" 120
@@ -519,20 +766,26 @@ case "$mode" in
     atspi_tree shown
     check "AT-SPI lists the Qt rows with names" grep -q 'list item "Alice Wong, See you at ten tomorrow, 10:42"' "$UI_OUT/atspi-tree-shown.txt"
     focus_and_typing
+    wheel_keeps_focus
     input_method
     scrolling
-    stacking
+    privacy
+    clipboard
+    block_threads
+    stacking "default layers"
     resize_and_move
+    minimise_restore
     atspi_tree end
     orca_reads
-    click "$toggle_x" "$buttons_y"
-    sleep 2
-    shot qt-hidden
-    memory qt-hidden
-    click "$toggle_x" "$buttons_y"
-    sleep 3
-    shot qt-shown-again
-    check "the Qt view shows again after it was hidden" ocr_has "Qt Quick list"
+    reshow
+    exit_app
+    ;;
+  fcitx)
+    start_app shown
+    sleep 12
+    calibrate
+    shot qt-shown
+    input_method
     stop_app
     ;;
   layers)
@@ -541,7 +794,16 @@ case "$mode" in
     sleep 10
     calibrate
     shot qt-shown
-    stacking
+    stacking "WINDOW layers, Xvfb"
+    stop_app
+    ;;
+  layers-sway)
+    cp -r "$STATE_FROM/data" "$STATE_FROM/config" "$state/"
+    start_app shown "-Dcompose.layers.type=WINDOW"
+    sleep 12
+    calibrate
+    shot qt-shown
+    stacking "WINDOW layers, sway"
     stop_app
     ;;
   hidpi)
@@ -560,6 +822,18 @@ case "$mode" in
     shot tab-into-qt-scale-2
     stop_app
     ;;
+  zoom)
+    mkdir -p "$state/config/simplex"
+    printf '%s\n' DensityScale=1.5 FontScale=1.25 > "$state/config/simplex/settings.properties"
+    start_app shown
+    sleep 12
+    shot qt-shown-zoom
+    qt_state | tee -a "$UI_OUT/zoom.txt"
+    grep -a "sxqt .* zoom " "$probe_log" | tail -n 1 | tee -a "$UI_OUT/zoom.txt"
+    check "Qt gets the app's zoom 1.5 and font scale 1.25" grep -aq "sxqt .* zoom 1.5, font scale 1.25" "$probe_log"
+    check "Qt rows grow with the app's zoom (row height 96)" state_shows "rowHeight=96"
+    stop_app
+    ;;
   xwayland)
     start_app shown
     sleep 12
@@ -570,6 +844,7 @@ case "$mode" in
     check "the app window still exists under XWayland" timeout 10 xwininfo -id "$win"
     click "$field_x" "$above_y"
     type_text "above"
+    check "typing reaches the Compose field above under XWayland" compose_is "Compose field above" "above"
     key Tab
     check "Tab from Compose reaches the Qt list under XWayland" state_shows "focusItem=QQuickRectangle/:Alice Wong"
     key Tab

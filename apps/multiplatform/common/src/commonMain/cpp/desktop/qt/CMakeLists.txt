@@ -7,10 +7,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-find_package(Qt6 REQUIRED COMPONENTS Gui Qml Quick)
+find_package(Qt6 REQUIRED COMPONENTS Gui Network Qml Quick)
 
 add_library(sxqt SHARED sxqt.cpp)
-target_link_libraries(sxqt PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick)
+target_link_libraries(sxqt PRIVATE Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick)
 
 if(UNIX AND NOT APPLE)
     find_package(X11 REQUIRED)

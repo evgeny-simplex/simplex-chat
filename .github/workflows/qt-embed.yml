@@ -21,7 +21,7 @@ jobs:
   linux:
     name: Linux, Xvfb and XWayland
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 130
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -37,7 +37,8 @@ jobs:
             xvfb xdotool openbox imagemagick tesseract-ocr x11-utils x11-xserver-utils dbus-x11 \
             fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono \
             fonts-urw-base35 fonts-noto-cjk \
-            at-spi2-core python3-pyatspi gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 orca sway xwayland
+            at-spi2-core python3-pyatspi gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 orca sway xwayland grim \
+            fcitx5 fcitx5-chinese-addons extra-cmake-modules libxcb1-dev patchelf netcat-openbsd
 
       - name: Install Qt
         run: |
@@ -56,6 +57,16 @@ jobs:
           cmake --build "$RUNNER_TEMP/sxqt"
           readelf -d "$RUNNER_TEMP/sxqt/libsxqt.so" | grep -E 'NEEDED|RUNPATH|RPATH'
 
+      - name: Build the Fcitx 5 plugin for Qt
+        run: |
+          git clone --depth 1 --branch 5.1.17 https://github.com/fcitx/fcitx5-qt "$RUNNER_TEMP/fcitx5-qt"
+          cmake -S "$RUNNER_TEMP/fcitx5-qt" -B "$RUNNER_TEMP/fcitx5-qt-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_DIR" -DENABLE_QT5=Off -DENABLE_QT6=On -DBUILD_ONLY_PLUGIN=On -DENABLE_QT6_WAYLAND_WORKAROUND=Off
+          cmake --build "$RUNNER_TEMP/fcitx5-qt-build"
+          plugin=$(find "$RUNNER_TEMP/fcitx5-qt-build" -name libfcitx5platforminputcontextplugin.so | head -n 1)
+          ls -la "$plugin"
+          echo "FCITX_PLUGIN=$plugin" >> "$GITHUB_ENV"
+
       - name: Install core library
         run: |
           curl -fsSL -o "$RUNNER_TEMP/core.zip" "https://github.com/simplex-chat/simplex-chat-libs/releases/download/$CORE_TAG/simplex-chat-libs-linux-x86_64.zip"
@@ -72,7 +83,7 @@ jobs:
       - name: Deploy Qt with the bridge
         run: |
           mkdir -p "$RUNNER_TEMP/probe"
-          scripts/ci/qt-embed/deploy-linux.sh "$QT_DIR" "$RUNNER_TEMP/sxqt/libsxqt.so" \
+          scripts/ci/qt-embed/deploy-linux.sh "$QT_DIR" "$RUNNER_TEMP/sxqt/libsxqt.so" "$FCITX_PLUGIN" \
             apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/qt | tee "$RUNNER_TEMP/probe/qt-deploy.txt"
 
       - name: Setup Java
@@ -102,18 +113,35 @@ jobs:
           rm "$RUNNER_TEMP/qt.tar.xz" "$RUNNER_TEMP/app.tar.xz"
 
       - name: Probe under Xvfb
-        timeout-minutes: 25
+        timeout-minutes: 30
         run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/xvfb" xvfb
+
+      - name: Probe Fcitx 5
+        if: ${{ always() }}
+        timeout-minutes: 8
+        run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/fcitx" fcitx
 
       - name: Probe Compose popups in their own windows
         if: ${{ always() }}
         timeout-minutes: 10
         run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/layers" layers
 
+      - name: Probe Compose popups in their own windows under sway
+        if: ${{ always() }}
+        timeout-minutes: 10
+        env:
+          STATE_FROM: ${{ runner.temp }}/probe/layers/state
+        run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/layers-sway" layers-sway
+
       - name: Probe at scale 2
         if: ${{ always() }}
         timeout-minutes: 10
         run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/hidpi" hidpi
+
+      - name: Probe the app's zoom
+        if: ${{ always() }}
+        timeout-minutes: 8
+        run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/probe/zoom" zoom
 
       - name: Probe under XWayland
         if: ${{ always() }}

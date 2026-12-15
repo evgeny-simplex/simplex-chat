@@ -4,6 +4,10 @@ Rectangle {
     id: root
     color: "#ffffff"
 
+    property real zoom: uiZoom
+    property real fontZoom: uiZoom * uiFontScale
+    property real rowHeight: 64 * zoom
+
     function focusEdge(edge) {
         if (edge === 1)
             chats.forceActiveFocus(Qt.TabFocusReason)
@@ -24,12 +28,52 @@ Rectangle {
 
     Text {
         id: title
-        x: 12
-        y: 8
+        x: 12 * root.zoom
+        y: 8 * root.zoom
         text: "Qt Quick list, drawn by Qt"
-        font.pixelSize: 13
+        textFormat: Text.PlainText
+        font.pixelSize: 13 * root.fontZoom
         color: "#1a7f4b"
         Accessible.ignored: true
+    }
+
+    ListModel {
+        id: rows
+        Component.onCompleted: {
+            const data = [
+                ["Alice Wong", "See you at ten tomorrow", "10:42"],
+                ["Bob Martin", "The photos are in the group", "10:31"],
+                ["Carol Diaz", "Thanks, that works", "09:58"],
+                ["Dmitri Volkov", "Calling you in five minutes", "09:12"],
+                ["Emma Stone", "Voice message", "08:47"],
+                ["Farid Haddad", "Can you send the link again?", "Mon"],
+                ["Grace Lee", "The train is late", "Mon"],
+                ["Hiro Tanaka", "Meeting moved to Thursday", "Sun"],
+                ["Ines Costa", "Happy birthday!", "Sun"],
+                ["Jonas Berg", "I will bring the charger", "Sat"],
+                ["Kemal Aydin", "Done, check the file", "Sat"],
+                ["Lena Fischer", "Where are you now?", "Fri"],
+                ["Mallory <img src=\"http://127.0.0.1:8765/name.png\">", "<b>bold</b> <a href=\"http://127.0.0.1:8765/link\">link</a>", "Fri"],
+                ["Nikhil Rao", "Good night", "Thu"],
+                ["Olga Petrova", "Sending the draft now", "Thu"],
+                ["Pierre Dubois", "Merci, a demain", "Wed"],
+                ["Quinn Murphy", "Lunch at one?", "Wed"],
+                ["Rosa Garcia", "The kids loved it", "Tue"],
+                ["Sven Larsen", "New version is out", "Tue"],
+                ["Tara Singh", "On my way", "Mon"],
+                ["Umar Farooq", "Call me back please", "Mon"],
+                ["Vera Novak", "Tickets booked", "Sun"],
+                ["Wei Chen", "Ok, see you there", "Sat"],
+                ["Yara Haddad", "The last row of the list", "Fri"]
+            ]
+            for (const [name, last, time] of data)
+                rows.append({
+                    name: name,
+                    last: last,
+                    time: time,
+                    avatar: name.startsWith("Mallory") ? "http://127.0.0.1:8765/avatar.png" : "avatar.png"
+                })
+        }
     }
 
     ListView {
@@ -37,11 +81,11 @@ Rectangle {
         objectName: "chats"
         anchors {
             top: title.bottom
-            topMargin: 6
+            topMargin: 6 * root.zoom
             left: parent.left
             right: parent.right
             bottom: fieldBox.top
-            bottomMargin: 8
+            bottomMargin: 8 * root.zoom
         }
         clip: true
         activeFocusOnTab: true
@@ -53,33 +97,7 @@ Rectangle {
             bridge.tabOut(false)
             event.accepted = true
         }
-
-        model: ListModel {
-            ListElement { name: "Alice Wong"; last: "See you at ten tomorrow"; time: "10:42" }
-            ListElement { name: "Bob Martin"; last: "The photos are in the group"; time: "10:31" }
-            ListElement { name: "Carol Diaz"; last: "Thanks, that works"; time: "09:58" }
-            ListElement { name: "Dmitri Volkov"; last: "Calling you in five minutes"; time: "09:12" }
-            ListElement { name: "Emma Stone"; last: "Voice message"; time: "08:47" }
-            ListElement { name: "Farid Haddad"; last: "Can you send the link again?"; time: "Mon" }
-            ListElement { name: "Grace Lee"; last: "The train is late"; time: "Mon" }
-            ListElement { name: "Hiro Tanaka"; last: "Meeting moved to Thursday"; time: "Sun" }
-            ListElement { name: "Ines Costa"; last: "Happy birthday!"; time: "Sun" }
-            ListElement { name: "Jonas Berg"; last: "I will bring the charger"; time: "Sat" }
-            ListElement { name: "Kemal Aydin"; last: "Done, check the file"; time: "Sat" }
-            ListElement { name: "Lena Fischer"; last: "Where are you now?"; time: "Fri" }
-            ListElement { name: "Marta Nowak"; last: "The address is in my profile"; time: "Fri" }
-            ListElement { name: "Nikhil Rao"; last: "Good night"; time: "Thu" }
-            ListElement { name: "Olga Petrova"; last: "Sending the draft now"; time: "Thu" }
-            ListElement { name: "Pierre Dubois"; last: "Merci, a demain"; time: "Wed" }
-            ListElement { name: "Quinn Murphy"; last: "Lunch at one?"; time: "Wed" }
-            ListElement { name: "Rosa Garcia"; last: "The kids loved it"; time: "Tue" }
-            ListElement { name: "Sven Larsen"; last: "New version is out"; time: "Tue" }
-            ListElement { name: "Tara Singh"; last: "On my way"; time: "Mon" }
-            ListElement { name: "Umar Farooq"; last: "Call me back please"; time: "Mon" }
-            ListElement { name: "Vera Novak"; last: "Tickets booked"; time: "Sun" }
-            ListElement { name: "Wei Chen"; last: "Ok, see you there"; time: "Sat" }
-            ListElement { name: "Yara Haddad"; last: "The last row of the list"; time: "Fri" }
-        }
+        model: rows
 
         delegate: Rectangle {
             id: row
@@ -87,8 +105,9 @@ Rectangle {
             required property string name
             required property string last
             required property string time
+            required property string avatar
             width: ListView.view.width
-            height: 64
+            height: root.rowHeight
             focus: ListView.isCurrentItem
             color: ListView.isCurrentItem && chats.activeFocus ? "#dbe9ff" : "#ffffff"
             Accessible.role: Accessible.ListItem
@@ -96,42 +115,45 @@ Rectangle {
             Accessible.focusable: true
 
             Image {
-                x: 12
+                x: 12 * root.zoom
                 anchors.verticalCenter: parent.verticalCenter
-                width: 44
-                height: 44
-                source: "avatar.png"
+                width: 44 * root.zoom
+                height: 44 * root.zoom
+                source: row.avatar
                 sourceSize: Qt.size(88, 88)
                 Accessible.ignored: true
             }
             Text {
-                x: 68
-                y: 10
+                x: 68 * root.zoom
+                y: 10 * root.zoom
                 text: row.name
-                font.pixelSize: 16
+                textFormat: Text.PlainText
+                font.pixelSize: 16 * root.fontZoom
                 font.bold: true
                 color: "#111111"
                 Accessible.ignored: true
             }
             Text {
-                x: 68
-                y: 34
-                width: row.width - 140
+                x: 68 * root.zoom
+                y: 34 * root.zoom
+                width: row.width - 140 * root.zoom
                 elide: Text.ElideRight
                 text: row.last
-                font.pixelSize: 14
+                textFormat: Text.PlainText
+                font.pixelSize: 14 * root.fontZoom
                 color: "#555555"
                 Accessible.ignored: true
             }
             Text {
                 anchors {
                     right: parent.right
-                    rightMargin: 12
+                    rightMargin: 12 * root.zoom
                     top: parent.top
-                    topMargin: 10
+                    topMargin: 10 * root.zoom
                 }
                 text: row.time
-                font.pixelSize: 12
+                textFormat: Text.PlainText
+                font.pixelSize: 12 * root.fontZoom
                 color: "#888888"
                 Accessible.ignored: true
             }
@@ -151,22 +173,23 @@ Rectangle {
             left: parent.left
             right: parent.right
             bottom: parent.bottom
-            margins: 8
+            margins: 8 * root.zoom
         }
-        height: 44
-        radius: 6
+        height: 44 * root.zoom
+        radius: 6 * root.zoom
         border.width: field.activeFocus ? 2 : 1
         border.color: field.activeFocus ? "#1a7f4b" : "#bbbbbb"
 
         Text {
             anchors {
                 fill: parent
-                leftMargin: 10
+                leftMargin: 10 * root.zoom
             }
             verticalAlignment: Text.AlignVCenter
             visible: field.text.length === 0 && field.preeditText.length === 0
             text: "Qt message field"
-            font.pixelSize: 16
+            textFormat: Text.PlainText
+            font.pixelSize: 16 * root.fontZoom
             color: "#999999"
             Accessible.ignored: true
         }
@@ -176,11 +199,11 @@ Rectangle {
             objectName: "field"
             anchors {
                 fill: parent
-                leftMargin: 10
-                rightMargin: 10
+                leftMargin: 10 * root.zoom
+                rightMargin: 10 * root.zoom
             }
             verticalAlignment: TextInput.AlignVCenter
-            font.pixelSize: 16
+            font.pixelSize: 16 * root.fontZoom
             activeFocusOnTab: true
             Accessible.role: Accessible.EditableText
             Accessible.name: "Qt message"

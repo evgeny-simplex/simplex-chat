@@ -11,8 +11,12 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $probeLog = Join-Path $Out "probe.log"
 $checks = Join-Path $Out "checks.txt"
+$commands = Join-Path $Out "commands.txt"
 Set-Content $checks "" -Encoding utf8
 Set-Content $probeLog "" -Encoding utf8
+$env:SXQT_COMMANDS = $commands
+$preeditKana = -join ([char[]](0x306B, 0x307B, 0x3093, 0x3054))
+$committedKanji = -join ([char[]](0x65E5, 0x672C, 0x8A9E))
 $script:shotIndex = 0
 $script:scale = 1
 
@@ -52,6 +56,8 @@ public static class Win {
   [DllImport("imm32.dll")] public static extern IntPtr ImmGetDefaultIMEWnd(IntPtr h);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
 
   public static string TopWindows() {
     var sb = new StringBuilder();
@@ -164,6 +170,63 @@ function StateShows($text) {
   return $false
 }
 
+function StateValue($name) {
+  $m = [regex]::Match((QtState), "$name=([^ ]+)")
+  if ($m.Success) { $m.Groups[1].Value } else { $null }
+}
+
+function Now { [DateTimeOffset]::Now.ToUnixTimeMilliseconds() }
+
+function FirstAfter($pattern, $since) {
+  foreach ($m in Select-String -Path $probeLog -Pattern $pattern -Encoding utf8) {
+    $t = [long]($m.Line.Split(" ")[1])
+    if ($t -ge $since) { return $t - $since }
+  }
+  return "never"
+}
+
+function ComposeValue($name) {
+  $prefix = "compose field `"$name`": `""
+  $m = Select-String -Path $probeLog -Pattern $prefix -SimpleMatch -Encoding utf8 | Select-Object -Last 1
+  if (-not $m) { return $null }
+  $start = $m.Line.IndexOf($prefix) + $prefix.Length
+  $m.Line.Substring($start, $m.Line.Length - $start - 1)
+}
+
+function ComposeIs($name, $value) {
+  for ($i = 0; $i -lt 20; $i++) {
+    if ((ComposeValue $name) -ceq $value) { return $true }
+    Start-Sleep -Milliseconds 250
+  }
+  Log "compose field `"$name`" is `"$(ComposeValue $name)`", expected `"$value`""
+  return $false
+}
+
+function ProbeCommand($line) {
+  Add-Content $commands $line -Encoding ascii
+  Log "command $line"
+}
+
+function QtDrawn($what) {
+  $s = $script:scale
+  $w = 180 * $s
+  $h = 20 * $s
+  $bmp = New-Object System.Drawing.Bitmap $w, $h
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($script:paneX + 24 * $s, $script:qtTop + 6 * $s, 0, 0, $bmp.Size)
+  $g.Dispose()
+  $green = 0
+  for ($i = 0; $i -lt $w; $i++) {
+    for ($j = 0; $j -lt $h; $j++) {
+      $c = $bmp.GetPixel($i, $j)
+      if ($c.G -gt $c.R + 40 -and $c.G -gt $c.B + 20) { $green++ }
+    }
+  }
+  $bmp.Dispose()
+  Log "${what}: $green green pixels of the Qt title on screen"
+  return $green -ge 20
+}
+
 function UiaFocus {
   try {
     $c = [System.Windows.Automation.AutomationElement]::FocusedElement.Current
@@ -227,6 +290,7 @@ function Layout {
   $h = $r.Bottom
   $paneWidth = [int][Math]::Floor($w / 2 + 0.5)
   $paneX = $p.X + $w - $paneWidth
+  $script:paneX = $paneX
   $script:menuX = $paneX + 87 * $s
   $script:alertX = $paneX + 245 * $s
   $script:toggleX = $paneX + 403 * $s
@@ -249,6 +313,7 @@ function StartApp($tag, $probe, $javaOptions, $softwareQt, $qtScale) {
   if ($softwareQt) { $env:SXQT_SOFTWARE = "1" } else { Remove-Item Env:SXQT_SOFTWARE -ErrorAction SilentlyContinue }
   if ($qtScale) { $env:QT_SCALE_FACTOR = $qtScale } else { Remove-Item Env:QT_SCALE_FACTOR -ErrorAction SilentlyContinue }
   $env:JAVA_TOOL_OPTIONS = $javaOptions
+  Set-Content $commands "" -Encoding ascii
   Log "start ${tag}: probe $probe, JVM options '$javaOptions', software Qt $softwareQt, QT_SCALE_FACTOR $qtScale"
   $started = Get-Date
   $script:launcher = Start-Process -FilePath (Join-Path $App "SimpleX.exe") -PassThru `
@@ -268,6 +333,7 @@ function StartApp($tag, $probe, $javaOptions, $softwareQt, $qtScale) {
   [uint32]$owner = 0
   [void][Win]::GetWindowThreadProcessId($script:hwnd, [ref]$owner)
   $script:proc = Get-Process -Id $owner
+  $null = $script:proc.Handle
   Log "window $($script:hwnd) of process $owner (launcher $($script:launcher.Id)) after $([int]((Get-Date) - $started).TotalMilliseconds) ms"
   Start-Sleep 15
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -321,6 +387,7 @@ function ShowQt {
 function FocusAndTyping {
   Click $script:fieldX $script:aboveY
   Keys "above"
+  Check "typing reaches the Compose field above" { ComposeIs "Compose field above" "above" }
   Shot "compose-field-above-typed"
   Keys "{TAB}"
   Check "Tab from the Compose field above focuses the first Qt row" { StateShows "focusItem=QQuickRectangle/:Alice Wong" }
@@ -334,11 +401,13 @@ function FocusAndTyping {
   Check "Tab moves to the Qt text field" { StateShows "focusItem=QQuickTextInput/field" }
   Keys "hello qt"
   Check "typing reaches the Qt text field" { StateShows 'field="hello qt"' }
+  Check "typing in Qt does not reach the Compose field above" { ComposeIs "Compose field above" "above" }
   Log "Qt field over UI Automation: $(QtFieldValue)"
   Shot "qt-field-typed"
   Keys "{TAB}"
   Check "Tab from the Qt text field leaves Qt" { StateShows "focusWindow=none" }
   Keys "below"
+  Check "typing after Tab out reaches the Compose field below" { ComposeIs "Compose field below" "below" }
   Check "typing after Tab out does not reach Qt" { (QtState).Contains('field="hello qt"') }
   Shot "compose-field-below-typed"
   Keys "+{TAB}"
@@ -348,6 +417,7 @@ function FocusAndTyping {
   Keys "+{TAB}"
   Check "Shift+Tab from the Qt list leaves Qt" { StateShows "focusWindow=none" }
   Keys "X"
+  Check "Shift+Tab out reaches the Compose field above" { ComposeIs "Compose field above" "aboveX" }
   Shot "shift-tab-out"
   Click $script:fieldX (RowY 4)
   Check "a click on the fifth Qt row selects it" { StateShows "currentIndex=4" }
@@ -358,9 +428,132 @@ function FocusAndTyping {
   Check "a click on the Qt field and typing reach it" { StateShows 'field="hello qt click"' }
   Click $script:fieldX $script:belowY
   Keys "Z"
-  Check "a click on the Compose field below takes the typing from Qt" { (QtState).Contains('field="hello qt click"') }
+  Check "a click on the Compose field below takes the typing" { ComposeIs "Compose field below" "belowZ" }
+  Check "typing after the click on Compose does not reach Qt" { (QtState).Contains('field="hello qt click"') }
   Check "Qt is not focused after the click on Compose" { StateShows "focusWindow=none" }
   Shot "click-back-to-compose"
+}
+
+function WheelKeepsFocus {
+  Click $script:fieldX $script:belowY
+  Keys "^a{BACKSPACE}"
+  Keys "w1"
+  [void][Win]::SetCursorPos($script:fieldX, (RowY 2))
+  Start-Sleep 1
+  Wheel -120 3
+  Keys "w2"
+  Check "a wheel scroll over Qt leaves the keyboard focus in Compose" { ComposeIs "Compose field below" "w1w2" }
+  Check "Qt does not take focus on a wheel scroll" { (QtState).Contains("focusWindow=none") }
+  Wheel 120 3
+}
+
+function QtFieldFocused {
+  Click $script:fieldX $script:qtFieldY
+  Keys "^a{BACKSPACE}"
+}
+
+function Clipboard {
+  QtFieldFocused
+  Keys "clip-from-qt"
+  Keys "^a^c"
+  Click $script:fieldX $script:belowY
+  Keys "^a^v"
+  Check "text copied in the Qt field pastes into a Compose field" { ComposeIs "Compose field below" "clip-from-qt" }
+  Click $script:fieldX $script:aboveY
+  Keys "^a{BACKSPACE}"
+  Keys "clip-from-compose"
+  Keys "^a^c"
+  QtFieldFocused
+  Keys "^v"
+  Check "text copied in a Compose field pastes into the Qt field" { StateShows 'field="clip-from-compose"' }
+  Shot "clipboard"
+}
+
+function BlockThreads {
+  $report = Join-Path $Out "blocking.txt"
+  Click $script:fieldX $script:belowY
+  Keys "^a{BACKSPACE}"
+  ProbeCommand "block-qt 2000"
+  Start-Sleep -Milliseconds 500
+  [void][Win]::SetCursorPos($script:fieldX, (RowY 3))
+  $sent = Now
+  [System.Windows.Forms.SendKeys]::SendWait("abc")
+  Start-Sleep 3
+  $line = "Qt thread blocked 2 s, the cursor over Qt: the first Compose key reached AWT $(FirstAfter '^qt-probe [0-9]+ awt key A on' $sent) ms after it was sent"
+  Log $line
+  Add-Content $report $line -Encoding utf8
+  Check "Compose gets every key while the Qt thread is blocked" { ComposeIs "Compose field below" "abc" }
+  foreach ($block in "block-ui", "block-host") {
+    QtFieldFocused
+    ProbeCommand "$block 2000"
+    Start-Sleep -Milliseconds 500
+    $sent = Now
+    [System.Windows.Forms.SendKeys]::SendWait("xyz")
+    Start-Sleep 3
+    $line = "${block} 2 s: the first Qt key reached Qt $(FirstAfter '^sxqt [0-9]+ key 88$' $sent) ms after it was sent"
+    Log $line
+    Add-Content $report $line -Encoding utf8
+    Check "Qt gets every key during $block" { StateShows 'field="xyz"' }
+  }
+  Select-String -Path $probeLog -Pattern 'thread (un)?blocked' -Encoding utf8 | ForEach-Object { $_.Line } | Add-Content $report -Encoding utf8
+}
+
+function MinimiseRestore {
+  [void][Win]::ShowWindow($script:hwnd, 6)
+  Start-Sleep 2
+  Shot "minimised"
+  [void][Win]::ShowWindow($script:hwnd, 9)
+  [void][Win]::SetForegroundWindow($script:hwnd)
+  Start-Sleep 3
+  Layout
+  Shot "restored-after-minimise"
+  Check "the Qt view is drawn after the window is minimised and restored" { QtDrawn "after restore" }
+}
+
+function Reshow {
+  [void][Win]::SetCursorPos($script:fieldX, (RowY 2))
+  Start-Sleep 1
+  Wheel -120 3
+  $before = StateValue "contentY"
+  Click $script:toggleX $script:buttonsY
+  Start-Sleep 2
+  Shot "qt-hidden"
+  Log "Qt hidden, drawn: $(QtDrawn 'hidden')"
+  $clicked = Now
+  Click $script:toggleX $script:buttonsY
+  Start-Sleep 3
+  Shot "qt-shown-again"
+  $after = StateValue "contentY"
+  $line = "shown again: first frame $(FirstAfter 'qt event Ready' $clicked) ms after the click; contentY before hiding $before, after showing again $after"
+  Log $line
+  Add-Content (Join-Path $Out "timings.txt") $line -Encoding utf8
+  Check "the Qt view is drawn again after it was hidden" { QtDrawn "shown again" }
+  Check "the Qt list keeps its scroll position ($before) across hide and show" { $before -and $after -and ([double]$before -gt 0) -and ([Math]::Abs([double]$before - [double]$after) -lt 1) }
+}
+
+function TrayAndExit {
+  ProbeCommand "close-behavior MinimizeToTray"
+  Start-Sleep 1
+  [void][Win]::PostMessage($script:hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+  Start-Sleep 3
+  Shot "hidden-to-tray"
+  Check "closing the window with hide to tray hides it" { -not [Win]::IsWindowVisible($script:hwnd) }
+  ProbeCommand "show-window"
+  Start-Sleep 3
+  Shot "shown-from-tray"
+  Check "the window shows again, as from the tray" { [Win]::IsWindowVisible($script:hwnd) }
+  Check "the Qt view is drawn after the window returns from the tray" { QtDrawn "after the tray" }
+  ProbeCommand "close-behavior Quit"
+  Start-Sleep 1
+  $closed = Get-Date
+  [void][Win]::PostMessage($script:hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+  if ($script:proc.WaitForExit(20000)) {
+    Log "the app exited with code $($script:proc.ExitCode) $([int]((Get-Date) - $closed).TotalMilliseconds) ms after the window was closed; launcher exited $($script:launcher.HasExited)"
+    Check "the app exits with code 0 after closing its window, with the Qt thread running" { $script:proc.ExitCode -eq 0 }
+  } else {
+    Add-Content $checks "FAIL the app exits within 20 s of closing its window, with the Qt thread running" -Encoding utf8
+    Shot "exit-hung"
+  }
 }
 
 function InputMethod {
@@ -384,12 +577,13 @@ function InputMethod {
   Log "after the language switch: $([Win]::Focus()); IME open status $([Win]::SendMessage($ime, 0x0283, [IntPtr]5, [IntPtr]0))"
   Keys "nihongo"
   Shot "ime-composing"
-  Check "observation: the Windows IME composes in the Qt field (preedit shown)" { -not (QtState).Contains('preedit=""') }
+  Log "composing: $(QtState)"
+  Check "the Windows IME composes in the Qt field: preedit exactly the kana, the field still empty" { StateShows "field=`"`" preedit=`"$preeditKana`"" }
   Keys " "
   Keys "{ENTER}"
   Shot "ime-committed"
   Log "Qt field after the IME: $(QtState); over UI Automation: $(QtFieldValue)"
-  Check "observation: the Windows IME commits Japanese text into the Qt field" { -not ((QtState) -match 'field="[a-z ]*"') }
+  Check "the Windows IME commits exactly the kanji into the Qt field" { StateShows "field=`"$committedKanji`" preedit=`"`"" }
   [Win]::keybd_event(0xA4, 0, 0, [UIntPtr]::Zero)
   [Win]::keybd_event(0xA0, 0, 0, [UIntPtr]::Zero)
   [Win]::keybd_event(0xA0, 0, 2, [UIntPtr]::Zero)
@@ -399,28 +593,43 @@ function InputMethod {
 function Scrolling {
   [void][Win]::SetCursorPos($script:fieldX, (RowY 2))
   Start-Sleep 1
+  $before = StateValue "contentY"
   Wheel -120 5
-  $state = QtState
-  Log "after 5 wheel notches: $state"
-  Check "the mouse wheel over the Qt list scrolls it down" { -not $state.Contains("contentY=0 ") }
+  $after = StateValue "contentY"
+  Log "5 wheel notches: contentY $before -> $after"
+  Check "the mouse wheel over the Qt list scrolls it down" { [double]$after -gt [double]$before }
   Shot "wheel-scrolled"
   Wheel 120 5
+  $before = StateValue "contentY"
   Wheel -30 8
-  Log "after 8 quarter notches, as a precision touchpad sends them: $(QtState)"
-  Check "fractional wheel deltas, as from a touchpad, scroll the Qt list" { -not (QtState).Contains("contentY=0 ") }
+  $after = StateValue "contentY"
+  Log "8 quarter notches, as a precision touchpad sends them: contentY $before -> $after"
+  Check "quarter-notch wheel deltas, as from a touchpad, scroll the Qt list down" { [double]$after -gt [double]$before }
   Wheel 120 5
 }
 
 function Stacking {
   Click $script:alertX $script:buttonsY
-  Start-Sleep 2
+  [void][Win]::SetCursorPos(5, 5)
+  Start-Sleep 1
   Shot "compose-alert-over-qt"
   Keys "{ENTER}"
-  Start-Sleep 1
   Click $script:menuX $script:buttonsY
-  Start-Sleep 1
   Shot "compose-menu-over-qt"
   Keys "{ESC}"
+  Click $script:menuX $script:buttonsY
+  Keys "{ESC}"
+  Click $script:alertX $script:buttonsY
+  [void][Win]::SetCursorPos(5, 5)
+  Shot "compose-alert-after-menu"
+  Start-Sleep 4
+  Shot "compose-alert-after-menu-5s"
+  Keys "{ENTER}"
+  [void][Win]::SetCursorPos($script:alertX + 5, $script:buttonsY)
+  Start-Sleep 2
+  Shot "compose-tooltip-over-qt"
+  [void][Win]::SetCursorPos(5, 5)
+  Start-Sleep 1
 }
 
 function ResizeAndMove {
@@ -455,10 +664,16 @@ DumpUia "shown"
 Check "UI Automation lists the Qt rows with names under the app window" { (Get-Content (Join-Path $Out "uia-shown.txt") -Encoding utf8) -match 'ListItem "Alice Wong, See you at ten tomorrow, 10:42"' }
 FocusAndTyping
 DumpUia "after-focus"
+WheelKeepsFocus
 Scrolling
+Clipboard
+BlockThreads
 Stacking
 ResizeAndMove
+MinimiseRestore
 InputMethod
+Reshow
+TrayAndExit
 StopApp
 
 if (StartApp "hardware" "shown" "" $false $null) {

@@ -1,5 +1,8 @@
 package chat.simplex.common
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.TooltipArea
+import androidx.compose.foundation.TooltipPlacement
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,31 +14,40 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import chat.simplex.common.model.ChatController
+import chat.simplex.common.model.CloseBehavior
 import chat.simplex.common.platform.desktopPlatform
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.chat.item.ItemAction
 import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.DefaultDropdownMenu
+import chat.simplex.common.views.helpers.desktopDensityScaleMultiplier
+import chat.simplex.common.views.helpers.fontSizeMultiplier
 import com.sun.jna.Callback
 import com.sun.jna.Library
 import com.sun.jna.Native
+import java.awt.AWTEvent
 import java.awt.Canvas
 import java.awt.Component
 import java.awt.Graphics
 import java.awt.GraphicsEnvironment
 import java.awt.KeyboardFocusManager
+import java.awt.Toolkit
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.awt.event.FocusEvent
 import java.awt.event.FocusListener
 import java.awt.event.HierarchyEvent
+import java.awt.event.KeyEvent
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.CompletableFuture
 import javax.swing.SwingUtilities
+import kotlin.concurrent.thread
 
 val qtProbeMode: String? = System.getenv("SIMPLEX_QT_PROBE")
 
@@ -57,6 +69,9 @@ private interface SxQt : Library {
   fun sxqt_resize(width: Int, height: Int, scale: Double)
   fun sxqt_focus(edge: Int)
   fun sxqt_detach()
+  fun sxqt_set_zoom(zoom: Double, fontScale: Double)
+  fun sxqt_block(ms: Int)
+  fun sxqt_block_host(ms: Int)
 }
 
 private enum class QtEvent(val code: Int) { Ready(1), TabOut(2), FocusRequest(3) }
@@ -68,14 +83,17 @@ private object QtEmbed {
   private val library = File(if (desktopPlatform.isWindows()) dir else File(dir, "lib"), System.mapLibraryName("sxqt"))
   private val sxqt: SxQt by lazy { Native.load(library.absolutePath, SxQt::class.java) }
   @Volatile private var host: QtHost? = null
+  @Volatile private var zoom = 1.0 to 1.0
+  @Volatile var hostCreatedAt = 0L
 
   private val callback = SxQt.EventCallback { code, text ->
     val event = QtEvent.entries.firstOrNull { it.code == code }
     probeLog("qt event $event $text")
+    if (event == QtEvent.Ready) probeLog("qt first frame ${System.currentTimeMillis() - hostCreatedAt} ms after the canvas was created")
     SwingUtilities.invokeLater {
       when (event) {
         QtEvent.TabOut -> host?.tabOut(forward = text == "next")
-        QtEvent.FocusRequest -> host?.requestFocus()
+        QtEvent.FocusRequest -> host?.requestFocus(FocusEvent.Cause.MOUSE_EVENT)
         QtEvent.Ready, null -> {}
       }
     }
@@ -86,15 +104,45 @@ private object QtEmbed {
     CompletableFuture.supplyAsync {
       val start = System.nanoTime()
       val result = sxqt.sxqt_start(dir.absolutePath, scale, callback)
+      startedDone = true
       probeLog("qt started: result $result, scale $scale, ${(System.nanoTime() - start) / 1_000_000} ms including library load")
     }
   }
+  @Volatile private var startedDone = false
 
   init {
     KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener { e ->
       if (e.propertyName == "focusOwner" || e.propertyName == "focusedWindow") {
         probeLog("awt ${e.propertyName}: ${describe(e.newValue as? Component)}")
       }
+    }
+    Toolkit.getDefaultToolkit().addAWTEventListener({ e ->
+      if (e.id == KeyEvent.KEY_PRESSED) probeLog("awt key ${KeyEvent.getKeyText((e as KeyEvent).keyCode)} on ${describe(e.component)}")
+    }, AWTEvent.KEY_EVENT_MASK)
+    System.getenv("SXQT_COMMANDS")?.let { path -> thread(isDaemon = true, name = "qt-probe-commands") { runCommands(File(path)) } }
+  }
+
+  private fun runCommands(file: File) {
+    var done = 0
+    while (true) {
+      val lines = if (file.exists()) file.readLines().filter { it.isNotBlank() } else emptyList()
+      lines.drop(done).forEach { line ->
+        val (command, argument) = line.trim().split(" ").let { it[0] to it.getOrElse(1) { "" } }
+        probeLog("command $command $argument")
+        when (command) {
+          "block-qt" -> if (startedDone) sxqt.sxqt_block(argument.toInt())
+          "block-host" -> if (startedDone) sxqt.sxqt_block_host(argument.toInt())
+          "block-ui" -> SwingUtilities.invokeLater {
+            probeLog("ui thread blocked for $argument ms")
+            Thread.sleep(argument.toLong())
+            probeLog("ui thread unblocked")
+          }
+          "close-behavior" -> SwingUtilities.invokeLater { ChatController.appPrefs.closeBehavior.set(CloseBehavior.valueOf(argument)) }
+          "show-window" -> SwingUtilities.invokeLater { showWindow() }
+        }
+      }
+      done = lines.size
+      Thread.sleep(100)
     }
   }
 
@@ -104,8 +152,16 @@ private object QtEmbed {
     val scale = canvas.graphicsConfiguration.defaultTransform.scaleX
     probeLog("attach: native window $parent, size ${canvas.width}x${canvas.height}, scale $scale")
     started.thenRun {
-      if (host === canvas) sxqt.sxqt_attach(parent, canvas.width, canvas.height, scale)
+      if (host === canvas) {
+        sxqt.sxqt_set_zoom(zoom.first, zoom.second)
+        sxqt.sxqt_attach(parent, canvas.width, canvas.height, scale)
+      }
     }
+  }
+
+  fun setZoom(densityScale: Float, fontScale: Float) {
+    zoom = densityScale.toDouble() to fontScale.toDouble()
+    if (startedDone) sxqt.sxqt_set_zoom(zoom.first, zoom.second)
   }
 
   fun resize(canvas: QtHost) {
@@ -134,6 +190,7 @@ private class QtHost : Canvas() {
   private var pendingTabOut: Boolean? = null
 
   init {
+    QtEmbed.hostCreatedAt = System.currentTimeMillis()
     name = "qt-host"
     isFocusable = true
     enableInputMethods(false)
@@ -176,12 +233,16 @@ private class QtHost : Canvas() {
 
   override fun update(g: Graphics) {}
 
+  override fun requestFocus() {
+    probeLog("canvas focus request without a cause ignored")
+  }
+
   fun tabOut(forward: Boolean) {
     if (isFocusOwner) {
       traverse(forward)
     } else {
       pendingTabOut = forward
-      requestFocus()
+      requestFocus(FocusEvent.Cause.UNKNOWN)
     }
   }
 
@@ -208,12 +269,16 @@ fun QtProbeOverlay() {
   }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QtProbePane() {
   var showQt by remember { mutableStateOf(qtProbeMode == "shown") }
   val menu = remember { mutableStateOf(false) }
   val above = remember { mutableStateOf("") }
   val below = remember { mutableStateOf("") }
+  val zoom = desktopDensityScaleMultiplier
+  val fontScale = fontSizeMultiplier
+  LaunchedEffect(zoom, fontScale) { QtEmbed.setZoom(zoom, fontScale) }
   Surface(Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -225,8 +290,18 @@ private fun QtProbePane() {
             }
           }
         }
-        ProbeButton("Compose alert") {
-          AlertManager.shared.showAlertMsg("Compose alert", "A Compose dialog over the Qt view")
+        TooltipArea(
+          tooltip = {
+            Surface(elevation = 4.dp, shape = RoundedCornerShape(4.dp)) {
+              Text("Compose tooltip over the Qt view", Modifier.padding(8.dp))
+            }
+          },
+          delayMillis = 300,
+          tooltipPlacement = TooltipPlacement.CursorPoint(offset = DpOffset(0.dp, 100.dp))
+        ) {
+          ProbeButton("Compose alert") {
+            AlertManager.shared.showAlertMsg("Compose alert", "A Compose dialog over the Qt view")
+          }
         }
         ProbeButton(if (showQt) "Hide Qt view" else "Show Qt view") { showQt = !showQt }
       }
@@ -253,7 +328,10 @@ private fun ProbeField(value: MutableState<String>, placeholder: String) {
   var focused by remember { mutableStateOf(false) }
   BasicTextField(
     value.value,
-    { value.value = it },
+    {
+      value.value = it
+      probeLog("compose field \"$placeholder\": \"$it\"")
+    },
     Modifier
       .fillMaxWidth()
       .height(44.dp)

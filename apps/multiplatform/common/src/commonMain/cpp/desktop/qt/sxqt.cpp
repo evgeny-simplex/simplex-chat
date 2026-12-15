@@ -3,8 +3,13 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
+#include <QKeyEvent>
+#include <QNetworkAccessManager>
+#include <QNetworkRequest>
 #include <QQmlContext>
+#include <QQmlEngine>
 #include <QQmlError>
+#include <QQmlNetworkAccessManagerFactory>
 #include <QQuickItem>
 #include <QQuickView>
 #include <QSGRendererInterface>
@@ -13,9 +18,11 @@
 #include <QUrl>
 #include <QWindow>
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <chrono>
 #include <cstdlib>
 #include <mutex>
 #include <thread>
@@ -90,9 +97,43 @@ protected:
     {
         if (event->type() == QEvent::MouseButtonPress && QGuiApplication::focusWindow() != watched)
             emitEvent(EventFocusRequest, "press");
+        if (event->type() == QEvent::KeyPress)
+            logLine(QStringLiteral("key %1").arg(static_cast<QKeyEvent *>(event)->key()));
         return false;
     }
 };
+
+class OfflineAccessManager : public QNetworkAccessManager
+{
+public:
+    using QNetworkAccessManager::QNetworkAccessManager;
+
+protected:
+    QNetworkReply *createRequest(Operation op, const QNetworkRequest &request, QIODevice *data) override
+    {
+        if (request.url().isLocalFile() || request.url().scheme() == QStringLiteral("qrc"))
+            return QNetworkAccessManager::createRequest(op, request, data);
+        logLine(QStringLiteral("network request refused: ") + request.url().toString());
+        return QNetworkAccessManager::createRequest(op, QNetworkRequest(QUrl(QStringLiteral("refused:"))), data);
+    }
+};
+
+class OfflineNetwork : public QQmlNetworkAccessManagerFactory
+{
+public:
+    QNetworkAccessManager *create(QObject *parent) override { return new OfflineAccessManager(parent); }
+};
+
+QByteArray inputModules()
+{
+    const QByteArray xim = qgetenv("XMODIFIERS");
+    const QByteArray gtk = qgetenv("GTK_IM_MODULE");
+    if (xim.contains("@im=fcitx") || gtk.startsWith("fcitx"))
+        return "fcitx;compose";
+    if (xim.contains("@im=ibus") || gtk == "ibus")
+        return "ibus;compose";
+    return "compose";
+}
 
 struct Embed
 {
@@ -140,6 +181,8 @@ void logState(Embed &e)
       << " preedit=\"" << field->property("preeditText").toString() << '"'
       << " geometry=" << e.view->x() << ',' << e.view->y() << ' ' << e.view->width() << 'x' << e.view->height()
       << " dpr=" << e.view->devicePixelRatio()
+      << " zoom=" << e.root->property("zoom").toDouble()
+      << " rowHeight=" << e.root->property("rowHeight").toDouble()
       << " visible=" << e.view->isVisible();
     s.flush();
     if (state != e.state) {
@@ -150,6 +193,8 @@ void logState(Embed &e)
 
 void resizeView(Embed &e, int width, int height, double scale)
 {
+    if (width <= 0 || height <= 0)
+        return;
     const qreal ratio = e.view->devicePixelRatio();
     e.view->setGeometry(0, 0, qRound(width * scale / ratio), qRound(height * scale / ratio));
 }
@@ -205,6 +250,10 @@ void runQt(QString dir, double scale)
     qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
     qputenv("QT_SCALE_FACTOR", QByteArray::number(scale));
     qputenv("QT_FONT_DPI", "96");
+    if (!qEnvironmentVariableIsSet("QT_IM_MODULE") && !qEnvironmentVariableIsSet("QT_IM_MODULES"))
+        qputenv("QT_IM_MODULES", inputModules());
+    logLine(QStringLiteral("input modules: QT_IM_MODULE \"%1\", QT_IM_MODULES \"%2\"")
+                .arg(qEnvironmentVariable("QT_IM_MODULE"), qEnvironmentVariable("QT_IM_MODULES")));
 #endif
     qputenv("QT_PLUGIN_PATH", QFile::encodeName(dir + QStringLiteral("/plugins")));
     qputenv("QML_IMPORT_PATH", QFile::encodeName(dir + QStringLiteral("/qml")));
@@ -231,7 +280,11 @@ void runQt(QString dir, double scale)
     view.setResizeMode(QQuickView::SizeRootObjectToView);
     view.setColor(Qt::white);
     Bridge bridge;
+    OfflineNetwork network;
+    view.engine()->setNetworkAccessManagerFactory(&network);
     view.rootContext()->setContextProperty(QStringLiteral("bridge"), &bridge);
+    view.rootContext()->setContextProperty(QStringLiteral("uiZoom"), 1.0);
+    view.rootContext()->setContextProperty(QStringLiteral("uiFontScale"), 1.0);
     view.setSource(QUrl::fromLocalFile(dir + QStringLiteral("/chats.qml")));
     for (const QQmlError &error : view.errors())
         logLine(QStringLiteral("qml error: ") + error.toString());
@@ -313,6 +366,57 @@ SXQT_API void sxqt_focus(int edge)
 SXQT_API void sxqt_detach()
 {
     onQt([] { detach(*embed); }, Qt::BlockingQueuedConnection);
+}
+
+SXQT_API void sxqt_set_zoom(double zoom, double fontScale)
+{
+    onQt([=] {
+        embed->view->rootContext()->setContextProperty(QStringLiteral("uiZoom"), zoom);
+        embed->view->rootContext()->setContextProperty(QStringLiteral("uiFontScale"), fontScale);
+        logLine(QStringLiteral("zoom %1, font scale %2").arg(zoom).arg(fontScale));
+    });
+}
+
+SXQT_API void sxqt_block(int ms)
+{
+    onQt([=] {
+        logLine(QStringLiteral("qt thread blocked for %1 ms").arg(ms));
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+        logLine(QStringLiteral("qt thread unblocked"));
+    });
+}
+
+#ifdef Q_OS_WIN
+static HHOOK hostHook = nullptr;
+static std::atomic<int> hostBlockMs{0};
+
+static LRESULT CALLBACK blockHostThread(int code, WPARAM wParam, LPARAM lParam)
+{
+    const int ms = hostBlockMs.exchange(0);
+    if (ms > 0) {
+        logLine(QStringLiteral("host window thread blocked for %1 ms").arg(ms));
+        Sleep(DWORD(ms));
+        logLine(QStringLiteral("host window thread unblocked"));
+    }
+    return CallNextHookEx(hostHook, code, wParam, lParam);
+}
+#endif
+
+SXQT_API void sxqt_block_host(int ms)
+{
+    onQt([=] {
+#ifdef Q_OS_WIN
+        if (!embed->host)
+            return;
+        const HWND parent = reinterpret_cast<HWND>(embed->host->foreignId());
+        if (!hostHook)
+            hostHook = SetWindowsHookExW(WH_GETMESSAGE, blockHostThread, nullptr, GetWindowThreadProcessId(parent, nullptr));
+        hostBlockMs = ms;
+        PostMessageW(parent, WM_NULL, 0, 0);
+#else
+        logLine(QStringLiteral("blocking the host window thread is implemented on Windows only, %1 ms").arg(ms));
+#endif
+    });
 }
 
 #include "sxqt.moc"
