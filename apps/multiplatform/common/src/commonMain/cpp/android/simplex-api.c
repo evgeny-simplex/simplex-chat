@@ -2,10 +2,12 @@
 #include <string.h>
 #include <stdint.h>
 //#include <stdlib.h>
-//#include <android/log.h>
+#include <android/log.h>
 
 // from libc (stdlib.h is not included because of the reallocarray stub below)
 void free(void *ptr);
+char *getenv(const char *name);
+int setenv(const char *name, const char *value, int overwrite);
 
 // from the RTS
 void hs_init_with_rtsopts(int * argc, char **argv[]);
@@ -45,6 +47,9 @@ Java_chat_simplex_common_platform_CoreKt_initHS(__unused JNIEnv *env, __unused j
         NULL
     };
     char **pargv = argv;
+    const char *trace = getenv("SIMPLEX_DB_TRACE");
+    __android_log_print(ANDROID_LOG_INFO, "SIMPLEX", "SIMPLEX_DB_TRACE in the native environment: %s", trace ? trace : "unset");
+    if (!trace) setenv("SIMPLEX_DB_TRACE", "/data/data/chat.simplex.app/files/db-trace", 0);
     hs_init_with_rtsopts(&argc, &pargv);
     setLineBuffering();
 }

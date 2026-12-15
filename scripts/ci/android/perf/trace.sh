@@ -24,6 +24,8 @@ work=$2
 chat_db=$3
 minutes=$4
 package=chat.simplex.app
+props=$here/../../../../apps/multiplatform/gradle.properties
+version="$(sed -n 's/^android.version_name=//p' "$props") ($(sed -n 's/^android.version_code=//p' "$props"))"
 export UI_OUT=$out/ui
 mkdir -p "$UI_OUT"
 
@@ -110,19 +112,37 @@ open_chat() {
   log "chat $n: \"$name\" at $x,$y, uptime $up to $up_end"
 }
 
-# the chat console of Settings (its item shows with developer tools); back to the chat list after the command
+# back to the chat list, one screen at a time
+back_to_list() {
+  for _ in 1 2 3 4 5 6 7; do
+    "$ui" find "Search or paste" > /dev/null 2>&1 && return 0
+    "$ui" key BACK
+    sleep 1
+  done
+}
+
+console_failed() {
+  "$ui" shot console-failed > /dev/null
+  back_to_list
+  return 1
+}
+
+# the chat console: Settings, the app version item, Developer tools, Chat console (SettingsView.kt, VersionInfoView.kt,
+# DeveloperView.kt); back to the chat list after the command, and after a failure
 console_cmd() {
   local up fx fy
   dismiss_crash
   if ! "$ui" click-text "Settings" 3 2> /dev/null; then
     "$ui" click "$avatar_x" "$avatar_y"
-    "$ui" click-text "Settings" 10 || return 1
+    "$ui" click-text "Settings" 10 || { console_failed; return; }
   fi
   for _ in 1 2 3 4 5 6; do
-    "$ui" find "Chat console" > /dev/null 2>&1 && break
+    "$ui" find "$version" > /dev/null 2>&1 && break
     "$ui" scroll 360 1200 down 1
   done
-  "$ui" click-text "Chat console" 10 || return 1
+  "$ui" click-text "$version" 10 || { console_failed; return; }
+  "$ui" click-text "Developer tools" 10 || { console_failed; return; }
+  "$ui" click-text "Chat console" 10 || { console_failed; return; }
   read -r fx fy < <("$ui" tree | python3 -c '
 import re, sys
 for line in sys.stdin:
@@ -131,9 +151,9 @@ for line in sys.stdin:
         l, t, w, h = map(int, m.groups())
         print(l + w // 2, t + h // 2)
         sys.exit(0)
-sys.exit(1)')
+sys.exit(1)') || { console_failed; return; }
   "$ui" click "$fx" "$fy"
-  "$ui" type "$1"
+  "$ui" type "$1" || { console_failed; return; }
   hide_keyboard
   if ! "$ui" click-text "Send" 3 2> /dev/null; then
     "$ui" key ENTER
@@ -142,9 +162,7 @@ sys.exit(1)')
   log "console at uptime $up: $1"
   sleep 5
   "$ui" shot console > /dev/null
-  "$ui" key BACK BACK
-  sleep 2
-  "$ui" wait "Search or paste" 30 || "$ui" key BACK
+  back_to_list
 }
 
 python3 "$memory/pick-chats.py" "$chat_db" 9 > "$out/chats.txt"
@@ -158,6 +176,7 @@ sampler_pid=$!
 "$ui" shot chat-list > /dev/null
 read -r field_x field_y _ < <("$ui" find "Search or paste")
 log "trace at the chat list: $(adb shell ls -la "/data/data/$package/files/db-trace" 2>&1 | tr -d '\r' | tr '\n' ' ')"
+log "native environment: $(adb logcat -d -s SIMPLEX:I | tr -d '\r' | grep -o 'SIMPLEX_DB_TRACE in the native environment: .*' | tail -n 1)"
 log "state 1: chat list shown, 60 s idle; search field at $field_x,$field_y"
 sleep 60
 
