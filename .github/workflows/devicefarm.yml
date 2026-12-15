@@ -26,7 +26,7 @@ jobs:
   apk:
     name: release APK, debuggable, armeabi-v7a
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -61,7 +61,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          scripts/ci/android/perf/find-artifact.sh "$ASM_CORE"
+          for _ in $(seq 90); do
+            scripts/ci/android/perf/find-artifact.sh "$ASM_CORE"
+            grep -q '^run-id=' "$GITHUB_OUTPUT" && break
+            sleep 60
+          done
           grep -q '^run-id=' "$GITHUB_OUTPUT" || { echo "::error::no $ASM_CORE"; exit 1; }
 
       - name: Download core library with OpenSSL's assembly
@@ -113,9 +117,8 @@ jobs:
 
   package:
     name: test package with the start data
-    needs: apk
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -171,6 +174,16 @@ jobs:
           done
           sqlcipher "$RUNNER_TEMP/large/files_chat.db" "PRAGMA key = '$DB_KEY'; SELECT count(*) FROM migrations; SELECT count(*) FROM chat_items; SELECT count(*) FROM contacts; SELECT count(*) FROM groups;"
           if sqlite3 "$RUNNER_TEMP/large/files_chat.db" "SELECT count(*) FROM sqlite_master;"; then echo "::error::files_chat.db opens without the key"; exit 1; fi
+
+      - name: Wait for the APKs of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 120); do
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=devicefarm-apk" --jq .total_count)" -gt 0 ] && break
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select(.name | startswith("release APK")) | .conclusion] | first // ""')" = failure ] && { echo "::error::the APK job failed"; exit 1; }
+            sleep 60
+          done
 
       - name: Download APKs
         uses: actions/download-artifact@v8
