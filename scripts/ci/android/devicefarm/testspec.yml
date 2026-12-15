@@ -14,7 +14,7 @@ phases:
   test:
     commands:
       - cd $DEVICEFARM_TEST_PACKAGE_PATH
-      - bash tests/run.sh "$DEVICEFARM_APP_PATH" tests/data "$DEVICEFARM_LOG_DIR/out" master
+      - bash tests/run.sh "$DEVICEFARM_APP_PATH" tests/data "$DEVICEFARM_LOG_DIR/out" master tests/data/release.apk
 
   post_test:
     commands:

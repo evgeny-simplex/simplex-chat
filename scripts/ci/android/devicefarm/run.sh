@@ -8,10 +8,11 @@
 #   starts  a first start that applies the migrations, the app compiled as Android does overnight (speed-profile), then
 #           4 starts from the launcher, each until the app has written the output of /sql slow, 60 s after the chat
 #           list shows rows; before each start evict (evict.c) drops the cached pages of the app's data, run through
-#           run-as, and of its installed APK, libraries and compiled code, where the emulator drops all caches as root
+#           run-as, and of its installed APK, libraries and compiled code, where the emulator drops all caches as root;
+#           with <release apk>, 4 more starts of that build on the same data
 # Per start, as start.sh: am.txt, logcat.txt, markers.txt, sql-slow.json, core-timing.txt, db-files.txt, a screenshot;
-# <out dir>/<build>/start-<n> as start-report.py reads them.
-# Usage: run.sh <apk> <data dir: files_chat.db, files_agent.db, app_files> <out dir> <build>
+# <out dir>/<build>/start-<n> and <out dir>/<build>-release/start-<n> as start-report.py reads them.
+# Usage: run.sh <apk> <data dir: files_chat.db, files_agent.db, app_files> <out dir> <build> [<release apk>]
 
 set -uo pipefail
 
@@ -21,6 +22,10 @@ data_dir=$(cd "$2" && pwd)
 mkdir -p "$3"
 out=$(cd "$3" && pwd)
 build=$4
+release_apk=
+if [ -n "${5:-}" ]; then
+  release_apk=$(cd "$(dirname "$5")" && pwd)/$(basename "$5")
+fi
 package=chat.simplex.app
 prefs=shared_prefs/$package.SIMPLEX_APP_PREFS.xml
 ui=$here/ui
@@ -106,7 +111,11 @@ collect() {
   adb exec-out "run-as $package cat files/core-timing.txt" > "$dir/core-timing.txt" 2> /dev/null
   on_phone "rm -f files/sql-slow.json files/core-timing.txt files/chats.json"
   on_phone "ls -la" | grep files_ > "$dir/db-files.txt"
-  adb exec-out screencap -p > "$dir/screen.png"
+}
+
+# installs <apk> over the installed build, keeping the app's data, as the same key signs both
+reinstall() {
+  adb install -r "$1" > "$2" 2>&1 || fail "adb install -r $1: $(tr '\n' ' ' < "$2")"
 }
 
 evict() {
@@ -116,12 +125,20 @@ evict() {
   adb shell "/data/local/tmp/evict ${installed%/*}" | tr -d '\r' | tail -n 1
 }
 
+# With <release apk>, the release build is installed after the eviction, which needs the debuggable build's run-as, and
+# compiled as the debuggable one was; after the start the debuggable build is installed again to read the app's files.
+# Usage: start <dir> <timeout> [<release apk>]
 start() {
-  local dir=$1 secs=$2 status=0 pid
+  local dir=$1 secs=$2 release=${3:-} status=0 pid
   mkdir -p "$dir"
   adb shell am force-stop "$package"
   sleep 2
   evict | tee "$dir/evict.txt"
+  if [ -n "$release" ]; then
+    reinstall "$release" "$dir/install.txt"
+    adb shell dumpsys package "$package" | grep -E 'pkgFlags' | tr -d '\r' > "$dir/flags.txt"
+    adb shell cmd package compile -m speed-profile -f "$package" > "$dir/compile.txt" 2>&1
+  fi
   adb logcat -c
   launch | tr -d '\r' | tee "$dir/am.txt"
   pid=$(adb shell pidof "$package" | tr -d '\r' | awk '{ print $1 }')
@@ -132,8 +149,12 @@ start() {
     log "error: the app has no process after the launch"
     status=1
   fi
-  collect "$dir"
+  adb exec-out screencap -p > "$dir/screen.png"
   adb shell am force-stop "$package"
+  if [ -n "$release" ]; then
+    reinstall "$apk" "$dir/install-back.txt"
+  fi
+  collect "$dir"
   log "$(basename "$dir"): $(grep -E 'TotalTime|WaitTime' "$dir/am.txt" | tr '\n' ' ')$(grep -o 'rows drawn.*' "$dir/markers.txt" | head -n 1)"
   return "$status"
 }
@@ -236,5 +257,13 @@ adb shell dumpsys package "$package" | grep -E -A 4 'Dexopt state' | tr -d '\r' 
 for i in 1 2 3 4; do
   start "$out/$build/start-$i" 600 || log "error: $build start $i did not complete"
 done
-python3 "$here/start-report.py" "$out" "$build" > "$out/start-report.md" 2>&1 || log "error: start-report.py failed"
+builds=("$build")
+if [ -n "$release_apk" ]; then
+  for i in 1 2 3 4; do
+    start "$out/$build-release/start-$i" 600 "$release_apk" || log "error: $build-release start $i did not complete"
+  done
+  log "release build: $(head -n 1 "$out/$build-release/start-1/flags.txt")"
+  builds+=("$build-release")
+fi
+python3 "$here/start-report.py" "$out" "${builds[@]}" > "$out/start-report.md" 2>&1 || log "error: start-report.py failed"
 log "done"
