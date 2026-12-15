@@ -89,7 +89,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update || true
-          sudo apt-get install -y sqlite3 zip
+          sudo apt-get install -y sqlite3 zip imagemagick ffmpeg fonts-dejavu-core
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
