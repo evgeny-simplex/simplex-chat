@@ -172,34 +172,44 @@ dismiss_crash() {
   fi
 }
 
-# The chat console's window, minimized so that it covers nothing of the main window's screenshots.
+# The chat console's window, behind the main window so that it covers nothing of the main window's screenshots.
 hide_console() {
-  local w
-  w=$(timeout 60 xdotool search --sync --name '^Chat console$' | head -n 1) || return 0
-  xdotool windowminimize "$w"
+  timeout 60 xdotool search --sync --name '^Chat console$' > /dev/null || return 0
+  xdotool windowactivate --sync "$(head -n 1 "$UI_STATE/window")" || true
 }
 
-# Sends a command through the chat console: its window restored, its compose field clicked, the command typed; the
-# log line has the time since boot, the clock of the core's trace (GHC.Clock, CLOCK_MONOTONIC).
+# Sends a command through the chat console: its window raised, its compose field clicked and emptied, the command typed
+# and found in the field, at most three times; the log line has the time since boot, the clock of the core's trace
+# (GHC.Clock, CLOCK_MONOTONIC).
 console_cmd() {
-  local w up X Y WIDTH HEIGHT
+  local w up X Y WIDTH HEIGHT attempt
   dismiss_crash
   w=$(xdotool search --name '^Chat console$' | head -n 1) || return 1
-  xdotool windowactivate --sync "$w"
-  eval "$(xdotool getwindowgeometry --shell "$w")"
-  # the compose field is above the console's bottom bar, left of its send button
-  xdotool mousemove $((X + WIDTH / 2 - 30)) $((Y + HEIGHT - 86)) click 1
-  xdotool type --delay 20 -- "$1"
-  if ! "$ui" find "${1:0:12}" > /dev/null 2>&1; then
+  for attempt in 1 2 3; do
+    xdotool windowactivate --sync "$w"
+    eval "$(xdotool getwindowgeometry --shell "$w")"
+    # the compose field is above the console's bottom bar, left of its send button
+    xdotool mousemove $((X + WIDTH / 2 - 30)) $((Y + HEIGHT - 86)) click 1
+    sleep 0.5
+    xdotool key ctrl+a BackSpace
+    xdotool type --delay 20 -- "$1"
+    if "$ui" text | python3 "$here/field-text.py" "$1" "$X" $((Y + HEIGHT - 110)) $((X + WIDTH)) $((Y + HEIGHT - 60)); then
+      break
+    fi
     "$ui" shot console-not-typed
-    log "error: the console's field does not show \"$1\""
-  fi
+    log "error: attempt $attempt: the console's field does not show \"$1\""
+    if [ "$attempt" = 3 ]; then
+      log "error: not sent: $1"
+      hide_console
+      return 0
+    fi
+  done
   xdotool key Return
   read -r up _ < /proc/uptime
   log "console at uptime $up: $1"
   sleep 3
   "$ui" shot console
-  xdotool windowminimize "$w"
+  hide_console
 }
 
 # nine generated groups, the most recent with names that search finds alone (pick-chats.py), then Live, which stays open
