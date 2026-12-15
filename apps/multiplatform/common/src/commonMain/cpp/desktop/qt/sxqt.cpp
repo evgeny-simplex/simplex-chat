@@ -98,7 +98,10 @@ protected:
     {
         if (event->type() == QEvent::MouseButtonPress) {
             logLine(QStringLiteral("press"));
-            emitEvent(EventFocusRequest, "press");
+#ifdef Q_OS_WIN
+            if (QGuiApplication::focusWindow() != watched)
+#endif
+                emitEvent(EventFocusRequest, "press");
         }
         if (event->type() == QEvent::Wheel)
             logLine(QStringLiteral("wheel %1").arg(static_cast<QWheelEvent *>(event)->angleDelta().y()));
