@@ -1,6 +1,5 @@
 {
   description = "nix flake for simplex-chat";
-  inputs.self.submodules = true;
   inputs.haskellNix.url = "github:input-output-hk/haskell.nix/armv7a";
   inputs.nixpkgs.follows = "haskellNix/nixpkgs-2305";
   inputs.mac2ios.url = "github:zw3rk/mobile-core-tools";

@@ -5,33 +5,17 @@ on:
 
 jobs:
   nix-submodules:
-    name: "nix ${{ matrix.nix }}, ${{ matrix.flake }} flake, ${{ matrix.ref }}"
+    name: "nix ${{ matrix.nix }}, ${{ matrix.ref }}"
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - nix: 2.22.0
-            flake: master's
-            ref: ".?submodules=1"
-          - nix: 2.22.0
-            flake: self.submodules
-            ref: "."
-          - nix: 2.27.1
-            flake: master's
-            ref: ".?submodules=1"
-          - nix: 2.27.1
-            flake: self.submodules
-            ref: "."
+        nix: [2.22.0, 2.27.1]
+        ref: [".?submodules=1", "git+file://$PWD?submodules=1"]
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 2
           submodules: recursive
-
-      - name: master's flake.nix
-        if: matrix.flake == 'master''s'
-        run: git checkout HEAD~1 -- flake.nix
 
       - name: Install Nix
         run: |
@@ -48,9 +32,8 @@ jobs:
         run: |
           nix --version
           git status --short
-          git submodule status --recursive
-          nix flake metadata --json '${{ matrix.ref }}' > "$RUNNER_TEMP/metadata.json"
-          jq . "$RUNNER_TEMP/metadata.json"
+          nix flake metadata --json "${{ matrix.ref }}" > "$RUNNER_TEMP/metadata.json"
+          jq '{originalUrl, resolvedUrl, path}' "$RUNNER_TEMP/metadata.json"
           path=$(jq -r .path "$RUNNER_TEMP/metadata.json")
           for f in cbits/media-sandbox/wabt/CMakeLists.txt cbits/media-sandbox/wabt/third_party/picosha2/picosha2.h \
             cbits/media-sandbox/wabt/third_party/simde/test/munit/munit.c cbits/media-sandbox/hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg/jdapimin.c \
@@ -58,4 +41,3 @@ jobs:
             if [ -e "$path/$f" ]; then echo "present: $f"; else echo "missing: $f"; fi
           done
           du -sh "$path"
-          grep -n "submodules" "$path/flake.nix" || echo "flake.nix: no submodules attribute"
