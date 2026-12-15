@@ -1,0 +1,107 @@
+name: picture-speed
+
+on:
+  push:
+    branches: [ep/ios-picture-speed]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: picture-speed-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GHC_VER: 9.6.3
+  CABAL_VER: 3.10.2.0
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+  MASTER: 7232f692d3b1fd064b4b54553c29c84c6c28dd30
+
+jobs:
+  measure:
+    name: send and show times, master and branch
+    runs-on: macos-26
+    timeout-minutes: 330
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Find this branch's core library
+        id: core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=ios-sim-core-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" | jq -r '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          echo "$name: ${run_id:-not built yet}"
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        run: brew install openssl@3 libffi gmp
+
+      - name: Build this branch's core library
+        if: steps.core.outputs.run-id == ''
+        run: scripts/ci/ios-sim/build-core.sh ~/Downloads/branch/${{ env.CORE_PKG }}
+
+      - name: Download this branch's core library
+        if: steps.core.outputs.run-id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: ~/Downloads/branch
+          run-id: ${{ steps.core.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Checkout master
+        run: |
+          git fetch --depth 1 origin "$MASTER"
+          git worktree add --detach "$RUNNER_TEMP/master" FETCH_HEAD
+
+      - name: Build master's core library
+        working-directory: ${{ runner.temp }}/master
+        run: scripts/ci/ios-sim/build-core.sh ~/Downloads/master/${{ env.CORE_PKG }}
+
+      - name: Prepare libraries
+        run: |
+          cp ~/Downloads/branch/$CORE_PKG ~/Downloads/$CORE_PKG
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+          cp ~/Downloads/master/$CORE_PKG ~/Downloads/$CORE_PKG
+          cd "$RUNNER_TEMP/master"
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+
+      - name: Measure
+        run: bash scripts/ci/picture-memory/measure-speed.sh "$RUNNER_TEMP/master" "$RUNNER_TEMP/speed" 2
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: picture-speed
+          path: ${{ runner.temp }}/speed
+          retention-days: 7
+          if-no-files-found: warn
