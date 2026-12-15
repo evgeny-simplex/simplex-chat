@@ -37,7 +37,7 @@ jobs:
             xvfb xdotool openbox imagemagick tesseract-ocr x11-utils x11-xserver-utils dbus-x11 \
             fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono \
             fonts-urw-base35 fonts-noto-cjk \
-            at-spi2-core python3-pyatspi gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 orca weston xwayland
+            at-spi2-core python3-pyatspi gir1.2-atspi-2.0 ibus ibus-libpinyin ibus-gtk3 orca sway xwayland
 
       - name: Install Qt
         run: |
@@ -140,6 +140,14 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+
+      - name: Parse the probe script
+        shell: powershell
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\scripts\ci\qt-embed\windows-probe.ps1", [ref]$null, [ref]$errors)
+          $errors | ForEach-Object { Write-Host "$($_.Extent.StartLineNumber): $($_.Message)" }
+          if ($errors.Count -gt 0) { exit 1 }
 
       - name: Install Qt
         shell: pwsh

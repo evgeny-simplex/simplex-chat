@@ -233,7 +233,7 @@ function StartApp($tag, $probe, $javaOptions, $softwareQt, $qtScale) {
   if ($softwareQt) { $env:SXQT_SOFTWARE = "1" } else { Remove-Item Env:SXQT_SOFTWARE -ErrorAction SilentlyContinue }
   if ($qtScale) { $env:QT_SCALE_FACTOR = $qtScale } else { Remove-Item Env:QT_SCALE_FACTOR -ErrorAction SilentlyContinue }
   $env:JAVA_TOOL_OPTIONS = $javaOptions
-  Log "start $tag: probe $probe, JVM options '$javaOptions', software Qt $softwareQt, QT_SCALE_FACTOR $qtScale"
+  Log "start ${tag}: probe $probe, JVM options '$javaOptions', software Qt $softwareQt, QT_SCALE_FACTOR $qtScale"
   $started = Get-Date
   $script:proc = Start-Process -FilePath (Join-Path $App "SimpleX.exe") -PassThru `
     -RedirectStandardOutput (Join-Path $Out "app-$tag-stdout.log") -RedirectStandardError (Join-Path $Out "app-$tag-stderr.log")
