@@ -46,6 +46,14 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
+#define IDLE_SESSIONS 2
+#define IDLE_SESSION_NS 10000000000u
+#define ZEROED_GROWTH ((size_t)4 << 20)
+
+struct snapshot {
+  w2c_image instance;
+  uint8_t bytes[];
+};
 
 struct worker {
   sandbox *volatile session;
@@ -320,6 +328,89 @@ static void free_memory(wasm_rt_memory_t *memory)
 #else
   munmap(memory->data, (size_t)(memory->data_end - memory->data));
 #endif
+}
+
+static size_t table_bytes(const w2c_image *instance)
+{
+  return (size_t)instance->w2c_T0.size * sizeof(*instance->w2c_T0.data);
+}
+
+static snapshot *snapshot_of(const sandbox *session)
+{
+#if WASM_RT_MEMCHECK_GUARD_PAGES
+  const w2c_image *instance = &session->instance;
+  const size_t stack = instance->w2c_0x5F_stack_pointer, initial = sandbox_initial_memory(), table = table_bytes(instance);
+  snapshot *s;
+
+  if (stack % WASM_DEFAULT_PAGE_SIZE != 0 || stack > initial || session->env.memory.size != initial || !(s = malloc(sizeof(*s) + table + initial - stack)))
+    return NULL;
+  s->instance = *instance;
+  memcpy(s->bytes, instance->w2c_T0.data, table);
+  memcpy(s->bytes + table, session->env.memory.data + stack, initial - stack);
+  return s;
+#else
+  (void)session;
+  return NULL;
+#endif
+}
+
+static int discard_pages(uint8_t *data, size_t length)
+{
+#ifdef _WIN32
+  return length == 0 || (VirtualFree(data, length, MEM_DECOMMIT) && VirtualAlloc(data, length, MEM_COMMIT, PAGE_READWRITE) == data);
+#elif defined(__linux__)
+  return length == 0 || madvise(data, length, MADV_DONTNEED) == 0;
+#else
+  return length == 0 || mmap(data, length, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) == data;
+#endif
+}
+
+static int release_pages(uint8_t *data, size_t length)
+{
+#ifdef _WIN32
+  return length == 0 || VirtualFree(data, length, MEM_DECOMMIT);
+#elif defined(__linux__)
+  return length == 0 || (madvise(data, length, MADV_DONTNEED) == 0 && mprotect(data, length, PROT_NONE) == 0);
+#else
+  return length == 0 || mmap(data, length, PROT_NONE, MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) == data;
+#endif
+}
+
+static int protect_pages(uint8_t *data, size_t length)
+{
+#ifdef _WIN32
+  DWORD previous;
+
+  return length == 0 || VirtualProtect(data, length, PAGE_NOACCESS, &previous);
+#else
+  return length == 0 || mprotect(data, length, PROT_NONE) == 0;
+#endif
+}
+
+static int reset(sandbox *session)
+{
+  snapshot *s = session->snapshot;
+  const wasm_rt_memory_t memory = session->env.memory;
+  const uint32_t message_address = session->message_address, too_large_address = session->too_large_address;
+  const size_t stack = s->instance.w2c_0x5F_stack_pointer, initial = sandbox_initial_memory(), table = table_bytes(&s->instance);
+  const size_t grown = memory.size - initial, zeroed = grown < ZEROED_GROWTH ? grown : ZEROED_GROWTH;
+
+  memset(memory.data + initial, 0, zeroed);
+  if (!protect_pages(memory.data + initial, zeroed) || !release_pages(memory.data + initial + zeroed, grown - zeroed) || !discard_pages(memory.data, stack))
+    return 0;
+  memcpy(memory.data + stack, s->bytes + table, initial - stack);
+  memcpy(s->instance.w2c_T0.data, s->bytes, table);
+  memset(session, 0, sizeof(*session));
+  session->env.memory = memory;
+  session->env.memory.pages = wasm2c_image_min_env_memory;
+  session->env.memory.size = initial;
+  session->instance = s->instance;
+  session->instantiated = 1;
+  session->memory_allocated = 1;
+  session->message_address = message_address;
+  session->too_large_address = too_large_address;
+  session->snapshot = s;
+  return 1;
 }
 
 int host_in_memory(const sandbox *session, uint64_t address, uint64_t length)
@@ -1073,15 +1164,81 @@ static int faults_kept(void)
 }
 #endif
 
+static sandbox *idle_sessions[IDLE_SESSIONS];
+static uint64_t idle_since_ns[IDLE_SESSIONS];
+static uint32_t idle_count;
+
+static sandbox *idle_session(void)
+{
+  sandbox *session = NULL;
+
+  lock_pool();
+  if (idle_count > 0)
+    session = idle_sessions[--idle_count];
+  unlock_pool();
+  return session;
+}
+
+static int keep_idle(sandbox *session)
+{
+  const uint64_t now = sandbox_now_ns();
+  int kept;
+
+  lock_pool();
+  if ((kept = idle_count < IDLE_SESSIONS)) {
+    idle_sessions[idle_count] = session;
+    idle_since_ns[idle_count++] = now;
+  }
+  unlock_pool();
+  if (kept) {
+    lock_watchdog();
+    if (now + IDLE_SESSION_NS < watchdog.wake_ns)
+      wake_watchdog();
+    unlock_watchdog();
+  }
+  return kept;
+}
+
+static uint32_t take_expired(uint64_t now, sandbox **expired, uint64_t *next)
+{
+  uint32_t i, count = 0, kept = 0;
+
+  lock_pool();
+  for (i = 0; i < idle_count; i++) {
+    if (idle_since_ns[i] + IDLE_SESSION_NS <= now) {
+      expired[count++] = idle_sessions[i];
+    } else {
+      if (idle_since_ns[i] + IDLE_SESSION_NS < *next)
+        *next = idle_since_ns[i] + IDLE_SESSION_NS;
+      idle_sessions[kept] = idle_sessions[i];
+      idle_since_ns[kept++] = idle_since_ns[i];
+    }
+  }
+  idle_count = kept;
+  unlock_pool();
+  return count;
+}
+
 static void watch_deadlines(void)
 {
-  sandbox *session;
+  sandbox *session, *expired[IDLE_SESSIONS];
+  uint32_t i, count;
   uint64_t now, next;
 
   lock_watchdog();
   for (;;) {
     now = sandbox_now_ns();
     next = UINT64_MAX;
+    if ((count = take_expired(now, expired, &next)) > 0) {
+      unlock_watchdog();
+      for (i = 0; i < count; i++) {
+        free(expired[i]->snapshot);
+        expired[i]->snapshot = NULL;
+        sandbox_close(expired[i]);
+      }
+      lock_watchdog();
+      continue;
+    }
     for (session = watchdog.armed; session; session = session->next_armed) {
       if (session->interrupt_ns <= now) {
         session->expired = 1;
@@ -1255,6 +1412,9 @@ static void instantiate(sandbox *session, void *argument)
   w2c_image_0x5Finitialize(&session->instance);
   session->message_address = w2c_image_error(&session->instance);
   session->too_large_address = w2c_image_oversize(&session->instance);
+  host_leave_module(session);
+  session->snapshot = snapshot_of(session);
+  host_enter_module(session);
   first->call(session, first->argument);
 }
 
@@ -1270,7 +1430,7 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
     return SANDBOX_INVALID_ARGUMENT;
   if (max_pages < wasm2c_image_min_env_memory)
     return SANDBOX_MEMORY_LIMIT;
-  if (!init_key() || !host_handle_faults() || !(session = calloc(1, sizeof(*session))))
+  if (!init_key() || !host_handle_faults() || (!(session = idle_session()) && !(session = calloc(1, sizeof(*session)))))
     return SANDBOX_OUT_OF_MEMORY;
   *result = session;
   session->env.deadline_ns = limits->deadline_ns;
@@ -1280,6 +1440,10 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
   session->size = (uint32_t)size;
   session->reader = reader;
   session->context = context;
+  if (session->instantiated) {
+    session->env.memory.max_pages = max_pages;
+    return host_guarded(session, call, argument);
+  }
   if (!allocate_memory(&session->env.memory, wasm2c_image_min_env_memory, max_pages))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
   session->memory_allocated = 1;
@@ -1538,8 +1702,9 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t
 
 void sandbox_close(sandbox *session)
 {
-  if (!session)
+  if (!session || (session->snapshot && reset(session) && keep_idle(session)))
     return;
+  free(session->snapshot);
   if (session->instantiated)
     wasm2c_image_free(&session->instance);
   if (session->memory_allocated)

@@ -80,6 +80,8 @@ mediaSandboxTests = do
     it "should fail calls while another handler replaces a signal handler of the host" $
       if os == "mingw32" then pendingWith "the handlers of Windows are vectored exception handlers" else alone "testReplacedHandlers"
     it "should decode and trap in concurrent calls" testConcurrent
+    it "should reset a reused sandbox to a new instance's memory, globals and table, with grown pages inaccessible" $ alone "testPoolReset"
+    it "should give a reused sandbox the deadline and memory limit of its call" $ alone "testPoolLimits"
   describe "frames" $ do
     it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA, and free it after its frame; refuse a buffer of fewer rows" testStillFrames
     it "should write a halved PNG still as the average of 2 by 2 pixels" testHalvedFrames
@@ -103,7 +105,9 @@ aloneTests =
     ("testDisplayBesidePrepares", testDisplayBesidePrepares),
     ("testSmallBesideLarge", testSmallBesideLarge),
     ("testDeadlineInReadCallback", testDeadlineInReadCallback),
-    ("testReplacedHandlers", testReplacedHandlers)
+    ("testReplacedHandlers", testReplacedHandlers),
+    ("testPoolReset", testPoolReset),
+    ("testPoolLimits", testPoolLimits)
   ]
 
 alone :: String -> Expectation
@@ -502,6 +506,17 @@ testReplacedHandlers = do
   loadSandboxByte small 0 `shouldReturn` Right 0
   where
     small = defaultLimits {memoryMB = 16}
+
+testPoolReset :: IO ()
+testPoolReset = testCall defaultLimits (\l -> sandboxPoolReset l 96) `shouldReturn` Right ()
+
+testPoolLimits :: IO ()
+testPoolLimits =
+  withCallLimits CallDisplay defaultLimits \large -> withCallLimits CallDisplay defaultLimits {timeoutMs = 200} \shortDeadline ->
+    withCallLimits CallDisplay defaultLimits {memoryMB = 16} \small -> with 0 \spinNs -> allocaBytes #{const SANDBOX_MESSAGE_SIZE} \message -> do
+      status <- sandboxPoolLimits large shortDeadline small spinNs message
+      (status,) <$> peekCAString message `shouldReturn` (0, "")
+      peek spinNs >>= (`shouldSatisfy` \ns -> ns >= 100000000 && ns < 2000000000)
 
 testConcurrent :: IO ()
 testConcurrent = do
@@ -968,6 +983,10 @@ foreign import ccall safe "sandbox_tree" sandboxTree :: Ptr () -> Word32 -> Ptr 
 foreign import ccall safe "sandbox_grow" sandboxGrow :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_trap_after_failures" sandboxTrapAfterFailures :: Ptr () -> Ptr Word8 -> CSize -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_pool_reset" sandboxPoolReset :: Ptr () -> Word32 -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_pool_limits" sandboxPoolLimits :: Ptr () -> Ptr () -> Ptr () -> Ptr Word64 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_read_header" sandboxReadHeader :: Ptr () -> Word32 -> Ptr Word8 -> Word32 -> Ptr () -> CString -> IO CInt
 

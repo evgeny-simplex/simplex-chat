@@ -24,6 +24,8 @@ typedef sigjmp_buf Jump;
 
 typedef struct worker worker;
 
+typedef struct snapshot snapshot;
+
 struct sandbox {
   struct w2c_env env;
   struct w2c_wasi__snapshot__preview1 wasi;
@@ -52,6 +54,7 @@ struct sandbox {
   uint64_t interrupt_ns;
   sandbox *next_armed;
   worker *worker;
+  snapshot *snapshot;
 };
 
 typedef void (*Call)(sandbox *session, void *argument);
