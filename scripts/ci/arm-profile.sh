@@ -34,31 +34,40 @@ done
 echo "ARMPROF perf stat, 1 x 1 PNG, 100 and 600 rounds"
 cat "$out/tiny-100.txt" "$out/tiny-600.txt" | sed 's/^/ARMPROF /'
 
-perf record -F 4000 --call-graph dwarf,16384 -o "$out/perf.data" -- "$harness" "$picture" 600 preview > /dev/null 2> "$out/perf-record.log"
-echo "ARMPROF perf report, self, preview"
-perf report -i "$out/perf.data" --no-children --sort dso,sym --stdio --percent-limit 0.5 2> /dev/null | grep -v '^#' | grep -v '^$' | head -n 50 | sed 's/^/ARMPROF /'
-echo "ARMPROF perf report, inclusive, preview"
-perf report -i "$out/perf.data" --children --sort sym --stdio --percent-limit 2 -g none 2> /dev/null | grep -v '^#' | grep -v '^$' | head -n 60 | sed 's/^/ARMPROF /'
+for which in preview tiny; do
+  perf record -F 4000 --call-graph dwarf,16384 -o "$out/perf-$which.data" -- "$harness" "$picture" 600 "$which" > /dev/null 2> "$out/perf-record-$which.log"
+  echo "ARMPROF perf report, self, $which"
+  perf report -i "$out/perf-$which.data" --no-children --sort dso,sym --stdio --percent-limit 0.5 -g none 2> /dev/null | grep -v '^#' | grep -v '^$' | head -n 50 | sed 's/^/ARMPROF /'
+  echo "ARMPROF perf report, inclusive, $which"
+  perf report -i "$out/perf-$which.data" --children --sort sym --stdio --percent-limit 0.5 -g none 2> /dev/null | grep -v '^#' | grep -v '^$' | head -n 150 | sed 's/^/ARMPROF /'
+done
 
-bpftrace -l "uprobe:$harness:*" > "$out/uprobes.txt" 2> /dev/null
-functions="chat_image_open chat_image_next_frame chat_image_close host_start host_guarded allocate_memory free_memory wasm2c_image_instantiate w2c_image_0x5Finitialize w2c_image_probe w2c_image_start w2c_image_next sandbox_close wasm2c_image_free"
+sudo bpftrace -l "uprobe:$harness:*" > "$out/uprobes.txt" 2> "$out/uprobes.err"
+echo "ARMPROF uprobes listed: $(wc -l < "$out/uprobes.txt")"
+head -n 5 "$out/uprobes.txt" "$out/uprobes.err" | sed 's/^/ARMPROF /'
+functions="chat_image_open chat_image_next_frame chat_image_close host_start host_guarded allocate_memory free_memory instantiate wasm2c_image_instantiate w2c_image_0x5Finitialize w2c_image_probe w2c_image_start w2c_image_next host_read_frame sandbox_close wasm2c_image_free"
+phased="allocate_memory wasm2c_image_instantiate w2c_image_0x5Finitialize w2c_image_probe w2c_image_start w2c_image_next host_read_frame sandbox_close"
 {
   for f in $functions; do
     if grep -qx "uprobe:$harness:$f" "$out/uprobes.txt"; then
-      echo "uprobe:$harness:$f { @start_$f[tid] = nsecs; }"
-      echo "uretprobe:$harness:$f /@start_$f[tid]/ { @ns_$f = stats(nsecs - @start_$f[tid]); delete(@start_$f[tid]); }"
+      phase=
+      if [[ " $phased " == *" $f "* ]]; then
+        phase=" @phase[tid] = \"$f\";"
+      fi
+      echo "uprobe:$harness:$f { @start_$f[tid] = nsecs;$phase }"
+      echo "uretprobe:$harness:$f /@start_$f[tid]/ { @ns_$f = stats(nsecs - @start_$f[tid]); delete(@start_$f[tid]);${phase:+ delete(@phase[tid]);} }"
     else
-      echo "// no symbol $f" >&2
+      echo "ARMPROF no symbol $f" >&2
     fi
   done
   for f in mmap mprotect munmap madvise futex; do
     echo "tracepoint:syscalls:sys_enter_$f /pid == cpid/ { @start_$f[tid] = nsecs; }"
     echo "tracepoint:syscalls:sys_exit_$f /pid == cpid && @start_$f[tid]/ { @ns_sys_$f = stats(nsecs - @start_$f[tid]); delete(@start_$f[tid]); }"
   done
-  echo "software:page-faults:1 /pid == cpid/ { @page_faults = count(); }"
+  echo "software:page-faults:1 /pid == cpid/ { @page_faults = count(); if (@phase[tid] != \"\") { @phase_faults[@phase[tid]] = count(); } }"
 } > "$out/phases.bt"
 for which in preview tiny; do
   echo "ARMPROF bpftrace, 1000 rounds of $which"
-  sudo bpftrace -c "$harness $picture 1000 $which" "$out/phases.bt" 2>&1 | grep -E '^@|no symbol' | sed 's/^/ARMPROF /'
+  sudo bpftrace -c "$harness $picture 1000 $which" "$out/phases.bt" 2>&1 | grep -E '^@|ERROR|WARNING' | sed 's/^/ARMPROF /'
 done
 exit 0
