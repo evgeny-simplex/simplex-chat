@@ -36,7 +36,7 @@ jobs:
         run: |
           jobs=" $(tr '\n' ' ' < $LB/jobs.txt)"
           desktop=$(jq -c -n --arg jobs "$jobs" '[
-            {os: "ubuntu-24.04", target: "linux-x64", exe: "", extra: "--costs 2,10,50 --trace --visits yoga-3.2.1 --visits yoga-main"},
+            {os: "ubuntu-24.04", target: "linux-x64", exe: "", extra: "--engine yoga-main-cache64=$bin/yoga-main-cache64-bench --costs 2,10,50 --trace --visits yoga-3.2.1 --visits yoga-main --visits yoga-main-cache64"},
             {os: "macos-15", target: "macos-arm64", exe: "", extra: ""},
             {os: "windows-2025", target: "windows-x64", exe: ".exe", extra: ""}
           ] | map(. as $e | select($jobs | contains(" " + $e.target + " ")))')

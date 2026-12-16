@@ -36,6 +36,9 @@ sources() {
     checkout "$1/yoga-$v" https://github.com/react/yoga.git "$(commit "$v")"
     replay_reads_undefined "$1/yoga-$v"
   done
+  cp -R "$1/yoga-main" "$1/yoga-main-cache64"
+  perl -pi -e 's/MaxCachedMeasurements = 8;/MaxCachedMeasurements = 64;/' "$1/yoga-main-cache64/yoga/node/LayoutResults.h"
+  grep -n 'MaxCachedMeasurements = 64;' "$1/yoga-main-cache64/yoga/node/LayoutResults.h"
   checkout "$1/taffy" https://github.com/DioxusLabs/taffy.git "$TAFFY"
 }
 
@@ -102,7 +105,7 @@ found() {
 host() {
   local src=$1 build=$2 bin=$3 v
   mkdir -p "$bin"
-  for v in "${VERSIONS[@]}"; do
+  for v in "${VERSIONS[@]}" main-cache64; do
     yoga "$src" "$build" "$v"
     cp "$(found "$build/yoga-$v" "$(exe yoga-bench)")" "$bin/$(exe "yoga-$v-bench")"
     cp "$(found "$build/yoga-$v" "$(exe yoga-replay)")" "$bin/$(exe "yoga-$v-replay")"

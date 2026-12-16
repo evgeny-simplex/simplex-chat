@@ -5,7 +5,7 @@ import os
 import statistics
 import sys
 
-ENGINES = ["yoga-3.2.1", "yoga-main", "taffy-0.16.1", "taffy-0.16.1-flex", "box-constraints"]
+ENGINES = ["yoga-3.2.1", "yoga-main", "yoga-main-cache64", "taffy-0.16.1", "taffy-0.16.1-flex", "box-constraints"]
 TARGETS = ["arm32-linux", "android-emu", "android-emu-slow", "linux-x64", "macos-arm64", "windows-x64"]
 WIDTH = 360
 FRAME_MS = 16.7

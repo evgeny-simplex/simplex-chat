@@ -196,19 +196,28 @@ static void place(bc_tree *t, int i, float width, float height) {
   }
 }
 
-static double grid(double value) {
-  double whole = floor(value);
-  return whole + (value - whole - 0.5 > -0.0001 ? 1 : 0);
+static double grid(double value, bool up, bool down) {
+  double whole = floor(value), fraction = value - whole;
+  if (fraction < 0.0001) return whole;
+  if (fraction > 0.9999 || up) return whole + 1;
+  if (down) return whole;
+  return whole + (fraction - 0.5 > -0.0001 ? 1 : 0);
+}
+
+static float grid_size(double start, double size, bool text) {
+  if (text && fabs(round(size) - size) < 0.0001) return (float)round(size);
+  return (float)(grid(start + size, text, false) - grid(start, false, text));
 }
 
 static void finish(bc_tree *t, int i, double left, double top, float parent_width, bool rtl) {
   bc_node *n = &t->nodes[i];
+  bool text = n->text != NULL;
   float x = rtl ? parent_width - n->pos[BC_X] - n->final[BC_X] : n->pos[BC_X];
   double absolute_x = left + x, absolute_y = top + n->pos[BC_Y];
-  n->frame.x = (float)grid(x);
-  n->frame.y = (float)grid(n->pos[BC_Y]);
-  n->frame.width = (float)(grid(absolute_x + n->final[BC_X]) - grid(absolute_x));
-  n->frame.height = (float)(grid(absolute_y + n->final[BC_Y]) - grid(absolute_y));
+  n->frame.x = (float)grid(x, false, text);
+  n->frame.y = (float)grid(n->pos[BC_Y], false, text);
+  n->frame.width = grid_size(absolute_x, n->final[BC_X], text);
+  n->frame.height = grid_size(absolute_y, n->final[BC_Y], text);
   for (int k = n->first; k >= 0; k = t->nodes[k].next) finish(t, k, absolute_x, absolute_y, n->final[BC_X], rtl);
 }
 

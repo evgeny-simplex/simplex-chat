@@ -10,6 +10,7 @@ It runs on pushes to the branches `ep/layout-bench` and `ep/layout-bench-b2`; th
 |---|---|
 | yoga-3.2.1 | react/yoga 042f5013152eb81c1552dec945b88f7b95ca350f, tag v3.2.1 |
 | yoga-main | react/yoga b38f93241eed496eeceeec049f4f9da6c4b86a86 |
+| yoga-main-cache64 | yoga-main with 64 cached measurements per node in place of 8 (`MaxCachedMeasurements`, yoga/node/LayoutResults.h); linux-x64 only |
 | taffy-0.16.1 | crates.io `taffy = "=0.16.1"`, default features; harness at DioxusLabs/taffy d0ab9cf7344d702d2d24774d31e5237bde989c14, tag v0.16.1 |
 | box-constraints | `box-constraints/layout.c` in C: the box-constraints model of Jetpack Compose, SwiftUI and Flutter |
 
@@ -26,7 +27,7 @@ and the node returns its size. A second traversal places the children and gives 
 | overlay | measured after its parent's final size and placed by its insets, as a layer of a stack |
 | text | the measurer is called once per text per pass: exactly, at most, or unbounded on the width the parent offered |
 | change | a node that is not dirty and gets the same offer keeps its size without a new measurement; a placed node that keeps its final size keeps its children's frames |
-| frames | rounded to whole pixels as Yoga rounds them, positions relative to the parent and sizes from absolute edges; right to left mirrors each frame in its parent |
+| frames | rounded to whole pixels as Yoga rounds them: positions relative to the parent, sizes from absolute edges, and a text's edges outward, so that a text is never narrowed; right to left mirrors each frame in its parent |
 
 `box-constraints/bench.c` reads the trees of `gen.py` and maps their flexbox properties:
 `dir` to row or column; `grow` to `BC_GROW` and `shrink` without `grow` to `BC_SHRINK`, with that weight;
