@@ -69,6 +69,14 @@ typedef struct {
 } sandbox_frames;
 
 typedef struct {
+  uint32_t box_width;
+  uint32_t box_height;
+  uint64_t max_pixels;
+  uint64_t step_ns;
+  uint64_t ns_per_pixel;
+} sandbox_still;
+
+typedef struct {
   uint32_t request;
   uint32_t max_size;
 } sandbox_prepare_request;
@@ -117,10 +125,11 @@ typedef int (*sandbox_reader)(void *context, uint64_t offset, uint8_t *bytes, ui
 
 SANDBOX_HIDDEN uint64_t sandbox_now_ns(void);
 
-SANDBOX_HIDDEN int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header);
+SANDBOX_HIDDEN int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits, const sandbox_still *still, sandbox **session,
+                                sandbox_header *header, sandbox_frames *frames);
 
-SANDBOX_HIDDEN int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, sandbox **session,
-                                       sandbox_header *header);
+SANDBOX_HIDDEN int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, const sandbox_still *still,
+                                       sandbox **session, sandbox_header *header, sandbox_frames *frames);
 
 SANDBOX_HIDDEN int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uint32_t playback, uint64_t deadline_ns,
                                  sandbox_frames *frames);

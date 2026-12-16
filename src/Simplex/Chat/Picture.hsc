@@ -152,22 +152,19 @@ shareBox = FittedWithin 2000
 open :: Limits -> Input -> (Int, Int) -> IO (Either Failure (Opened, Frames))
 open limits input (boxWidth, boxHeight)
   | any (\side -> side < 1 || toInteger side > toInteger (maxBound :: Word32)) [boxWidth, boxHeight] = pure $ Left $ FRefused "invalid picture box"
-  | otherwise = oneLargeAtATime limits $ withSession CallDisplay limits input \session header fileBytes stepMs -> do
+  | otherwise = oneLargeAtATime limits $ withSession CallDisplay limits input (Just (boxWidth, boxHeight)) \session header drawn fileBytes stepMs -> do
       let opened = openedAs fileBytes header
-      (opened,) <$> startFrames session header stepMs (opened /= OpenedAnimation)
+      (opened,) <$> maybe (startFrames session header stepMs (opened /= OpenedAnimation)) (liftIO . newFrames session header stepMs True) drawn
   where
     startFrames session framesHeader stepMs framesStill = do
-      (alpha, profile, w, h) <- ExceptT $ withForeignPtr session \s -> allocaBytes #{size sandbox_frames} \frames -> runExceptT do
+      started <- ExceptT $ withForeignPtr session \s -> allocaBytes #{size sandbox_frames} \frames -> runExceptT do
         deadline <- liftIO $ deadlineAfter stepMs
         status <- liftIO $ sandboxStart s (fromIntegral boxWidth) (fromIntegral boxHeight) (if framesStill then #{const PLAYBACK_STILL} else #{const PLAYBACK_ANIMATION}) deadline frames
         checkStatus s status
-        liftIO $
-          (,,,)
-            <$> (#{peek sandbox_frames, alpha} frames :: IO Word32)
-            <*> (#{peek sandbox_frames, profile} frames :: IO Word32)
-            <*> (#{peek sandbox_frames, width} frames :: IO Word32)
-            <*> (#{peek sandbox_frames, height} frames :: IO Word32)
-      framesSession <- liftIO $ newMVar $ Just session
+        liftIO $ peekFrames frames
+      liftIO $ newFrames session framesHeader stepMs framesStill started
+    newFrames session framesHeader framesTimeoutMs framesStill (alpha, profile, w, h) = do
+      framesSession <- newMVar $ Just session
       pure
         Frames
           { framesHeader,
@@ -176,8 +173,16 @@ open limits input (boxWidth, boxHeight)
             framesProfile = if profile == 1 then CPDisplayP3 else CPNone,
             framesStill,
             framesSession,
-            framesTimeoutMs = stepMs
+            framesTimeoutMs
           }
+
+peekFrames :: Ptr () -> IO (Word32, Word32, Word32, Word32)
+peekFrames frames =
+  (,,,)
+    <$> #{peek sandbox_frames, alpha} frames
+    <*> #{peek sandbox_frames, profile} frames
+    <*> #{peek sandbox_frames, width} frames
+    <*> #{peek sandbox_frames, height} frames
 
 openedAs :: Int64 -> ImageHeader -> Opened
 openedAs fileBytes ImageHeader {format, frameCount, width, height}
@@ -208,7 +213,7 @@ closeFrames :: Frames -> IO ()
 closeFrames Frames {framesSession} = modifyMVar_ framesSession \session -> Nothing <$ mapM_ finalizeForeignPtr session
 
 prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) -> IO (Either Failure (Opened, [Either String ByteString]))
-prepare limits input box square outputs = oneLargeAtATime limits $ withSession CallPrepare limits input \session header fileBytes stepMs -> do
+prepare limits input box square outputs = oneLargeAtATime limits $ withSession CallPrepare limits input Nothing \session header _ fileBytes stepMs -> do
   let opened = openedAs fileBytes header
       requested = outputs opened
       count = length requested
@@ -269,30 +274,40 @@ failureText = \case
   FRefused e -> e
   FTransient e -> e
 
-withSession :: CallKind -> Limits -> Input -> (Session -> ImageHeader -> Int64 -> Int -> ExceptT Failure IO a) -> IO (Either Failure a)
-withSession call limits@Limits {maxPixels, timeoutMs} input action =
-  withInput limits input \fileBytes openSandbox -> withCallLimits call limits \l ->
-    with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
-      bracketOnError (openSandbox l sessionPtr header >>= \status -> (status,) <$> (peek sessionPtr >>= newForeignPtr sandboxCloseFinalizer)) (finalizeForeignPtr . snd) \(status, session) -> do
+withSession :: CallKind -> Limits -> Input -> Maybe (Int, Int) -> (Session -> ImageHeader -> Maybe (Word32, Word32, Word32, Word32) -> Int64 -> Int -> ExceptT Failure IO a) -> IO (Either Failure a)
+withSession call limits@Limits {maxPixels, timeoutMs} input box action =
+  withInput limits input \fileBytes openSandbox -> withCallLimits call limits \l -> withStill \still ->
+    with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header -> allocaBytes #{size sandbox_frames} \frames ->
+      bracketOnError (openSandbox l still sessionPtr header frames >>= \status -> (status,) <$> (peek sessionPtr >>= newForeignPtr sandboxCloseFinalizer)) (finalizeForeignPtr . snd) \(status, session) -> do
         r <- runExceptT do
           imageHeader@ImageHeader {width, height} <- ExceptT $ withForeignPtr session \s -> runExceptT $ checkStatus s status >> ExceptT (peekHeader header)
           let pixels = toInteger width * toInteger height
           when (pixels > toInteger maxPixels) $ throwError FTooLarge
-          action session imageHeader fileBytes $ timeoutMs + fromInteger (nsPerPixel * pixels `div` 1000000)
+          drawn@(_, _, drawnWidth, _) <- liftIO $ peekFrames frames
+          action session imageHeader (if drawnWidth == 0 then Nothing else Just drawn) fileBytes $ timeoutMs + fromInteger (nsPerPixel * pixels `div` 1000000)
         r <$ either (const $ finalizeForeignPtr session) (const $ pure ()) r
   where
     nsPerPixel = case call of
       CallDisplay -> 2000
       CallPrepare -> 50000
+    withStill run = case box of
+      Nothing -> run nullPtr
+      Just (boxWidth, boxHeight) -> allocaBytes #{size sandbox_still} \still -> do
+        #{poke sandbox_still, box_width} still (fromIntegral boxWidth :: Word32)
+        #{poke sandbox_still, box_height} still (fromIntegral boxHeight :: Word32)
+        #{poke sandbox_still, max_pixels} still (fromIntegral maxPixels :: Word64)
+        #{poke sandbox_still, step_ns} still (fromIntegral timeoutMs * 1000000 :: Word64)
+        #{poke sandbox_still, ns_per_pixel} still (fromInteger nsPerPixel :: Word64)
+        run still
 
-type Opener = Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
+type Opener = Ptr () -> Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> Ptr () -> IO CInt
 
 withInput :: Limits -> Input -> (Int64 -> Opener -> IO (Either Failure a)) -> IO (Either Failure a)
 withInput limits@Limits {maxFileBytes} input action = case input of
   InputBytes bytes -> fromBytes bytes
   InputReader size readAt -> fromReader size readAt
   InputDIB dib -> withInput limits dib \fileBytes openSandbox ->
-    action fileBytes \l session header -> #{poke sandbox_limits, input} l (#{const INPUT_DIB} :: Word32) >> openSandbox l session header
+    action fileBytes \l still session header frames -> #{poke sandbox_limits, input} l (#{const INPUT_DIB} :: Word32) >> openSandbox l still session header frames
   InputHandle h ->
     tryIO (hFileSize h) >>= \case
       Right size -> fromReader (fromInteger size) \offset destination n -> hSeek h AbsoluteSeek (toInteger offset) >> (== n) <$> hGetBuf h destination n
@@ -308,7 +323,7 @@ withInput limits@Limits {maxFileBytes} input action = case input of
 withReader :: Word64 -> ReadAt -> (Opener -> IO a) -> IO a
 withReader size readAt action
   | rtsSupportsBoundThreads = bracket (newStablePtr readAt) freeStablePtr \context -> action $ sandboxOpenReader sandboxReadInput (castStablePtrToPtr context) size
-  | otherwise = action \_ _ _ -> pure (#{const SANDBOX_INVALID_ARGUMENT})
+  | otherwise = action \_ _ _ _ _ -> pure (#{const SANDBOX_INVALID_ARGUMENT})
 
 readInput :: ReadInput
 readInput context offset destination size = do

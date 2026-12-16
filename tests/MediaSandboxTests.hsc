@@ -70,6 +70,8 @@ mediaSandboxTests = do
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
     it "should run two prepares at once, and display calls beside them" $ alone "testDisplayBesidePrepares"
     it "should run three calls of inputs over 64 KiB at once, and a small open beside them" $ alone "testSmallBesideLarge"
+    it "should draw a still in the call that opens it, and copy its frame while every host thread is busy" $ alone "testDrawnStill"
+    it "should give a still's decode in the call that opens it the deadline of a decode, after the header's" $ alone "testDrawnStillDeadline"
     it "should stop a call at the deadline when the read callback returns" $ alone "testDeadlineInReadCallback"
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
@@ -95,6 +97,8 @@ aloneTests =
     ("testWaitingCalls", testWaitingCalls),
     ("testDisplayBesidePrepares", testDisplayBesidePrepares),
     ("testSmallBesideLarge", testSmallBesideLarge),
+    ("testDrawnStill", testDrawnStill),
+    ("testDrawnStillDeadline", testDrawnStillDeadline),
     ("testDeadlineInReadCallback", testDeadlineInReadCallback),
     ("testReplacedHandlers", testReplacedHandlers)
   ]
@@ -456,6 +460,38 @@ testSmallBesideLarge = do
   running `shouldBe` 3
   mapM takeMVar results >>= (`shouldSatisfy` all isRight)
 
+testDrawnStill :: IO ()
+testDrawnStill = do
+  small <- B.readFile $ jpegDir </> "testorig.jpg"
+  still <- openFrames small
+  entered <- newEmptyMVar
+  release <- newEmptyMVar
+  results <- replicateM 4 do
+    first <- newIORef True
+    let blocked = readerInput small \offset p n -> do
+          isFirst <- atomicModifyIORef' first (False,)
+          when isFirst do
+            putMVar entered ()
+            readMVar release
+          bytesReader small offset p n
+    done <- newEmptyMVar
+    _ <- forkIO $ putMVar done =<< framesOf defaultLimits wholeBox blocked
+    pure done
+  replicateM_ 4 $ takeMVar entered
+  copied <- newEmptyMVar
+  _ <- forkIO $ putMVar copied =<< readFrame still PremultipliedRGBA (framesSize still)
+  drawn <- T.timeout 10000000 $ takeMVar copied
+  putMVar release ()
+  closeFrames still
+  fmap (fmap snd) drawn `shouldBe` Just (Right 0)
+  mapM takeMVar results >>= (`shouldSatisfy` all isRight)
+
+testDrawnStillDeadline :: IO ()
+testDrawnStillDeadline = do
+  jpeg <- encodeRGB 90 Nothing $ photo (6000, 4000)
+  shown <- framesOf defaultLimits {memoryMB = 512, timeoutMs = 50} wholeBox (InputBytes jpeg)
+  fmap (\(_, size, _) -> size) shown `shouldBe` Right (6000, 4000)
+
 testDeadlineInReadCallback :: IO ()
 testDeadlineInReadCallback = do
   png <- B.readFile $ pngDir </> "basn2c08.png"
@@ -668,7 +704,7 @@ openFrames :: ByteString -> IO Frames
 openFrames input = either (fail . show) (pure . snd) =<< open defaultLimits (InputBytes input) wholeBox
 
 headerOf :: Limits -> Input -> IO (Either Failure ImageHeader)
-headerOf l input = withSession CallDisplay l input \session header _ _ -> header <$ liftIO (finalizeForeignPtr session)
+headerOf l input = withSession CallDisplay l input Nothing \session header _ _ _ -> header <$ liftIO (finalizeForeignPtr session)
 
 sandboxFailure :: Failure -> Bool
 sandboxFailure = \case

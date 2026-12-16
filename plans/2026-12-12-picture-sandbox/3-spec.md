@@ -44,12 +44,15 @@ prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) 
 ```
 
 `open` and `prepare` share one sequence, `withSession`: the input, the call's limits, the header and its pixel check.
+For `open`, the call that reads the header also starts a picture of one frame within `maxPixels` and draws its frame,
+so that a still takes one host thread once; `nextFrame` copies that frame without a host thread.
 Master's Image.hs is renamed into the test suite as master's reference; it imports `ColourProfile`, `maxDisplaySide` and
 `maxDecodeMemoryMB` from `Simplex.Chat.Picture`, which defines them with master's values.
 The command `SendImage` carries its `Limits`: `pickedLimits` for `/img`, `othersLimits` when `ForwardImage` sends it.
 The host's test calls are compiled only into the test suite, from cbits/media-sandbox/host-tests.c.
 
-Deadlines: reading the header `timeoutMs`, 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel;
+Deadlines: reading the header `timeoutMs`, 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel,
+also for a still's start and frame within the call that reads its header, each from the end of the step before;
 `prepare`, 10 s and 50 µs per pixel; the pixels are those of the header, at most `maxPixels`.
 Animations within these bounds are played: sides of at most 4096, at most 1920 × 1920 pixels, a file of at most
 32 MiB, 2 to 1,000 frames.
@@ -112,11 +115,11 @@ sequenceDiagram
   F->>F: cache hit, or key in the refused set?
   F->>C: chat_image_open(source, key, nonce, picked, box)
   C->>A: open limits input box
-  A->>M: header, then the first frame's decode
+  A->>M: one host thread's call: header, then a still's decode and frame
   M-->>F: info, or status 1 or 2
   F->>F: bitmap of info's size
   F->>C: chat_image_next_frame(bitmap's pixels)
-  C-->>F: pixels written into the bitmap
+  C-->>F: a still's frame copied without a host thread; an animation's next frame decoded in a call
   F->>C: chat_image_close
   F->>F: bitmap into master's cache, or key into the refused set
 ```
@@ -190,7 +193,7 @@ char *chat_prepare_image(const char *path, int fd, const char *options);
 |---|---|
 | `chat_resize_image*` (Mobile.hs:170-180) | kept: one `prepare` call with one output and `pickedLimits`; same arguments and results |
 | `chat_image_open` | `info`'s width and height are the size that the sandbox computes from the box; `source` is a `data:image/...;base64,` URI, with `othersLimits`, or a file path: a chat file, decrypted with `key` and `nonce` as `chat_read_file` takes them (both NULL for a file that is not encrypted, status 2 when only one is NULL), with `othersLimits`, or, with `picked` 1, a file the user picked, pasted, dropped or shared, or a wallpaper file, with `pickedLimits`; the handle is NULL unless `status` is 0, 3 or 4; for 0 and 3 the app shows one frame, for 4 it plays the frames |
-| `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes` into a buffer of `height` rows, -1 when `height` is below the frame's; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows; a still's instance is freed after its frame, and a later call returns -1 |
+| `chat_image_next_frame` | writes the next frame, premultiplied, as RGBA or BGRA rows of `row_bytes` into a buffer of `height` rows, -1 when `height` is below the frame's; returns its duration in ms, 0 for a still, -1 for an error; after the last frame the first follows; a still's frame, drawn in `chat_image_open`'s call, is copied without a host thread; a still's instance is freed after its frame, and a later call returns -1 |
 | `chat_image_close` | frees the handle once, after its last `next_frame` returned; handles may be used from any thread |
 | `chat_prepare_image` | the file at `path`, or of `fd` when `path` is NULL; `options` is the JSON of `PrepareImageOptions` below; with `picked` true, `pickedLimits`, with false `othersLimits`, as for the website picture of a link preview; with `shareMemoryMB`, the share extension's call: `FittedWithin 2000` and the memory `shareMemoryMB` less 16 MiB, else `HalvedWithin 4320`; with `square` true, cropped to the centre square, as for a profile picture; with `dib` true, the file is a DIB of the Windows clipboard, a BMP without its file header, which the module writes; without `picture`, the preview only, as for a profile picture or the website picture of a link preview; JSON of `PreparedPicture` by `sumTypeJSON`: `prepared` with `picture` (base64), omitted without the option `picture`, and `preview` (data URI); `animation` and `animationBeyondOthers` with `preview`; `unsupported`; `tooLarge`; `refused` with `refusal`, also for options that do not parse; `transient` with `failure` |
 

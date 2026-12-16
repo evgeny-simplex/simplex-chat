@@ -1315,24 +1315,81 @@ int host_read_memory(void *context, uint64_t offset, uint8_t *bytes, uint32_t si
   return 0;
 }
 
-int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header)
+int sandbox_open(const uint8_t *data, size_t size, const sandbox_limits *limits, const sandbox_still *still, sandbox **session, sandbox_header *header,
+                 sandbox_frames *frames)
 {
-  return sandbox_open_reader(host_read_memory, (void *)data, size, limits, session, header);
+  return sandbox_open_reader(host_read_memory, (void *)data, size, limits, still, session, header, frames);
 }
 
-int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, sandbox **session, sandbox_header *header)
+typedef struct {
+  const sandbox_still *still;
+  int status;
+  sandbox_frames frames;
+  uint32_t frame;
+} Open;
+
+static void step_deadline(sandbox *session, const sandbox_still *still)
 {
-  Probe call = {0};
+  const uint64_t now = sandbox_now_ns();
+
+  if (now >= session->env.deadline_ns)
+    stop(&session->env, SANDBOX_DEADLINE);
+  lock_watchdog();
+  session->env.deadline_ns = now + still->step_ns + still->ns_per_pixel * session->header.width * session->header.height;
+  session->interrupt_ns = session->env.deadline_ns;
+  if (session->interrupt_ns < watchdog.wake_ns)
+    wake_watchdog();
+  unlock_watchdog();
+}
+
+static void open_picture(sandbox *session, void *argument)
+{
+  Open *call = argument;
+  const sandbox_still *still = call->still;
+  sandbox_header header;
+  Probe probe;
+  uint32_t record;
+
+  host_probe(session, &probe);
+  host_leave_module(session);
+  if ((call->status = host_read_header(session, probe.header, &header)) != 0 || !still || header.frames != 1 ||
+      (uint64_t)header.width * header.height > still->max_pixels)
+    return;
+  step_deadline(session, still);
+  host_enter_module(session);
+  record = w2c_image_start(&session->instance, session->size, still->box_width, still->box_height, session->memory_mb, PLAYBACK_STILL);
+  host_leave_module(session);
+  if ((call->status = host_read_start(session, record, &call->frames)) != 0)
+    return;
+  step_deadline(session, still);
+  host_enter_module(session);
+  call->frame = w2c_image_next(&session->instance);
+  host_leave_module(session);
+}
+
+int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, const sandbox_limits *limits, const sandbox_still *still, sandbox **session,
+                        sandbox_header *header, sandbox_frames *frames)
+{
+  Open call = {still, 0, {0}, 0};
   int status;
 
   memset(header, 0, sizeof(*header));
+  if (frames)
+    memset(frames, 0, sizeof(*frames));
   *session = NULL;
-  if (size > UINT32_MAX)
+  if (size > UINT32_MAX || (still && (!frames || still->box_width < 1 || still->box_height < 1)))
     return SANDBOX_INVALID_ARGUMENT;
-  if ((status = host_start(limits, (size_t)size, reader, context, host_probe, &call, session)) != 0 ||
-      (status = host_read_header(*session, call.header, header)) != 0)
+  if ((status = host_start(limits, (size_t)size, reader, context, open_picture, &call, session)) != 0 || (status = call.status) != 0)
     return status;
+  *header = (*session)->header;
   (*session)->probed = 1;
+  if (call.frames.width != 0) {
+    *frames = call.frames;
+    (*session)->frame_width = call.frames.width;
+    (*session)->frame_height = call.frames.height;
+    (*session)->drawn_frame = call.frame;
+    (*session)->reader = NULL;
+  }
   return 0;
 }
 
@@ -1521,7 +1578,7 @@ int host_read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_t 
 
 int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t height, uint32_t *duration)
 {
-  Next call = {0};
+  Next call = {session->drawn_frame};
   int status;
 
   *duration = 0;
@@ -1531,7 +1588,9 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t
       row_bytes > SIZE_MAX / session->frame_height || !deadline_ns)
     return stop_frames(session, failure(session, SANDBOX_INVALID_ARGUMENT));
   session->env.deadline_ns = deadline_ns;
-  if ((status = host_guarded(session, next_frame, &call)) != 0 || (status = host_read_frame(session, call.record, order, pixels, row_bytes, duration)) != 0)
+  session->drawn_frame = 0;
+  if ((!call.record && (status = host_guarded(session, next_frame, &call)) != 0) ||
+      (status = host_read_frame(session, call.record, order, pixels, row_bytes, duration)) != 0)
     return stop_frames(session, status);
   return 0;
 }
