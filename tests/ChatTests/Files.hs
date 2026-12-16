@@ -8,11 +8,12 @@ module ChatTests.Files where
 
 import ChatClient
 import ChatTests.DBUtils
+import ChatTests.Groups (itemSharedMsgId)
 import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, issueTestBadgeType, testBadgeKeys)
 import ChatTests.Utils
 import Control.Concurrent (isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Concurrent.Async (concurrently_)
-import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
+import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTQueue, readTVar, readTVarIO, writeTVar)
 import Control.Logger.Simple
 import Control.Monad (forever, void, when)
 import Control.Monad.Except (runExceptT)
@@ -29,14 +30,14 @@ import Simplex.Chat.Badges (BadgeStatus (..), BadgeType (..), FileSizeLimits (..
 import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatController (rcvFiles), ChatEvent (CEvtChatItemUpdated, CEvtNewChatItems, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRNewChatItems), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Commands (execChatCommand')
-import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, getFileHandle, roundedFDCount)
+import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, getFileHandle, roundedFDCount, sendDirectContactMessage)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
-import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIFile (..), CIQuote (CIQuote, content, formattedText), Chat (..), ChatItem (..), ChatRef (..), ChatType (..))
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIFile (..), CIQuote (CIQuote, content, formattedText), Chat (..), ChatItem (..), ChatRef (..), ChatType (..), SndMessage (..))
 import Simplex.Chat.Messages.CIContent (MsgDirectionI, ciMsgContent)
 import Simplex.Chat.Mobile.File
 import Simplex.Chat.Options (ChatOpts (..))
-import Simplex.Chat.Protocol (MsgContent (MCImage, MCText))
-import Simplex.Chat.Types (ImageData (..))
+import Simplex.Chat.Protocol (ChatMsgEvent (BFileChunk, XMsgNew), FileChunk (..), MsgContainer (file), MsgContent (MCImage, MCText, MCVoice), mcSimple)
+import Simplex.Chat.Types (FileInvitation (..), ImageData (..), InlineFileMode (..), SharedMsgId)
 import Simplex.FileTransfer.Server.Env (XFTPServerConfig (..), XFTPStoreConfig (..))
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -62,6 +63,8 @@ chatFileTests = do
     it "send and receive image with text and quote" testSendImageWithTextAndQuote
     it "image reply to voice message has quote parsed from its full text" testImageReplyToVoiceMessage
     it "send and receive image to group" testGroupSendImage
+  describe "inline restart observation" $
+    mapM_ (\i -> it ("observe restart " <> show i) testInlineRestartObserve) [1 .. 20 :: Int]
     it "send and receive image with text and quote to group" testGroupSendImageWithTextAndQuote
   describe "batch send messages with files" $ do
     it "with files folder: send multiple files to contact" testSendMultiFilesDirect
@@ -735,6 +738,49 @@ testSendMultiFilesGroup =
       alice #$> ("/_get chat #1 count=3", chatF, [((1, "message without file"), Nothing), ((1, "sending file 1"), Just "test.jpg"), ((1, "sending file 2"), Just "test.pdf")])
       bob #$> ("/_get chat #1 count=3", chatF, [((0, "message without file"), Nothing), ((0, "sending file 1"), Just "test.jpg"), ((0, "sending file 2"), Just "test.pdf")])
       cath #$> ("/_get chat #1 count=3", chatF, [((0, "message without file"), Nothing), ((0, "sending file 1"), Just "test.jpg"), ((0, "sending file 2"), Just "test.pdf")])
+
+testInlineRestartObserve :: HasCallStack => TestParams -> IO ()
+testInlineRestartObserve =
+  testChatCfg2 (testCfg {fileChunkSize = 30}) aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      alice #$> ("/_files_folder " <> tmpFile alice "alice_app_files", id, "ok")
+      ct <- getTestCCContact bob 2
+      let sendNew evt =
+            withCCUser bob $ \user ->
+              runExceptT (sendDirectContactMessage user ct evt) `runReaderT` chatController bob
+                >>= either (fail . show) (\(SndMessage {sharedMsgId}, _) -> pure sharedMsgId)
+          sendChunk evt =
+            withCCUser bob $ \user ->
+              runExceptT (sendDirectContactMessage user ct evt) `runReaderT` chatController bob
+                >>= either (fail . show) (\_ -> pure ())
+          fInv = FileInvitation {fileName = "voice.m4a", fileSize = 40, fileDigest = Nothing, fileConnReq = Nothing, fileInline = Just IFMSent, fileDescr = Nothing, fileBadge = Nothing}
+          (chunk1, chunk2) = B.splitAt 30 (B.replicate 40 'v')
+      smId <- sendNew $ XMsgNew (mcSimple (MCVoice "" 1) :: MsgContainer) {file = Just fInv}
+      invited <- collectLines alice
+      sendChunk $ BFileChunk smId $ FileChunk 1 chunk1
+      bob #> "@alice hi"
+      firstChunk <- collectLines alice
+      hiId <- itemSharedMsgId alice
+      pending <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT command_tag FROM commands" :: IO [[B.ByteString]]
+      alice `send` "/_stop"
+      stopped <- collectLines alice
+      alice `send` "/_start"
+      started <- collectLines alice
+      sendChunk $ BFileChunk smId $ FileChunk 2 chunk2
+      afterChunk <- collectLines alice
+      fileBytes <- B.readFile (tmpFile alice "alice_app_files" </> "voice.m4a")
+      items <- withCCTransaction alice $ \db -> DB.query_ db "SELECT shared_msg_id, item_text FROM chat_items WHERE contact_id IS NOT NULL ORDER BY chat_item_id" :: IO [(Maybe SharedMsgId, String)]
+      _ <- collectLines bob
+      putStrLn $ "OBSERVE voice=" <> show smId <> " hi=" <> show hiId <> " pending=" <> show pending
+      putStrLn $ "OBSERVE invited=" <> show invited <> " firstChunk=" <> show firstChunk <> " stopped=" <> show stopped
+      putStrLn $ "OBSERVE started=" <> show started
+      putStrLn $ "OBSERVE afterChunk=" <> show afterChunk
+      putStrLn $ "OBSERVE fileComplete=" <> show (fileBytes == B.replicate 40 'v') <> " items=" <> show items
+  where
+    collectLines cc = go []
+      where
+        go acc = timeout 3000000 (atomically $ readTQueue $ termQ cc) >>= maybe (pure $ reverse acc) (go . (: acc))
 
 testXFTPRoundFDCount :: Expectation
 testXFTPRoundFDCount = do
