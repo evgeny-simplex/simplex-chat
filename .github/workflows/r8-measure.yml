@@ -12,6 +12,9 @@ on:
       base:
         type: string
         default: f596a3cacd06cc4a4dd2e66973d0d368e9fcad65
+      jobs:
+        type: string
+        default: sizes jdk21 vercode retrace
 
 permissions:
   contents: read
@@ -19,6 +22,7 @@ permissions:
 
 jobs:
   sizes:
+    if: contains(inputs.jobs, 'sizes')
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -63,6 +67,7 @@ jobs:
           retention-days: 3
 
   jdk21:
+    if: contains(inputs.jobs, 'jdk21')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -76,6 +81,7 @@ jobs:
       - run: .github/r8-measure/minify.sh
 
   vercode:
+    if: contains(inputs.jobs, 'vercode')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -92,6 +98,7 @@ jobs:
 
   retrace:
     needs: sizes
+    if: contains(inputs.jobs, 'retrace')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
