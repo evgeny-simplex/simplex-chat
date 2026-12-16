@@ -129,17 +129,19 @@ sleep 90
 census s1-started
 
 read -r width height < <(adb shell wm size | tr -d '\r' | sed -n 's/^Physical size: \([0-9]*\)x\([0-9]*\)$/\1 \2/p')
-opened=()
+opened=" "
+count=0
 for _ in 1 2 3 4; do
   while read -r x y name; do
-    [ "${#opened[@]}" -lt 10 ] || break
-    [[ " ${opened[*]} " == *" $name "* ]] && continue
+    [ "$count" -lt 10 ] || break
+    [[ "$opened" == *" $name "* ]] && continue
     "$ui" click "$x" "$y" > /dev/null
     sleep 5
-    "$ui" shot "chat-${#opened[@]}" > /dev/null
+    "$ui" shot "chat-$count" > /dev/null
     "$ui" key BACK > /dev/null
     sleep 2
-    opened+=("$name")
+    opened="$opened$name "
+    count=$((count + 1))
     log "opened $name"
   done < <("$ui" text | python3 -c '
 import sys
@@ -149,11 +151,11 @@ for line in sys.stdin:
     if text in names and " " not in text:
         x, y = pos.split(",")
         print(x, y, text)' "$data_dir/names.txt")
-  [ "${#opened[@]}" -lt 10 ] || break
+  [ "$count" -lt 10 ] || break
   "$ui" scroll $((width / 2)) $((height * 6 / 10)) down 2 > /dev/null
   sleep 2
 done
-log "opened ${#opened[@]} chats"
+log "opened $count chats"
 census s2-chats
 census s2-chats-again
 sleep 60
