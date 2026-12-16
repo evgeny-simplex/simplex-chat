@@ -303,7 +303,7 @@ static void core(const char *prefix, const char *key, int ncmds, char **cmds) {
     printf("error\t%s\tcore\tno controller\n", label);
     return;
   }
-  char group[24] = "", contact[24] = "", cmd[256], head[121];
+  char group[24] = "", contact[24] = "", cmd[256], head[1025];
   for (int i = 0; i < ncmds; i++) {
     substitute(cmds[i], group, contact, cmd, sizeof cmd);
     t0 = now_ns();
