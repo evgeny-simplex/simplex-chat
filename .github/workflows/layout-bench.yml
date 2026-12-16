@@ -5,6 +5,7 @@ on:
     branches:
       - ep/layout-bench
       - ep/layout-bench-b2
+      - ep/layout-bench-b3
     paths:
       - .github/workflows/layout-bench.yml
       - scripts/ci/layout-bench/**
@@ -36,7 +37,7 @@ jobs:
         run: |
           jobs=" $(tr '\n' ' ' < $LB/jobs.txt)"
           desktop=$(jq -c -n --arg jobs "$jobs" '[
-            {os: "ubuntu-24.04", target: "linux-x64", exe: "", extra: "--engine yoga-main-cache64=$bin/yoga-main-cache64-bench --costs 2,10,50 --trace --visits yoga-3.2.1 --visits yoga-main --visits yoga-main-cache64"},
+            {os: "ubuntu-24.04", target: "linux-x64", exe: "", extra: "--costs 10"},
             {os: "macos-15", target: "macos-arm64", exe: "", extra: ""},
             {os: "windows-2025", target: "windows-x64", exe: ".exe", extra: ""}
           ] | map(. as $e | select($jobs | contains(" " + $e.target + " ")))')
@@ -65,15 +66,16 @@ jobs:
           rustc --version
           cmake --version
 
-      - name: Sources of Yoga 3.2.1, Yoga main and Taffy
+      - name: Sources of Yoga main, Amoeba and Kiwi
         run: $LB/build.sh sources "$RUNNER_TEMP/src"
 
       - name: Scenarios
         run: |
           mkdir -p "$RUNNER_TEMP/scenarios"
           python3 $LB/gen.py > "$RUNNER_TEMP/scenarios/scenarios.txt"
+          cp $LB/records.txt "$RUNNER_TEMP/scenarios/records.txt"
           grep '^scenario' "$RUNNER_TEMP/scenarios/scenarios.txt"
-          awk '/^scenario/ { name = $2 } !/^scenario/ { n[name]++ } END { for (s in n) print s, n[s], "nodes" }' "$RUNNER_TEMP/scenarios/scenarios.txt"
+          awk '/^scenario/ { name = $2 } !/^scenario/ { n[name]++ } END { for (s in n) print s, n[s], "lines" }' "$RUNNER_TEMP/scenarios/scenarios.txt"
 
       - name: Linux armhf executables
         if: contains(needs.plan.outputs.jobs, ' arm32 ')
@@ -117,7 +119,7 @@ jobs:
     needs: [plan, build]
     if: contains(needs.plan.outputs.jobs, ' arm32 ')
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v6
         with:
@@ -156,11 +158,12 @@ jobs:
       - name: Bench
         run: |
           bin=$RUNNER_TEMP/bin
+          args=()
+          for e in $(cat $LB/engines.txt); do args+=(--engine "$e=$bin/$e-bench"); done
+          for e in f1 f1-kiwi f2; do if grep -qx "$e" $LB/engines.txt; then args+=(--wall "$e"); fi; done
           python3 $LB/run.py --target ${{ steps.arm32.outputs.target }} --wrapper "${{ steps.arm32.outputs.wrapper }}" \
-            --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out" \
-            --engine yoga-3.2.1="$bin/yoga-3.2.1-bench" --engine yoga-main="$bin/yoga-main-bench" --engine taffy-0.16.1="$bin/taffy-0.16.1-bench" \
-            --engine taffy-0.16.1-flex="$bin/taffy-0.16.1-flex-bench" --engine box-constraints="$bin/box-constraints-bench" \
-            --costs 2,10,50 --trace --replay yoga-main="$bin/yoga-main-replay"
+            --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --records "$RUNNER_TEMP/scenarios/records.txt" --out "$RUNNER_TEMP/out" \
+            "${args[@]}" --costs 10
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
@@ -209,29 +212,17 @@ jobs:
       - name: Push the executables
         run: |
           adb shell mkdir -p /data/local/tmp/lb
-          adb push "$RUNNER_TEMP"/bin/* "$RUNNER_TEMP/scenarios/scenarios.txt" /data/local/tmp/lb/
-          adb shell chmod 755 /data/local/tmp/lb/yoga-3.2.1-bench /data/local/tmp/lb/yoga-main-bench /data/local/tmp/lb/taffy-0.16.1-bench \
-            /data/local/tmp/lb/box-constraints-bench
-          adb shell file /data/local/tmp/lb/taffy-0.16.1-bench || true
+          adb push "$RUNNER_TEMP"/bin/* "$RUNNER_TEMP/scenarios/scenarios.txt" "$RUNNER_TEMP/scenarios/records.txt" /data/local/tmp/lb/
+          for e in $(cat $LB/engines.txt); do adb shell chmod 755 "/data/local/tmp/lb/$e-bench"; done
 
       - name: Bench, normal speed
         run: |
+          args=()
+          for e in $(cat $LB/engines.txt); do args+=(--engine "$e=$e-bench"); done
+          for e in f1 f1-kiwi f2; do if grep -qx "$e" $LB/engines.txt; then args+=(--wall "$e"); fi; done
           python3 $LB/run.py --target android-emu --adb /data/local/tmp/lb \
-            --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out/android-emu" \
-            --engine yoga-3.2.1=yoga-3.2.1-bench --engine yoga-main=yoga-main-bench --engine taffy-0.16.1=taffy-0.16.1-bench \
-            --engine box-constraints=box-constraints-bench
-
-      - name: Slow the emulated cores to 20% of a host core
-        run: $LB/emulator.sh throttle 20
-
-      - name: Bench, slowed
-        run: |
-          adb shell rm -rf /data/local/tmp/lb/frames
-          python3 $LB/run.py --target android-emu-slow --adb /data/local/tmp/lb \
-            --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out/android-emu-slow" \
-            --engine yoga-3.2.1=yoga-3.2.1-bench --engine yoga-main=yoga-main-bench --engine taffy-0.16.1=taffy-0.16.1-bench \
-            --engine box-constraints=box-constraints-bench
-          $LB/emulator.sh throttled
+            --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --records "$RUNNER_TEMP/scenarios/records.txt" --out "$RUNNER_TEMP/out/android-emu" \
+            "${args[@]}"
 
       - name: Emulator log
         if: failure()
@@ -243,12 +234,6 @@ jobs:
           name: result-android-emu
           path: ${{ runner.temp }}/out/android-emu
 
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: result-android-emu-slow
-          path: ${{ runner.temp }}/out/android-emu-slow
-
   desktop:
     name: ${{ matrix.target }}
     needs: [plan, build]
@@ -258,7 +243,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.desktop) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
         with:
@@ -280,7 +265,7 @@ jobs:
           cmake --version
           python --version
 
-      - name: Sources of Yoga 3.2.1 and Yoga main
+      - name: Sources of Yoga main, Amoeba and Kiwi
         run: $LB/build.sh sources "$RUNNER_TEMP/src"
 
       - name: Build
@@ -290,11 +275,12 @@ jobs:
         run: |
           bin=$RUNNER_TEMP/bin
           x="${{ matrix.exe }}"
+          args=()
+          for e in $(cat $LB/engines.txt); do args+=(--engine "$e=$bin/$e-bench$x"); done
+          for e in f1 f1-kiwi f2; do if grep -qx "$e" $LB/engines.txt; then args+=(--wall "$e"); fi; done
           python $LB/run.py --target ${{ matrix.target }} \
-            --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out" \
-            --engine yoga-3.2.1="$bin/yoga-3.2.1-bench$x" --engine yoga-main="$bin/yoga-main-bench$x" --engine taffy-0.16.1="$bin/taffy-0.16.1-bench$x" \
-            --engine taffy-0.16.1-flex="$bin/taffy-0.16.1-flex-bench$x" --engine box-constraints="$bin/box-constraints-bench$x" \
-            ${{ matrix.extra }} --replay yoga-main="$bin/yoga-main-replay$x"
+            --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --records "$RUNNER_TEMP/scenarios/records.txt" --out "$RUNNER_TEMP/out" \
+            "${args[@]}" ${{ matrix.extra }}
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
@@ -302,38 +288,9 @@ jobs:
           name: result-${{ matrix.target }}
           path: ${{ runner.temp }}/out
 
-  taffy-harness:
-    name: Taffy's bench harness, super deep
-    needs: plan
-    if: contains(needs.plan.outputs.jobs, ' taffy-harness ')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          sparse-checkout: scripts/ci/layout-bench
-
-      - name: Packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libclang-dev libfontconfig-dev
-
-      - name: Sources
-        run: $LB/build.sh sources "$RUNNER_TEMP/src"
-
-      - name: Super deep, Taffy at 50 and 100 levels, Yoga at 50
-        run: |
-          mkdir -p "$RUNNER_TEMP/harness"
-          $LB/build.sh harness "$RUNNER_TEMP/src" "$RUNNER_TEMP/harness/taffy-harness.json"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: result-taffy-harness
-          path: ${{ runner.temp }}/harness
-
   report:
     name: Report
-    needs: [plan, build, arm32, emulator, desktop, taffy-harness]
+    needs: [plan, build, arm32, emulator, desktop]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -350,7 +307,7 @@ jobs:
       - name: Report
         run: |
           mkdir -p "$RUNNER_TEMP/report"
-          python3 $LB/report.py "$RUNNER_TEMP/results" > "$RUNNER_TEMP/report/report.md"
+          python3 $LB/report.py "$RUNNER_TEMP/results" $LB/records.txt > "$RUNNER_TEMP/report/report.md"
           cat "$RUNNER_TEMP/report/report.md" >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/report/report.md"
 

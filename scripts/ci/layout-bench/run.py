@@ -10,7 +10,7 @@ import sys
 import time
 
 ROWS = ["list40", "chat60", "list785", "chat1000"]
-HOSTILE = ["deep50", "deep100"]
+HOSTILE = [f"{kind}{depth}" for kind in ["deep", "deepbasis", "deepalt", "deepgrid", "deepsolve"] for depth in (50, 100)]
 CAPTURED = [("list40", "ltr"), ("list40", "rtl"), ("chat60", "ltr"), ("chat60", "rtl"), ("list785", "ltr"), ("chat1000", "ltr"), ("deep50", "ltr")]
 
 
@@ -29,7 +29,14 @@ def parse_args():
     p.add_argument("--costs", default="", help="comma-separated microseconds per measure call for the runs with a costly measurer")
     p.add_argument("--trace", action="store_true", help="write every measure call of the first layout of list40 and chat60")
     p.add_argument("--visits", action="append", default=[], help="name of a Yoga engine whose node visits are counted in one layout of deep50, list40 and chat60")
+    p.add_argument("--records", help="file of the layout records with their expected frames")
+    p.add_argument("--wall", action="append", default=[], help="name of an engine whose solver lays out Kiwi's degenerate wall")
     return p.parse_args()
+
+
+def record_names(path):
+    with open(path) as fh:
+        return [line.split()[1] for line in fh if line.startswith("scenario ")]
 
 
 def pairs(values):
@@ -69,11 +76,11 @@ class Runner:
             return done.returncode, done.stderr, elapsed
         return 0, done.stdout, elapsed
 
-    def bench(self, engine, path, scenario, direction, run, frames, extra=()):
+    def bench(self, engine, path, scenario, direction, run, frames, extra=(), scenarios=None):
         hostile = scenario in HOSTILE
         timeout = self.args.hostile_timeout if hostile else self.args.timeout
         frames_dir = self.args.adb + "/frames" if self.args.adb else self.frames
-        args = [self.scenarios_path(), scenario, direction] + ([frames_dir] if frames else []) + list(extra)
+        args = [scenarios or self.scenarios_path(), scenario, direction] + ([frames_dir] if frames else []) + list(extra)
         code, output, elapsed = self.execute(path, args, timeout)
         base = {"engine": engine, "scenario": scenario, "dir": direction, "pass": run, "args": " ".join(extra)}
         if code is None:
@@ -90,11 +97,33 @@ class Runner:
     def scenarios_path(self):
         return "scenarios.txt" if self.args.adb else self.args.scenarios
 
+    def records(self):
+        if not self.args.records:
+            return
+        path = "records.txt" if self.args.adb else self.args.records
+        for name in record_names(self.args.records):
+            for direction in ["ltr", "rtl"]:
+                for engine, exe in pairs(self.args.engine):
+                    self.bench(engine, exe, name, direction, "record", True, scenarios=path)
+
+    def walls(self):
+        engines = dict(pairs(self.args.engine))
+        for engine in self.args.wall:
+            code, output, elapsed = self.execute(engines[engine], ["--wall"], self.args.timeout)
+            if code != 0:
+                self.record({"engine": engine, "scenario": "wall", "measure": "error", "exit": code, "stderr": (output or "")[-2000:]})
+                continue
+            for line in output.splitlines():
+                if line.startswith("{"):
+                    self.record({**json.loads(line), "pass": "wall", "wall_s": round(elapsed, 3)})
+
     def run(self):
         engines = pairs(self.args.engine)
         timed_out = set()
         if self.args.adb:
             subprocess.run(["adb", "shell", f"mkdir -p {shlex.quote(self.args.adb)}/frames"], check=True)
+        self.records()
+        self.walls()
         for run in range(1, self.args.passes + 1):
             order = engines[run % len(engines):] + engines[:run % len(engines)]
             for scenario in ROWS + HOSTILE:

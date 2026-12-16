@@ -3,15 +3,15 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-YOGA_321=042f5013152eb81c1552dec945b88f7b95ca350f
 YOGA_MAIN=b38f93241eed496eeceeec049f4f9da6c4b86a86
-TAFFY=d0ab9cf7344d702d2d24774d31e5237bde989c14
-VERSIONS=(3.2.1 main)
+AMOEBA=9b1aacd47cdcea5d5af1bf2a960f3ab3be8ffaec
+KIWI=898d5cf9aa1b3a2ffa9019feaa6f51c25feacd56
+ENGINES=" $(tr '\n' ' ' < "$here/engines.txt") "
 
-commit() {
-  case $1 in
-    3.2.1) echo "$YOGA_321" ;;
-    main) echo "$YOGA_MAIN" ;;
+wanted() {
+  case "$ENGINES" in
+    *" $1 "*) return 0 ;;
+    *) return 1 ;;
   esac
 }
 
@@ -23,23 +23,12 @@ checkout() {
   echo "$2 $(git -C "$1" rev-parse HEAD)"
 }
 
-replay_reads_undefined() {
-  local f=$1/benchmark/Benchmark.cpp
-  perl -pi -e 's/= layoutInputs\["(available-(?:width|height))"\];/= layoutInputs["$1"].is_null() ? YGUndefined : layoutInputs["$1"].get<float>();/' "$f"
-  grep -n 'layoutInputs\["available' "$f"
-  test "$(grep -c 'is_null() ? YGUndefined' "$f")" = 2
-}
-
 sources() {
-  local v
-  for v in "${VERSIONS[@]}"; do
-    checkout "$1/yoga-$v" https://github.com/react/yoga.git "$(commit "$v")"
-    replay_reads_undefined "$1/yoga-$v"
-  done
-  cp -R "$1/yoga-main" "$1/yoga-main-cache64"
+  checkout "$1/yoga-main-cache64" https://github.com/react/yoga.git "$YOGA_MAIN"
   perl -pi -e 's/MaxCachedMeasurements = 8;/MaxCachedMeasurements = 64;/' "$1/yoga-main-cache64/yoga/node/LayoutResults.h"
   grep -n 'MaxCachedMeasurements = 64;' "$1/yoga-main-cache64/yoga/node/LayoutResults.h"
-  checkout "$1/taffy" https://github.com/DioxusLabs/taffy.git "$TAFFY"
+  checkout "$1/amoeba" https://github.com/starwing/amoeba.git "$AMOEBA"
+  checkout "$1/kiwi" https://github.com/nucleic/kiwi.git "$KIWI"
 }
 
 windows() {
@@ -80,18 +69,6 @@ configure() {
   cmake --build "$(native "$build")" --config Release --parallel
 }
 
-yoga() {
-  local src=$1 build=$2 v=$3
-  shift 3
-  configure "$here/yoga" "$build/yoga-$v" -DYOGA_DIR="$(native "$src/yoga-$v")" -DYOGA_NAME="yoga-$v" "$@"
-}
-
-box() {
-  local build=$1
-  shift
-  configure "$here/box-constraints" "$build/box-constraints" "$@"
-}
-
 found() {
   local f
   f=$(find "$1" -name "$2" -type f | head -n 1)
@@ -102,28 +79,49 @@ found() {
   echo "$f"
 }
 
+f1() {
+  local src=$1 build=$2
+  shift 2
+  configure "$here/f1" "$build/f1" -DAMOEBA_DIR="$(native "$src/amoeba")" -DKIWI_DIR="$(native "$src/kiwi")" "$@"
+}
+
+f3() {
+  local src=$1 build=$2
+  shift 2
+  configure "$here/f3" "$build/f3" -DYOGA_DIR="$(native "$src/yoga-main-cache64")" -DKIWI_DIR="$(native "$src/kiwi")" -DF1_DIR="$(native "$here/f1")" "$@"
+}
+
+box() {
+  local build=$1
+  shift
+  configure "$here/box-constraints" "$build/box-constraints" "$@"
+}
+
 host() {
-  local src=$1 build=$2 bin=$3 v
+  local src=$1 build=$2 bin=$3
   mkdir -p "$bin"
-  for v in "${VERSIONS[@]}" main-cache64; do
-    yoga "$src" "$build" "$v"
-    cp "$(found "$build/yoga-$v" "$(exe yoga-bench)")" "$bin/$(exe "yoga-$v-bench")"
-    cp "$(found "$build/yoga-$v" "$(exe yoga-replay)")" "$bin/$(exe "yoga-$v-replay")"
-  done
-  local variant features
-  for variant in full flex; do
-    features=$([ "$variant" = flex ] && echo --no-default-features || true)
-    cargo build --release $features --manifest-path "$(native "$here/taffy/Cargo.toml")" --target-dir "$(native "$build/taffy-$variant")"
-  done
-  cp "$build/taffy-full/release/$(exe taffy-bench)" "$bin/$(exe taffy-0.16.1-bench)"
-  cp "$build/taffy-flex/release/$(exe taffy-bench)" "$bin/$(exe taffy-0.16.1-flex-bench)"
-  box "$build"
-  cp "$(found "$build/box-constraints" "$(exe box-constraints-bench)")" "$bin/$(exe box-constraints-bench)"
+  if wanted f1 || wanted f1-kiwi; then
+    f1 "$src" "$build"
+    cp "$(found "$build/f1" "$(exe f1-bench)")" "$bin/$(exe f1-bench)"
+    cp "$(found "$build/f1" "$(exe f1-kiwi-bench)")" "$bin/$(exe f1-kiwi-bench)"
+  fi
+  if wanted f3; then
+    f3 "$src" "$build"
+    cp "$(found "$build/f3" "$(exe f3-bench)")" "$bin/$(exe f3-bench)"
+  fi
+  if wanted f2; then
+    cargo build --release --manifest-path "$(native "$here/f2/Cargo.toml")" --target-dir "$(native "$build/f2")"
+    cp "$build/f2/release/$(exe f2-bench)" "$bin/$(exe f2-bench)"
+  fi
+  if wanted box-constraints; then
+    box "$build"
+    cp "$(found "$build/box-constraints" "$(exe box-constraints-bench)")" "$bin/$(exe box-constraints-bench)"
+  fi
   ls -l "$bin"
 }
 
 armhf() {
-  local src=$1 build=$2 bin=$3 v variant features
+  local src=$1 build=$2 bin=$3
   local flags="-mthumb -mfpu=neon"
   local cross=(-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm
     -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
@@ -131,21 +129,20 @@ armhf() {
     -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="-static -fuse-ld=lld")
   mkdir -p "$bin"
   clang --version
-  for v in "${VERSIONS[@]}"; do
-    yoga "$src" "$build" "$v" "${cross[@]}"
-    cp "$build/yoga-$v/yoga-bench" "$bin/yoga-$v-bench"
-    cp "$build/yoga-$v/yoga-replay" "$bin/yoga-$v-replay"
-  done
+  f1 "$src" "$build" "${cross[@]}"
+  cp "$build/f1/f1-bench" "$build/f1/f1-kiwi-bench" "$bin/"
+  if wanted f3; then
+    f3 "$src" "$build" "${cross[@]}"
+    cp "$build/f3/f3-bench" "$bin/f3-bench"
+  fi
   box "$build" "${cross[@]}"
   cp "$build/box-constraints/box-constraints-bench" "$bin/box-constraints-bench"
-  rustup target add armv7-unknown-linux-gnueabihf
-  for variant in full flex; do
-    features=$([ "$variant" = flex ] && echo --no-default-features || true)
+  if wanted f2; then
+    rustup target add armv7-unknown-linux-gnueabihf
     CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc RUSTFLAGS="-C target-feature=+crt-static" \
-      cargo build --release $features --manifest-path "$here/taffy/Cargo.toml" --target-dir "$build/taffy-$variant" --target armv7-unknown-linux-gnueabihf
-  done
-  cp "$build/taffy-full/armv7-unknown-linux-gnueabihf/release/taffy-bench" "$bin/taffy-0.16.1-bench"
-  cp "$build/taffy-flex/armv7-unknown-linux-gnueabihf/release/taffy-bench" "$bin/taffy-0.16.1-flex-bench"
+      cargo build --release --manifest-path "$here/f2/Cargo.toml" --target-dir "$build/f2" --target armv7-unknown-linux-gnueabihf
+    cp "$build/f2/armv7-unknown-linux-gnueabihf/release/f2-bench" "$bin/f2-bench"
+  fi
   arm-linux-gnueabihf-gcc -O2 -static -o "$bin/probe32" "$here/probe32.c"
   file "$bin"/*
 }
@@ -160,19 +157,23 @@ android_cmake() {
 }
 
 android() {
-  local src=$1 build=$2 bin=$3 v
+  local src=$1 build=$2 bin=$3
   mkdir -p "$bin"
   cat "$ANDROID_NDK_LATEST_HOME/source.properties"
-  for v in "${VERSIONS[@]}"; do
-    android_cmake yoga "$src" "$build" "$v" -DLB_TOOLS=OFF
-    cp "$build/yoga-$v/yoga-bench" "$bin/yoga-$v-bench"
-  done
+  android_cmake f1 "$src" "$build"
+  cp "$build/f1/f1-bench" "$build/f1/f1-kiwi-bench" "$bin/"
+  if wanted f3; then
+    android_cmake f3 "$src" "$build"
+    cp "$build/f3/f3-bench" "$bin/f3-bench"
+  fi
   android_cmake box "$build"
   cp "$build/box-constraints/box-constraints-bench" "$bin/box-constraints-bench"
-  rustup target add armv7-linux-androideabi
-  CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$(ndk_clang) \
-    cargo build --release --manifest-path "$here/taffy/Cargo.toml" --target-dir "$build/taffy" --target armv7-linux-androideabi
-  cp "$build/taffy/armv7-linux-androideabi/release/taffy-bench" "$bin/taffy-0.16.1-bench"
+  if wanted f2; then
+    rustup target add armv7-linux-androideabi
+    CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$(ndk_clang) \
+      cargo build --release --manifest-path "$here/f2/Cargo.toml" --target-dir "$build/f2" --target armv7-linux-androideabi
+    cp "$build/f2/armv7-linux-androideabi/release/f2-bench" "$bin/f2-bench"
+  fi
   file "$bin"/*
 }
 
@@ -183,54 +184,39 @@ measure() {
 }
 
 sizes() {
-  local src=$1 build=$2 out=$3 v opt variant entries=()
+  local src=$1 build=$2 out=$3 opt variant entries=()
   mkdir -p "$build/stripped"
   for variant in speed size; do
     opt=$([ "$variant" = speed ] && echo -O2 || echo -Os)
-    for v in "${VERSIONS[@]}"; do
-      android_cmake yoga "$src" "$build/$variant" "$v" -DLB_TOOLS=OFF -DLB_PROBES=ON -DLB_OPT="$opt"
-      entries+=("$(measure "yoga-$v.$variant" "$build/$variant/yoga-$v/libyoga-probe.so" "$build/stripped/yoga-$v.$variant.so")")
-    done
+    android_cmake f1 "$src" "$build/$variant" -DLB_PROBES=ON -DLB_OPT="$opt"
+    entries+=("$(measure "f1.$variant" "$build/$variant/f1/libf1-probe.so" "$build/stripped/f1.$variant.so")")
+    entries+=("$(measure "f1-kiwi.$variant" "$build/$variant/f1/libf1-kiwi-probe.so" "$build/stripped/f1-kiwi.$variant.so")")
+    if wanted f3; then
+      android_cmake f3 "$src" "$build/$variant" -DLB_PROBES=ON -DLB_OPT="$opt"
+      entries+=("$(measure "f3.$variant" "$build/$variant/f3/libf3-probe.so" "$build/stripped/f3.$variant.so")")
+    fi
     android_cmake box "$build/$variant" -DLB_PROBES=ON -DLB_OPT="$opt"
     entries+=("$(measure "box-constraints.$variant" "$build/$variant/box-constraints/libbox-constraints-probe.so" "$build/stripped/box-constraints.$variant.so")")
-    entries+=("$(measure "stub.$variant" "$build/$variant/yoga-main/libstub-probe.so" "$build/stripped/stub.$variant.so")")
+    entries+=("$(measure "stub.$variant" "$build/$variant/f1/libstub-probe.so" "$build/stripped/stub.$variant.so")")
   done
-  rustup target add armv7-linux-androideabi
-  local profile name features
-  for variant in speed size; do
-    profile=$([ "$variant" = size ] && echo release-size || echo release)
-    for name in taffy-0.16.1 taffy-0.16.1-flex taffy-0.16.1-flex-grid; do
-      case $name in
-        taffy-0.16.1) features="" ;;
-        taffy-0.16.1-flex) features="--no-default-features" ;;
-        taffy-0.16.1-flex-grid) features="--no-default-features --features grid" ;;
-      esac
+  if wanted f2; then
+    rustup target add armv7-linux-androideabi
+    local profile
+    for variant in speed size; do
+      profile=$([ "$variant" = size ] && echo release-size || echo release)
       CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$(ndk_clang) \
-        cargo build --profile "$profile" $features --manifest-path "$here/taffy-probe/Cargo.toml" \
-        --target-dir "$build/$name" --target armv7-linux-androideabi
-      entries+=("$(measure "$name.$variant" "$build/$name/armv7-linux-androideabi/$profile/libtaffy_probe.so" "$build/stripped/$name.$variant.so")")
+        cargo build --profile "$profile" --manifest-path "$here/f2/Cargo.toml" --lib \
+        --target-dir "$build/f2" --target armv7-linux-androideabi
+      entries+=("$(measure "f2.$variant" "$build/f2/armv7-linux-androideabi/$profile/libf2.so" "$build/stripped/f2.$variant.so")")
     done
-  done
+  fi
   (IFS=,; echo "{${entries[*]}}") > "$out"
   cat "$out"
   file "$build/stripped"/*
 }
 
-harness() {
-  local src=$1 out=$2 entries="{}" f id median
-  (cd "$src/taffy/benches" && cargo bench --bench flexbox --features yoga,yoga-super-deep,small -- 'super deep/(Taffy main /|Yoga /50)')
-  while IFS= read -r -d '' f; do
-    id=$(jq -r .full_id "$f")
-    median=$(jq .median.point_estimate "$(dirname "$f")/estimates.json")
-    entries=$(jq -c --arg id "$id" --argjson median "$median" '. + {($id): $median}' <<< "$entries")
-  done < <(find "$src/taffy" -path '*/criterion/*/new/benchmark.json' -print0)
-  echo "$entries" > "$out"
-  cat "$out"
-}
-
 case "${1:-}" in
   sources) sources "$(unix "$2")" ;;
-  harness) harness "$2" "$3" ;;
   host) host "$(unix "$2")" "$(unix "$3")" "$(unix "$4")" ;;
   armhf) armhf "$2" "$3" "$4" ;;
   android) android "$2" "$3" "$4" ;;

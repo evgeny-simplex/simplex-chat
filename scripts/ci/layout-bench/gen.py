@@ -19,9 +19,13 @@ PHONE = "Sam"
 
 
 class Scenario:
-    def __init__(self, name, width, mode, minimum):
-        self.lines = [f"scenario {name} {width} {mode} {minimum}"]
+    def __init__(self, name, width, mode, minimum, height=None):
+        self.lines = [f"scenario {name} {width} {mode} {minimum}" + (f" {height}" if height is not None else "")]
+        self.relations = []
         self.count = 0
+
+    def rel(self, container, lhs, op, rhs, strength):
+        self.relations.append(f"rel {container} {lhs} {op} {rhs} {strength}")
 
     def node(self, parent, kind, props):
         fields = " ".join(f"{key.rstrip('_')}={value_text(value)}" for key, value in props.items())
@@ -277,9 +281,63 @@ def deep(depth):
     return s
 
 
+def deep_basis(depth):
+    s = Scenario(f"deepbasis{depth}", 4000, "whole", "zero")
+    level = {"dir": "row", "grow": 1, "shrink": 1, "m": 10}
+    root = s.box(-1, dir="row", w=4000)
+    parents = [root]
+    for _ in range(depth):
+        parent = parents[-1]
+        parents.append(s.box(parent, **level))
+        s.box(parent, **level)
+        s.box(parent, **level)
+    return s
+
+
+def deep_alternating(depth):
+    s = Scenario(f"deepalt{depth}", 4000, "whole", "zero", 4000)
+    root = s.box(-1, dir="row", w=4000, h=4000)
+    parents = [root]
+    for d in range(depth):
+        parent = parents[-1]
+        level = {"dir": "column" if d % 2 == 0 else "row", "grow": 1, "shrink": 1, "m": 10}
+        parents.append(s.box(parent, **level))
+        s.box(parent, **level)
+        s.box(parent, **level)
+    return s
+
+
+def deep_grid(depth):
+    s = Scenario(f"deepgrid{depth}", 4000, "whole", "zero")
+    parent = s.box(-1, w=4000)
+    for _ in range(depth):
+        grid = s.box(parent, grid="max,1fr", gap=4, cell="0.0")
+        s.text(grid, [[5]], lines=1, cell="0.1")
+        parent = grid
+    return s
+
+
+def deep_solve(depth):
+    s = Scenario(f"deepsolve{depth}", 4000, "whole", "zero")
+    parent = s.box(-1, solve=1, w=4000)
+    for d in range(depth):
+        inner = s.box(parent, solve=1) if d + 1 < depth else s.box(parent)
+        side = s.box(parent, w=20, h=20)
+        s.rel(parent, f"{inner}.l", "=", "10", "required")
+        s.rel(parent, f"{inner}.t", "=", "10", "required")
+        s.rel(parent, f"{side}.t", "=", "10", "required")
+        s.rel(parent, f"{side}.l", ">=", f"{inner}.r+10", "required")
+        s.rel(parent, f"{inner}.w", "=", f"{parent}.w+-40", "strong")
+        parent = inner
+    return s
+
+
 def main():
-    for s in [list_rows("list40", 40), list_rows("list785", 785), chat_rows("chat60", 60), chat_rows("chat1000", 1000), deep(50), deep(100)]:
-        sys.stdout.write("\n".join(s.lines) + "\n")
+    scenarios = [list_rows("list40", 40), list_rows("list785", 785), chat_rows("chat60", 60), chat_rows("chat1000", 1000), deep(50), deep(100)]
+    for depth in (50, 100):
+        scenarios += [deep_basis(depth), deep_alternating(depth), deep_grid(depth), deep_solve(depth)]
+    for s in scenarios:
+        sys.stdout.write("\n".join(s.lines + s.relations) + "\n")
 
 
 main()
