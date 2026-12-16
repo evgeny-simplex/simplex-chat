@@ -21,7 +21,7 @@ and its measurement returns its size. A second traversal places the children and
 
 | Part | Rule |
 |---|---|
-| row, column | children without a weight are measured first, in order, each with the main-axis space the earlier ones left; then the weighted ones share the rest by weight, `BC_GROW` taking its whole share and `BC_SHRINK` at most its share |
+| row, column | children without a weight are measured first, in order, each within the main-axis space left by the earlier ones; the rest is then divided among the weighted children by weight, a `BC_GROW` child sized to its whole share and a `BC_SHRINK` child to at most its share |
 | size | fixed, a percentage of the parent's inner maximum, or from the content, between a minimum and a maximum; an aspect ratio sets one side from the other |
 | stretch | a child with alignment stretch and no size on the cross axis is measured within the parent's maximum and placed at the parent's final cross size; the final size lies between its measured size and the maximum it was measured with, where a text keeps its lines |
 | overlay | measured after its parent's final size and placed by its insets, as a layer of a stack |
@@ -32,7 +32,7 @@ and its measurement returns its size. A second traversal places the children and
 `box-constraints/bench.c` reads the trees of `gen.py` and maps their flexbox properties:
 `dir` to row or column; `grow` to `BC_GROW` and `shrink` without `grow` to `BC_SHRINK`, with that weight;
 `ai` and `as` to each child's alignment; `jc` to the main-axis packing; `pos=abs` with `ins` to an overlay.
-`basis` is left out: every row of the chat list and chat trees has at most one child with a weight, which takes the same space with a basis of 0 or auto,
+`basis` is left out: every row of the chat list and chat trees has at most one child with a weight, which is given the same space with a basis of 0 or auto,
 and the hostile tree, sized by its content, leaves no space to share.
 
 ## Scenarios
