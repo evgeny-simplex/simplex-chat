@@ -63,9 +63,9 @@ chatFileTests = do
     it "send and receive image with text and quote" testSendImageWithTextAndQuote
     it "image reply to voice message has quote parsed from its full text" testImageReplyToVoiceMessage
     it "send and receive image to group" testGroupSendImage
+    it "send and receive image with text and quote to group" testGroupSendImageWithTextAndQuote
   describe "inline restart observation" $
     mapM_ (\i -> it ("observe restart " <> show i) testInlineRestartObserve) [1 .. 20 :: Int]
-    it "send and receive image with text and quote to group" testGroupSendImageWithTextAndQuote
   describe "batch send messages with files" $ do
     it "with files folder: send multiple files to contact" testSendMultiFilesDirect
     it "with files folder: send multiple files to group" testSendMultiFilesGroup
@@ -762,7 +762,7 @@ testInlineRestartObserve =
       bob #> "@alice hi"
       firstChunk <- collectLines alice
       hiId <- itemSharedMsgId alice
-      pending <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT command_tag FROM commands" :: IO [[B.ByteString]]
+      pendingCmds <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT command_tag FROM commands" :: IO [[B.ByteString]]
       alice `send` "/_stop"
       stopped <- collectLines alice
       alice `send` "/_start"
@@ -772,7 +772,7 @@ testInlineRestartObserve =
       fileBytes <- B.readFile (tmpFile alice "alice_app_files" </> "voice.m4a")
       items <- withCCTransaction alice $ \db -> DB.query_ db "SELECT shared_msg_id, item_text FROM chat_items WHERE contact_id IS NOT NULL ORDER BY chat_item_id" :: IO [(Maybe SharedMsgId, String)]
       _ <- collectLines bob
-      putStrLn $ "OBSERVE voice=" <> show smId <> " hi=" <> show hiId <> " pending=" <> show pending
+      putStrLn $ "OBSERVE voice=" <> show smId <> " hi=" <> show hiId <> " pending=" <> show pendingCmds
       putStrLn $ "OBSERVE invited=" <> show invited <> " firstChunk=" <> show firstChunk <> " stopped=" <> show stopped
       putStrLn $ "OBSERVE started=" <> show started
       putStrLn $ "OBSERVE afterChunk=" <> show afterChunk
