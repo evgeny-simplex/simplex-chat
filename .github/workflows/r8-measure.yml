@@ -1,0 +1,118 @@
+name: r8-measure
+
+on:
+  workflow_dispatch:
+    inputs:
+      core_run:
+        type: string
+      core:
+        type: string
+      core32:
+        type: string
+      base:
+        type: string
+        default: f596a3cacd06cc4a4dd2e66973d0d368e9fcad65
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  sizes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: branch
+          submodules: recursive
+
+      - uses: actions/checkout@v6
+        with:
+          path: master
+          ref: ${{ inputs.base }}
+          submodules: recursive
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.core }}
+          path: ~/core
+          run-id: ${{ inputs.core_run }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.core32 }}
+          path: ~/core
+          run-id: ${{ inputs.core_run }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+
+      - name: Sizes and checks
+        run: branch/.github/r8-measure/sizes.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: r8-branch
+          path: ${{ runner.temp }}/r8/upload
+          compression-level: 0
+          retention-days: 3
+
+  jdk21:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: .github/r8-measure/minify.sh
+
+  vercode:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+      - run: .github/r8-measure/minify.sh
+        env:
+          VERSION_CODE: 1
+
+  retrace:
+    needs: sizes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          echo "RUNNER_SDK=$ANDROID_HOME" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
+      - uses: actions/download-artifact@v8
+        with:
+          name: r8-branch
+          path: ${{ runner.temp }}/r8
+      - run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk"
+      - run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/retrace/smoke"
+      - run: .github/r8-measure/retrace.sh
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: r8-retrace
+          path: |
+            ${{ runner.temp }}/retrace/*.txt
+            ${{ runner.temp }}/retrace/*.log
+            ${{ runner.temp }}/retrace/smoke/checks.txt
+          retention-days: 3
