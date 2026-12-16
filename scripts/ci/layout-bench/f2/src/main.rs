@@ -201,7 +201,7 @@ impl Measurer for FixedMeasurer {
                 Mode::Undefined => s.high.is_infinite() || s.unwrapped,
                 _ => s.low <= width + 0.01 && width <= s.high,
             };
-            if let Some(s) = t.spans.iter().find(|s| serves(s)) {
+            if let Some(s) = t.spans.iter().find(|&s| serves(s)) {
                 return from_span(t, s, mode, width);
             }
             MEASURED.fetch_add(1, Ordering::Relaxed);
