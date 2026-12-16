@@ -17,6 +17,10 @@
 #ifdef __linux__
 #include <sys/syscall.h>
 #endif
+#if defined(__ANDROID__) && (defined(SANDBOX_FASTEST) || defined(SANDBOX_HINT))
+#include <dlfcn.h>
+#include <sched.h>
+#endif
 #ifdef __APPLE__
 #include <sys/event.h>
 #endif
@@ -70,6 +74,13 @@ struct worker {
   atomic_int sending;
 #elif defined(__linux__)
   pid_t tid;
+#endif
+#if defined(__ANDROID__) && defined(SANDBOX_FASTEST)
+  cpu_set_t cpus;
+  int placed;
+#endif
+#if defined(__ANDROID__) && defined(SANDBOX_HINT)
+  void *hint;
 #endif
 };
 
@@ -1150,11 +1161,49 @@ static int execute(worker *w)
   return status;
 }
 
+#if defined(__ANDROID__) && defined(SANDBOX_HINT)
+#define HINT_TARGET_NS 2000000
+
+typedef void *(*HintManager)(void);
+typedef void *(*HintSession)(void *manager, const int32_t *tids, size_t size, int64_t target_ns);
+typedef int (*HintReport)(void *session, int64_t actual_ns);
+
+static pthread_once_t hints_once = PTHREAD_ONCE_INIT;
+static HintManager hint_manager;
+static HintSession hint_session;
+static HintReport hint_report;
+
+static void load_hints(void)
+{
+  void *android = dlopen("libandroid.so", RTLD_NOW);
+
+  if (android) {
+    hint_manager = (HintManager)dlsym(android, "APerformanceHint_getManager");
+    hint_session = (HintSession)dlsym(android, "APerformanceHint_createSession");
+    hint_report = (HintReport)dlsym(android, "APerformanceHint_reportActualWorkDuration");
+  }
+}
+
+static void *join_hints(pid_t tid)
+{
+  const int32_t tids[1] = {(int32_t)tid};
+  void *manager, *session = NULL;
+
+  if (pthread_once(&hints_once, load_hints) == 0 && hint_manager && hint_session && hint_report && (manager = hint_manager()))
+    session = hint_session(manager, tids, 1, HINT_TARGET_NS);
+  fprintf(stderr, "SANDBOX performance hint session of thread %d: %s\n", (int)tid, session ? "created" : "unavailable");
+  return session;
+}
+#endif
+
 static void serve(worker *w)
 {
   set_worker(w);
 #if defined(__linux__)
   w->tid = (pid_t)syscall(SYS_gettid);
+#endif
+#if defined(__ANDROID__) && defined(SANDBOX_HINT)
+  w->hint = join_hints(w->tid);
 #endif
   lock_worker(w);
   for (;;) {
@@ -1164,7 +1213,19 @@ static void serve(worker *w)
 #ifdef __APPLE__
     pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0);
 #endif
+#if defined(__ANDROID__) && defined(SANDBOX_FASTEST)
+    if (w->placed)
+      sched_setaffinity(0, sizeof(w->cpus), &w->cpus);
+#endif
+#if defined(__ANDROID__) && defined(SANDBOX_HINT)
+    const int display = w->session->call == CALL_DISPLAY;
+    const uint64_t started_ns = sandbox_now_ns();
+#endif
     w->status = execute(w);
+#if defined(__ANDROID__) && defined(SANDBOX_HINT)
+    if (w->hint && display)
+      hint_report(w->hint, (int64_t)(sandbox_now_ns() - started_ns));
+#endif
     w->session = NULL;
     lock_worker(w);
     w->running = 0;
@@ -1215,6 +1276,47 @@ static void give_back(worker *w, const sandbox *session)
   unlock_pool();
 }
 
+#if defined(__ANDROID__) && defined(SANDBOX_FASTEST)
+static pthread_once_t frequencies_once = PTHREAD_ONCE_INIT;
+static unsigned max_frequencies[CPU_SETSIZE];
+
+static void read_frequencies(void)
+{
+  const long count = sysconf(_SC_NPROCESSORS_CONF);
+  char path[64];
+  FILE *file;
+  long cpu;
+
+  for (cpu = 0; cpu < count && cpu < CPU_SETSIZE; cpu++) {
+    snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%ld/cpufreq/cpuinfo_max_freq", cpu);
+    if ((file = fopen(path, "re"))) {
+      if (fscanf(file, "%u", &max_frequencies[cpu]) != 1)
+        max_frequencies[cpu] = 0;
+      fclose(file);
+    }
+  }
+}
+
+static int placement(const sandbox *session, cpu_set_t *cpus)
+{
+  unsigned fastest = 0;
+  int cpu;
+
+  if (pthread_once(&frequencies_once, read_frequencies) != 0 || sched_getaffinity(0, sizeof(*cpus), cpus) != 0)
+    return 0;
+  if (session->call != CALL_DISPLAY)
+    return 1;
+  for (cpu = 0; cpu < CPU_SETSIZE; cpu++)
+    if (CPU_ISSET(cpu, cpus) && max_frequencies[cpu] > fastest)
+      fastest = max_frequencies[cpu];
+  if (fastest)
+    for (cpu = 0; cpu < CPU_SETSIZE; cpu++)
+      if (max_frequencies[cpu] != fastest)
+        CPU_CLR(cpu, cpus);
+  return 1;
+}
+#endif
+
 int host_guarded(sandbox *session, Call call, void *argument)
 {
   const uint64_t requested_ns = sandbox_now_ns();
@@ -1230,6 +1332,9 @@ int host_guarded(sandbox *session, Call call, void *argument)
   w->argument = argument;
 #ifdef __APPLE__
   w->qos = qos_class_self();
+#endif
+#if defined(__ANDROID__) && defined(SANDBOX_FASTEST)
+  w->placed = placement(session, &w->cpus);
 #endif
   w->running = 1;
   wake_worker(w);
