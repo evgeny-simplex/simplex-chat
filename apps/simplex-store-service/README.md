@@ -288,8 +288,9 @@ as `addressProof`, which the names page checks against the keys it holds. At sta
 of `webapp/src/site.ts` in simplex-chat/simplex.domains. A new wallet's values are added to the page
 in a page release before BTCPay uses the wallet, and an old wallet's are removed once its last invoice
 has closed. While a value the page holds changes, new paid orders wait in the queue with `/sale off`
-until the service and the page are released; a stored signature that the new values refuse is cleared,
-and its page signs again.
+until the service and the page are released. Before a contract that buyers' signatures name is
+replaced at a new address, by a new deployment or by an upgrade that changes the sponsor's EIP-712
+domain or the `RegisterName` type, the operators wait until no signed order is waiting to be registered.
 
 ### Card payments (Stripe)
 
