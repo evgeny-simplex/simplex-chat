@@ -13,7 +13,7 @@ import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, issueTestBa
 import ChatTests.Utils
 import Control.Concurrent (isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Concurrent.Async (concurrently_)
-import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
+import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTQueue, readTVar, readTVarIO, writeTVar)
 import Control.Logger.Simple
 import Control.Monad (forever, void, when)
 import Control.Monad.Except (runExceptT)
@@ -73,6 +73,8 @@ chatFileTests = do
     it "recipient cancelling the file keeps its received part" testInlineFileRecipientCancel
     it "deleting the message removes its partly received file" testInlineFileMessageDeleted
     it "file is completed after the chat restarts between chunks" testInlineFileChatRestart
+    describe "inline restart observation" $
+      mapM_ (\i -> it ("observe restart " <> show i) testInlineRestartObserve) [1 .. 20 :: Int]
   describe "file transfer over XFTP" $ do
     it "round file description count" $ const testXFTPRoundFDCount
     it "send and receive file" testXFTPFileTransfer
@@ -818,6 +820,31 @@ testInlineFileChatRestart =
       alice ##> "/_start"
       alice <### ["chat started", "subscribed 1 connections on server localhost"]
       receiveLastChunk alice bob smId
+
+testInlineRestartObserve :: HasCallStack => TestParams -> IO ()
+testInlineRestartObserve =
+  testChatCfg2 (testCfg {fileChunkSize = 30}) aliceProfile bobProfile $
+    \alice bob -> do
+      smId <- receiveVoiceInvitation alice bob IFMSent
+      receiveFirstChunk alice bob smId
+      hiId <- itemSharedMsgId alice
+      pending <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT command_tag FROM commands" :: IO [[B.ByteString]]
+      alice ##> "/_stop"
+      alice <## "chat stopped"
+      alice ##> "/_start"
+      started <- collectLines alice
+      sendFileChunk bob smId $ FileChunk 2 voiceChunk2
+      afterChunk <- collectLines alice
+      fileBytes <- B.readFile (voiceFile alice)
+      items <- withCCTransaction alice $ \db -> DB.query_ db "SELECT shared_msg_id, item_text FROM chat_items WHERE contact_id IS NOT NULL ORDER BY chat_item_id" :: IO [(Maybe SharedMsgId, String)]
+      putStrLn $ "OBSERVE voice=" <> show smId <> " hi=" <> show hiId <> " pending=" <> show pending
+      putStrLn $ "OBSERVE started=" <> show started
+      putStrLn $ "OBSERVE afterChunk=" <> show afterChunk
+      putStrLn $ "OBSERVE fileComplete=" <> show (fileBytes == voiceBytes) <> " items=" <> show items
+  where
+    collectLines cc = go []
+      where
+        go acc = timeout 3000000 (atomically $ readTQueue $ termQ cc) >>= maybe (pure $ reverse acc) (go . (: acc))
 
 receiveVoiceInvitation :: HasCallStack => TestCC -> TestCC -> InlineFileMode -> IO SharedMsgId
 receiveVoiceInvitation alice bob fileMode = do
