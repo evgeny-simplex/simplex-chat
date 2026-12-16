@@ -16,8 +16,8 @@ concurrency:
   group: internal-release
 
 env:
-  GHC_VER: 9.6.3
-  CABAL_VER: 3.10.2.0
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
 
 jobs:
   start:
