@@ -99,7 +99,7 @@ idle_seconds = 60
 ;[group]
 ;display_name = SimpleX Badges
 ;description = Welcome to the badges group
-; name codes the group issues in 24 hours; each registers at the sponsor allowance's cost, 0 issues none
+; name codes the group issues in 24 hours; each registers at the sponsor credits' cost, 0 issues none
 ;name_codes_per_day = 10
 ;
 ; the names store: omit [names] and [chain] together to turn it off.
@@ -134,6 +134,10 @@ idle_seconds = 60
 ; contains an entry of 5 letters or more, or equals a shorter one, is answered 409 name_taken before
 ; any payment; a search answers the name as any other
 ;unavailable_file = /etc/simplex-store-service/unavailable.txt
+;
+; the origins of the names dApps that POST /api/name/check answers, https without a path, separated by
+; spaces; another Origin is answered 403 forbidden
+;dapp_origins = https://app.simplex.domains
 ;
 ; the sale's start, an ISO 8601 UTC time; unset, a paid order gets its invoice at once.
 ; Set, a paid order waits without an invoice, from presale_hours (0 to 144) before the start, and the waiting
