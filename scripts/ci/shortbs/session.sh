@@ -6,6 +6,7 @@
 #   s3-chats       the 10 groups with the most items, each opened as the Android app opens a chat
 #   s4-messages    after <minutes> of messages from the peers in the group Live and directly (traffic.mjs)
 #   s5-idle        after 60 s more without messages
+# s2, s3 and s4 are taken twice in a row, the second as <state>-again.
 # Leaves <out dir>/<name>/<state>.json, proc.txt (VmRSS, VmHWM and threads at each state), session.log and cli.log.
 # Usage: scripts/ci/shortbs/session.sh <work dir> <out dir> <name> <minutes> <RTS option>...
 
@@ -46,15 +47,18 @@ census s1-started
 
 node "$here/cmd.mjs" 6001 "/_get chats 1 pcc=on" | tee -a "$out/session.log"
 census s2-chat-list
+census s2-chat-list-again
 
 for g in $groups; do
   node "$here/cmd.mjs" 6001 "/_get chat #$g initial=75" | tee -a "$out/session.log"
 done
 census s3-chats
+census s3-chats-again
 
 node "$here/traffic.mjs" 6002 "$work/state.json" "$minutes" 2 10 "$work/media/image-1.txt" | tee -a "$out/session.log"
 sleep 10
 census s4-messages
+census s4-messages-again
 
 sleep 60
 census s5-idle

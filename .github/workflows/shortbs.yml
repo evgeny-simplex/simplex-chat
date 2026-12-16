@@ -20,10 +20,12 @@ env:
   GHC_VER: 9.14.2
   CABAL_VER: 3.16.1.0
   MINUTES: 5
+  BACKEND_RUN: "49791437333"
 
 jobs:
   backend:
     name: CLI and SMP server
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 200
     steps:
@@ -85,7 +87,6 @@ jobs:
 
   measure:
     name: core census
-    needs: backend
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -103,10 +104,9 @@ jobs:
           node-version: 22
 
       - name: Download backend
-        uses: actions/download-artifact@v8
-        with:
-          name: shortbs-backend
-          path: ~/backend
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$BACKEND_RUN" -R "$GITHUB_REPOSITORY" -n shortbs-backend -D ~/backend
 
       - name: Prepare data
         run: scripts/ci/shortbs/prepare.sh ~/backend/shortbs-backend.tar.gz "$RUNNER_TEMP/work" no-files
