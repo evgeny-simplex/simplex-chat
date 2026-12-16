@@ -13,6 +13,8 @@ rounds=$3
 branch=$PWD
 mkdir -p "$out"
 
+sed -n '/^struct vm_region_submap_info_64 {/,/^};/p' "$(xcrun --sdk iphonesimulator --show-sdk-path)/usr/include/mach/vm_region.h"
+
 runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
 SIM_UDID=$(xcrun simctl create memory-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
 echo "simulator $SIM_UDID, runtime $runtime"

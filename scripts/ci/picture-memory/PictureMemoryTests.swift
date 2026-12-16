@@ -217,7 +217,7 @@ private func sandboxReservations() -> (count: Int, committed: UInt64, dirty: UIn
             depth += 1
             continue
         }
-        regions.append((UInt64(address), UInt64(size), info.protection, UInt64(info.pages_dirty + info.pages_swapped_out) * UInt64(vm_page_size)))
+        regions.append((UInt64(address), UInt64(size), info.protection, UInt64(info.pages_dirtied + info.pages_swapped_out) * UInt64(vm_page_size)))
         address += size
     }
     let reserved: UInt64 = (1 << 32) + (2 << 20)
