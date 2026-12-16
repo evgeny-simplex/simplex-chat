@@ -242,18 +242,27 @@ def hostile(entries, out):
 
 def visits(entries, out):
     depths = [1, 10, 20, 30, 40, 50]
-    rows = []
-    for e in sorted(pick(entries, measure="visits"), key=lambda x: (x["target"], x["engine"])):
-        computed = e["computed"]
-        rows.append(
-            [e["target"], e["engine"]]
-            + [f"{computed[d]:,}" if d < len(computed) else "—" for d in depths]
-            + [f"{sum(computed):,}", f"{sum(e['cached']):,}", f"{e['layouts']:,} / {e['measures']:,}", str(e["max_measure_cache"])]
-        )
+    found = sorted(pick(entries, measure="visits"), key=lambda x: (x["target"], x["scenario"], x["engine"]))
+    rows = [
+        [e["target"], e["engine"]] + [f"{e['computed'][d]:,}" for d in depths]
+        for e in found
+        if e["scenario"] == "deep50"
+    ]
     if rows:
         table(
-            "Yoga's node visits in one layout of deep50: computed layouts and measurements of the 3 nodes at each depth, all computed and all cache hits, Yoga's own counts of layouts / measurements, most measurement cache entries of one node",
-            ["target", "engine"] + [f"depth {d}" for d in depths] + ["computed", "cache hits", "layouts / measures", "cache entries"],
+            "Yoga's computed layouts and measurements of the 3 nodes at each depth, one layout of deep50",
+            ["target", "engine"] + [f"depth {d}" for d in depths],
+            rows,
+            out,
+        )
+    rows = [
+        [e["target"], e["scenario"], e["engine"], f"{e['layouts']:,}", f"{e['measures']:,}", f"{e['cached_layouts'] + e['cached_measures']:,}", str(e["max_measure_cache"])]
+        for e in found
+    ]
+    if rows:
+        table(
+            "Yoga's own counts in one layout: nodes laid out, measurements computed, requests answered from the cache, and maxMeasureCache, the entries a node had in use plus one at its busiest (9: all 8 in use, so a new measurement overwrites one)",
+            ["target", "scenario", "engine", "layouts", "measurements", "cache hits", "cache entries"],
             rows,
             out,
         )

@@ -28,7 +28,7 @@ def parse_args():
     p.add_argument("--wrapper", default="", help="command put before each executable, such as qemu-arm")
     p.add_argument("--costs", default="", help="comma-separated microseconds per measure call for the runs with a costly measurer")
     p.add_argument("--trace", action="store_true", help="write every measure call of the first layout of list40 and chat60")
-    p.add_argument("--visits", action="append", default=[], help="name of a Yoga engine whose node visits are counted in one layout of deep50")
+    p.add_argument("--visits", action="append", default=[], help="name of a Yoga engine whose node visits are counted in one layout of deep50, list40 and chat60")
     return p.parse_args()
 
 
@@ -128,7 +128,8 @@ class Runner:
     def visits(self):
         engines = dict(pairs(self.args.engine))
         for engine in self.args.visits:
-            self.bench(engine, engines[engine], "deep50", "ltr", "visits", False, ["--visits"])
+            for scenario in ["deep50", "list40", "chat60"]:
+                self.bench(engine, engines[engine], scenario, "ltr", "visits", False, ["--visits"])
 
     def replay(self):
         for engine, path in pairs(self.args.replay):

@@ -81,7 +81,7 @@ On arm32-linux and linux-x64, every engine runs again on the four chat scenarios
 | `--memo` | width memo: each text keeps its results by width mode and width; a call with a kept key returns at once, without the cost |
 | `--line-memo` | line memo: each text keeps its line layouts; a layout at width W, or unbounded, serves every width from its longest shown line up to W, or without bound, and an unwrapped layout also serves max-content, as Yoga's `canUseCachedMeasurement` (yoga/algorithm/Cache.cpp) reuses a measurement |
 | `--trace <file>` | every measure call of the first layout is written with its arguments; Taffy's with run mode, sizing mode, axis, known and available sizes |
-| `--visits` | Yoga only, in place of the measures: one layout of the tree, with Yoga's events counted by the depth of the node, computed layouts and measurements apart from cache hits, and Yoga's counts of the pass; run on deep50 on linux-x64 |
+| `--visits` | Yoga only, in place of the measures: one layout of the tree, with Yoga's events counted by the depth of the node, computed layouts and measurements apart from cache hits, and Yoga's counts of the pass; run on deep50, list40 and chat60 on linux-x64 |
 
 The memos stand for a measurer that keeps the text layout of each call, as layout-step1.md 4.4 plans.
 Their results are thrown away when the tree is built again and when a text changes.
