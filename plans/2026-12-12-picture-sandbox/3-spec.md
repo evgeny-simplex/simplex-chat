@@ -242,7 +242,7 @@ library's `c-sources` (simplexmq.cabal:348-371).
 | `cbits/media-sandbox/host.c`, `sandbox.h`, `host.h` | the host of the table below; `sandbox.h` also defines the module's result records (`sandbox_module_*`), which the module writes and the host copies whole after checking that they lie in the module's memory; `host.h` declares the session and the host's functions that the test calls use; the `host_` and `sandbox_` functions have hidden visibility, so that the shared libraries do not export them; the wasm2c runtime's and the module's functions (`w2c_`, `wasm2c_`, `wasm_rt_`) and the read callback (`media_sandbox_read_input`) are made local by `hidden-symbols.map`, the version script of the Linux and Android links, and `hidden-symbols.txt`, the `-unexported_symbols_list` of the macOS link; desktop-linux's core job checks all six prefixes with `nm -D` |
 | `cbits/media-sandbox/host-tests.c` | the host's test calls, in the test suite's `c-sources` only: loads, endless loops, recursions and memory growth in the module, a replaced signal handler, and the checks of the module's records placed in its memory |
 | `cbits/media-sandbox/aeabi.c` | the conversions between 64-bit integers and floating point of the 32-bit Arm ABI (`__aeabi_l2f`, `__aeabi_ul2f`, `__aeabi_l2d`, `__aeabi_ul2d`, `__aeabi_f2lz`, `__aeabi_f2ulz`, `__aeabi_d2lz`, `__aeabi_d2ulz`), which the generated module calls on armv7a: GHC's loader in the core's armv7a build, which loads the core's objects for Template Haskell, found no `__aeabi_ul2f` and `__aeabi_f2lz`; weak and hidden, so that another definition in a link replaces them and the core's library does not export them; compared with GCC's conversions for armv7 by `tools/aeabi-check.c`, run under qemu-user in the Linux Arm job |
-| `scripts/nix/media-sandbox.nix` | the submodules fetched from `sources.json`, wasi-sdk and wasm2c, and the generation before the core in each nix build |
+| `scripts/nix/media-sandbox.nix` | the submodules fetched from `sources.json`, wasi-sdk and wasm2c, and the generation before the core in each nix build; in an impure evaluation, `SANDBOX_PATCHES` selects the patches and `SANDBOX_CC` adds C options to simplex-chat's Android library (`flake.nix`), for the variants of android-emu's benchmark |
 
 Submodules:
 
@@ -297,11 +297,39 @@ The phone benchmarks of parts 4 and 5 decide D11 for these sends.
 
 The stb patches are kept as one unit until the phone benchmarks of part 4, which decide whether they stay.
 
+The phone benchmark of part 5, on 16 Dec: a Samsung Galaxy A34 (Dimensity 1080, Android 13) in Device Farm,
+one session, android-emu's `android-bench-apps` of run 49735962601 in this order: all patches, without stb's,
+all patches with `-O3` in simplex-chat's C options (`bench_cc`), all patches again.
+`chat_prepare_image` of a picked picture, the median of 7 rounds after 2, in ms:
+
+| Core | Photo 4032 × 3024 JPEG | Photo 1600 × 1200 JPEG | Screenshot 1179 × 2556 PNG |
+|---|---|---|---|
+| all patches, first | 2550.7 | 824.2 | 1356.8 |
+| without stb's | 2502.4 | 805.9 | 1368.2 |
+| all patches, `-O3` | 2551.1 | 814.8 | 1364.3 |
+| all patches, last | 2545.1 | 813.0 | 1371.1 |
+
+Against the mean of the two rounds with all patches, which differ by up to 1.4%, the sends without stb's patches
+change by -1.8%, -1.6% and +0.3%, and with `-O3` by +0.1%, -0.5% and 0.0%.
+
+Memory added by animations shown at once, 480 × 360, 30 frames, in MB, master's player against the core's:
+
+| Run | 10 | 20 | 40 |
+|---|---|---|---|
+| desktop, run 49651557296 | 29 / 41 | 75 / 47 | 110 / 48 |
+| desktop, run 49705938492 | 66 / 20 | 131 / 47 | 171 / 76 |
+| Android emulator, run 49705935815 | 28 / 20 | 49 / 25 | 100 / 45 |
+| Android emulator, run 49716645381 | 26 / 16 | 51 / 33 | 96 / 44 |
+| Galaxy A34 | 27 / 16 | 50 / 24 | 99 / 37 |
+
+The desktop rows are the RSS that the test JVM adds, which moved by up to 61 MB between runners for the same
+player. The core's player added less than master's in every row but the first desktop run's 10 animations.
+
 Readers, by the signature of the bytes:
 
 | Format | Reads | Decode size | Behaviour |
 |---|---|---|---|
-| JPEG | in parts, 64 KiB at a time | the smallest DCT scale, 1/8 to 1/2, that covers the box in the EXIF orientation; full size otherwise | past libjpeg-turbo's warnings; missing blocks grey; refused before the first scan; at most 500 scans; Adobe CMYK inverted, other CMYK as Chrome (D26) |
+| JPEG | in parts, 64 KiB at a time | the smallest DCT scale, 1/8 to 1, that covers the box in the EXIF orientation, then fitted to the box by master's resize (stb's default filter) | past libjpeg-turbo's warnings; missing blocks grey; refused before the first scan; at most 500 scans; Adobe CMYK inverted, other CMYK as Chrome (D26) |
 | PNG | in parts | fitted to the box | a PNG cut off after its pixels is shown; one cut off within them is refused (D26) |
 | WebP | whole | covering the box in either orientation | EXIF orientation as Android's decoder; animations by libwebp's animation decoder |
 | GIF, BMP | whole | fitted to the box | |
@@ -368,7 +396,7 @@ Host:
 | `desktopMain/.../item/ImageFullScreenView.desktop.kt` | the still (:42) is its own decode at full size, as master's, through `chatImageOpen` |
 | `commonMain/.../chat/ComposeView.kt`, `androidMain/.../chat/ComposeView.android.kt`, `commonMain/.../helpers/Utils.kt` | picked media (:379-393) through `chatPrepareImage`, and the camera's picture (:25-26) through the same picked media; `unsupported` through the platform, as now; `animation` as an animation, `animationBeyondOthers` as a file attachment; sending (:934; :188-235) uses the prepared file |
 | `androidMain/.../helpers/GetImageView.android.kt`, `desktopMain/.../helpers/GetImageView.desktop.kt` | the profile picture (:151; :38) through `chatPrepareImage` with `square` true and without `picture`; the five views that crop and resize the bitmap (WelcomeView.kt:79, GroupProfileView.kt:95, AddChannelView.kt:254, AddGroupView.kt:99, UserProfileView.kt:85) take the preview |
-| `desktopMain/.../platform/PlatformTextField.desktop.kt`, `Modifier.desktop.kt` | a pasted (:178) or dropped (:40-63) picture without a file: the bytes of section 3 |
+| `desktopMain/.../platform/PlatformTextField.desktop.kt`, `Modifier.desktop.kt` | a pasted (:178) or dropped (:40-63) picture without a file: the bytes of section 3, written by `transferredPictureFile` of `Images.desktop.kt` to a temporary file, a CF_DIB as a `.dib` file without the JDK's palette, and prepared by `processPickedMedia` with `transferred` true, with `dib` true for a `.dib` file; `saveInTmpFile` and `BufferedImage.hasAlpha` removed, as no caller remains |
 | `commonMain/.../helpers/ChatWallpaper.kt`, `LinkPreviews.kt` | a wallpaper file (:289) with `picked` 1; a website picture (:128) written to a temporary file and prepared with `picked` false and without `picture` |
 | `commonMain/.../platform/Core.kt`, `commonMain/cpp/android/simplex-api.c`, `commonMain/cpp/desktop/simplex-api.c` | the JNI of the new exports |
 | `common/build.gradle.kts` | Coil removed (:113-114) |
@@ -406,7 +434,7 @@ Host:
 | R11 | `/Mobile API Tests/`: both limit sets, the pixel limit of pictures from others in every format, picked animations beyond othersLimits opened as status 3 |
 | R12 | `/Mobile API Tests/` and app tests: HEIC, a DNG and a NEF return status 1 and are converted by the platform |
 | R13 | `/Image resize/` and the sandbox tests: JPEGs past warnings and cut off, PNGs cut off, Adobe CMYK, colours of other profiles, TIFF codecs |
-| App workflows | desktop-linux: picked, pasted and dropped pictures and an animation; android-emu: Google Photos and the system photo picker, the 32-bit core; ios-sim: picked pictures and an animation |
+| App workflows | desktop-linux: picked, pasted and dropped pictures and an animation; android-emu: pictures picked in Google Photos, which answers the app's `ACTION_PICK`, the 32-bit core; ios-sim: picked pictures and an animation |
 
 Before a release: a bitmap copied on Windows from another app, such as Paint, is pasted and sent.
 

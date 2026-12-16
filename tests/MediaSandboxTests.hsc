@@ -49,7 +49,7 @@ mediaSandboxTests = do
   describe "readers" $ do
     it "should decode JPEG, PNG, GIF, BMP and TIFF as JuicyPixels does" testSameAsJuicyPixels
     it "should decode or refuse every test image of mozjpeg, libspng and libtiff" testLibraryImages
-    it "should decode JPEG at the scale of the box, 1/8 to 1" testJpegScales
+    it "should decode JPEG at the DCT scale, 1/8 to 1, that covers the box, then fit it to the box" testJpegScales
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
     it "should report camera RAW, BigTIFF and HEIC as unsupported" testUnsupported
@@ -87,16 +87,17 @@ mediaSandboxTests = do
     it "should fail without a refusal when a read fails" testReaderFailures
   describe "bitmap file header" $
     it "should read a DIB with a core, info or V5 header, with and without a colour table, as its BMP file" testDib
-  describe "debug full size" $
-    it "should show full-size pictures from others" testFullSizeOthers
+  describe "debug ImageIO JPEG" $
+    it "should show the ImageIO JPEG files" testImageIOJpegs
 
-testFullSizeOthers :: IO ()
-testFullSizeOthers =
-  forM_ [(4320, 4320), (4032, 3024), (3840, 2160), (3000, 3000)] \size -> do
-    jpeg <- encodeRGB 90 Nothing $ photo size
-    forM_ [size, (1206, 2622), (932, 932)] \box -> do
-      r <- framesOf othersLimits box (InputBytes jpeg)
-      putStrLn $ "DEBUG " <> show size <> " " <> show (B.length jpeg) <> " bytes, box " <> show box <> ": " <> either show (\(_, s, _) -> "shown at " <> show s) r
+testImageIOJpegs :: IO ()
+testImageIOJpegs =
+  forM_ ["tests/fixtures/debug/baseline-4320.jpg", "tests/fixtures/debug/received-1744.jpg"] \path -> do
+    jpeg <- B.readFile path
+    forM_ [(othersLimits, "others"), (pickedLimits, "picked")] \(l, name) ->
+      forM_ [(4320, 4320), (2160, 2160), (930, 4320), (1206, 2622)] \box -> do
+        r <- framesOf l box (InputBytes jpeg)
+        putStrLn $ "DEBUG " <> path <> " " <> name <> " box " <> show box <> ": " <> either show (\(_, s, _) -> "shown at " <> show s) r
 
 aloneTests :: [(String, IO ())]
 aloneTests =
@@ -164,15 +165,19 @@ testLibraryImages = do
 testJpegScales :: IO ()
 testJpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
   jpeg <- encodeRGB 100 Nothing (generateImage (\_ _ -> PixelRGB8 200 100 50) w h)
-  forM_ [1, 2, 4, 8] \eighths -> do
+  forM_ [1, 2, 3, 4, 6, 8] \eighths -> do
     let size = ((w * eighths + 7) `div` 8, (h * eighths + 7) `div` 8)
     framesOf defaultLimits size (InputBytes jpeg) >>= \case
       Right (_, frameSize, pixels) -> do
-        frameSize `shouldBe` size
+        frameSize `shouldBe` fittedTo size (w, h)
         and (zipWith closeEnough (V.toList pixels) (cycle [200, 100, 50, 255])) `shouldBe` True
       Left e -> expectationFailure $ show e
   where
     closeEnough a b = abs (fromIntegral a - b :: Int) <= 2
+    fittedTo (bw, bh) (pw, ph) =
+      let scale = minimum [1, fromIntegral bw / fromIntegral pw, fromIntegral bh / fromIntegral ph] :: Double
+          side v = max 1 (floor (fromIntegral v * scale + 0.5))
+       in (side pw, side ph)
 
 testCutOff :: IO ()
 testCutOff = do
@@ -561,6 +566,10 @@ testOrientedFrames = do
     Right (pixels, 0) <- readFrame frames PremultipliedRGBA size
     closeFrames frames
     (orientation, quadrants size pixels) `shouldBe` (orientation, colours)
+  (_, fitted) <- either (fail . show) pure =<< open defaultLimits (InputBytes $ jpegWithExif 6 jpeg) (24, 48)
+  framesSize fitted `shouldBe` (24, 48)
+  fmap snd <$> readFrame fitted PremultipliedRGBA (24, 48) `shouldReturn` Right 0
+  closeFrames fitted
   where
     quadrant x y = case (x < 32, y < 16) of
       (True, True) -> PixelRGB8 255 0 0
