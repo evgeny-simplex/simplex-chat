@@ -31,9 +31,14 @@ import StoreService.Providers.BTCPay (AdditionalStatus (..), BTCPayPaymentStatus
 import StoreService.Config (SpeedPolicy (..))
 import Bots.StoreService.FakeBTCPay
 import Bots.StoreService.FakeHttp (withResetServer)
+import Bots.StoreService.NamesAddressProofTests (addressProofHolds, devMoneroAddress, devPayees, devReceiveKey)
+import Bots.StoreService.WebTests (capturingStderr)
+import StoreService.Names.Abi (hex)
 import Network.HTTP.Client.TLS (newTlsManager)
 import Control.Exception (evaluate)
 import Control.Monad (forM_, join)
+import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.Maybe (isJust)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
@@ -137,6 +142,10 @@ badgeBTCPayTests = describe "badge btcpay adapter" $ do
     it "makes a 500 on a read a ProviderError the next read recovers from" testFakeRead500
     it "makes a connection reset while an answer is read a ProviderError" testProviderCallReset
     it "verifies a webhook with the secret it was configured with" testFakeWebhookSecretWiring
+    it "proves a name invoice's Bitcoin and Monero address from the payee keys, as the names page checks it" testFakeProvesNameInvoices
+    it "refuses and cancels a name invoice whose address the payee keys do not derive, telling the operators once per coin while it lasts" testFakeRefusesUnprovenNameInvoices
+    it "takes a badge invoice's address as BTCPay gives it, with no proof" testFakeBadgeAddressAsGiven
+    it "logs the values the names page holds as it starts with payee keys" testLogPayeeKeys
     it "keeps totalPaid distinguishable in every fixture an amount is asserted from" testFixturesGuardTotalPaid
     it "keeps due distinguishable from paymentMethodFee, so the wrong field cannot be read" testFixturesGuardDue
   describe "rates and speed policies against the fake Greenfield" $ do
@@ -738,7 +747,7 @@ withProvider = withProviderConfigured id
 
 withProviderConfigured :: HasCallStack => (BTCPayConfig -> BTCPayConfig) -> (FakeBTCPay -> Provider -> IO a) -> IO a
 withProviderConfigured configure action =
-  bounded $ withFakeBTCPay $ \fake -> btcpayProvider (configure (fbConfig fake)) >>= action fake
+  bounded $ withFakeBTCPay $ \fake -> btcpayProvider (\_ -> pure ()) (configure (fbConfig fake)) >>= action fake
   where
     bounded act = timeout exampleCeiling act >>= maybe (failWith "the fake greenfield did not answer within 20s") pure
 
@@ -765,6 +774,55 @@ testFakeCreatesXmr = withProvider $ \fake p -> do
     [created] -> chosenPaymentMethods (frBody created) `shouldBe` Just ["XMR-CHAIN"]
     _ -> expectationFailure ("expected one create, got " <> show (length posts))
   fakeInvoiceIds fake `shouldReturn` [piProviderRef]
+
+withNamesProvider :: HasCallStack => (FakeBTCPay -> Provider -> IO [Text] -> IO a) -> IO a
+withNamesProvider action = do
+  reports <- newIORef []
+  timeout exampleCeiling (withFakeBTCPay $ \fake -> btcpayProvider (\m -> modifyIORef' reports (<> [m])) (fbConfig fake) {bPayees = Just devPayees} >>= \p -> action fake p (readIORef reports))
+    >>= maybe (failWith "the fake greenfield did not answer within 20s") pure
+
+testFakeProvesNameInvoices :: IO ()
+testFakeProvesNameInvoices = withNamesProvider $ \fake p reported -> do
+  payToDevKeys fake
+  forM_ [CCBtc, CCXmr] $ \cc ->
+    pCreateInvoice p (SPMCrypto cc) fiftyFourDollars >>= \case
+      Right ProviderInvoice {piDestination = SPDCrypto _ address _, piAddressProof = Just proof} -> addressProofHolds address proof `shouldBe` True
+      other -> expectationFailure ("a proven invoice, not " <> show other)
+  reported `shouldReturn` []
+
+testFakeRefusesUnprovenNameInvoices :: IO ()
+testFakeRefusesUnprovenNameInvoices = withNamesProvider $ \fake p reported -> do
+  let refused cc = do
+        r <- pCreateInvoice p (SPMCrypto cc) fiftyFourDollars
+        ref <- last <$> fakeInvoiceIds fake
+        r `shouldSatisfy` namesInError "is not proven from the keys of [names_btcpay]"
+        r `shouldSatisfy` namesInError ("; invoice " <> ref <> " is cancelled")
+        length <$> apiRequests fake "POST" ["invoices", ref, "status"] `shouldReturn` 1
+      told = fmap length reported
+  refused CCBtc
+  told `shouldReturn` 1
+  refused CCBtc
+  told `shouldReturn` 1
+  refused CCXmr
+  told `shouldReturn` 2
+  payToDevKeys fake
+  createdInvoice p (SPMCrypto CCBtc) >>= (`shouldSatisfy` isJust) . piAddressProof
+  usePaymentMethodsFixture fake "payment-methods-btc"
+  refused CCBtc
+  told `shouldReturn` 3
+
+testFakeBadgeAddressAsGiven :: IO ()
+testFakeBadgeAddressAsGiven = withProvider $ \fake p -> do
+  ProviderInvoice {piProviderRef, piDestination, piAddressProof} <- createdInvoice p (SPMCrypto CCBtc)
+  (piDestination, piAddressProof) `shouldBe` (SPDCrypto CCBtc btcAddress "0.00050000", Nothing)
+  apiRequests fake "POST" ["invoices", piProviderRef, "status"] `shouldReturn` []
+
+testLogPayeeKeys :: IO ()
+testLogPayeeKeys = withFakeBTCPay $ \fake -> do
+  held <- capturingStderr $ btcpayProvider (\_ -> pure ()) (fbConfig fake) {bPayees = Just devPayees} >> pure ()
+  held `shouldSatisfy` T.isInfixOf ("btcpay: the names page holds: bitcoin receive key " <> hex devReceiveKey <> "; monero primary address " <> devMoneroAddress)
+  none <- capturingStderr $ btcpayProvider (\_ -> pure ()) (fbConfig fake) >> pure ()
+  none `shouldNotSatisfy` T.isInfixOf "the names page holds"
 
 chosenPaymentMethods :: LB.ByteString -> Maybe [Text]
 chosenPaymentMethods body = case J.decode body of
@@ -1027,8 +1085,8 @@ testFakeRateRefusals = withProvider $ \fake p -> do
 
 testFakeInvoicePolicy :: IO ()
 testFakeInvoicePolicy = withFakeBTCPay $ \fake -> do
-  highSpeed <- btcpayProvider (fbConfig fake) {bSpeedPolicy = HighSpeed}
-  mediumSpeed <- btcpayProvider (fbConfig fake)
+  highSpeed <- btcpayProvider (\_ -> pure ()) (fbConfig fake) {bSpeedPolicy = HighSpeed}
+  mediumSpeed <- btcpayProvider (\_ -> pure ()) (fbConfig fake)
   ProviderInvoice {piProviderRef = madeHigh} <- createdInvoice highSpeed (SPMCrypto CCBtc)
   ProviderInvoice {piProviderRef = madeMedium} <- createdInvoice mediumSpeed (SPMCrypto CCBtc)
   forM_ [madeHigh, madeMedium] $ \r -> setInvoiceState fake r ["status" .= ("Settled" :: Text), "paymentMethodPaid" .= ("0.00050000" :: Text)]

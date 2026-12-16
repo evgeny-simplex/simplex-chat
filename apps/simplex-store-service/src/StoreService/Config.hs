@@ -73,6 +73,7 @@ import Simplex.Messaging.Util (eitherToMaybe, tshow)
 import StoreService.Names.Abi (abiWordSize, parseText)
 import StoreService.Names.Chain (ChainConfig (..))
 import StoreService.Names.Label (LabelError (..), validLabel)
+import StoreService.Providers.AddressProof (Payees (..), bitcoinKey, moneroKey)
 import System.IO.Error (ioeGetErrorString)
 import Text.Read (readMaybe)
 
@@ -115,6 +116,7 @@ data BTCPayConfig = BTCPayConfig
     bSpeedPolicy :: SpeedPolicy,
     bPaymentTolerance :: Double,
     bNode :: Maybe NodeConfig,
+    bPayees :: Maybe Payees,
     bTimeoutMicros :: Int,
     bCheckoutTimeoutMicros :: Int
   }
@@ -456,14 +458,15 @@ knownSettings =
     ("issuer", ["index", "private_key", "dev_keys"]),
     ("log", ["level"]),
     ("names", ["tld", "years", "term_start", "term_slack_seconds", "reveal_margin_seconds", "max_dry_run_failures", "max_sent_failures", "codes_only", "record_edits_per_year", "min_price_cents_per_year", "unavailable_file", "dapp_origins"] <> saleKeys),
-    ("names_btcpay", btcpayKeys),
+    ("names_btcpay", btcpayKeys <> payeeKeys),
     ("names_stripe", stripeKeys),
     ("sanctions", ["addresses_file"]),
     ("chain", ["rpc_url", "chain_id", "controller", "sponsor", "base_registrar", "resolver", "service_key", "confirmations", "gas_limit_cap", "max_fee_per_gas"])
   ]
 
-btcpayKeys, stripeKeys :: [Text]
+btcpayKeys, payeeKeys, stripeKeys :: [Text]
 btcpayKeys = ["host", "api_key", "store_id", "webhook_secret", "expiry_minutes", "speed_policy", "payment_tolerance", "node_rpc_url", "node_rpc_user", "node_rpc_password"]
+payeeKeys = ["btc_xpub", "btc_hrp", "xmr_address", "xmr_view_key"]
 stripeKeys = ["secret_key", "publishable_key", "webhook_secret", "session_minutes"]
 
 -- | A mistyped [names], [chain] or [sanctions] setting, such as codes_only, would change what is sold, so it is refused rather than ignored.
@@ -498,7 +501,7 @@ parseConfig now ini = do
   lMetricsPort <- optionalPort "metrics_port"
   when (any (\p -> p == lBadgesPort || Just p == (fst <$> lNamesSite)) lMetricsPort) $
     Left "listener.metrics_port must differ from listener.badges_port and listener.names_port"
-  btc <- btcpaySection "btcpay"
+  btc <- btcpaySection "btcpay" (Right Nothing)
   str <- stripeSection "stripe"
   iss <- issuerSection
   grp <- groupSection
@@ -608,7 +611,7 @@ parseConfig now ini = do
       _ -> Left "issuer.dev_keys must be <index>:<secret> entries separated by commas"
     onLocalChain NamesConfig {nChain = ChainConfig {cChainId}} = cChainId == localChainId
     onTestChain NamesConfig {nChain = ChainConfig {cChainId}} = cChainId `elem` [localChainId, sepoliaChainId]
-    btcpaySection s
+    btcpaySection s payees
       | not (hasSection s) = Right Nothing
       | otherwise = do
           bHost <- required s "host" >>= httpsUrl (T.unpack s <> ".host")
@@ -619,7 +622,13 @@ parseConfig now ini = do
           bSpeedPolicy <- speedPolicy s
           bPaymentTolerance <- tolerance s
           bNode <- nodeSettings s
-          pure (Just BTCPayConfig {bHost, bApiKey, bStoreId, bWebhookSecret, bExpiryMinutes, bSpeedPolicy, bPaymentTolerance, bNode, bTimeoutMicros = providerTimeoutMicros, bCheckoutTimeoutMicros = providerCheckoutTimeoutMicros})
+          bPayees <- payees
+          pure (Just BTCPayConfig {bHost, bApiKey, bStoreId, bWebhookSecret, bExpiryMinutes, bSpeedPolicy, bPaymentTolerance, bNode, bPayees, bTimeoutMicros = providerTimeoutMicros, bCheckoutTimeoutMicros = providerCheckoutTimeoutMicros})
+    namesPayees = Payees <$> payeeKey "btc_xpub" "btc_hrp" bitcoinKey <*> payeeKey "xmr_address" "xmr_view_key" moneroKey
+    payeeKey k v parse = do
+      key <- required "names_btcpay" k
+      value <- required "names_btcpay" v
+      first ("names_btcpay." <>) (parse key value)
     nodeSettings s = case (present s "node_rpc_url", present s "node_rpc_user", present s "node_rpc_password") of
       (Nothing, Nothing, Nothing) -> Right Nothing
       (Just url, Just ncUser, Just ncPassword) -> case httpUrl url of
@@ -722,7 +731,7 @@ parseConfig now ini = do
           let nUnavailableFile = T.unpack <$> present "names" "unavailable_file"
           nDappOrigins <- dappOrigins
           nSale <- saleSection
-          nBTCPay <- btcpaySection "names_btcpay"
+          nBTCPay <- btcpaySection "names_btcpay" (Just <$> namesPayees)
           when (fmap bSpeedPolicy nBTCPay == Just HighSpeed) $
             Left "names_btcpay.speed_policy = HighSpeed settles an invoice with no confirmation, which a double spend would turn into a free name, so it is refused"
           nStripe <- stripeSection "names_stripe"

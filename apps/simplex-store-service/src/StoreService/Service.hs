@@ -322,7 +322,7 @@ storeService opts serviceCfg baseCfg env = do
     serviceLanes ws turns phases report unavailable sanctions cc@ChatController {chatStore} sc = do
       -- Seed before the listener accepts anything, since every checkout is priced from these.
       seedServiceCatalog chatStore
-      let providersOf kind = let (btc, str) = paymentConfigs sc kind in catMaybes <$> sequence [mapM btcpayProvider btc, mapM stripeProvider str]
+      let providersOf kind = let (btc, str) = paymentConfigs sc kind in catMaybes <$> sequence [mapM (btcpayProvider report) btc, mapM stripeProvider str]
       badgeProviders <- providersOf IKBadge
       nameProviders <- providersOf IKName
       hints <- newReadHints

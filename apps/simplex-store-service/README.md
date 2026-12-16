@@ -273,6 +273,24 @@ failed read counts only in a pass where other reads succeed, and one that fails 
 expired here, with an error naming it. Without a `[btcpay]` section, such invoices are expired
 without a read.
 
+**The payee keys of `[names_btcpay]`** are required with it: `btc_xpub`, the account's extended
+public key of the names store's Bitcoin wallet, single signature and native SegWit, as BTCPay shows its
+derivation scheme (an `xpub` for `bc`, a `tpub` for `tb` and `bcrt`), with `btc_hrp`, the network's
+address prefix; `xmr_address`, the primary address of the store's Monero wallet, with `xmr_view_key`,
+its private view key, as BTCPay's view-only wallet holds it. A key of another wallet type, or a view
+key of another address, stops the service at startup. The service derives each name invoice's address
+from these keys, with the key path or the subaddress indices BTCPay answers, and compares it with
+BTCPay's: an invoice whose address differs, or cannot be derived, is cancelled and answered
+`provider_unavailable`, a queued order waits for the next pass, and the managed group is told once
+while the coin's invoices are refused, until one is proven. The invoice's view answers the derivation
+as `addressProof`, which the names page checks against the keys it holds. At startup the service logs
+`btcpay: the names page holds: bitcoin receive key <hex>; monero primary address <address>`, the values
+of `webapp/src/site.ts` in simplex-chat/simplex.domains. A new wallet's values are added to the page
+in a page release before BTCPay uses the wallet, and an old wallet's are removed once its last invoice
+has closed. While a value the page holds changes, new paid orders wait in the queue with `/sale off`
+until the service and the page are released; a stored signature that the new values refuse is cleared,
+and its page signs again.
+
 ### Card payments (Stripe)
 
 An optional `[stripe]` section enables the card lane; omitting it disables card payments

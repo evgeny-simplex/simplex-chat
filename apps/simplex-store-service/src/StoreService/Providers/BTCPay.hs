@@ -22,6 +22,7 @@ where
 
 import StoreService.Catalog (catalogCurrency)
 import StoreService.Config (BTCPayConfig (..), NodeConfig, SpeedPolicy (..))
+import StoreService.Providers.AddressProof (AddressProof, Payees (..), bitcoinPayee, moneroPayee, primaryAddress, receiveKeyText)
 import StoreService.Providers.BitcoinNode (payerHashes)
 import StoreService.Sanctions (ListedHash)
 import StoreService.Providers
@@ -47,8 +48,9 @@ import StoreService.Providers
     WebhookError (..),
     WebhookEvent (..),
   )
+import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVar, writeTVar)
 import Control.Logger.Simple (logError, logNote, logWarn)
-import Control.Monad (unless, (<=<))
+import Control.Monad (forM_, unless, when, (<=<))
 import Crypto.Hash (Digest, SHA256)
 import Crypto.MAC.HMAC (HMAC, hmac, hmacGetDigest)
 import qualified Data.Aeson as J
@@ -65,6 +67,8 @@ import Data.Int (Int64)
 import Data.List (find)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Scientific (FPFormat (Fixed), Scientific, base10Exponent, formatScientific, scientific, toBoundedInteger)
+import Data.Set (Set)
+import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
@@ -225,12 +229,15 @@ data GPaymentMethod = GPaymentMethod
     gpmPaid :: Maybe WireNum,
     gpmDue :: Maybe WireNum,
     gpmPayments :: [GPayment],
-    gpmSettledThreshold :: Maybe Int
+    gpmSettledThreshold :: Maybe Int,
+    gpmKeyPath :: Maybe Text,
+    gpmSubaddress :: Maybe (Word32, Word32)
   }
   deriving (Show)
 
 instance J.FromJSON GPaymentMethod where
-  parseJSON = J.withObject "payment method" $ \o ->
+  parseJSON = J.withObject "payment method" $ \o -> do
+    additional <- additionalData <$> o J..:? "additionalData"
     GPaymentMethod
       <$> o J..: "paymentMethodId"
       <*> o J..:? "destination"
@@ -239,11 +246,17 @@ instance J.FromJSON GPaymentMethod where
       <*> o J..:? "paymentMethodPaid"
       <*> o J..:? "due"
       <*> (fromMaybe [] <$> o J..:? "payments")
-      <*> (settledThreshold <$> o J..:? "additionalData")
+      <*> pure (bounded "invoiceSettledConfirmationThreshold" additional)
+      <*> pure (case KM.lookup "keyPath" additional of Just (J.String p) -> Just p; _ -> Nothing)
+      <*> pure ((,) <$> bounded "accountIndex" additional <*> bounded "addressIndex" additional)
     where
       -- read leniently: another plugin's additionalData must not fail the read
-      settledThreshold = \case
-        Just (J.Object d) | Just (J.Number n) <- KM.lookup "invoiceSettledConfirmationThreshold" d -> toBoundedInteger n
+      additionalData = \case
+        Just (J.Object d) -> d
+        _ -> KM.empty
+      bounded :: (Integral a, Bounded a) => J.Key -> J.Object -> Maybe a
+      bounded k d = case KM.lookup k d of
+        Just (J.Number n) -> toBoundedInteger n
         _ -> Nothing
 
 -- | A payment without a value is read, and only its units cannot be counted.
@@ -287,13 +300,21 @@ data GEvent = GEvent {geType :: Text, geInvoiceId :: Text}
 instance J.FromJSON GEvent where
   parseJSON = J.withObject "webhook event" $ \o -> GEvent <$> o J..: "type" <*> o J..: "invoiceId"
 
-data BTCPayEnv = BTCPayEnv {beCfg :: BTCPayConfig, beManager :: Manager}
+data BTCPayEnv = BTCPayEnv
+  { beCfg :: BTCPayConfig,
+    beManager :: Manager,
+    beReport :: Text -> IO (),
+    beUnproven :: TVar (Set CryptoCurrency)
+  }
 
-btcpayProvider :: BTCPayConfig -> IO Provider
-btcpayProvider cfg = do
+btcpayProvider :: (Text -> IO ()) -> BTCPayConfig -> IO Provider
+btcpayProvider beReport cfg = do
   beManager <- newTlsManager
-  let env = BTCPayEnv {beCfg = cfg, beManager}
+  beUnproven <- newTVarIO S.empty
+  let env = BTCPayEnv {beCfg = cfg, beManager, beReport, beUnproven}
   logStoreMethods env
+  forM_ (bPayees cfg) $ \Payees {payBitcoin, payMonero} ->
+    logNote $ "btcpay: the names page holds: bitcoin receive key " <> receiveKeyText payBitcoin <> "; monero primary address " <> primaryAddress payMonero
   pure
     Provider
       { pProvider = PPCrypto,
@@ -351,7 +372,9 @@ createInvoice env@BTCPayEnv {beCfg} spm OrderDraft {odAmount, odCurrency, odRefe
           pure (Left e)
         Right GCreated {gcId} -> do
           ms <- greenfield checkout what methodGet ["invoices", gcId, "payment-methods"] [] Nothing
-          either (cancelCreated gcId) (pure . Right) (ms >>= destination methodId cc gcId)
+          case ms >>= destination methodId cc gcId of
+            Left e -> cancelCreated gcId e
+            Right (invoice, m) -> payeeChecked env cc gcId m invoice >>= either (cancelCreated gcId) (pure . Right)
   where
     what = "create invoice"
     checkout = env {beCfg = beCfg {bTimeoutMicros = bCheckoutTimeoutMicros beCfg}}
@@ -377,13 +400,41 @@ createInvoice env@BTCPayEnv {beCfg} spm OrderDraft {odAmount, odCurrency, odRefe
       addr <- required "destination" (gpmDestination m)
       payable <- required "amount" (gpmAmount m)
       pure
-        ProviderInvoice
-          { piProviderRef = ref,
-            piDestination = SPDCrypto cc addr (wnText payable)
-          }
+        ( ProviderInvoice
+            { piProviderRef = ref,
+              piDestination = SPDCrypto cc addr (wnText payable),
+              piAddressProof = Nothing
+            },
+          m
+        )
       where
         required field =
           maybe (Left (ProviderError (what <> ": " <> methodId <> " on invoice " <> ref <> " has no " <> field))) Right
+
+payeeChecked :: BTCPayEnv -> CryptoCurrency -> Text -> GPaymentMethod -> ProviderInvoice -> IO (Either ProviderError ProviderInvoice)
+payeeChecked BTCPayEnv {beCfg = BTCPayConfig {bPayees}, beReport, beUnproven} cc ref m invoice =
+  case mapM (\payees -> proven $ payeeProof payees cc m) bPayees of
+    Right proof -> Right invoice {piAddressProof = proof} <$ atomically (modifyTVar' beUnproven (S.delete cc))
+    Left why -> do
+      let msg = "btcpay: invoice " <> ref <> " in " <> textEncode cc <> " is not proven from the keys of [names_btcpay], so it is refused: " <> why
+      logError msg
+      new <- atomically $ do
+        seen <- readTVar beUnproven
+        writeTVar beUnproven (S.insert cc seen)
+        pure (S.notMember cc seen)
+      when new $ beReport msg
+      pure $ Left $ ProviderError msg
+  where
+    proven = \case
+      Right (derived, proof)
+        | gpmDestination m == Just derived -> Right proof
+        | otherwise -> Left ("it pays to another address than " <> derived)
+      Left e -> Left (T.pack e)
+
+payeeProof :: Payees -> CryptoCurrency -> GPaymentMethod -> Either String (Text, AddressProof)
+payeeProof Payees {payBitcoin, payMonero} = \case
+  CCBtc -> \GPaymentMethod {gpmKeyPath} -> maybe (Left "BTCPay answers no keyPath") (bitcoinPayee payBitcoin) gpmKeyPath
+  CCXmr -> \GPaymentMethod {gpmSubaddress} -> maybe (Left "BTCPay answers no accountIndex and addressIndex") (Right . uncurry (moneroPayee payMonero)) gpmSubaddress
 
 -- | Needs the API key's canmodifyinvoices permission, which the read and create calls do not.
 cancelInvoice :: BTCPayEnv -> Text -> IO (Either ProviderError ())

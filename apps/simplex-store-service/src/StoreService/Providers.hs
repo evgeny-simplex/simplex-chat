@@ -54,6 +54,7 @@ import Network.HTTP.Types.Header (Header)
 import Simplex.Chat.PaymentService.Types (CryptoCurrency (..), CurrencyAmount (..), PaymentProvider (..), ServicePaymentDestination, ServicePaymentMethod)
 import Simplex.Messaging.Agent.Store.DB (FromField (..), ToField (..), fromTextField_)
 import Simplex.Messaging.Util (AnyError (..), safeDecodeUtf8, tryAllOwnErrors', tshow)
+import StoreService.Providers.AddressProof (AddressProof)
 import StoreService.Sanctions (ListedHash)
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
@@ -220,7 +221,8 @@ data PaymentSignal
 
 data ProviderInvoice = ProviderInvoice
   { piProviderRef :: Text,
-    piDestination :: ServicePaymentDestination
+    piDestination :: ServicePaymentDestination,
+    piAddressProof :: Maybe AddressProof
   }
   deriving (Eq, Show)
 

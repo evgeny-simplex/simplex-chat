@@ -25,7 +25,8 @@ CREATE TABLE sx_badge_service_invoices(
   screening_since TEXT,
   screened_at TEXT,
   sanctions_read_at TEXT,
-  held_for TEXT
+  held_for TEXT,
+  payment_address_proof TEXT
 ) STRICT;
 CREATE TABLE sx_badge_service_payments(
   payment_id TEXT NOT NULL PRIMARY KEY,

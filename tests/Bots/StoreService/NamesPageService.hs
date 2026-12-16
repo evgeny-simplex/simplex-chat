@@ -5,8 +5,9 @@
 
 module Bots.StoreService.NamesPageService (namesPageServiceTests) where
 
-import Bots.StoreService.FakeBTCPay (FakeBTCPay (..), setInvoiceState, webhookEvent, webhookSigHeader, withFakeBTCPay)
+import Bots.StoreService.FakeBTCPay (FakeBTCPay (..), payToDevKeys, setInvoiceState, webhookEvent, webhookSigHeader, withFakeBTCPay)
 import Bots.StoreService.FakeStripe (FakeStripe (..), setIntentState, stripeEvent, stripeSigHeader, withFakeStripe)
+import Bots.StoreService.NamesAddressProofTests (devPayees)
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (race_)
 import Control.Concurrent.STM (atomically, readTMVar)
@@ -82,7 +83,8 @@ serveNamesPage dir controlPort =
     let ini = dir </> "store_service.ini"
     cfg <- readServiceConfig ini >>= either (fail . ((ini <> ": ") <>)) pure
     namesCfg@NamesConfig {nChain = pcChain} <- maybe (fail $ ini <> ": no [names]") pure $ names cfg
-    let cfg' = cfg {btcpay = Just (fbConfig pcBTCPay), stripe = Just (fsConfig pcStripe), names = Just namesCfg {nBTCPay = Just (fbConfig pcBTCPay), nStripe = Just (fsConfig pcStripe)}}
+    payToDevKeys pcBTCPay
+    let cfg' = cfg {btcpay = Just (fbConfig pcBTCPay), stripe = Just (fsConfig pcStripe), names = Just namesCfg {nBTCPay = Just (fbConfig pcBTCPay) {bPayees = Just devPayees}, nStripe = Just (fsConfig pcStripe)}}
         ListenerConfig {lHost, lBadgesPort} = listener cfg'
         pcWebhooks = "http://" <> T.unpack lHost <> ":" <> show lBadgesPort <> "/webhooks/names/"
         args = ["--no-address", "-d", dir </> "db", "-s", unreachableSmpServer, "--smp-proxy", "always", "--smp-proxy-fallback", "no"]

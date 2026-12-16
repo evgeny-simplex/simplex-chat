@@ -6,7 +6,10 @@
 module Bots.StoreService.ConfigTests where
 
 import Bots.StoreService.FakeEthNode (address)
+import Bots.StoreService.NamesAddressProofTests (devBitcoinHrp, devBitcoinXpub, devMoneroAddress, devMoneroViewKey, devReceiveKey)
 import StoreService.Config
+import StoreService.Names.Abi (hex)
+import StoreService.Providers.AddressProof (Payees (..), primaryAddress, receiveKeyText)
 import StoreService.Store.Invoices (InvoiceKind (..))
 import StoreService.Web.Http (paymentConfigs)
 import Control.Logger.Simple (LogLevel (..))
@@ -755,6 +758,8 @@ namesConfigTests = describe "StoreService names: config" $ do
   it "refuses [issuer] dev_keys beside a live Stripe key or a remote BTCPay, naming which and quoting no key" testDevKeysLivePayments
   it "accepts Stripe test keys with [names] only on chain 31337 or 11155111, and live keys on any chain" testStripeTestKeysChain
   it "reads [names_btcpay] and [names_stripe] into the names config apart from [btcpay] and [stripe], gives names none of the badges' without them, and refuses them without [names]" testNamesPayments
+  it "reads the payee keys of [names_btcpay], and none for [btcpay]" testPayeeKeys
+  it "refuses [names_btcpay] without a payee key, or with one that does not parse, naming the key and quoting none" testPayeeKeyRefusals
 
 rpcUrl :: T.Text
 rpcUrl = "https://eth.example.org/v2/rpc-token-value"
@@ -788,7 +793,39 @@ namesIni :: [T.Text] -> [T.Text] -> T.Text
 namesIni ns cs = fullIni <> T.unlines (ns <> cs)
 
 namesBTCPay :: [T.Text]
-namesBTCPay = ["[names_btcpay]", "host = https://btcpay.names.example.org", "api_key = names-token", "store_id = names-store", "webhook_secret = names-secret"]
+namesBTCPay = ["[names_btcpay]", "host = https://btcpay.names.example.org", "api_key = names-token", "store_id = names-store", "webhook_secret = names-secret"] <> payeeKeys
+
+payeeKeys :: [T.Text]
+payeeKeys = ["btc_xpub = " <> devBitcoinXpub, "btc_hrp = " <> devBitcoinHrp, "xmr_address = " <> devMoneroAddress, "xmr_view_key = " <> devMoneroViewKey]
+
+testPayeeKeys :: IO ()
+testPayeeKeys = do
+  Right ServiceConfig {btcpay = Just BTCPayConfig {bPayees = badges}, names = Just NamesConfig {nBTCPay = Just BTCPayConfig {bPayees = Just Payees {payBitcoin, payMonero}}}} <-
+    parseIni (namesIni namesSection (chainSection <> namesBTCPay))
+  (isNothing badges, receiveKeyText payBitcoin, primaryAddress payMonero) `shouldBe` (True, hex devReceiveKey, devMoneroAddress)
+
+testPayeeKeyRefusals :: IO ()
+testPayeeKeyRefusals = do
+  let refusal ks = void <$> parseIni (namesIni namesSection (chainSection <> take 5 namesBTCPay <> ks))
+  forM_ (zip [0 ..] ["btc_xpub", "btc_hrp", "xmr_address", "xmr_view_key"]) $ \(i, key) ->
+    refusal (take i payeeKeys <> drop (i + 1) payeeKeys) `shouldReturn` Left ("names_btcpay." <> key <> " is required")
+  forM_
+    [ ("names_btcpay.btc_xpub", ["btc_xpub = " <> T.init devBitcoinXpub <> "N", "btc_hrp = " <> devBitcoinHrp]),
+      ("names_btcpay.btc_xpub", ["btc_xpub = " <> devBitcoinXpub, "btc_hrp = bc"]),
+      ("names_btcpay.btc_xpub", ["btc_xpub = " <> devBitcoinXpub <> "-[legacy]", "btc_hrp = " <> devBitcoinHrp]),
+      ("names_btcpay.btc_hrp", ["btc_xpub = " <> devBitcoinXpub, "btc_hrp = ltc"]),
+      ("names_btcpay.xmr_address", ["xmr_address = " <> T.init devMoneroAddress <> "7", "xmr_view_key = " <> devMoneroViewKey]),
+      ("names_btcpay.xmr_view_key", ["xmr_address = " <> devMoneroAddress, "xmr_view_key = " <> T.replicate 64 "1"]),
+      ("names_btcpay.xmr_view_key", ["xmr_address = " <> devMoneroAddress, "xmr_view_key = " <> T.toUpper devMoneroViewKey])
+    ]
+    $ \(key, ks) ->
+      refusal (ks <> [k | k <- payeeKeys, keyName k `notElem` map keyName ks]) >>= \case
+        Left e -> do
+          T.pack e `shouldSatisfy` T.isPrefixOf key
+          forM_ [devBitcoinXpub, devMoneroViewKey, T.toUpper devMoneroViewKey, T.replicate 64 "1"] $ \secret -> T.pack e `shouldNotSatisfy` T.isInfixOf secret
+        Right () -> expectationFailure (T.unpack key <> " must not boot")
+  where
+    keyName = T.takeWhile (/= ' ')
 
 namesStripe :: [T.Text]
 namesStripe = ["[names_stripe]", "secret_key = rk_test_names", "publishable_key = pk_test_names", "webhook_secret = whsec_names"]
@@ -1153,7 +1190,7 @@ testDevKeysLivePayments = do
   void <$> devKeysWith (devKeysBTCPay "https://127.0.0.1" <> devKeysStripe "sk_live_secretvalue" "pk_live_x") `shouldReturn` Left live
   void <$> devKeysWith (inSection "names_stripe" (devKeysStripe "sk_live_secretvalue" "pk_live_x"))
     `shouldReturn` Left "issuer.dev_keys is refused with live Stripe keys: names_stripe.secret_key and names_stripe.publishable_key must be test keys"
-  void <$> devKeysWith (inSection "names_btcpay" (devKeysBTCPay "https://btcpay.example.org"))
+  void <$> devKeysWith (inSection "names_btcpay" (devKeysBTCPay "https://btcpay.example.org" <> payeeKeys))
     `shouldReturn` Left "issuer.dev_keys is refused with a remote BTCPay: names_btcpay.host must be on loopback, 127.0.0.1, ::1 or localhost"
   devKeysWith (devKeysStripe "sk_live_secretvalue" "pk_live_x") >>= either (`shouldNotContain` "secretvalue") (const (expectationFailure "a live key must not boot"))
   parseIni (localNamesIni (chainSection <> devKeysBTCPay "https://btcpay.example.org" <> devKeysStripe "sk_live_x" "pk_live_x")) >>= (`shouldSatisfy` isRight) . void

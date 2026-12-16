@@ -195,7 +195,8 @@ CREATE TABLE test_store_service_schema.sx_badge_service_invoices (
     screening_since timestamp with time zone,
     screened_at timestamp with time zone,
     sanctions_read_at timestamp with time zone,
-    held_for text
+    held_for text,
+    payment_address_proof text
 );
 
 

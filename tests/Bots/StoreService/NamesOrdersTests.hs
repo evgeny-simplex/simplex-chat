@@ -66,9 +66,10 @@ module Bots.StoreService.NamesOrdersTests
   )
 where
 
-import Bots.StoreService.FakeBTCPay (FakeBTCPay (..), setInvoiceState, withFakeBTCPay)
+import Bots.StoreService.FakeBTCPay (FakeBTCPay (..), apiRequests, fakeInvoiceIds, payToDevKeys, setInvoiceState, usePaymentMethodsFixture, withFakeBTCPay)
 import Bots.StoreService.FakeEthNode
 import Bots.StoreService.FakeHttp (nextFakeId)
+import Bots.StoreService.NamesAddressProofTests (addressProofHolds, devPayees)
 import Bots.StoreService.NamesContractsTests (alice, answerRegistered, answerRegistrar, minPriceCentsPerYear, nameExpiresCall, noncesCall, registrarOf, reservedNamesCall, resolutionPriceAnswer, resolutionPriceCall)
 import Bots.StoreService.NamesStoreTests (btc, codeReg, commitFixture, hashFixture, order, ownerA, ownerB, placeCode, placePaid, reveal, t0)
 import Bots.StoreService.WebTests
@@ -83,7 +84,7 @@ import Crypto.Random (ChaChaDRG)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
-import Data.Aeson.Types (Pair, parseMaybe)
+import Data.Aeson.Types (Pair, Parser, parseMaybe)
 import qualified Data.ByteArray as BA
 import Data.ByteString (ByteString)
 import qualified Data.ByteString.Char8 as BC
@@ -120,7 +121,7 @@ import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD (..), labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds, roundedToUTCTime)
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
-import StoreService.Config (ChainConfig (..), NamesConfig (..), NodeConfig (..), SaleConfig (..), ServiceConfig (..), providerTimeoutMicros)
+import StoreService.Config (BTCPayConfig (..), ChainConfig (..), NamesConfig (..), NodeConfig (..), SaleConfig (..), ServiceConfig (..), providerTimeoutMicros)
 import StoreService.Names.Abi (AbiValue (..), abiBytes, abiTuple, hex, selector, uint256)
 import StoreService.Names.Chain (Hex32 (..), TxHash (..))
 import StoreService.Names.Contracts (Contracts (ctDeadline, ctViewSlots), newContracts)
@@ -143,6 +144,7 @@ import StoreService.Poller (cleanupInterval, cleanupReadsPerPass, cleanupUnpaid,
 import StoreService.Providers.BTCPay (btcpayProvider)
 import StoreService.Service (runSaleCmd)
 import StoreService.Providers (Funded (..), OrderDraft (..), PaymentSignal (..), Provider (..), ProviderError (..), ProviderInvoice (..))
+import StoreService.Providers.AddressProof (AddressProof (..), ViewProof (..))
 import StoreService.Sanctions (ListedAddress (..), ListedHash (..), Sanctions (..), SanctionsList (..), Screening (..), newSanctions, parseSanctions, sanctionsPass, screenOwner)
 import StoreService.Store.Invoices (CreateError (..), InvoiceKind (..), InvoicePayment (..), InvoiceProduct (..), InvoiceRow (..), NewInvoice (..), OverdueInvoice (..), createInvoiceRows, getInvoice, getInvoiceByProviderRef, overdueInvoices, unpaidRefs)
 import StoreService.Waiters (Waiters, newWaiters)
@@ -161,6 +163,8 @@ namesOrdersTests :: Spec
 namesOrdersTests = describe "StoreService names: orders" $ do
   describe "paid orders" $ do
     it "places an order as an unpaid live registration and answers the name invoice view, recorded for the page" testPaidOrder
+    it "answers a Bitcoin and a Monero name invoice with the proof of its address, recorded for the page" testProvenInvoices
+    it "answers provider_unavailable to a name invoice whose address the payee keys do not derive, cancelling it and writing no order" testUnprovenInvoice
     it "answers an exact resend with its invoice, also with a new timestamp and signature, and refuses one signed outside the timestamp window" testExactResend
     it "answers an exact resend after its order went past unpaid, before any chain read" testResendPastUnpaid
     it "reads an exact resend's unpaid invoice past its expiry as expired, and its lapsed commitment as lapsed, writing neither" testResendReadsTime
@@ -671,6 +675,43 @@ testPaidOrder = withOrders $ \ctx -> do
   nrOrderHash reg `shouldBe` orderHash ownerA (fieldsOf aliceOrder) (OTInvoice (SPMCrypto CCBtc) 10000)
   nrAgreedTerms reg `shouldBe` agreed plainTerms
   answerFixture "invoice-view-btc" (200, Just $ KM.insert "invoiceId" "invoice" v)
+
+withBTCPayOrders :: (FakeBTCPay -> Ctx -> IO a) -> IO a
+withBTCPayOrders action = withFakeBTCPay $ \fake -> do
+  payToDevKeys fake
+  btcpay <- btcpayProvider (\_ -> pure ()) (fbConfig fake) {bPayees = Just devPayees}
+  withOrdersVia (const btcpay) $ action fake
+
+xmrOrder :: Order
+xmrOrder = aliceOrder {oLabel = "dynamis", oPrice = 20000, oSecret = secretOf 2, oMethod = "xmr"}
+
+testProvenInvoices :: IO ()
+testProvenInvoices = withBTCPayOrders $ \_ ctx ->
+  forM_ [("invoice-btc-open", aliceOrder), ("invoice-xmr-open", xmrOrder)] $ \(fixture, o) -> do
+    (_, v) <- placed ctx o
+    Just (J.String payTo) <- pure $ fieldOf v "address"
+    Just proof <- pure $ fieldOf v "addressProof" >>= parseMaybe addressProofP
+    addressProofHolds payTo proof `shouldBe` True
+    answerFixture fixture (200, Just $ KM.insert "invoiceId" "invoice" v)
+  where
+    addressProofP = J.withObject "addressProof" $ \o ->
+      (o J..: "type" :: Parser Text) >>= \case
+        "btc" -> APBitcoin <$> (hexBytes =<< o J..: "keyTweak")
+        "xmr" -> APMonero <$> (hexBytes =<< o J..: "spendTweak") <*> (o J..: "viewProof" >>= J.withObject "viewProof" (\p -> ViewProof <$> (hexBytes =<< p J..: "challenge") <*> (hexBytes =<< p J..: "response")))
+        other -> fail $ "no proof of type " <> T.unpack other
+    hexBytes t
+      | T.length t == 64 && T.all (`elem` ['0' .. '9'] <> ['a' .. 'f']) t = pure $ unhex $ encodeUtf8 t
+      | otherwise = fail "not 64 lowercase hex digits"
+
+testUnprovenInvoice :: IO ()
+testUnprovenInvoice = withBTCPayOrders $ \fake ctx -> do
+  forM_ [("payment-methods-btc", aliceOrder), ("payment-methods-xmr", xmrOrder)] $ \(fixture, o) -> do
+    usePaymentMethodsFixture fake fixture
+    placeOrder ctx o `shouldReturn` refusedWith 503 "provider_unavailable"
+  refs <- fakeInvoiceIds fake
+  length refs `shouldBe` 2
+  forM_ refs $ \ref -> length <$> apiRequests fake "POST" ["invoices", ref, "status"] `shouldReturn` 1
+  length <$> registrationsOf ctx ownerA `shouldReturn` 0
 
 -- | Appendix C's order: alicebakery with no links, signed with the general terms' hash.
 vectorOrder :: Order
@@ -1764,7 +1805,7 @@ testFundedOverdueKept = withOrders $ \ctx -> do
 -- into a cancelled one Invalid, and into one only we closed New and paid in part.
 testLateBTCPayPayments :: IO ()
 testLateBTCPayPayments = withFakeBTCPay $ \fake -> do
-  btcpay <- btcpayProvider (fbConfig fake)
+  btcpay <- btcpayProvider (\_ -> pure ()) (fbConfig fake)
   withOrdersVia (const btcpay) $ \ctx@Ctx {cStore = st, cWeb} -> do
     poller <- newPollerEnv st (weWaiters cWeb) (Just $ oePhases $ cOrders ctx) (weHints cWeb) (weProviders cWeb) (weNameProviders cWeb) (poll $ weConfig cWeb)
     let refOf inv = maybe (error "no invoice") irProviderRef <$> getInvoice st inv

@@ -290,8 +290,8 @@ providerInvoice what cfg provider method price hash now write = do
   let amount = CurrencyAmount $ fromIntegral price
   pCreateInvoice provider method OrderDraft {odAmount = amount, odCurrency = catalogCurrency, odReference = "name:" <> safeDecodeUtf8 (strEncode hash)} >>= \case
     Left e -> Nothing <$ logError (what <> " failed at the provider: " <> providerErrorText e)
-    Right ProviderInvoice {piProviderRef, piDestination} -> do
-      let invoice = NewNameInvoice {nniInvoiceId = invId, nniProvider = pProvider provider, nniProviderRef = piProviderRef, nniAmount = amount, nniCurrency = catalogCurrency, nniDestination = piDestination, nniExpiresAt = addUTCTime (invoiceWindow cfg IKName method) now, nniCreatedAt = now}
+    Right ProviderInvoice {piProviderRef, piDestination, piAddressProof} -> do
+      let invoice = NewNameInvoice {nniInvoiceId = invId, nniProvider = pProvider provider, nniProviderRef = piProviderRef, nniAmount = amount, nniCurrency = catalogCurrency, nniDestination = piDestination, nniAddressProof = piAddressProof, nniExpiresAt = addUTCTime (invoiceWindow cfg IKName method) now, nniCreatedAt = now}
       Just . (invoice,) <$> write invoice `E.catch` strandedBy piProviderRef
   where
     -- An invoice created at the provider for an order that was not written would stay payable with nothing watching it.
@@ -451,10 +451,10 @@ cancelAtProvider Provider {pCancelInvoice} ref =
     Right () -> pure ()
 
 nameInvoiceView :: OrdersEnv -> Maybe Int -> InvoiceRow -> NameRegistrationOrder -> IO J.Value
-nameInvoiceView OrdersEnv {oeStore, oeConfig, oeContracts, oeNow} confirmations row@InvoiceRow {irInvoiceId = InvoiceId invId} r = do
+nameInvoiceView OrdersEnv {oeStore, oeConfig, oeContracts, oeNow} confirmations row@InvoiceRow {irInvoiceId = InvoiceId invId, irAddressProof} r = do
   now <- oeNow
   view <- registrationView oeStore oeConfig oeContracts now r
-  pure $ J.object $ ["invoiceId" .= invId, "kind" .= ("name" :: Text), "registration" .= view] <> invoicePairs confirmations row
+  pure $ J.object $ ["invoiceId" .= invId, "kind" .= ("name" :: Text), "registration" .= view] <> invoicePairs confirmations row <> maybe [] (\p -> ["addressProof" .= p]) irAddressProof
 
 orderRefusal :: OrderRefusal -> NameRefusal
 orderRefusal = \case

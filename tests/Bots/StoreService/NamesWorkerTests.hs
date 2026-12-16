@@ -7,7 +7,7 @@ module Bots.StoreService.NamesWorkerTests (namesWorkerTests) where
 
 import Bots.StoreService.FakeEthNode
 import Bots.StoreService.NamesBalancesTests (figures)
-import Bots.StoreService.NamesContractsTests (availableCall, maxCommitmentAgeCall, minCommitmentAgeCall, newPolicy, registrarOf)
+import Bots.StoreService.NamesContractsTests (availableCall, maxCommitmentAgeCall, minCommitmentAgeCall, newPolicy, otherResolver, registrarOf)
 import Bots.StoreService.NamesOrdersTests
 import Bots.StoreService.NamesOwnerTests (answerDisputeUntil, answerExpiry, answerFree, answerOwner, answerUnowned, byB, codeIn, committedPhase, dynamisOrder, failedPhase, labelBytes, ownerOfSelector, paidIn, rewrite, select, selectionOf, sentRegister, stored)
 import Bots.StoreService.NamesPhasesTests (held, prompt, registrationPath, woken)
@@ -51,7 +51,7 @@ import StoreService.Names.Chain (Block (..), ChainClient, ChainError (..), Hex32
 import StoreService.Names.Contracts (namePolicy)
 import StoreService.Names.Orders (Landing (..), OrdersEnv (..), confirmLanded)
 import StoreService.Names.Phases (RegistrationId (..), awaitChange)
-import StoreService.Names.Registration (DisputeDays, RegisterIntent (..), TermsAcceptance (..), acceptCalldata, acceptanceDigest, commitCalldata, disputeSeconds, minDisputeDays, policyDomain, registerIntentDigest, registerWithCreditCalldata, sponsorDomain, termsKind, unDisputeDays)
+import StoreService.Names.Registration (DisputeDays, RegisterIntent (..), TermsAcceptance (..), acceptCalldata, acceptanceDigest, commitCalldata, disputeSeconds, makeCommitment, minDisputeDays, policyDomain, registerIntentDigest, registerWithCreditCalldata, sponsorDomain, termsKind, unDisputeDays)
 import StoreService.Names.Reveal (intentOf)
 import StoreService.Names.Revert (RevertName (..), RevertReason (..), actedReverts)
 import StoreService.Names.Sender
@@ -109,8 +109,9 @@ workerTests = describe "StoreService names: worker" $ do
     it "fails an order at its fifth register mined with status 0 for its commitment, sending nothing, and refuses its Try again and a selection of a name" testSendsCapped
     it "clears the reveal on InvalidNonce or TermsNotAccepted, staying committed, and reads the name policy again on TermsNotAccepted" testInvalidNonce
     it "relays no intent past its deadline, clearing the reveal and staying committed" testExpiredIntent
-    it "fails an order at once, logging and reporting it, when its stored signature is refused under another chain id, sending nothing, and refuses a selection of any name for it" testSignatureUnderOtherConfig
-    it "fails an order at once, before relaying its acceptance, when its stored signature is refused under another chain id, sending nothing" testRelayUnderOtherConfig
+    it "clears a stored reveal refused under another chain id, the order committed without a failure or a report, sending nothing" testSignatureUnderOtherConfig
+    it "clears a stored reveal refused under another chain id before relaying its acceptance, sending nothing" testRelayUnderOtherConfig
+    it "fails and reports an order whose stored reveal is refused under another resolver, as its commitment is not the one the configuration makes, sending nothing" testRevealUnderOtherResolver
     it "keeps the phase when a read of the final check fails" testCheckUnread
     it "waits a second when the dry run reverts CommitmentTooNew" testCommitmentTooNew
     it "commits again with its reveal when the dry run reverts CommitmentNotFound, and when it reverts CommitmentTooOld past the lapse, reporting that" testCommitAgain
@@ -1137,36 +1138,50 @@ testExpiredIntent = withWorker $ \w@W {wCtx = ctx} -> do
   (nrPhase x, nrReveal x) `shouldBe` (nrPhase r, Nothing)
   sent w `shouldReturn` []
 
+matchingCommitment :: Ctx -> Text -> NameRegistrationOrder -> IO NameRegistrationOrder
+matchingCommitment ctx@Ctx {cOrders} label r =
+  rewrite ctx r $ \o -> o {nrCommitment = makeCommitment $ riRegistration $ intentOf (oeConfig cOrders) (nrOwner o) (nrDuration o) (nrDisputeDays o) reveal {rvLabel = label}}
+
 testSignatureUnderOtherConfig :: IO ()
 testSignatureUnderOtherConfig = withWorker $ \W {wCtx = ctx@Ctx {cOrders}, wSender} -> do
   reports <- newTVarIO []
-  r <- paidIn ctx aliceOrder openPhase >>= revealed ctx keyA "alicebakery"
+  r <- paidIn ctx aliceOrder openPhase >>= matchingCommitment ctx "alicebakery" >>= revealed ctx keyA "alicebakery"
   let NamesConfig {nChain} = oeConfig cOrders
       moved = cOrders {oeConfig = (oeConfig cOrders) {nChain = nChain {cChainId = cChainId nChain + 1}}, oeReport = \t -> atomically $ modifyTVar' reports (t :)}
+  worker <- newWorker moved wSender
+  logs <- capturingStderr $ void $ stepRegistration worker (nrId r)
+  let RegistrationId rid = nrId r
+  logs `shouldSatisfy` T.isInfixOf ("registration " <> rid <> ": its stored signature is refused under the service's current configuration, ")
+  logs `shouldSatisfy` T.isInfixOf ", so its page signs again"
+  readTVarIO reports `shouldReturn` []
+  x <- stored ctx r
+  (nrPhase x, nrReveal x) `shouldBe` (nrPhase r, Nothing)
+  sentTransactions (cNode ctx) `shouldReturn` []
+
+testRelayUnderOtherConfig :: IO ()
+testRelayUnderOtherConfig = withWorker $ \W {wCtx = ctx@Ctx {cOrders}, wSender} -> do
+  r <- paidIn ctx aliceOrder openPhase >>= matchingCommitment ctx "alicebakery" >>= acceptedReveal ctx
+  let NamesConfig {nChain} = oeConfig cOrders
+  worker <- newWorker cOrders {oeConfig = (oeConfig cOrders) {nChain = nChain {cChainId = cChainId nChain + 1}}} wSender
+  void $ capturingStderr $ void $ stepRegistration worker (nrId r)
+  x <- stored ctx r
+  (nrPhase x, nrReveal x) `shouldBe` (nrPhase r, Nothing)
+  sentTransactions (cNode ctx) `shouldReturn` []
+
+testRevealUnderOtherResolver :: IO ()
+testRevealUnderOtherResolver = withWorker $ \W {wCtx = ctx@Ctx {cOrders}, wSender} -> do
+  reports <- newTVarIO []
+  r <- paidIn ctx aliceOrder openPhase >>= matchingCommitment ctx "alicebakery" >>= revealed ctx keyA "alicebakery"
+  let NamesConfig {nChain} = oeConfig cOrders
+      moved = cOrders {oeConfig = (oeConfig cOrders) {nChain = nChain {cResolver = otherResolver}}, oeReport = \t -> atomically $ modifyTVar' reports (t :)}
   worker <- newWorker moved wSender
   logs <- capturingStderr $ void $ stepRegistration worker (nrId r)
   now <- nowOf ctx
   nrPhase <$> stored ctx r `shouldReturn` OFailed now FRSignatureRefused
   let RegistrationId rid = nrId r
-      failed = T.isInfixOf ("registration " <> rid <> " failed: its stored signature is refused under the service's current configuration")
+      failed = T.isInfixOf ("registration " <> rid <> " failed: its commitment is not the one the service's current configuration makes, so its stored signature is refused, ")
   logs `shouldSatisfy` failed
   map failed <$> readTVarIO reports `shouldReturn` [True]
-  sentTransactions (cNode ctx) `shouldReturn` []
-  answerFree ctx "alicebakers"
-  failedOrder <- stored ctx r
-  forM_ (zip ["alicebakers", "alicebakery"] [20, 21]) $ \(label, n) -> do
-    to <- selectionOf ctx label n
-    select ctx keyA failedOrder to `shouldReturn` refusedWith 400 "bad_request"
-  stored ctx r `shouldReturn` failedOrder
-
-testRelayUnderOtherConfig :: IO ()
-testRelayUnderOtherConfig = withWorker $ \W {wCtx = ctx@Ctx {cOrders}, wSender} -> do
-  r <- paidIn ctx aliceOrder openPhase >>= acceptedReveal ctx
-  let NamesConfig {nChain} = oeConfig cOrders
-  worker <- newWorker cOrders {oeConfig = (oeConfig cOrders) {nChain = nChain {cChainId = cChainId nChain + 1}}} wSender
-  void $ capturingStderr $ void $ stepRegistration worker (nrId r)
-  now <- nowOf ctx
-  nrPhase <$> stored ctx r `shouldReturn` OFailed now FRSignatureRefused
   sentTransactions (cNode ctx) `shouldReturn` []
 
 testFailedOnlySettled :: IO ()

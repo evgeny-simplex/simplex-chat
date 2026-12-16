@@ -2174,6 +2174,7 @@ testBTCPayConfig =
       bSpeedPolicy = MediumSpeed,
       bPaymentTolerance = 0.5,
       bNode = Nothing,
+      bPayees = Nothing,
       bTimeoutMicros = providerTimeoutMicros,
       bCheckoutTimeoutMicros = providerCheckoutTimeoutMicros
     }
@@ -3010,14 +3011,14 @@ withFakePollerHolding hold action =
       withTempDirectory "tests/tmp" "badge-poller-fake" $ \root -> do
         staticDir <- prepareStaticDir root
         seedCheckoutCatalog st
-        provider <- btcpayProvider (fbConfig fake)
+        provider <- btcpayProvider (\_ -> pure ()) (fbConfig fake)
         let cfg = (testServiceConfig staticDir True) {btcpay = Just (fbConfig fake)}
         withListener [provider] True hold st cfg $ \env client -> do
           poller <- pollerFor env
           action fake poller env client
 
 withFakeProvider :: (FakeBTCPay -> Provider -> IO a) -> IO a
-withFakeProvider action = withFakeBTCPay $ \fake -> btcpayProvider (fbConfig fake) >>= action fake
+withFakeProvider action = withFakeBTCPay $ \fake -> btcpayProvider (\_ -> pure ()) (fbConfig fake) >>= action fake
 
 setSignals :: IORef StubState -> [(Text, PaymentSignal)] -> IO ()
 setSignals ref signals = atomicModifyIORef' ref $ \s -> (s {ssInvoices = Map.fromList signals}, ())
@@ -3273,7 +3274,7 @@ testProviderFailureLosesNothing = bounded "provider outage" $ withStubPoller rac
 
 testStalledBTCPayHoldsNoCardSettlement :: IO ()
 testStalledBTCPayHoldsNoCardSettlement = bounded "stalled btcpay" $ withFakePoller $ \fake poller env _ -> do
-  stalled <- btcpayProvider (fbConfig fake) {bTimeoutMicros = 300000}
+  stalled <- btcpayProvider (\_ -> pure ()) (fbConfig fake) {bTimeoutMicros = 300000}
   ref <- newIORef (newStubState (Right sampleProviderInvoice))
   seedBadgePrice (weStore env) "price1"
   btcpayRows <- mapM (\i -> seedOpenRef (weStore env) i ("p-btcpay-" <> tshow i) someExpiry) [1 .. 5]
@@ -3710,7 +3711,7 @@ testSweepFailureLogged = bounded "a failed sweep" $ withStubPoller raceHold $ \_
 
 testListResetPassRuns :: IO ()
 testListResetPassRuns = bounded "a list reset" $ withFakeBTCPay $ \fake -> withResetServer $ \url -> withServiceStore $ \st -> do
-  provider <- btcpayProvider (fbConfig fake) {bHost = T.pack url}
+  provider <- btcpayProvider (\_ -> pure ()) (fbConfig fake) {bHost = T.pack url}
   waiters <- newWaiters
   hints <- newReadHints
   poller <- newPollerEnv st waiters Nothing hints [provider] [] PollConfig {pWaitingSeconds = 1, pIdleSeconds = 1}

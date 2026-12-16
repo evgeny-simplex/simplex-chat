@@ -167,6 +167,11 @@ idle_seconds = 60
 ;node_rpc_url = https://btcpay.example.org/node-rpc
 ;node_rpc_user = replace-me
 ;node_rpc_password = replace-me
+; the payee keys, required: the names page holds the values the service logs at start from them
+;btc_xpub = xpub-replace-me
+;btc_hrp = bc
+;xmr_address = replace-me
+;xmr_view_key = replace-me
 ;
 ;[names_stripe]
 ;secret_key = rk_test_replace-me
