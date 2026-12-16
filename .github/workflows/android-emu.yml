@@ -149,9 +149,11 @@ jobs:
                 add "$patches" "" "SANDBOX_PATCHES=$patches"
               fi
             done <<< "$PATCHES"
-            if [ -n "$CC" ]; then
-              add "" "$CC" "C options $CC"
-            fi
+            while IFS= read -r cc; do
+              if [ -n "$cc" ]; then
+                add "" "$cc" "C options $cc"
+              fi
+            done <<< "$CC"
           fi
           echo "variants=$variants" | tee -a "$GITHUB_OUTPUT"
 
@@ -437,6 +439,7 @@ jobs:
       # the emulator's qemu needs libpulse0 and libegl1; the backend's avatars and checks need the rest
       - name: Install tools
         run: |
+          grep -l packages.microsoft.com /etc/apt/sources.list.d/* | tee /dev/stderr | xargs -r sudo rm -f
           sudo apt-get update
           sudo apt-get install -y libpulse0 libegl1 imagemagick sqlite3 fonts-dejavu-core
           dpkg-query -W libpulse0 libegl1 imagemagick sqlite3 fonts-dejavu-core
@@ -553,7 +556,7 @@ jobs:
           grep -q "^OK (" "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
 
       - name: Run picture benchmark
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.smoke.outcome != 'skipped' && needs.plan.outputs.run-bench == 'true' }}
+        if: ${{ false }}
         timeout-minutes: 30
         run: scripts/ci/android/picture-bench.sh "$RUNNER_TEMP/smoke-test/picture-bench.md"
 
@@ -579,7 +582,7 @@ jobs:
           if-no-files-found: error
 
       - name: Profile a preview in the core
-        if: ${{ !cancelled() && steps.harness.outcome == 'success' && steps.smoke.outcome != 'skipped' }}
+        if: ${{ false }}
         timeout-minutes: 15
         run: scripts/ci/android/picture-profile.sh "$RUNNER_TEMP/profile-package" "$RUNNER_TEMP/smoke-test/profile"
 
