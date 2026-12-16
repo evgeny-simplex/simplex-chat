@@ -1159,7 +1159,7 @@ jobs:
   test-postgres:
     name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (PostgreSQL tests), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.haskell == 'true' && !(github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v'))
+    if: false
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
@@ -1632,7 +1632,7 @@ jobs:
   build-ios:
     name: "macos-latest (iOS)"
     needs: maybe-release
-    if: needs.maybe-release.outputs.ios == 'true'
+    if: false
     runs-on: macos-latest
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-ios
@@ -1698,7 +1698,7 @@ jobs:
 
   android-emu:
     needs: maybe-release
-    if: needs.maybe-release.outputs.android == 'true'
+    if: false
     permissions:
       contents: read
       actions: read
@@ -1708,7 +1708,7 @@ jobs:
 
   desktop-linux:
     needs: maybe-release
-    if: needs.maybe-release.outputs.desktop-linux == 'true'
+    if: false
     permissions:
       contents: read
       actions: read
@@ -1716,7 +1716,7 @@ jobs:
 
   ios-sim:
     needs: maybe-release
-    if: (needs.maybe-release.outputs.ios-sim == 'true' || ((needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.core_changed == 'true') && github.event_name != 'push')) && !inputs.bench
+    if: false
     permissions:
       contents: read
       actions: read

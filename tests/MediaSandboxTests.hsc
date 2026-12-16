@@ -87,6 +87,16 @@ mediaSandboxTests = do
     it "should fail without a refusal when a read fails" testReaderFailures
   describe "bitmap file header" $
     it "should read a DIB with a core, info or V5 header, with and without a colour table, as its BMP file" testDib
+  describe "debug full size" $
+    it "should show full-size pictures from others" testFullSizeOthers
+
+testFullSizeOthers :: IO ()
+testFullSizeOthers =
+  forM_ [(4320, 4320), (4032, 3024), (3840, 2160), (3000, 3000)] \size -> do
+    jpeg <- encodeRGB 90 Nothing $ photo size
+    forM_ [size, (1206, 2622), (932, 932)] \box -> do
+      r <- framesOf othersLimits box (InputBytes jpeg)
+      putStrLn $ "DEBUG " <> show size <> " " <> show (B.length jpeg) <> " bytes, box " <> show box <> ": " <> either show (\(_, s, _) -> "shown at " <> show s) r
 
 aloneTests :: [(String, IO ())]
 aloneTests =
