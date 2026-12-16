@@ -148,6 +148,7 @@ private object QtEmbed {
           "close-behavior" -> SwingUtilities.invokeLater { ChatController.appPrefs.closeBehavior.set(CloseBehavior.valueOf(argument)) }
           "show-window" -> SwingUtilities.invokeLater { showWindow() }
           "toggle-qt" -> SwingUtilities.invokeLater { probeShowQt.value = !probeShowQt.value }
+          "zoom" -> SwingUtilities.invokeLater { ChatController.appPrefs.densityScale.set(argument.toFloat()) }
         }
       }
       done = lines.size

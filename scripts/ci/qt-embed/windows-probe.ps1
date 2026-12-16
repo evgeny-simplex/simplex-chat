@@ -1,9 +1,11 @@
 # Probes Qt Quick inside the desktop app's Compose window on Windows; runs main, hardware, scale2 and layers in turn.
-# Usage: scripts/ci/qt-embed/windows-probe.ps1 -App <app dir> -Out <output dir>
+# With -Video, records a session in two segments instead, seg1.mkv and seg2.mkv with their captions, by $env:FFMPEG.
+# Usage: scripts/ci/qt-embed/windows-probe.ps1 -App <app dir> -Out <output dir> [-Video]
 
 param(
   [Parameter(Mandatory = $true)] [string] $App,
-  [Parameter(Mandatory = $true)] [string] $Out
+  [Parameter(Mandatory = $true)] [string] $Out,
+  [switch] $Video
 )
 
 $ErrorActionPreference = "Continue"
@@ -693,25 +695,37 @@ function TrayAndExit {
   }
 }
 
-function InputMethod {
+function AddJapanese {
   try {
     $list = Get-WinUserLanguageList
     $list.Add("ja-JP")
     Set-WinUserLanguageList $list -Force
   } catch { Log "adding ja-JP failed: $_" }
   Get-WinUserLanguageList | Format-List | Out-File (Join-Path $Out "languages.txt") -Encoding utf8
-  Click $script:fieldX $script:qtFieldY
-  Keys "^a{BACKSPACE}"
+}
+
+function SwitchInputLanguage {
   [Win]::keybd_event(0xA4, 0, 0, [UIntPtr]::Zero)
   [Win]::keybd_event(0xA0, 0, 0, [UIntPtr]::Zero)
   [Win]::keybd_event(0xA0, 0, 2, [UIntPtr]::Zero)
   [Win]::keybd_event(0xA4, 0, 2, [UIntPtr]::Zero)
+}
+
+function JapaneseInput {
+  SwitchInputLanguage
   Start-Sleep 2
   $focus = [Win]::FocusHwnd()
   $ime = [Win]::ImmGetDefaultIMEWnd($focus)
   [void][Win]::SendMessage($ime, 0x0283, [IntPtr]6, [IntPtr]1)
   Start-Sleep 1
   Log "after the language switch: $([Win]::Focus()); IME open status $([Win]::SendMessage($ime, 0x0283, [IntPtr]5, [IntPtr]0))"
+}
+
+function InputMethod {
+  AddJapanese
+  Click $script:fieldX $script:qtFieldY
+  Keys "^a{BACKSPACE}"
+  JapaneseInput
   Keys "nihongo"
   Shot "ime-composing"
   Log "composing: $(QtState)"
@@ -721,10 +735,7 @@ function InputMethod {
   Shot "ime-committed"
   Log "Qt field after the IME: $(QtState); over UI Automation: $(QtFieldValue)"
   Check "the Windows IME commits exactly the kanji into the Qt field" { StateShows "field=`"$committedKanji`" preedit=`"`"" }
-  [Win]::keybd_event(0xA4, 0, 0, [UIntPtr]::Zero)
-  [Win]::keybd_event(0xA0, 0, 0, [UIntPtr]::Zero)
-  [Win]::keybd_event(0xA0, 0, 2, [UIntPtr]::Zero)
-  [Win]::keybd_event(0xA4, 0, 2, [UIntPtr]::Zero)
+  SwitchInputLanguage
 }
 
 function Scrolling {
@@ -795,7 +806,167 @@ function ResizeAndMove {
   Layout
 }
 
+function RecordStart($name) {
+  $script:segment = Join-Path $Out "$name.mkv"
+  $script:captions = Join-Path $Out "$name.captions"
+  [System.IO.File]::WriteAllText($script:captions, "")
+  [void][Win]::SetCursorPos(200, 400)
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $env:FFMPEG
+  $psi.Arguments = "-hide_banner -nostats -loglevel warning -f gdigrab -framerate 25 -draw_mouse 1 -i desktop -c:v libx264 -preset ultrafast -crf 12 -pix_fmt yuv444p -y `"$($script:segment)`""
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true
+  $script:recorder = [System.Diagnostics.Process]::Start($psi)
+  $script:recordingSince = Now
+  Log "recording $name"
+  Start-Sleep 1
+}
+
+function RecordStop {
+  $script:recorder.StandardInput.Write("q")
+  $script:recorder.StandardInput.Flush()
+  if (-not $script:recorder.WaitForExit(30000)) {
+    Log "ffmpeg did not stop within 30 s; killed"
+    $script:recorder.Kill()
+  }
+  Log "recorded $(Split-Path $script:segment -Leaf): $((Get-Item $script:segment).Length) bytes, ffmpeg exit code $($script:recorder.ExitCode)"
+}
+
+function Caption($text) {
+  $at = (Now) - $script:recordingSince
+  [System.IO.File]::AppendAllText($script:captions, "$at $text`n")
+  Log "caption at $at ms: $text"
+}
+
+function TypeSlowly($text) {
+  foreach ($c in $text.ToCharArray()) {
+    [System.Windows.Forms.SendKeys]::SendWait([string]$c)
+    Start-Sleep -Milliseconds 70
+  }
+  Start-Sleep 1
+  Log "typed $text; $([Win]::Focus())"
+}
+
+function ResizeSteps($fromW, $fromH, $toW, $toH) {
+  for ($i = 1; $i -le 8; $i++) {
+    [void][Win]::MoveWindow($script:hwnd, 0, 0, [int]($fromW + ($toW - $fromW) * $i / 8), [int]($fromH + ($toH - $fromH) * $i / 8), $true)
+    Start-Sleep -Milliseconds 250
+  }
+}
+
+function VideoDefaultLayers {
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $w = [Math]::Min(1366, $screen.Width)
+  $h = [Math]::Min(768, $screen.Height - 40)
+  RecordStart "seg1"
+  Caption "Windows: the SimpleX desktop app (Compose). Right half: a Compose pane with buttons and two Compose fields"
+  Start-Sleep 3
+  Caption "Show Qt view: a Qt Quick list appears as a native child window inside the Compose window"
+  Click $script:toggleX $script:buttonsY
+  Start-Sleep 3
+  Caption "Mouse wheel over the Qt list: Qt scrolls it"
+  [void][Win]::SetCursorPos($script:fieldX, (RowY 3))
+  Start-Sleep -Milliseconds 500
+  Wheel -120 8
+  Start-Sleep -Milliseconds 500
+  Wheel 120 8
+  Caption "Click on the Compose field above, then typing: the keys go to Compose"
+  Click $script:fieldX $script:aboveY
+  TypeSlowly "typed in Compose"
+  Caption "Tab: the focus moves from Compose into the Qt list; Down, Down moves the Qt selection"
+  Keys "{TAB}"
+  Keys "{DOWN}{DOWN}"
+  Caption "Tab: to the Qt text field; the keys go to Qt"
+  Keys "{TAB}"
+  TypeSlowly "typed in Qt"
+  Caption "Tab: the focus leaves Qt for the Compose field below"
+  Keys "{TAB}"
+  TypeSlowly "back in Compose"
+  Caption "Shift+Tab: back into the Qt field"
+  Keys "+{TAB}"
+  Caption "Click on a Qt row, then on a Compose field: the focus follows each click"
+  Click $script:fieldX (RowY 4)
+  Click $script:fieldX $script:belowY
+  TypeSlowly " again"
+  Caption "Input method in the Qt field: the Windows Japanese IME, with its preedit"
+  Click $script:fieldX $script:qtFieldY
+  Keys "^a{BACKSPACE}"
+  JapaneseInput
+  TypeSlowly "nihongo"
+  Start-Sleep -Milliseconds 1500
+  Caption "Space converts the preedit to kanji; Enter commits it into the Qt field"
+  Keys " "
+  Start-Sleep -Milliseconds 500
+  Keys "{ENTER}"
+  Start-Sleep 1
+  SwitchInputLanguage
+  Caption "Compose menu, default layers: drawn in Compose's own canvas, so the Qt window covers its lower items"
+  Click $script:menuX $script:buttonsY
+  Start-Sleep 3
+  Keys "{ESC}"
+  Caption "Compose alert, default layers: the dialog and its dim layer are under the Qt window"
+  Click $script:alertX $script:buttonsY
+  [void][Win]::SetCursorPos(200, 400)
+  Start-Sleep 3
+  Keys "{ENTER}"
+  Caption "Window resized: the Qt view follows the Compose layout"
+  ResizeSteps $w $h ([int]($w * 3 / 4)) ([int]($h * 4 / 5))
+  Start-Sleep -Milliseconds 1500
+  ResizeSteps ([int]($w * 3 / 4)) ([int]($h * 4 / 5)) $w $h
+  Start-Sleep -Milliseconds 1500
+  Caption "App zoom 1.5, as Settings > Appearance > Zoom sets it: Compose and the Qt rows scale together"
+  ProbeCommand "zoom 1.5"
+  Start-Sleep 4
+  Caption "App zoom 1.0 again"
+  ProbeCommand "zoom 1"
+  Start-Sleep -Milliseconds 2500
+  RecordStop
+}
+
+function VideoWindowLayers {
+  RecordStart "seg2"
+  Caption "App restarted with Compose's WINDOW layers: each popup is a window of its own"
+  Start-Sleep 3
+  Caption "Compose menu over the Qt view"
+  Click $script:menuX $script:buttonsY
+  Start-Sleep 3
+  Caption "Escape pressed: the menu stays open"
+  Keys "{ESC}"
+  Start-Sleep -Milliseconds 1500
+  Caption "Click on Compose content: the menu closes"
+  Click $script:fieldX $script:belowY
+  Start-Sleep 1
+  Caption "Compose alert over the Qt view; its dim layer does not cover Qt"
+  Click $script:alertX $script:buttonsY
+  [void][Win]::SetCursorPos(200, 400)
+  Start-Sleep 3
+  Keys "{ENTER}"
+  Caption "Tooltip of the alert button over the Qt view"
+  [void][Win]::SetCursorPos($script:alertX + 5, $script:buttonsY)
+  Start-Sleep -Milliseconds 3500
+  [void][Win]::SetCursorPos(200, 400)
+  Start-Sleep 1
+  RecordStop
+}
+
 Log "screen $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)"
+
+if ($Video) {
+  if (-not $env:FFMPEG -or -not (Test-Path $env:FFMPEG)) {
+    Log "error: FFMPEG does not name ffmpeg.exe"
+    exit 1
+  }
+  AddJapanese
+  if (StartApp "main" "1" "" $true $null) {
+    VideoDefaultLayers
+    StopApp
+  }
+  if (StartApp "layers" "shown" "-Dcompose.layers.type=WINDOW" $true $null) {
+    VideoWindowLayers
+    StopApp
+  }
+  exit 0
+}
 
 $listenerLog = Join-Path $Out "listener.log"
 $listenerJob = Start-Job -ArgumentList $listenerLog -ScriptBlock {

@@ -3,7 +3,7 @@
 # Probes Qt Quick inside the desktop app's Compose window. Modes: xvfb (Xvfb, openbox, IBus), fcitx (the same with
 # Fcitx 5), hidpi (scale 2), zoom (the app's zoom 1.5 and font scale 1.25), layers (Compose popups in their own windows),
 # xwayland (Xwayland of a headless sway), layers-sway (popups in their own windows under sway, with the xvfb mode's
-# profile from STATE_FROM).
+# profile from STATE_FROM), video (a recorded session in two segments, seg1.mkv and seg2.mkv, with their captions).
 # Usage: scripts/ci/qt-embed/linux-probe.sh <app dir> <output dir> <mode>
 
 set -uo pipefail
@@ -896,6 +896,133 @@ exit_app() {
   check "the app exits with status 0 after closing its window, with the Qt thread running" [ "$status" -eq 0 ]
 }
 
+record_start() {
+  segment=$UI_OUT/$1.mkv
+  captions=$UI_OUT/$1.captions
+  : > "$captions"
+  timeout 10 xdotool mousemove $((X + 200)) $((Y + 300))
+  ffmpeg -nostdin -hide_banner -nostats -loglevel warning -f x11grab -framerate 25 -draw_mouse 1 \
+    -video_size "$(xdpyinfo | awk '/dimensions:/ { print $2 }')" -i "$DISPLAY+0,0" \
+    -c:v libx264 -preset ultrafast -crf 12 -pix_fmt yuv444p -y "$segment" > "$UI_OUT/$1-ffmpeg.log" 2>&1 &
+  recorder=$!
+  pids+=("$recorder")
+  recording_since=$(now)
+  log "recording $1"
+  sleep 1
+}
+
+record_stop() {
+  local status
+  kill -TERM "$recorder"
+  wait "$recorder"
+  status=$?
+  log "recorded $(basename "$segment"): $(stat -c %s "$segment") bytes, ffmpeg status $status"
+}
+
+caption() {
+  local at=$(($(now) - recording_since))
+  echo "$at $1" >> "$captions"
+  log "caption at $at ms: $1"
+}
+
+resize_steps() {
+  local i
+  for i in $(seq 8); do
+    timeout 10 xdotool windowsize "$win" $(($1 + ($3 - $1) * i / 8)) $(($2 + ($4 - $2) * i / 8))
+    sleep 0.25
+  done
+}
+
+video_default_layers() {
+  local width=$WIDTH height=$HEIGHT
+  record_start seg1
+  caption "Linux, Xvfb: the SimpleX desktop app (Compose). Right half: a Compose pane with buttons and two Compose fields"
+  sleep 3
+  caption "Show Qt view: a Qt Quick list appears as a native child window inside the Compose window"
+  click "$toggle_x" "$buttons_y"
+  sleep 3
+  caption "Mouse wheel over the Qt list: Qt scrolls it"
+  timeout 10 xdotool mousemove "$field_x" "$(row_y 3)"
+  sleep 0.5
+  timeout 10 xdotool click --repeat 8 --delay 250 5
+  sleep 1.5
+  timeout 10 xdotool click --repeat 8 --delay 250 4
+  sleep 1.5
+  caption "Click on the Compose field above, then typing: the keys go to Compose"
+  click "$field_x" "$above_y"
+  type_text "typed in Compose"
+  caption "Tab: the focus moves from Compose into the Qt list; Down, Down moves the Qt selection"
+  key Tab
+  key Down Down
+  caption "Tab: to the Qt text field; the keys go to Qt"
+  key Tab
+  type_text "typed in Qt"
+  caption "Tab: the focus leaves Qt for the Compose field below"
+  key Tab
+  type_text "back in Compose"
+  caption "Shift+Tab: back into the Qt field"
+  key shift+Tab
+  caption "Click on a Qt row, then on a Compose field: the focus follows each click"
+  click "$field_x" "$(row_y 4)"
+  click "$field_x" "$below_y"
+  type_text " again"
+  caption "Input method in the Qt field: IBus Pinyin, with its preedit and candidate window"
+  click "$field_x" "$qt_field_y"
+  key ctrl+a BackSpace
+  ibus engine libpinyin
+  type_text "nihao"
+  sleep 1.5
+  caption "Space commits the first candidate into the Qt field"
+  key space
+  sleep 1.5
+  ibus engine xkb:us::eng
+  caption "Compose menu, default layers: drawn in Compose's own canvas, so the Qt window covers its lower items"
+  click "$menu_x" "$buttons_y"
+  sleep 3
+  key Escape
+  caption "Compose alert, default layers: the dialog and its dim layer are under the Qt window"
+  timeout 10 xdotool mousemove "$alert_x" "$buttons_y" click 1 mousemove $((X + 200)) $((Y + 300))
+  sleep 4
+  key Return
+  caption "Window resized: the Qt view follows the Compose layout"
+  resize_steps "$width" "$height" $((width * 3 / 4)) $((height * 4 / 5))
+  sleep 1.5
+  resize_steps $((width * 3 / 4)) $((height * 4 / 5)) "$width" "$height"
+  sleep 1.5
+  caption "App zoom 1.5, as Settings > Appearance > Zoom sets it: Compose and the Qt rows scale together"
+  echo "zoom 1.5" >> "$commands"
+  sleep 4
+  caption "App zoom 1.0 again"
+  echo "zoom 1" >> "$commands"
+  sleep 2.5
+  record_stop
+}
+
+video_window_layers() {
+  record_start seg2
+  caption "App restarted with Compose's WINDOW layers: each popup is a window of its own"
+  sleep 3
+  caption "Compose menu over the Qt view; on Xvfb, without a compositor, a black frame surrounds it"
+  click "$menu_x" "$buttons_y"
+  sleep 3
+  caption "Escape pressed: the menu stays open"
+  key Escape
+  sleep 1.5
+  caption "Click on Compose content: the menu closes"
+  click "$field_x" "$below_y"
+  sleep 1
+  caption "Compose alert over the Qt view; its dim layer does not cover Qt"
+  timeout 10 xdotool mousemove "$alert_x" "$buttons_y" click 1 mousemove $((X + 200)) $((Y + 300))
+  sleep 4
+  key Return
+  caption "Tooltip of the alert button over the Qt view"
+  timeout 10 xdotool mousemove $((alert_x + 5)) "$buttons_y"
+  sleep 3.5
+  timeout 10 xdotool mousemove $((X + 200)) $((Y + 300))
+  sleep 1
+  record_stop
+}
+
 start_display
 start_services
 
@@ -1008,6 +1135,19 @@ case "$mode" in
     shot xwayland-focus
     input_method
     scrolling
+    stop_app
+    ;;
+  video)
+    onboarding || log "onboarding did not reach the chat list"
+    start_app 1
+    "$ui" wait "Show Qt view" 120
+    calibrate
+    video_default_layers
+    stop_app
+    start_app shown "-Dcompose.layers.type=WINDOW"
+    sleep 12
+    calibrate
+    video_window_layers
     stop_app
     ;;
 esac

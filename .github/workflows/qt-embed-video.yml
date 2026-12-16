@@ -1,0 +1,281 @@
+name: qt-embed-video
+
+on:
+  push:
+    branches:
+      - ep/spike-qt-embed-video
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qt-embed-video-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: 6.12.1
+  CORE_TAG: core-7.2.0.0
+  JAVA_VER: 17
+  FFMPEG_WINDOWS: https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.7z
+
+jobs:
+  linux:
+    name: Linux recording
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl-dev libegl-dev libvulkan-dev libxkbcommon-dev libx11-dev \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 \
+            libxcb-xkb1 libxcb-randr0 libxcb-shape0 libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 \
+            xvfb xdotool openbox imagemagick tesseract-ocr x11-utils x11-xserver-utils dbus-x11 \
+            fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono \
+            fonts-urw-base35 fonts-noto-cjk \
+            at-spi2-core ibus ibus-libpinyin ibus-gtk3 \
+            fcitx5 fcitx5-chinese-addons extra-cmake-modules libxcb1-dev patchelf ffmpeg
+
+      - name: Install Qt
+        run: |
+          pipx install aqtinstall
+          aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$RUNNER_TEMP/Qt"
+          echo "QT_DIR=$RUNNER_TEMP/Qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+
+      - name: Build the Qt bridge
+        run: |
+          cmake -S apps/multiplatform/common/src/commonMain/cpp/desktop/qt -B "$RUNNER_TEMP/sxqt" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_DIR"
+          cmake --build "$RUNNER_TEMP/sxqt"
+
+      - name: Build the Fcitx 5 plugin for Qt
+        run: |
+          git clone --depth 1 --branch 5.1.17 https://github.com/fcitx/fcitx5-qt "$RUNNER_TEMP/fcitx5-qt"
+          cmake -S "$RUNNER_TEMP/fcitx5-qt" -B "$RUNNER_TEMP/fcitx5-qt-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_DIR" -DENABLE_QT5=Off -DENABLE_QT6=On -DBUILD_ONLY_PLUGIN=On -DENABLE_QT6_WAYLAND_WORKAROUND=Off
+          cmake --build "$RUNNER_TEMP/fcitx5-qt-build"
+          plugin=$(find "$RUNNER_TEMP/fcitx5-qt-build" -name libfcitx5platforminputcontextplugin.so | head -n 1)
+          echo "FCITX_PLUGIN=$plugin" >> "$GITHUB_ENV"
+
+      - name: Install core library
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/core.zip" "https://github.com/simplex-chat/simplex-chat-libs/releases/download/$CORE_TAG/simplex-chat-libs-linux-x86_64.zip"
+          libs=apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64
+          mkdir -p "$libs" "$RUNNER_TEMP/core" apps/multiplatform/build/links
+          unzip -q "$RUNNER_TEMP/core.zip" -d "$RUNNER_TEMP/core"
+          cp "$RUNNER_TEMP"/core/libs/* "$libs/"
+          ln -sfT ../../common/src/commonMain/cpp/desktop/libs/linux-x86_64/ apps/multiplatform/build/links/linux-x64
+
+      - name: Prepare VLC
+        run: scripts/desktop/prepare-vlc-linux.sh
+
+      - name: Deploy Qt with the bridge
+        run: |
+          scripts/ci/qt-embed/deploy-linux.sh "$QT_DIR" "$RUNNER_TEMP/sxqt/libsxqt.so" "$FCITX_PLUGIN" \
+            apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/qt
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Build app
+        working-directory: apps/multiplatform
+        run: ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable
+
+      - name: Record
+        timeout-minutes: 15
+        run: scripts/ci/qt-embed/linux-probe.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/video/linux" video
+
+      - name: Upload the recording
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: video-linux
+          path: |
+            ${{ runner.temp }}/video/linux
+            !${{ runner.temp }}/video/linux/state
+          retention-days: 14
+          if-no-files-found: warn
+
+  windows:
+    name: Windows recording
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Parse the probe script
+        shell: powershell
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\scripts\ci\qt-embed\windows-probe.ps1", [ref]$null, [ref]$errors)
+          $errors | ForEach-Object { Write-Host "$($_.Extent.StartLineNumber): $($_.Message)" }
+          if ($errors.Count -gt 0) { exit 1 }
+
+      - name: Install Qt
+        shell: pwsh
+        run: |
+          $v = $env:QT_VERSION -replace '\.', ''
+          $base = "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_$v/qt6_${v}_msvc2022_64/qt.qt6.$v.win64_msvc2022_64/"
+          $listing = (Invoke-WebRequest -UseBasicParsing $base).Content
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\Qt" | Out-Null
+          foreach ($module in "qtbase", "qtdeclarative", "qtsvg") {
+            $name = [regex]::Match($listing, "href=`"([^`"]*$module-Windows[^`"]*\.7z)`"").Groups[1].Value
+            Write-Host "$module`: $name"
+            curl.exe -fsSL -o "$env:RUNNER_TEMP\$module.7z" "$base$name"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            7z x -y "-o$env:RUNNER_TEMP\Qt" "$env:RUNNER_TEMP\$module.7z" | Out-Null
+          }
+          $config = Get-ChildItem -Recurse -Filter Qt6Config.cmake "$env:RUNNER_TEMP\Qt" | Select-Object -First 1
+          $qtDir = $config.Directory.Parent.Parent.Parent.FullName
+          Write-Host "Qt in $qtDir"
+          "QT_DIR=$qtDir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Install FFmpeg
+        shell: pwsh
+        run: |
+          curl.exe -fsSL -o "$env:RUNNER_TEMP\ffmpeg.7z" $env:FFMPEG_WINDOWS
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          7z x -y "-o$env:RUNNER_TEMP\ffmpeg" "$env:RUNNER_TEMP\ffmpeg.7z" | Out-Null
+          $ffmpeg = (Get-ChildItem -Recurse -Filter ffmpeg.exe "$env:RUNNER_TEMP\ffmpeg" | Select-Object -First 1).FullName
+          & $ffmpeg -hide_banner -version | Select-Object -First 1
+          "FFMPEG=$ffmpeg" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Build the Qt bridge
+        shell: pwsh
+        run: |
+          cmake -S apps/multiplatform/common/src/commonMain/cpp/desktop/qt -B "$env:RUNNER_TEMP\sxqt" -A x64 "-DCMAKE_PREFIX_PATH=$env:QT_DIR"
+          cmake --build "$env:RUNNER_TEMP\sxqt" --config Release
+
+      - name: Setup MSYS2
+        uses: simplex-chat/setup-msys2@v2
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            perl
+            make
+            zip
+            unzip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Install core library and VLC
+        shell: msys2 {0}
+        run: |
+          curl -fsSL -o core.zip "https://github.com/simplex-chat/simplex-chat-libs/releases/download/$CORE_TAG/simplex-chat-libs-windows-x86_64.zip"
+          libs=apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64
+          mkdir -p "$libs" core
+          unzip -q core.zip -d core
+          cp core/libs/* "$libs/"
+          scripts/desktop/prepare-vlc-windows.sh
+
+      - name: Deploy Qt with the bridge
+        shell: pwsh
+        run: |
+          $dest = "apps\multiplatform\common\src\commonMain\cpp\desktop\libs\windows-x86_64\qt"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\sxqt\Release\sxqt.dll" $dest
+          Copy-Item apps\multiplatform\common\src\commonMain\cpp\desktop\qt\chats.qml $dest
+          Copy-Item apps\multiplatform\desktop\src\jvmMain\resources\distribute\simplex.png "$dest\avatar.png"
+          & "$env:QT_DIR\bin\windeployqt.exe" --qmldir apps\multiplatform\common\src\commonMain\cpp\desktop\qt --dir $dest `
+            --plugindir "$dest\plugins" --qml-deploy-dir "$dest\qml" --no-translations --no-system-d3d-compiler --no-opengl-sw `
+            --no-compiler-runtime "$dest\sxqt.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($dll in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") { Copy-Item "C:\Windows\System32\$dll" $dest }
+
+      - name: Build app
+        shell: msys2 {0}
+        run: |
+          mkdir -p apps/multiplatform/build/links
+          cp -r apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64 apps/multiplatform/build/links/windows-x64
+          cd apps/multiplatform
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable
+
+      - name: Record
+        timeout-minutes: 15
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci\qt-embed\windows-probe.ps1 -App apps\multiplatform\release\main\app\SimpleX -Out "$env:RUNNER_TEMP\video\windows" -Video
+
+      - name: Upload the recording
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: video-windows
+          path: ${{ runner.temp }}/video/windows
+          retention-days: 14
+          if-no-files-found: warn
+
+  videos:
+    name: Videos with captions
+    needs: [linux, windows]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Download the Linux recording
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: video-linux
+          path: ${{ runner.temp }}/in/linux
+
+      - name: Download the Windows recording
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: video-windows
+          path: ${{ runner.temp }}/in/windows
+
+      - name: Captions and encoding
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          status=0
+          if ls "$RUNNER_TEMP"/in/linux/seg*.mkv > /dev/null 2>&1; then
+            python3 scripts/ci/qt-embed/video-edit.py "$RUNNER_TEMP/in/linux" 1440x768 "$RUNNER_TEMP/out/qt-embed-linux.mp4" || status=1
+          else
+            echo "no Linux recording"
+            status=1
+          fi
+          if ls "$RUNNER_TEMP"/in/windows/seg*.mkv > /dev/null 2>&1; then
+            python3 scripts/ci/qt-embed/video-edit.py "$RUNNER_TEMP/in/windows" 1024x768 "$RUNNER_TEMP/out/qt-embed-windows.mp4" || status=1
+          else
+            echo "no Windows recording"
+            status=1
+          fi
+          exit $status
+
+      - name: Upload the videos
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: qt-embed-videos
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: warn
