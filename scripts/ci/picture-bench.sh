@@ -4,6 +4,11 @@ set -euo pipefail
 
 prefix=("$@")
 
+if [ "$(uname -m)" = aarch64 ]; then
+  bash scripts/ci/png-profile-arm.sh "$PWD/png-profile"
+  exit 0
+fi
+
 build() {
   ${prefix[@]+"${prefix[@]}"} "$@" < /dev/null
 }

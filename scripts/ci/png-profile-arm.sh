@@ -4,10 +4,15 @@ set -euo pipefail
 
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
-libs=$PWD/apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-$(uname -m)
 rounds=${PROFILE_ROUNDS:-30}
 harness=$out/picture-profile
 report=$out/profile.md
+
+docker exec builder cabal build lib:simplex-chat --enable-tests < /dev/null
+docker exec builder cabal exec --enable-tests -- ghc -no-hs-main -threaded -O2 -optc-O2 scripts/ci/picture-profile.c -package simplex-chat -o "${harness#"$PWD"/}" < /dev/null
+ldd "$harness"
+sudo apt-get update > "$out/apt.log" 2>&1
+sudo apt-get install -y imagemagick "linux-tools-$(uname -r)" linux-tools-common >> "$out/apt.log" 2>&1 || sudo apt-get install -y imagemagick linux-tools-generic linux-tools-common >> "$out/apt.log" 2>&1
 
 python3 -I - "$out" << 'EOF'
 import sys
@@ -76,11 +81,7 @@ print("rows by filter type (0 none, 1 sub, 2 up, 3 average, 4 paeth):", dict(sor
 EOF
 }
 
-gcc -O2 -o "$harness" scripts/ci/picture-profile.c "$libs"/libHSrts*_thr-*.so -L"$libs" -lsimplex -Wl,-rpath,"$libs"
 sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-if ! sudo apt-get install -y "linux-tools-$(uname -r)" linux-tools-common > "$out/apt-perf.log" 2>&1; then
-  sudo apt-get install -y linux-tools-generic linux-tools-common >> "$out/apt-perf.log" 2>&1
-fi
 perf=$(ls /usr/lib/linux-tools/*/perf | head -n 1)
 "$perf" --version
 
