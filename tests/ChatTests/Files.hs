@@ -828,7 +828,7 @@ testInlineRestartObserve =
       smId <- receiveVoiceInvitation alice bob IFMSent
       receiveFirstChunk alice bob smId
       hiId <- itemSharedMsgId alice
-      pending <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT command_tag FROM commands" :: IO [[B.ByteString]]
+      pendingCmds <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT command_tag FROM commands" :: IO [[B.ByteString]]
       alice ##> "/_stop"
       alice <## "chat stopped"
       alice ##> "/_start"
@@ -837,7 +837,7 @@ testInlineRestartObserve =
       afterChunk <- collectLines alice
       fileBytes <- B.readFile (voiceFile alice)
       items <- withCCTransaction alice $ \db -> DB.query_ db "SELECT shared_msg_id, item_text FROM chat_items WHERE contact_id IS NOT NULL ORDER BY chat_item_id" :: IO [(Maybe SharedMsgId, String)]
-      putStrLn $ "OBSERVE voice=" <> show smId <> " hi=" <> show hiId <> " pending=" <> show pending
+      putStrLn $ "OBSERVE voice=" <> show smId <> " hi=" <> show hiId <> " pending=" <> show pendingCmds
       putStrLn $ "OBSERVE started=" <> show started
       putStrLn $ "OBSERVE afterChunk=" <> show afterChunk
       putStrLn $ "OBSERVE fileComplete=" <> show (fileBytes == voiceBytes) <> " items=" <> show items
