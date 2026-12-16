@@ -346,6 +346,16 @@ __attribute__((export_name("grow"))) uint32_t guest_grow(uint32_t iterations)
   return pages;
 }
 
+__attribute__((export_name("scribble"))) uint32_t guest_scribble(uint32_t pages, uint32_t from, uint32_t value)
+{
+  size_t address;
+
+  __builtin_wasm_memory_grow(0, pages);
+  for (address = from; address < __builtin_wasm_memory_size(0) * 65536; address++)
+    *(volatile uint8_t *)address = (uint8_t)value;
+  return (uint32_t)__builtin_wasm_memory_size(0);
+}
+
 char *getenv(const char *name)
 {
   (void)name;

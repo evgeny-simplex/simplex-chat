@@ -46,6 +46,9 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
+#define SPARE_SESSIONS 2
+#define SPARE_IDLE_NS 10000000000u
+#define PREPARE_NS 10000000000u
 
 struct worker {
   sandbox *volatile session;
@@ -557,6 +560,37 @@ int host_run_watchdog(void)
   return InitOnceExecuteOnce(&watchdog_once, start_watchdog, NULL, NULL) && watchdog.started;
 }
 
+static void keep_sessions(void);
+
+static INIT_ONCE keeper_once = INIT_ONCE_STATIC_INIT;
+static int keeper_started;
+
+static DWORD WINAPI keep(LPVOID argument)
+{
+  (void)argument;
+  keep_sessions();
+  return 0;
+}
+
+static BOOL CALLBACK start_keeper(PINIT_ONCE once, PVOID parameter, PVOID *context)
+{
+  HANDLE thread;
+
+  (void)once;
+  (void)parameter;
+  (void)context;
+  if ((thread = CreateThread(NULL, 0, keep, NULL, 0, NULL))) {
+    CloseHandle(thread);
+    keeper_started = 1;
+  }
+  return TRUE;
+}
+
+static int run_keeper(void)
+{
+  return InitOnceExecuteOnce(&keeper_once, start_keeper, NULL, NULL) && keeper_started;
+}
+
 static SRWLOCK pool_lock = SRWLOCK_INIT;
 
 static CONDITION_VARIABLE pool_changed = CONDITION_VARIABLE_INIT;
@@ -883,6 +917,37 @@ int host_run_watchdog(void)
   return pthread_once(&watchdog_once, start_watchdog) == 0 && watchdog.started;
 }
 
+static void keep_sessions(void);
+
+static pthread_once_t keeper_once = PTHREAD_ONCE_INIT;
+static int keeper_started;
+
+static void *keep(void *argument)
+{
+  (void)argument;
+  keep_sessions();
+  return NULL;
+}
+
+static void start_keeper(void)
+{
+  pthread_attr_t attributes;
+  Mask mask;
+  pthread_t thread;
+
+  if (pthread_attr_init(&attributes) != 0)
+    return;
+  block_signals(&mask);
+  keeper_started = pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED) == 0 && pthread_create(&thread, &attributes, keep, NULL) == 0;
+  restore_signals(&mask);
+  pthread_attr_destroy(&attributes);
+}
+
+static int run_keeper(void)
+{
+  return pthread_once(&keeper_once, start_keeper) == 0 && keeper_started;
+}
+
 static pthread_mutex_t pool_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static pthread_cond_t pool_changed = PTHREAD_COND_INITIALIZER;
@@ -1073,15 +1138,82 @@ static int faults_kept(void)
 }
 #endif
 
+static sandbox *ready_sessions[SPARE_SESSIONS], *closed_sessions[SPARE_SESSIONS];
+static uint64_t ready_since_ns[SPARE_SESSIONS], displayed_ns;
+static uint32_t ready_count, closed_count, busy;
+static int keeper_working;
+static atomic_uint ready_taken;
+
+static sandbox *ready_session(void)
+{
+  sandbox *session = NULL;
+
+  if (!run_keeper())
+    return NULL;
+  lock_pool();
+  displayed_ns = sandbox_now_ns();
+  if (ready_count > 0)
+    session = ready_sessions[--ready_count];
+  wake_pool();
+  unlock_pool();
+  if (session)
+    atomic_fetch_add(&ready_taken, 1);
+  return session;
+}
+
+static int close_later(sandbox *session)
+{
+  int queued;
+
+  if (!run_keeper())
+    return 0;
+  lock_pool();
+  if ((queued = closed_count < SPARE_SESSIONS)) {
+    session->closed = 1;
+    closed_sessions[closed_count++] = session;
+    wake_pool();
+  }
+  unlock_pool();
+  return queued;
+}
+
+static uint32_t take_expired(uint64_t now, sandbox **expired, uint64_t *next)
+{
+  uint32_t i, count = 0, kept = 0;
+
+  lock_pool();
+  for (i = 0; i < ready_count; i++) {
+    if (ready_since_ns[i] + SPARE_IDLE_NS <= now) {
+      expired[count++] = ready_sessions[i];
+    } else {
+      if (ready_since_ns[i] + SPARE_IDLE_NS < *next)
+        *next = ready_since_ns[i] + SPARE_IDLE_NS;
+      ready_sessions[kept] = ready_sessions[i];
+      ready_since_ns[kept++] = ready_since_ns[i];
+    }
+  }
+  ready_count = kept;
+  unlock_pool();
+  return count;
+}
+
 static void watch_deadlines(void)
 {
-  sandbox *session;
+  sandbox *session, *expired[SPARE_SESSIONS];
+  uint32_t i, count;
   uint64_t now, next;
 
   lock_watchdog();
   for (;;) {
     now = sandbox_now_ns();
     next = UINT64_MAX;
+    if ((count = take_expired(now, expired, &next)) > 0) {
+      unlock_watchdog();
+      for (i = 0; i < count; i++)
+        sandbox_close(expired[i]);
+      lock_watchdog();
+      continue;
+    }
     for (session = watchdog.armed; session; session = session->next_armed) {
       if (session->interrupt_ns <= now) {
         session->expired = 1;
@@ -1187,6 +1319,7 @@ static worker *take_worker(const sandbox *session)
     wait_pool();
   preparing += prepare;
   large_inputs += large;
+  busy++;
   if ((w = idle_workers))
     idle_workers = w->next_idle;
   else
@@ -1199,6 +1332,7 @@ static worker *take_worker(const sandbox *session)
   workers--;
   preparing -= prepare;
   large_inputs -= large;
+  busy--;
   wake_pool();
   unlock_pool();
   return NULL;
@@ -1211,6 +1345,7 @@ static void give_back(worker *w, const sandbox *session)
   idle_workers = w;
   preparing -= session->call == CALL_PREPARE;
   large_inputs -= session->size > LARGE_INPUT;
+  busy--;
   wake_pool();
   unlock_pool();
 }
@@ -1270,7 +1405,10 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
     return SANDBOX_INVALID_ARGUMENT;
   if (max_pages < wasm2c_image_min_env_memory)
     return SANDBOX_MEMORY_LIMIT;
-  if (!init_key() || !host_handle_faults() || !(session = calloc(1, sizeof(*session))))
+  if (!init_key() || !host_handle_faults())
+    return SANDBOX_OUT_OF_MEMORY;
+  session = limits->call == CALL_DISPLAY ? ready_session() : NULL;
+  if (!session && !(session = calloc(1, sizeof(*session))))
     return SANDBOX_OUT_OF_MEMORY;
   *result = session;
   session->env.deadline_ns = limits->deadline_ns;
@@ -1280,10 +1418,95 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
   session->size = (uint32_t)size;
   session->reader = reader;
   session->context = context;
+  if (session->instantiated) {
+    session->env.memory.max_pages = max_pages;
+    return host_guarded(session, call, argument);
+  }
   if (!allocate_memory(&session->env.memory, wasm2c_image_min_env_memory, max_pages))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
   session->memory_allocated = 1;
   return host_guarded(session, instantiate, &first);
+}
+
+static void nothing(sandbox *session, void *argument)
+{
+  (void)session;
+  (void)argument;
+}
+
+static sandbox *prepared_session(void)
+{
+  First first = {nothing, NULL};
+  sandbox *session = calloc(1, sizeof(*session));
+
+  if (!session)
+    return NULL;
+  session->env.deadline_ns = sandbox_now_ns() + PREPARE_NS;
+  session->call = CALL_DISPLAY;
+  session->closed = 1;
+  if ((session->memory_allocated = allocate_memory(&session->env.memory, wasm2c_image_min_env_memory, wasm2c_image_min_env_memory)) &&
+      host_guarded(session, instantiate, &first) == 0) {
+    session->closed = 0;
+    return session;
+  }
+  sandbox_close(session);
+  return NULL;
+}
+
+static int spare_wanted(void)
+{
+#if WASM_RT_MEMCHECK_GUARD_PAGES
+  return ready_count < SPARE_SESSIONS && displayed_ns != 0 && sandbox_now_ns() < displayed_ns + SPARE_IDLE_NS;
+#else
+  return 0;
+#endif
+}
+
+static void keep_sessions(void)
+{
+  sandbox *session;
+  uint64_t now;
+
+  for (;;) {
+    lock_pool();
+    keeper_working = 0;
+    wake_pool();
+    while (busy > 0 || (closed_count == 0 && !spare_wanted()))
+      wait_pool();
+    keeper_working = 1;
+    session = closed_count > 0 ? closed_sessions[--closed_count] : NULL;
+    unlock_pool();
+    if (session) {
+      sandbox_close(session);
+    } else if ((session = prepared_session())) {
+      now = sandbox_now_ns();
+      lock_pool();
+      ready_sessions[ready_count] = session;
+      ready_since_ns[ready_count++] = now;
+      unlock_pool();
+      lock_watchdog();
+      if (now + SPARE_IDLE_NS < watchdog.wake_ns)
+        wake_watchdog();
+      unlock_watchdog();
+    } else {
+      lock_pool();
+      displayed_ns = 0;
+      unlock_pool();
+    }
+  }
+}
+
+void host_settle(void)
+{
+  lock_pool();
+  while (busy > 0 || keeper_working || closed_count > 0 || spare_wanted())
+    wait_pool();
+  unlock_pool();
+}
+
+uint32_t host_ready_taken(void)
+{
+  return atomic_load(&ready_taken);
 }
 
 void host_probe(sandbox *session, void *argument)
@@ -1538,7 +1761,7 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t
 
 void sandbox_close(sandbox *session)
 {
-  if (!session)
+  if (!session || (!session->closed && session->call == CALL_DISPLAY && close_later(session)))
     return;
   if (session->instantiated)
     wasm2c_image_free(&session->instance);

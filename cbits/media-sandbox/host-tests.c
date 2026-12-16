@@ -37,6 +37,23 @@ static void grow(sandbox *session, void *argument)
 }
 
 typedef struct {
+  uint32_t pages, from, value, size;
+} Scribble;
+
+static void scribble(sandbox *session, void *argument)
+{
+  Scribble *call = argument;
+
+  call->size = w2c_image_scribble(&session->instance, call->pages, call->from, call->value);
+}
+
+static void nothing(sandbox *session, void *argument)
+{
+  (void)session;
+  (void)argument;
+}
+
+typedef struct {
   uint32_t address, length, format, width, height, count;
   const uint8_t *data;
   sandbox_header header;
@@ -220,4 +237,149 @@ int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char 
   sigaction(signal, &saved, NULL);
   return status;
 #endif
+}
+
+typedef struct {
+  w2c_image instance;
+  uint8_t *memory;
+  wasm_rt_funcref_t *table;
+} Fresh;
+
+static int check_failed(char *message, const char *check)
+{
+  strncpy(message, check, SANDBOX_MESSAGE_SIZE - 1);
+  message[SANDBOX_MESSAGE_SIZE - 1] = 0;
+  return SANDBOX_INVALID_OUTPUT;
+}
+
+static size_t table_size(const w2c_image *instance)
+{
+  return (size_t)instance->w2c_T0.size * sizeof(*instance->w2c_T0.data);
+}
+
+static int scribbled(const sandbox_limits *limits, uint32_t pages, Fresh *fresh, char *message)
+{
+  const size_t initial = sandbox_initial_memory();
+  Scribble canary = {pages, 0, 0xA5, 0};
+  sandbox *session;
+  int status = host_start(limits, 0, NULL, NULL, nothing, NULL, &session);
+
+  if (status == 0) {
+    fresh->instance = session->instance;
+    fresh->memory = malloc(initial);
+    fresh->table = malloc(table_size(&session->instance));
+    if (fresh->memory && fresh->table) {
+      memcpy(fresh->memory, session->env.memory.data, initial);
+      memcpy(fresh->table, session->instance.w2c_T0.data, table_size(&session->instance));
+      status = host_guarded(session, scribble, &canary);
+    } else {
+      status = SANDBOX_OUT_OF_MEMORY;
+    }
+  }
+  if (session)
+    memcpy(message, session->message, SANDBOX_MESSAGE_SIZE);
+  sandbox_close(session);
+  if (status == 0 && canary.size != initial / WASM_DEFAULT_PAGE_SIZE + pages)
+    return check_failed(message, "the canary call did not grow the memory");
+  return status;
+}
+
+static const char *instance_differs(const sandbox *session, const Fresh *fresh)
+{
+  const size_t initial = sandbox_initial_memory();
+  const w2c_image *instance = &session->instance;
+  uint32_t i;
+
+  if (session->env.memory.size != initial || memcmp(session->env.memory.data, fresh->memory, initial) != 0)
+    return "the memory differs from a new instance's";
+  if (instance->w2c_0x5F_stack_pointer != fresh->instance.w2c_0x5F_stack_pointer || instance->w2c_0x5F_memory_base != fresh->instance.w2c_0x5F_memory_base)
+    return "the globals differ from a new instance's";
+  if (instance->w2c_env_instance != &session->env || instance->w2c_wasi__snapshot__preview1_instance != &session->wasi ||
+      instance->w2c_env_memory != &session->env.memory)
+    return "the instance points outside its sandbox";
+  if (instance->w2c_T0.size != fresh->instance.w2c_T0.size)
+    return "the table differs from a new instance's";
+  for (i = 0; i < instance->w2c_T0.size; i++)
+    if (instance->w2c_T0.data[i].func != fresh->table[i].func || instance->w2c_T0.data[i].func_type != fresh->table[i].func_type)
+      return "the table differs from a new instance's";
+  return NULL;
+}
+
+static int prepared_as_fresh(const sandbox_limits *limits, const Fresh *fresh, char *message)
+{
+  const uint32_t taken = host_ready_taken();
+  Test beyond = {(uint32_t)sandbox_initial_memory(), 1};
+  const char *differs = NULL;
+  sandbox *session;
+  int status;
+
+  host_settle();
+  status = host_start(limits, 0, NULL, NULL, nothing, NULL, &session);
+  if (status == 0)
+    differs = host_ready_taken() == taken ? "the display call took no prepared instance" : instance_differs(session, fresh);
+  if (status == 0 && !differs && (host_guarded(session, load, &beyond) != SANDBOX_TRAP || session->trap != WASM_RT_TRAP_OOB))
+    differs = "a page beyond the initial memory is accessible";
+  if (session)
+    memcpy(message, session->message, SANDBOX_MESSAGE_SIZE);
+  sandbox_close(session);
+  return differs ? check_failed(message, differs) : status;
+}
+
+int sandbox_spare_isolation(const sandbox_limits *limits, uint32_t pages, char *message)
+{
+  Fresh fresh = {0};
+  int status = scribbled(limits, pages, &fresh, message);
+
+  if (status == 0)
+    status = prepared_as_fresh(limits, &fresh, message);
+  free(fresh.memory);
+  free(fresh.table);
+  return status;
+}
+
+static const char *called(const sandbox_limits *limits, Call call, void *argument, int prepared, int expected)
+{
+  const uint32_t taken = host_ready_taken();
+  sandbox *session;
+  int status;
+
+  host_settle();
+  status = host_start(limits, 0, NULL, NULL, call, argument, &session);
+  sandbox_close(session);
+  if ((host_ready_taken() != taken) != prepared)
+    return prepared ? "a display call took no prepared instance" : "a prepare call took a prepared instance";
+  return status == expected ? NULL : "a call ended with another status";
+}
+
+static const char *grown_to(const sandbox_limits *limits, uint32_t pages)
+{
+  Scribble growth = {pages - (uint32_t)wasm2c_image_min_env_memory, UINT32_MAX, 0, 0};
+  const char *differs = called(limits, scribble, &growth, 1, 0);
+
+  return differs ? differs : growth.size == pages ? NULL : "a call grew to another limit";
+}
+
+static uint32_t pages_of(const sandbox_limits *limits)
+{
+  return (uint32_t)(limits->memory_limit / WASM_DEFAULT_PAGE_SIZE);
+}
+
+int sandbox_spare_limits(const sandbox_limits *picked, const sandbox_limits *others, const sandbox_limits *short_deadline, const sandbox_limits *prepare,
+                         uint64_t *spin_ns, char *message)
+{
+  Scribble beyond = {pages_of(others) - (uint32_t)wasm2c_image_min_env_memory + 1, UINT32_MAX, 0, 0};
+  const uint64_t started = sandbox_now_ns();
+  const char *differs;
+
+  message[0] = 0;
+  if ((differs = called(others, nothing, NULL, 0, 0)) || (differs = grown_to(picked, pages_of(picked))) || (differs = grown_to(others, pages_of(others))) ||
+      (differs = grown_to(picked, pages_of(picked))) || (differs = called(others, scribble, &beyond, 1, 0)) ||
+      (differs = beyond.size == (uint32_t)wasm2c_image_min_env_memory ? NULL : "a call grew beyond its limit"))
+    return check_failed(message, differs);
+  if ((differs = called(short_deadline, spin, NULL, 1, SANDBOX_DEADLINE)))
+    return check_failed(message, differs);
+  *spin_ns = sandbox_now_ns() - started;
+  if ((differs = called(prepare, nothing, NULL, 0, 0)))
+    return check_failed(message, differs);
+  return 0;
 }
