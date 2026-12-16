@@ -11,9 +11,10 @@ pictures = list(dict.fromkeys(r["picture"] for r in rows))
 
 
 def cell(variant, operation, picture):
-    rs = [r for r in rows if r["variant"] == variant and r["operation"] == operation and r["picture"] == picture]
+    found = [r for r in rows if r["variant"] == variant and r["operation"] == operation and r["picture"] == picture]
+    rs = [r for r in found if "failure" not in r]
     if not rs:
-        return None
+        return next((r["failure"] for r in found), None)
     return (
         statistics.median(r["medianMs"] for r in rs),
         min(r["minMs"] for r in rs),
@@ -24,15 +25,15 @@ def cell(variant, operation, picture):
 
 
 def show(c):
-    return "–" if c is None else f"{c[0]:.0f} ({c[1]:.0f} to {c[2]:.0f})"
+    return "–" if c is None else c if isinstance(c, str) else f"{c[0]:.0f} ({c[1]:.0f} to {c[2]:.0f})"
 
 
 def ratio(a, b):
-    return "–" if a is None or b is None or b[0] == 0 else f"{a[0] / b[0]:.2f}"
+    return "–" if not isinstance(a, tuple) or not isinstance(b, tuple) or b[0] == 0 else f"{a[0] / b[0]:.2f}"
 
 
 def peak(c):
-    return "–" if c is None else f"{c[3]:.1f}"
+    return "–" if not isinstance(c, tuple) else f"{c[3]:.1f}"
 
 
 print("Times in ms: the median of the test runs' medians (the minimum to the maximum of all rounds); 7 rounds after 2 warm-up rounds in each run.")
@@ -44,8 +45,9 @@ for p in pictures:
     m, b = cell("master", "send", p), cell("branch", "send", p)
     print(f"| {p} | {show(m)} | {show(b)} | {ratio(b, m)} | {peak(m)} | {peak(b)} |")
 print("\n### Show: UIImage's decode against the sandbox's, in this branch's app\n")
-print("| Picture | UIImage, master's app | UIImage, branch's app | Sandbox | Sandbox / UIImage | UIImage's peak | Sandbox's peak |")
-print("|---|---|---|---|---|---|---|")
+print("| Picture | UIImage, master's app | UIImage, branch's app | Sandbox | Sandbox / UIImage | UIImage's peak | Sandbox's peak | Sandbox, picked limits |")
+print("|---|---|---|---|---|---|---|---|")
 for p in pictures:
     um, ub, s = cell("master", "show, UIImage", p), cell("branch", "show, UIImage", p), cell("branch", "show, sandbox", p)
-    print(f"| {p} | {show(um)} | {show(ub)} | {show(s)} | {ratio(s, ub)} | {peak(ub)} | {peak(s)} |")
+    sp = cell("branch", "show, sandbox, picked limits", p)
+    print(f"| {p} | {show(um)} | {show(ub)} | {show(s)} | {ratio(s, ub)} | {peak(ub)} | {peak(s)} | {show(sp)} |")

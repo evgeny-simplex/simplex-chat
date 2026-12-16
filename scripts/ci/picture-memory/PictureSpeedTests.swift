@@ -24,14 +24,26 @@ final class PictureSpeedTests: XCTestCase {
             let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
             for (operation, run) in speedOperations() {
                 var times: [Double] = []
+                var failure: String?
                 let before = memoryFootprint().current
                 let sampler = FootprintSampler()
                 for round in 0..<(rounds + 2) {
                     let start = CACurrentMediaTime()
-                    try autoreleasepool { try run(url) }
+                    do {
+                        try autoreleasepool { try run(url) }
+                    } catch {
+                        failure = "\(error)"
+                        break
+                    }
                     if round >= 2 { times.append((CACurrentMediaTime() - start) * 1000) }
                 }
                 let peak = sampler.stop()
+                if let failure {
+                    let result: [String: Any] = ["variant": env["SPEED_VARIANT"] ?? "", "picture": name, "bytes": bytes, "operation": operation, "failure": failure]
+                    print("picture speed \(result)")
+                    results.append(result)
+                    continue
+                }
                 let sorted = times.sorted()
                 let result: [String: Any] = [
                     "variant": env["SPEED_VARIANT"] ?? "",
