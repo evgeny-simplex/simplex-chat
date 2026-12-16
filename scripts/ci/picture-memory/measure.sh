@@ -47,8 +47,13 @@ xcode() {
   )
 }
 
-xcode "$branch" "$RUNNER_TEMP/derived-branch" build-for-testing -quiet -only-testing:"SimpleX Snapshots/PictureMemoryTests"
-xcode "$master" "$RUNNER_TEMP/derived-master" build-for-testing -quiet -only-testing:"SimpleX Snapshots/PictureMemoryTests"
+for app in branch master; do
+  if ! xcode "$([ "$app" = master ] && echo "$master" || echo "$branch")" "$RUNNER_TEMP/derived-$app" build-for-testing -quiet \
+    -only-testing:"SimpleX Snapshots/PictureMemoryTests" > "$out/build-$app.log" 2>&1; then
+    grep -n -E "error:|BUILD FAILED|failed with" "$out/build-$app.log" | head -n 100
+    exit 1
+  fi
+done
 
 # name, app, test, PICTURE_CACHE (MiB or weak)
 variants='master master testLoadedPictures -
