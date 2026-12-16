@@ -1,8 +1,8 @@
 name: devicefarm-shortbs
 
-# Packages what scripts/ci/shortbs/device/run.sh runs on a phone of AWS Device Farm, with the armv7a debug APK of an
-# android-emu run of ep/shortbs-census-chat: prepare.sh's data made with the CLI of a shortbs run of that branch.
-# Measurement only; a fork branch never merged.
+# Packages what scripts/ci/shortbs/device/run.sh runs on a phone of AWS Device Farm: the armv7a debug APK, built on the
+# armv7a core of an android-emu run of ep/shortbs-census-chat and installable without "adb install -t", and
+# prepare.sh's data made with the CLI of a shortbs run of that branch. Measurement only; a fork branch never merged.
 
 on:
   push:
@@ -15,10 +15,61 @@ permissions:
 
 env:
   SHORTBS_RUN: "49791437333"
+  ANDROID_RUN: "49791435639"
+  CORE32_ARTIFACT: android-core-armeabi-v7a-449b22683065a4112b475cd9d0797f542cb7f7ca222c034f3696e5624f690f0e
+  CORE32_PKG: android-core-armeabi-v7a.tar.gz
+  JAVA_VER: 17
 
 jobs:
+  apk:
+    name: debug APK for armeabi-v7a, installable without -t
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Download core library
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$ANDROID_RUN" -R "$GITHUB_REPOSITORY" -n "$CORE32_ARTIFACT" -D ~/core
+
+      - name: Install core library
+        run: scripts/ci/android/install-core.sh ~/core/$CORE32_PKG armeabi-v7a
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Build app
+        working-directory: apps/multiplatform
+        run: |
+          printf 'application_id.suffix=.debug\napp.name=SimpleX Debug\n' > local.properties
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=armeabi-v7a -Pandroid.injected.testOnly=false :android:assembleFossDebug
+          find android/build/outputs/apk -name '*.apk' -exec ls -la {} +
+          apk=$(find android/build/outputs/apk -name '*armeabi-v7a*debug*.apk' | head -n 1)
+          aapt2=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/aapt2
+          "$aapt2" dump badging "$apk" | grep -E "^package:|debuggable|testOnly|native-code"
+          if "$aapt2" dump badging "$apk" | grep -q testOnly; then echo "::error::$apk is test-only"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp "$apk" "$RUNNER_TEMP/apk/shortbs-armeabi-v7a-debug.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: shortbs-apk
+          path: ${{ runner.temp }}/apk/shortbs-armeabi-v7a-debug.apk
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
   package:
     name: test package and extra data
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
