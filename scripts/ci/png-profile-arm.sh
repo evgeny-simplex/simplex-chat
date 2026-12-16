@@ -13,9 +13,7 @@ harness_with() {
   docker exec builder cabal exec --enable-tests -- ghc -no-hs-main -threaded -O2 -optc-O2 -fforce-recomp scripts/ci/picture-profile.c -package simplex-chat -o "${2#"$PWD"/}" < /dev/null
   ldd "$2"
 }
-patch -R -p1 < scripts/ci/opaque-skip.patch
-harness_with "*" "$out/picture-profile-without"
-patch -p1 < scripts/ci/opaque-skip.patch
+harness_with "mozjpeg/* stb/* hs-jpeg-turbo/0001-* hs-jpeg-turbo/0002-* hs-jpeg-turbo/9001-*" "$out/picture-profile-without"
 harness_with "*" "$out/picture-profile-with"
 cp tests/fixtures/preview-issue1.png tests/fixtures/logo-large-rgba.png "$out/"
 sudo apt-get update > "$out/apt.log" 2>&1
@@ -93,7 +91,7 @@ perf=$(ls /usr/lib/linux-tools/*/perf | head -n 1)
 "$perf" --version
 
 : > "$report"
-for name in phone-truecolor logo-large-rgba preview-issue1; do
+for name in phone-truecolor phone-palette screen-truecolor screen-palette preview-issue1; do
   picture=$out/$name.png
   {
     echo "### $name.png at full size within 4320 x 4320, $rounds rounds after 20"
@@ -106,7 +104,7 @@ for name in phone-truecolor logo-large-rgba preview-issue1; do
     "$harness" "$picture" "$rounds" full > "$out/phases-$name-$variant.txt"
     sudo "$perf" record -F 10000 -o "$out/perf-$name-$variant.data" -- "$harness" "$picture" 30 full > /dev/null 2> "$out/perf-record-$name-$variant.log"
     {
-      echo "#### $variant the opaque skip, with the inflate patch"
+      echo "#### $variant the SIMD defilter, with the inflate patch and the opaque skip"
       echo
       echo "| Source | Phase | Median, µs | 90th percentile, µs | Max, µs |"
       echo "|---|---|---|---|---|"
