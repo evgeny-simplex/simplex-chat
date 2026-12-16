@@ -33,6 +33,4 @@ for i in $(seq "$(jq length <<< "$variants")"); do
     exit 1
   fi
   echo "$label" > "$apk_dir/variant-$i.txt"
-  adb install -r -t "$apk"
-  scripts/ci/android/picture-bench.sh "$out/picture-bench-variant-$i.md" "$label"
 done
