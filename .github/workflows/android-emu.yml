@@ -377,7 +377,7 @@ jobs:
         if: ${{ !cancelled() && steps.core.outcome == 'success' }}
         working-directory: apps/multiplatform
         run: |
-          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossRelease
+          ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossRelease
           mkdir -p "$RUNNER_TEMP/apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass cicicici -keypass cicicici -alias ci \
             -keyalg RSA -keysize 2048 -validity 30 -dname CN=ci > /dev/null
@@ -393,6 +393,15 @@ jobs:
           name: android-app
           path: ${{ runner.temp }}/apk/${{ env.APK }}
           compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload R8 mapping
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-mapping
+          path: apps/multiplatform/android/build/outputs/mapping/fossRelease/mapping.txt
           retention-days: 14
           if-no-files-found: error
 
@@ -439,13 +448,6 @@ jobs:
             mkdir -p "$RUNNER_TEMP/smoke-test/emulator-crashes"
             cp -r $crashes "$RUNNER_TEMP/smoke-test/emulator-crashes/"
           fi
-
-      - name: Retrace logcat
-        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
-        run: |
-          r8=$(find ~/.gradle/caches/modules-2/files-2.1/com.android.tools/r8 -name 'r8-*.jar' | sort -V | tail -n 1)
-          java -cp "$r8" com.android.tools.r8.retrace.Retrace apps/multiplatform/android/build/outputs/mapping/fossRelease/mapping.txt \
-            "$RUNNER_TEMP/smoke-test/app.log" > "$RUNNER_TEMP/smoke-test/app-retraced.log"
 
       - name: Stop test backend
         if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
