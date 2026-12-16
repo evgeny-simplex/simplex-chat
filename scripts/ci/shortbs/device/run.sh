@@ -7,6 +7,7 @@
 #   s1-started   90 s after the chat list shows, which the app reads at its start
 #   s2-chats     10 chats opened from the chat list, each for 5 s, one after another
 #   s3-idle      60 s later
+# s2-chats is taken twice in a row, the second as s2-chats-again.
 # Usage: run.sh <apk> <data dir: files_agent.db, files_chat.db.sha256, names.txt> <out dir>
 
 set -uo pipefail
@@ -154,6 +155,7 @@ for line in sys.stdin:
 done
 log "opened ${#opened[@]} chats"
 census s2-chats
+census s2-chats-again
 sleep 60
 census s3-idle
 
