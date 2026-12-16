@@ -1,0 +1,134 @@
+name: shortbs
+
+# Pinned memory census of the core (scripts/ci/shortbs): the CLI of this branch on the data of desktop-memory's
+# prepare.sh, with /_debug pinned at each state of session.sh. Measurement only; a fork branch never merged.
+
+on:
+  push:
+    branches:
+      - ep/shortbs-*
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: shortbs-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+  MINUTES: 5
+
+jobs:
+  backend:
+    name: CLI and SMP server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev
+
+      - name: Restore cabal store
+        uses: actions/cache@v4
+        with:
+          path: ~/.cabal/store
+          key: shortbs-chat-store-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
+          restore-keys: shortbs-chat-store-
+
+      - name: Build CLI and SMP server
+        run: |
+          cat > cabal.project.local << EOF
+          ignore-project: False
+          jobs: \$ncpus
+
+          package direct-sqlcipher
+              flags: +openssl
+          EOF
+          cabal update
+          cabal build --ghc-options=-O1 exe:simplex-chat
+          tag=$(sed -n '/simplex-chat\/simplexmq.git/{n;s/^ *tag: *//p}' cabal.project)
+          smq=$(mktemp -d)
+          git -C "$smq" init -q
+          git -C "$smq" fetch -q --depth 1 https://github.com/simplex-chat/simplexmq.git "$tag"
+          git -C "$smq" checkout -q FETCH_HEAD
+          git -C "$smq" submodule update -q --init --recursive
+          cp cabal.project.local "$smq"
+          (cd "$smq" && cabal build exe:smp-server)
+          pkg=$(mktemp -d)
+          cp "$(cabal list-bin --ghc-options=-O1 exe:simplex-chat | tail -n 1)" "$pkg"
+          cp "$(cd "$smq" && cabal list-bin exe:smp-server | tail -n 1)" "$pkg"
+          mkdir -p ~/backend
+          tar -C "$pkg" -czf ~/backend/shortbs-backend.tar.gz .
+          ls -la ~/backend
+
+      - name: Upload backend
+        uses: actions/upload-artifact@v7
+        with:
+          name: shortbs-backend
+          path: ~/backend/shortbs-backend.tar.gz
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  measure:
+    name: core census
+    needs: backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sqlite3 imagemagick fonts-dejavu-core jq
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download backend
+        uses: actions/download-artifact@v8
+        with:
+          name: shortbs-backend
+          path: ~/backend
+
+      - name: Prepare data
+        run: scripts/ci/shortbs/prepare.sh ~/backend/shortbs-backend.tar.gz "$RUNNER_TEMP/work" no-files
+
+      - name: Session, nonmoving collector
+        run: scripts/ci/shortbs/session.sh "$RUNNER_TEMP/work" results nonmoving "$MINUTES" -N1 -A4m -kc4k -xn -T
+
+      - name: Session, copying collector
+        run: scripts/ci/shortbs/session.sh "$RUNNER_TEMP/work" results copying "$MINUTES" -N1 -A4m -kc4k -T
+
+      - name: Summary
+        if: always()
+        run: |
+          for f in results/*/*.json; do
+            jq -c --arg f "$f" '{f: $f, small_blocks: .rts.small_blocks, small_filled: .rts.small_filled, small_arrays: .rts.small_arrays, live: .rts.live_bytes, large: .rts.large_objects_bytes, mem: .rts.mem_in_use_bytes, union: .union, unattributed: .unattributed}' "$f"
+          done
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shortbs-results-${{ github.sha }}
+          path: results
+          retention-days: 14
+          if-no-files-found: warn
