@@ -132,6 +132,38 @@ jobs:
           java-version: 17
       - run: .github/r8-measure/fdroid.sh
 
+  google:
+    if: contains(inputs.jobs, 'google')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.core }}
+          path: ~/core
+          run-id: ${{ inputs.core_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1 imagemagick
+      - run: bash .github/r8-measure/google.sh build
+      - run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk"
+      - run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/google/smoke"
+      - run: bash .github/r8-measure/google.sh smoke
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: r8-google
+          path: ${{ runner.temp }}/google/smoke
+          retention-days: 3
+
   retrace:
     needs: sizes
     if: contains(inputs.jobs, 'retrace')
