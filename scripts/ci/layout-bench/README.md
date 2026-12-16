@@ -52,7 +52,7 @@ K19 belongs to the terminal layout and is not modelled.
 
 Text is measured by the fixed test measurer of layout-step1.md, section 6: 8 px per character, 20 px per line,
 lines wrapped at spaces, an emoji 2 characters wide; a text with a line limit is as wide as the available width
-when it is cut. The measurer is the same code in C++ and in Rust.
+when it is cut. The measurer is the same code in C++, in Rust and in C.
 
 Every property is set in both engines, so that the trees are equal: Taffy's CSS defaults (row, shrink 1,
 automatic minimum size, static position) are replaced by Yoga's (column, shrink 0, minimum 0, relative position)
