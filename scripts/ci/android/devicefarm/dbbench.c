@@ -63,6 +63,9 @@ static void load(const char *dir) {
     exit(1);
   }
   printf("result\t%s\tload\tms=%.1f\n", label, ms_since(t0));
+}
+
+static void load_sqlite(void) {
   sq.open_v2 = (__typeof__(sq.open_v2))sym("sqlite3_open_v2");
   sq.close = (__typeof__(sq.close))sym("sqlite3_close");
   sq.exec = (__typeof__(sq.exec))sym("sqlite3_exec");
@@ -335,6 +338,7 @@ int main(int argc, char **argv) {
   pin(atoi(argv[2]));
   load(argv[3]);
   const char *cmd = argv[4];
+  if (strcmp(cmd, "core")) load_sqlite();
   if (!strcmp(cmd, "info") && argc == 7) info(argv[5], argv[6]);
   else if (!strcmp(cmd, "export") && argc == 8) export_db(argv[5], argv[6], argv[7]);
   else if (!strcmp(cmd, "open") && argc == 8) open_first_read(argv[5], argv[6], atoi(argv[7]));

@@ -7,7 +7,6 @@ data_dir=$(cd "$1" && pwd)
 mkdir -p "$2"
 out=$(cd "$2" && pwd)
 package=chat.simplex.app
-abi=${ABI:-armeabi-v7a}
 db_key=${DB_KEY:?the passphrase of the databases}
 
 log() {
@@ -52,43 +51,30 @@ adb shell "cat /sdcard/devicefarm-data/files_chat.db | run-as $package sh -c 'ca
 [ "$(on_phone "sha256sum files_chat.db" | cut -c 1-64)" = "$(cut -c 1-64 "$data_dir/files_chat.db.sha256")" ] || fail "files_chat.db differs from the package's SHA-256"
 log "databases: $(on_phone "ls -l files_agent.db files_chat.db" | tr '\n' ' ')"
 
-libs=$(mktemp -d)
-for name in today asm; do
-  lib_apk=$data_dir/release.apk
-  [ "$name" = asm ] && lib_apk=$data_dir/release-asm.apk
-  unzip -o -q "$lib_apk" "lib/$abi/libsimplex.so" "lib/$abi/libsupport.so" "lib/$abi/libapp-lib.so" -d "$libs/$name" || fail "no core libraries in $lib_apk"
-  log "$name libsimplex.so: $(sha256sum "$libs/$name/lib/$abi/libsimplex.so" | cut -c 1-64)"
-  to_phone "$libs/$name/lib/$abi/libsimplex.so" "mkdir -p bench/$name && cat > bench/$name/libsimplex.so"
-  to_phone "$libs/$name/lib/$abi/libsupport.so" "cat > bench/$name/libsupport.so"
-  to_phone "$libs/$name/lib/$abi/libapp-lib.so" "cat > bench/$name/libapp-lib.so"
+cores=(master pr)
+for name in "${cores[@]}"; do
+  log "$name libsimplex.so: $(sha256sum "$data_dir/cores/$name/libsimplex.so" | cut -c 1-64)"
+  to_phone "$data_dir/cores/$name/libsimplex.so" "mkdir -p bench/$name && cat > bench/$name/libsimplex.so"
+  to_phone "$data_dir/cores/master/libapp-lib.so" "cat > bench/$name/libapp-lib.so"
 done
-rm -rf "$libs"
-log "pr libsimplex.so: $(sha256sum "$data_dir/pr-core/libsimplex.so" | cut -c 1-64)"
-to_phone "$data_dir/pr-core/libsimplex.so" "mkdir -p bench/pr && cat > bench/pr/libsimplex.so"
-to_phone "$data_dir/pr-core/libsupport.so" "cat > bench/pr/libsupport.so"
-on_phone "cp bench/today/libapp-lib.so bench/pr/"
 to_phone "$here/dbbench" "cat > dbbench && chmod 700 dbbench"
 on_phone "ls -l dbbench bench/*" | tee -a "$out/run.log"
 
-cores=(today asm pr)
+count='/sql chat SELECT count(*) FROM chat_items;'
 for name in "${cores[@]}"; do
-  bench_on_phone "check-$name -1 bench/$name info files_chat.db $db_key"
-  bench_on_phone "check-$name -1 bench/$name info files_agent.db $db_key"
-  bench_on_phone "check-$name -1 bench/$name scan files_chat.db $db_key \"SELECT count(*) FROM chat_items\""
+  bench_on_phone "check-$name -1 bench/$name core files $db_key \"/sql chat PRAGMA cipher_provider_version;\" \"$count\""
 done
-grep -q '^error' "$out/bench.tsv" && fail "dbbench did not read the databases with the key"
-[ "$(grep -c $'\tinfo\tpage_count=' "$out/bench.tsv")" = $((2 * ${#cores[@]})) ] || fail "dbbench did not read the page counts of both databases with each core"
-[ "$(grep -c $'\tscan\t.*\tfirst_value=1000000\t' "$out/bench.tsv")" = ${#cores[@]} ] || fail "dbbench did not count the 1,000,000 chat items with each core"
+grep -q '^error' "$out/bench.tsv" && fail "dbbench did not start a core"
+[ "$(grep -c $'\tcore\tstep=1\t.*1000000' "$out/bench.tsv")" = ${#cores[@]} ] || fail "a core did not count the 1,000,000 chat items"
 
 read -r little big < <(adb shell 'for c in /sys/devices/system/cpu/cpu[0-9]*; do echo "${c##*cpu} $(cat $c/cpufreq/cpuinfo_max_freq)"; done' | tr -d '\r' | sort -k2,2n -k1,1n | awk 'NR == 1 { l = $1 } { b = $1 } END { print l, b }')
 log "bench: little cpu $little, big cpu $big"
-on_phone "mkdir -p benchtmp"
-for name in "${cores[@]}"; do
-  for cpu in "$little" "$big"; do
-    bench_on_phone "$name-cpu$cpu $cpu bench/$name open files_agent.db $db_key 3"
-    bench_on_phone "$name-cpu$cpu $cpu bench/$name synthetic benchtmp $db_key 2048 5"
+test_key="/db test key $db_key"
+for cpu in "$little" "$big"; do
+  for name in "${cores[@]}"; do
+    bench_on_phone "$name-cpu$cpu $cpu bench/$name core files $db_key \"$test_key\" \"$test_key\" \"$test_key\" \"/sql chat PRAGMA cache_size = 16;\" \"$count\" \"$count\" \"$count\" \"$count\" \"$count\" \"$count\""
   done
 done
-on_phone "rm -rf benchtmp"
-grep -q '^error' "$out/bench.tsv" && fail "dbbench failed in key derivation or synthetic reads"
+grep -q '^error' "$out/bench.tsv" && fail "dbbench failed in key derivation or page reads"
+[ "$(grep -c $'\tcmd=/db test key .*"cmdOk"' "$out/bench.tsv")" = $((6 * ${#cores[@]})) ] || fail "a core did not open the databases with the key"
 log "done"
