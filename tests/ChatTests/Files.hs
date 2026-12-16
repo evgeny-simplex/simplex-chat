@@ -73,8 +73,9 @@ chatFileTests = do
     it "recipient cancelling the file keeps its received part" testInlineFileRecipientCancel
     it "deleting the message removes its partly received file" testInlineFileMessageDeleted
     it "file is completed after the chat restarts between chunks" testInlineFileChatRestart
-    describe "inline restart observation" $
+    describe "inline restart observation" $ do
       mapM_ (\i -> it ("observe restart " <> show i) testInlineRestartObserve) [1 .. 20 :: Int]
+      mapM_ (\i -> it ("restart after ack " <> show i) testInlineRestartAckWait) [1 .. 20 :: Int]
   describe "file transfer over XFTP" $ do
     it "round file description count" $ const testXFTPRoundFDCount
     it "send and receive file" testXFTPFileTransfer
@@ -829,6 +830,8 @@ testInlineRestartObserve =
       receiveFirstChunk alice bob smId
       hiId <- itemSharedMsgId alice
       pendingCmds <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT command_tag FROM commands" :: IO [[B.ByteString]]
+      unacked <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT count(1) FROM rcv_messages WHERE user_ack = 0" :: IO [[Int]]
+      putStrLn $ "OBSERVE unacked=" <> show unacked
       alice ##> "/_stop"
       alice <## "chat stopped"
       alice ##> "/_start"
@@ -845,6 +848,19 @@ testInlineRestartObserve =
     collectLines cc = go []
       where
         go acc = timeout 3000000 (atomically $ readTQueue $ termQ cc) >>= maybe (pure $ reverse acc) (go . (: acc))
+
+testInlineRestartAckWait :: HasCallStack => TestParams -> IO ()
+testInlineRestartAckWait =
+  testChatCfg2 (testCfg {fileChunkSize = 30}) aliceProfile bobProfile $
+    \alice bob -> do
+      smId <- receiveVoiceInvitation alice bob IFMSent
+      receiveFirstChunk alice bob smId
+      (withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT count(1) FROM rcv_messages WHERE user_ack = 0" :: IO [[Int]]) `shouldEventuallyReturn` [[0]]
+      alice ##> "/_stop"
+      alice <## "chat stopped"
+      alice ##> "/_start"
+      alice <### ["chat started", "subscribed 1 connections on server localhost"]
+      receiveLastChunk alice bob smId
 
 receiveVoiceInvitation :: HasCallStack => TestCC -> TestCC -> InlineFileMode -> IO SharedMsgId
 receiveVoiceInvitation alice bob fileMode = do
