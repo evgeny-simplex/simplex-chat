@@ -33,6 +33,7 @@ def apk_report(path):
 def mapping_report(path):
     renamed = total = app_renamed = app_total = 0
     header = []
+    app_kept = []
     digest = hashlib.sha256()
     with open(path, "rb") as f:
         for raw in f:
@@ -48,11 +49,14 @@ def mapping_report(path):
                 if m.group(1).startswith("chat.simplex."):
                     app_total += 1
                     app_renamed += not same
+                    if same:
+                        app_kept.append(m.group(1))
     print(f"{path}")
     print(f"  sha256: {digest.hexdigest()}")
     for h in header:
         print(f"  {h}")
     print(f"  classes renamed: {renamed} of {total}; app classes (chat.simplex.*) renamed: {app_renamed} of {app_total}")
+    print(f"  app classes with kept names: {' '.join(app_kept)}")
 
 
 for arg in sys.argv[1:]:
