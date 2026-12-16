@@ -147,7 +147,11 @@ function Click($x, $y) {
 function Keys($keys) {
   [System.Windows.Forms.SendKeys]::SendWait($keys)
   Start-Sleep 1
-  Log "keys $keys; $([Win]::Focus()); uia focus: $(UiaFocus)"
+  if ($Video) {
+    Log "keys $keys; $([Win]::Focus())"
+  } else {
+    Log "keys $keys; $([Win]::Focus()); uia focus: $(UiaFocus)"
+  }
 }
 
 function Wheel($delta, $count) {

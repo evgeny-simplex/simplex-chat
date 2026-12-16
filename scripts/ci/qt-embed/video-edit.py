@@ -66,7 +66,7 @@ def segment_graph(k, length, items, width, height, work):
 
 
 def encode(inputs, work, out):
-    for crf in (24, 28, 32):
+    for crf in (18, 23, 28):
         subprocess.run(
             ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-y", *inputs]
             + ["-filter_complex_script", "graph.txt", "-map", "[out]", "-an"]
@@ -77,6 +77,22 @@ def encode(inputs, work, out):
         if os.path.getsize(out) <= MAX_BYTES:
             return crf
     return crf
+
+
+def frame(video, at, path):
+    subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-y", "-ss", f"{at:.2f}", "-i", video]
+        + ["-frames:v", "1", "-vf", "scale=960:-2", "-q:v", "4", path],
+        check=True,
+    )
+
+
+def frames(video, chapters, seconds, folder):
+    os.makedirs(folder, exist_ok=True)
+    for i, (start, _) in enumerate(chapters):
+        end = chapters[i + 1][0] if i + 1 < len(chapters) else seconds
+        frame(video, (start + end) / 2, os.path.join(folder, f"{i + 1:02d}-middle.jpg"))
+        frame(video, max(end - 0.3, start), os.path.join(folder, f"{i + 1:02d}-end.jpg"))
 
 
 def main():
@@ -113,8 +129,9 @@ def main():
     )
     with open(stem + ".txt", "w", encoding="utf-8") as f:
         f.write(f"{os.path.basename(out)}: {seconds:.1f} s, {size} bytes, {width}x{height + BAR}, crf {crf}\n")
-        for start, text in chapters:
-            f.write(f"{int(start // 60)}:{start % 60:04.1f} {text}\n")
+        for i, (start, text) in enumerate(chapters):
+            f.write(f"{i + 1:02d} {int(start // 60)}:{start % 60:04.1f} {text}\n")
+    frames(out, chapters, seconds, os.path.join(os.path.dirname(out), "frames", os.path.basename(stem)))
     with open(stem + ".txt", encoding="utf-8") as f:
         print(f.read())
     if seconds > MAX_SECONDS or size > MAX_BYTES:

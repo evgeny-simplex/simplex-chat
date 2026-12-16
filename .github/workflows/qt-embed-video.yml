@@ -276,6 +276,17 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: qt-embed-videos
-          path: ${{ runner.temp }}/out
+          path: |
+            ${{ runner.temp }}/out
+            !${{ runner.temp }}/out/frames
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload the frames
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: qt-embed-frames
+          path: ${{ runner.temp }}/out/frames
           retention-days: 14
           if-no-files-found: warn
