@@ -5,7 +5,7 @@ import os
 import statistics
 import sys
 
-ENGINES = ["yoga-3.2.1", "yoga-main", "taffy-0.16.1", "taffy-0.16.1-flex"]
+ENGINES = ["yoga-3.2.1", "yoga-main", "taffy-0.16.1", "taffy-0.16.1-flex", "box-constraints"]
 TARGETS = ["arm32-linux", "android-emu", "android-emu-slow", "linux-x64", "macos-arm64", "windows-x64"]
 WIDTH = 360
 FRAME_MS = 16.7
@@ -240,6 +240,25 @@ def hostile(entries, out):
     table(f"Hostile tree sized by content, 50 / 100 levels: one layout, ms, and in {FRAME_MS} ms frames", ["target"] + ENGINES, rows, out)
 
 
+def visits(entries, out):
+    depths = [1, 10, 20, 30, 40, 50]
+    rows = []
+    for e in sorted(pick(entries, measure="visits"), key=lambda x: (x["target"], x["engine"])):
+        computed = e["computed"]
+        rows.append(
+            [e["target"], e["engine"]]
+            + [f"{computed[d]:,}" if d < len(computed) else "—" for d in depths]
+            + [f"{sum(computed):,}", f"{sum(e['cached']):,}", f"{e['layouts']:,} / {e['measures']:,}", str(e["max_measure_cache"])]
+        )
+    if rows:
+        table(
+            "Yoga's node visits in one layout of deep50: computed layouts and measurements of the 3 nodes at each depth, all computed and all cache hits, Yoga's own counts of layouts / measurements, most measurement cache entries of one node",
+            ["target", "engine"] + [f"depth {d}" for d in depths] + ["computed", "cache hits", "layouts / measures", "cache entries"],
+            rows,
+            out,
+        )
+
+
 def replay(entries, out):
     rows = []
     for t in targets_of(entries):
@@ -333,6 +352,7 @@ def sizes(root, out):
         "taffy-0.16.1": "default features: flexbox, flexbox_balance, grid, block_layout, float_layout, calc, content_size, detailed_layout_info; panic abort",
         "taffy-0.16.1-flex": "std, taffy_tree, flexbox; panic abort",
         "taffy-0.16.1-flex-grid": "std, taffy_tree, flexbox, grid; panic abort",
+        "box-constraints": "rows, columns, overlays; C",
     }
     rows = []
     for name, what in contents.items():
@@ -363,9 +383,9 @@ def taffy_harness(root, out):
 def main():
     root = sys.argv[1]
     loaded = load(root)
-    entries = [e for e in loaded if e.get("pass") not in ("cost", "trace")]
+    entries = [e for e in loaded if e.get("pass") not in ("cost", "trace", "visits")]
     costed = [e for e in loaded if e.get("pass") == "cost"]
-    out = ["## B1: layout engines alone"]
+    out = ["## B2: layout engines alone"]
     opening(entries, out)
     per_row(entries, out)
     changed(entries, out)
@@ -373,11 +393,12 @@ def main():
     costs(costed, entries, out)
     trace_patterns(root, out)
     hostile(entries, out)
+    visits([e for e in loaded if e.get("pass") == "visits"], out)
     sizes(root, out)
     frames(root, out)
     replay(entries, out)
     taffy_harness(root, out)
-    errors = [e for e in entries if e["measure"] in ("error", "capture-error", "replay-error")]
+    errors = [e for e in loaded if e["measure"] in ("error", "capture-error", "replay-error")]
     if errors:
         out.append("\n### Errors\n")
         for e in errors:

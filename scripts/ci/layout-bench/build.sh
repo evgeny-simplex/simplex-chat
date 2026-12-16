@@ -70,12 +70,23 @@ unix() {
   fi
 }
 
+configure() {
+  local source=$1 build=$2
+  shift 2
+  cmake -S "$(native "$source")" -B "$(native "$build")" -DCMAKE_BUILD_TYPE=Release "$@"
+  cmake --build "$(native "$build")" --config Release --parallel
+}
+
 yoga() {
   local src=$1 build=$2 v=$3
   shift 3
-  cmake -S "$(native "$here/yoga")" -B "$(native "$build/yoga-$v")" -DCMAKE_BUILD_TYPE=Release \
-    -DYOGA_DIR="$(native "$src/yoga-$v")" -DYOGA_NAME="yoga-$v" "$@"
-  cmake --build "$(native "$build/yoga-$v")" --config Release --parallel
+  configure "$here/yoga" "$build/yoga-$v" -DYOGA_DIR="$(native "$src/yoga-$v")" -DYOGA_NAME="yoga-$v" "$@"
+}
+
+box() {
+  local build=$1
+  shift
+  configure "$here/box-constraints" "$build/box-constraints" "$@"
 }
 
 found() {
@@ -103,22 +114,27 @@ host() {
   done
   cp "$build/taffy-full/release/$(exe taffy-bench)" "$bin/$(exe taffy-0.16.1-bench)"
   cp "$build/taffy-flex/release/$(exe taffy-bench)" "$bin/$(exe taffy-0.16.1-flex-bench)"
+  box "$build"
+  cp "$(found "$build/box-constraints" "$(exe box-constraints-bench)")" "$bin/$(exe box-constraints-bench)"
   ls -l "$bin"
 }
 
 armhf() {
   local src=$1 build=$2 bin=$3 v variant features
   local flags="-mthumb -mfpu=neon"
+  local cross=(-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm
+    -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+    -DCMAKE_C_COMPILER_TARGET=armv7a-linux-gnueabihf -DCMAKE_CXX_COMPILER_TARGET=armv7a-linux-gnueabihf
+    -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="-static -fuse-ld=lld")
   mkdir -p "$bin"
   clang --version
   for v in "${VERSIONS[@]}"; do
-    yoga "$src" "$build" "$v" -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm \
-      -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-      -DCMAKE_C_COMPILER_TARGET=armv7a-linux-gnueabihf -DCMAKE_CXX_COMPILER_TARGET=armv7a-linux-gnueabihf \
-      -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="-static -fuse-ld=lld"
+    yoga "$src" "$build" "$v" "${cross[@]}"
     cp "$build/yoga-$v/yoga-bench" "$bin/yoga-$v-bench"
     cp "$build/yoga-$v/yoga-replay" "$bin/yoga-$v-replay"
   done
+  box "$build" "${cross[@]}"
+  cp "$build/box-constraints/box-constraints-bench" "$bin/box-constraints-bench"
   rustup target add armv7-unknown-linux-gnueabihf
   for variant in full flex; do
     features=$([ "$variant" = flex ] && echo --no-default-features || true)
@@ -135,8 +151,8 @@ ndk_clang() {
   echo "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi26-clang"
 }
 
-android_yoga() {
-  yoga "$@" -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" \
+android_cmake() {
+  "$@" -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static
 }
 
@@ -145,9 +161,11 @@ android() {
   mkdir -p "$bin"
   cat "$ANDROID_NDK_LATEST_HOME/source.properties"
   for v in "${VERSIONS[@]}"; do
-    android_yoga "$src" "$build" "$v" -DLB_TOOLS=OFF
+    android_cmake yoga "$src" "$build" "$v" -DLB_TOOLS=OFF
     cp "$build/yoga-$v/yoga-bench" "$bin/yoga-$v-bench"
   done
+  android_cmake box "$build"
+  cp "$build/box-constraints/box-constraints-bench" "$bin/box-constraints-bench"
   rustup target add armv7-linux-androideabi
   CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$(ndk_clang) \
     cargo build --release --manifest-path "$here/taffy/Cargo.toml" --target-dir "$build/taffy" --target armv7-linux-androideabi
@@ -167,9 +185,11 @@ sizes() {
   for variant in speed size; do
     opt=$([ "$variant" = speed ] && echo -O2 || echo -Os)
     for v in "${VERSIONS[@]}"; do
-      android_yoga "$src" "$build/$variant" "$v" -DLB_TOOLS=OFF -DLB_PROBES=ON -DLB_OPT="$opt"
+      android_cmake yoga "$src" "$build/$variant" "$v" -DLB_TOOLS=OFF -DLB_PROBES=ON -DLB_OPT="$opt"
       entries+=("$(measure "yoga-$v.$variant" "$build/$variant/yoga-$v/libyoga-probe.so" "$build/stripped/yoga-$v.$variant.so")")
     done
+    android_cmake box "$build/$variant" -DLB_PROBES=ON -DLB_OPT="$opt"
+    entries+=("$(measure "box-constraints.$variant" "$build/$variant/box-constraints/libbox-constraints-probe.so" "$build/stripped/box-constraints.$variant.so")")
     entries+=("$(measure "stub.$variant" "$build/$variant/yoga-main/libstub-probe.so" "$build/stripped/stub.$variant.so")")
   done
   rustup target add armv7-linux-androideabi

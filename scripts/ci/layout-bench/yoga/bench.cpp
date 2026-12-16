@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <yoga/Yoga.h>
+#include <yoga/event/event.h>
 
 #ifdef LB_CAPTURE
 #include <capture/CaptureTree.h>
@@ -814,6 +815,70 @@ void change(Bench& b, YGDirection dir, const char* dirName) {
   std::fflush(stdout);
 }
 
+struct Visits {
+  bool counting = false;
+  std::map<YGNodeConstRef, size_t> depth;
+  std::vector<int> computed;
+  std::vector<int> cached;
+  facebook::yoga::LayoutData pass{};
+};
+
+Visits gVisits;
+
+void countVisit(YGNodeConstRef node, facebook::yoga::Event::Type type, facebook::yoga::Event::Data data) {
+  using facebook::yoga::Event;
+  using facebook::yoga::LayoutType;
+  if (!gVisits.counting) {
+    return;
+  }
+  if (type == Event::NodeLayout) {
+    LayoutType layoutType = data.get<Event::NodeLayout>().layoutType;
+    bool computed = layoutType == LayoutType::kLayout || layoutType == LayoutType::kMeasure;
+    (computed ? gVisits.computed : gVisits.cached)[gVisits.depth.at(node)]++;
+  } else if (type == Event::LayoutPassEnd) {
+    gVisits.pass = *data.get<Event::LayoutPassEnd>().layoutData;
+  }
+}
+
+std::string jsonList(const std::vector<int>& values) {
+  std::string s = "[";
+  for (size_t i = 0; i < values.size(); i++) {
+    s += (i == 0 ? "" : ",") + std::to_string(values[i]);
+  }
+  return s + "]";
+}
+
+void visits(Bench& b, YGDirection dir, const char* dirName) {
+  const Scenario& sc = b.scenario();
+  Tree tree = b.buildAll();
+  std::vector<size_t> depth(sc.nodes.size(), 0);
+  for (size_t i = 0; i < sc.nodes.size(); i++) {
+    if (sc.nodes[i].parent >= 0) {
+      depth[i] = depth[sc.nodes[i].parent] + 1;
+    }
+    gVisits.depth[tree.nodes[i]] = depth[i];
+  }
+  size_t deepest = *std::max_element(depth.begin(), depth.end());
+  gVisits.computed.assign(deepest + 1, 0);
+  gVisits.cached.assign(deepest + 1, 0);
+  facebook::yoga::Event::subscribe(countVisit);
+  gVisits.counting = true;
+  b.layout(tree, dir);
+  gVisits.counting = false;
+  YGNodeFreeRecursive(tree.root);
+  head("visits", sc, dirName);
+  std::printf(
+      ",\"computed\":%s,\"cached\":%s,\"layouts\":%d,\"measures\":%d,\"cached_layouts\":%d,\"cached_measures\":%d,\"max_measure_cache\":%u}\n",
+      jsonList(gVisits.computed).c_str(),
+      jsonList(gVisits.cached).c_str(),
+      gVisits.pass.layouts,
+      gVisits.pass.measures,
+      gVisits.pass.cachedLayouts,
+      gVisits.pass.cachedMeasures,
+      static_cast<unsigned>(gVisits.pass.maxMeasureCache));
+  std::fflush(stdout);
+}
+
 #ifdef LB_CAPTURE
 void capture(Bench& b, YGDirection dir, const std::string& path) {
   Tree tree = b.buildAll();
@@ -823,7 +888,7 @@ void capture(Bench& b, YGDirection dir, const std::string& path) {
 #endif
 
 int usage() {
-  std::fprintf(stderr, "usage: yoga-bench <scenarios> <scenario> ltr|rtl [frames dir] [--cost <us>] [--memo | --line-memo] [--trace <file>]\n");
+  std::fprintf(stderr, "usage: yoga-bench <scenarios> <scenario> ltr|rtl [frames dir] [--cost <us>] [--memo | --line-memo] [--trace <file>] [--visits]\n");
 #ifdef LB_CAPTURE
   std::fprintf(stderr, "       yoga-bench capture <scenarios> <scenario> ltr|rtl <capture.json>\n");
 #endif
@@ -849,9 +914,12 @@ int main(int argc, char** argv) {
   }
   std::vector<std::string> positional;
   std::string tracePath;
+  bool countVisits = false;
   for (size_t i = 0; i < args.size(); i++) {
     if (args[i] == "--cost" && i + 1 < args.size()) {
       gCostUs = std::stod(args[++i]);
+    } else if (args[i] == "--visits") {
+      countVisits = true;
     } else if (args[i] == "--memo") {
       gMemo = true;
     } else if (args[i] == "--line-memo") {
@@ -868,6 +936,10 @@ int main(int argc, char** argv) {
   const char* dirName = positional[2] == "rtl" ? "rtl" : "ltr";
   YGDirection dir = positional[2] == "rtl" ? YGDirectionRTL : YGDirectionLTR;
   Bench b(load(positional[0], positional[1]));
+  if (countVisits) {
+    visits(b, dir, dirName);
+    return 0;
+  }
   open(b, dir, dirName, positional.size() == 4 ? positional[3] : std::string(), tracePath);
   if (b.scenario().rows) {
     rows(b, dir, dirName);

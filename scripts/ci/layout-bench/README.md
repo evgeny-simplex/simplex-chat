@@ -1,15 +1,37 @@
-# Layout engines alone (benchmark B1)
+# Layout engines alone (benchmarks B1 and B2)
 
-The workflow `layout-bench` lays out the same trees with Yoga 3.2.1, Yoga main and Taffy 0.16.1
-and reports the times in the terms of a user: opening the chat list and a chat, one row, one changed row,
+The workflow `layout-bench` lays out the same trees with Yoga 3.2.1, Yoga main, Taffy 0.16.1
+and box-constraints, and reports the times in the terms of a user: opening the chat list and a chat, one row, one changed row,
 a hostile tree against a 16.7 ms frame, and the size added to an armeabi-v7a library.
-It runs on pushes to the branch `ep/layout-bench`; the branch is never merged.
+It runs on pushes to the branches `ep/layout-bench` and `ep/layout-bench-b2`; the branches are never merged.
+`jobs.txt` lists the jobs of a run: arm32, linux-x64, macos-arm64, windows-x64, emulator, sizes, taffy-harness.
 
 | Engine | Source |
 |---|---|
 | yoga-3.2.1 | react/yoga 042f5013152eb81c1552dec945b88f7b95ca350f, tag v3.2.1 |
 | yoga-main | react/yoga b38f93241eed496eeceeec049f4f9da6c4b86a86 |
 | taffy-0.16.1 | crates.io `taffy = "=0.16.1"`, default features; harness at DioxusLabs/taffy d0ab9cf7344d702d2d24774d31e5237bde989c14, tag v0.16.1 |
+| box-constraints | `box-constraints/layout.c` in C: the box-constraints model of Jetpack Compose, SwiftUI and Flutter |
+
+## box-constraints
+
+Each node is measured once per pass: its parent offers it a minimum and a maximum width and height,
+and the node returns its size. A second traversal places the children and gives each its final size.
+
+| Part | Rule |
+|---|---|
+| row, column | children without a weight are measured first, in order, each with the main-axis space the earlier ones left; then the weighted ones share the rest by weight, `BC_GROW` taking its whole share and `BC_SHRINK` at most its share |
+| size | fixed, a percentage of the parent's inner maximum, or from the content, between a minimum and a maximum; an aspect ratio sets one side from the other |
+| stretch | a child with alignment stretch and no size on the cross axis is measured within the parent's maximum and placed at the parent's final cross size; the final size lies between its measured size and the maximum it was offered, where a text keeps its lines |
+| overlay | measured after its parent's final size and placed by its insets, as a layer of a stack |
+| text | the measurer is called once per text per pass: exactly, at most, or unbounded on the width the parent offered |
+| change | a node that is not dirty and gets the same offer keeps its size without a new measurement; a placed node that keeps its final size keeps its children's frames |
+| frames | rounded to whole pixels as Yoga rounds them, positions relative to the parent and sizes from absolute edges; right to left mirrors each frame in its parent |
+
+`box-constraints/bench.c` reads the trees of `gen.py` and maps their flexbox properties:
+`dir` to row or column; `grow` to `BC_GROW` and `shrink` without `grow` to `BC_SHRINK`, with that weight;
+`ai` and `as` to each child's alignment; `jc` to the main-axis packing; `pos=abs` with `ins` to an overlay.
+`basis` is left out: every row of these trees has at most one child with a weight, which takes the same space with a basis of 0 or auto.
 
 ## Scenarios
 
@@ -58,6 +80,7 @@ On arm32-linux and linux-x64, every engine runs again on the four chat scenarios
 | `--memo` | width memo: each text keeps its results by width mode and width; a call with a kept key returns at once, without the cost |
 | `--line-memo` | line memo: each text keeps its line layouts; a layout at width W, or unbounded, serves every width from its longest shown line up to W, or without bound, and an unwrapped layout also serves max-content, as Yoga's `canUseCachedMeasurement` (yoga/algorithm/Cache.cpp) reuses a measurement |
 | `--trace <file>` | every measure call of the first layout is written with its arguments; Taffy's with run mode, sizing mode, axis, known and available sizes |
+| `--visits` | Yoga only, in place of the measures: one layout of the tree, with Yoga's events counted by the depth of the node, computed layouts and measurements apart from cache hits, and Yoga's counts of the pass; run on deep50 on linux-x64 |
 
 The memos stand for a measurer that keeps the text layout of each call, as layout-step1.md 4.4 plans.
 Their results are thrown away when the tree is built again and when a text changes.

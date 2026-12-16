@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - ep/layout-bench
+      - ep/layout-bench-b2
     paths:
       - .github/workflows/layout-bench.yml
       - scripts/ci/layout-bench/**
@@ -35,7 +36,7 @@ jobs:
         run: |
           jobs=" $(tr '\n' ' ' < $LB/jobs.txt)"
           desktop=$(jq -c -n --arg jobs "$jobs" '[
-            {os: "ubuntu-24.04", target: "linux-x64", exe: "", extra: "--costs 2,10,50 --trace"},
+            {os: "ubuntu-24.04", target: "linux-x64", exe: "", extra: "--costs 2,10,50 --trace --visits yoga-3.2.1 --visits yoga-main"},
             {os: "macos-15", target: "macos-arm64", exe: "", extra: ""},
             {os: "windows-2025", target: "windows-x64", exe: ".exe", extra: ""}
           ] | map(. as $e | select($jobs | contains(" " + $e.target + " ")))')
@@ -56,6 +57,7 @@ jobs:
           sparse-checkout: scripts/ci/layout-bench
 
       - name: Packages
+        if: contains(needs.plan.outputs.jobs, ' arm32 ')
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf clang lld llvm
@@ -74,12 +76,15 @@ jobs:
           awk '/^scenario/ { name = $2 } !/^scenario/ { n[name]++ } END { for (s in n) print s, n[s], "nodes" }' "$RUNNER_TEMP/scenarios/scenarios.txt"
 
       - name: Linux armhf executables
+        if: contains(needs.plan.outputs.jobs, ' arm32 ')
         run: $LB/build.sh armhf "$RUNNER_TEMP/src" "$RUNNER_TEMP/build-armhf" "$RUNNER_TEMP/bin-armhf"
 
       - name: Android armeabi-v7a executables
+        if: contains(needs.plan.outputs.jobs, ' emulator ')
         run: $LB/build.sh android "$RUNNER_TEMP/src" "$RUNNER_TEMP/build-android" "$RUNNER_TEMP/bin-android"
 
       - name: Size on armeabi-v7a
+        if: contains(needs.plan.outputs.jobs, ' sizes ')
         run: |
           mkdir -p "$RUNNER_TEMP/sizes"
           $LB/build.sh sizes "$RUNNER_TEMP/src" "$RUNNER_TEMP/build-sizes" "$RUNNER_TEMP/sizes/sizes.json"
@@ -90,16 +95,19 @@ jobs:
           path: ${{ runner.temp }}/scenarios
 
       - uses: actions/upload-artifact@v7
+        if: contains(needs.plan.outputs.jobs, ' arm32 ')
         with:
           name: bin-armhf
           path: ${{ runner.temp }}/bin-armhf
 
       - uses: actions/upload-artifact@v7
+        if: contains(needs.plan.outputs.jobs, ' emulator ')
         with:
           name: bin-android
           path: ${{ runner.temp }}/bin-android
 
       - uses: actions/upload-artifact@v7
+        if: contains(needs.plan.outputs.jobs, ' sizes ')
         with:
           name: result-sizes
           path: ${{ runner.temp }}/sizes
@@ -151,8 +159,8 @@ jobs:
           python3 $LB/run.py --target ${{ steps.arm32.outputs.target }} --wrapper "${{ steps.arm32.outputs.wrapper }}" \
             --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out" \
             --engine yoga-3.2.1="$bin/yoga-3.2.1-bench" --engine yoga-main="$bin/yoga-main-bench" --engine taffy-0.16.1="$bin/taffy-0.16.1-bench" \
-            --engine taffy-0.16.1-flex="$bin/taffy-0.16.1-flex-bench" --costs 2,10,50 --trace \
-            --replay yoga-main="$bin/yoga-main-replay"
+            --engine taffy-0.16.1-flex="$bin/taffy-0.16.1-flex-bench" --engine box-constraints="$bin/box-constraints-bench" \
+            --costs 2,10,50 --trace --replay yoga-main="$bin/yoga-main-replay"
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
@@ -202,14 +210,16 @@ jobs:
         run: |
           adb shell mkdir -p /data/local/tmp/lb
           adb push "$RUNNER_TEMP"/bin/* "$RUNNER_TEMP/scenarios/scenarios.txt" /data/local/tmp/lb/
-          adb shell chmod 755 /data/local/tmp/lb/yoga-3.2.1-bench /data/local/tmp/lb/yoga-main-bench /data/local/tmp/lb/taffy-0.16.1-bench
+          adb shell chmod 755 /data/local/tmp/lb/yoga-3.2.1-bench /data/local/tmp/lb/yoga-main-bench /data/local/tmp/lb/taffy-0.16.1-bench \
+            /data/local/tmp/lb/box-constraints-bench
           adb shell file /data/local/tmp/lb/taffy-0.16.1-bench || true
 
       - name: Bench, normal speed
         run: |
           python3 $LB/run.py --target android-emu --adb /data/local/tmp/lb \
             --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out/android-emu" \
-            --engine yoga-3.2.1=yoga-3.2.1-bench --engine yoga-main=yoga-main-bench --engine taffy-0.16.1=taffy-0.16.1-bench
+            --engine yoga-3.2.1=yoga-3.2.1-bench --engine yoga-main=yoga-main-bench --engine taffy-0.16.1=taffy-0.16.1-bench \
+            --engine box-constraints=box-constraints-bench
 
       - name: Slow the emulated cores to 20% of a host core
         run: $LB/emulator.sh throttle 20
@@ -219,7 +229,8 @@ jobs:
           adb shell rm -rf /data/local/tmp/lb/frames
           python3 $LB/run.py --target android-emu-slow --adb /data/local/tmp/lb \
             --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out/android-emu-slow" \
-            --engine yoga-3.2.1=yoga-3.2.1-bench --engine yoga-main=yoga-main-bench --engine taffy-0.16.1=taffy-0.16.1-bench
+            --engine yoga-3.2.1=yoga-3.2.1-bench --engine yoga-main=yoga-main-bench --engine taffy-0.16.1=taffy-0.16.1-bench \
+            --engine box-constraints=box-constraints-bench
           $LB/emulator.sh throttled
 
       - name: Emulator log
@@ -282,8 +293,8 @@ jobs:
           python $LB/run.py --target ${{ matrix.target }} \
             --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --out "$RUNNER_TEMP/out" \
             --engine yoga-3.2.1="$bin/yoga-3.2.1-bench$x" --engine yoga-main="$bin/yoga-main-bench$x" --engine taffy-0.16.1="$bin/taffy-0.16.1-bench$x" \
-            --engine taffy-0.16.1-flex="$bin/taffy-0.16.1-flex-bench$x" ${{ matrix.extra }} \
-            --replay yoga-main="$bin/yoga-main-replay$x"
+            --engine taffy-0.16.1-flex="$bin/taffy-0.16.1-flex-bench$x" --engine box-constraints="$bin/box-constraints-bench$x" \
+            ${{ matrix.extra }} --replay yoga-main="$bin/yoga-main-replay$x"
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

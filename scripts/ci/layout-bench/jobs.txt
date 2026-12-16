@@ -1,2 +1,1 @@
-arm32
 linux-x64
