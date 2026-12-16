@@ -5,12 +5,17 @@ set -euo pipefail
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
 rounds=${PROFILE_ROUNDS:-30}
-harness=$out/picture-profile
 report=$out/profile.md
 
-docker exec builder cabal build lib:simplex-chat --enable-tests < /dev/null
-docker exec builder cabal exec --enable-tests -- ghc -no-hs-main -threaded -O2 -optc-O2 scripts/ci/picture-profile.c -package simplex-chat -o "${harness#"$PWD"/}" < /dev/null
-ldd "$harness"
+harness_with() {
+  docker exec builder env SANDBOX_PATCHES="$1" cbits/media-sandbox/tools/prepare.sh < /dev/null
+  docker exec builder cabal build lib:simplex-chat --enable-tests < /dev/null
+  docker exec builder cabal exec --enable-tests -- ghc -no-hs-main -threaded -O2 -optc-O2 -fforce-recomp scripts/ci/picture-profile.c -package simplex-chat -o "${2#"$PWD"/}" < /dev/null
+  ldd "$2"
+}
+harness_with "mozjpeg/* stb/* hs-jpeg-turbo/0001-* hs-jpeg-turbo/9001-*" "$out/picture-profile-without"
+harness_with "*" "$out/picture-profile-with"
+cp tests/fixtures/preview-issue1.png "$out/preview-issue1.png"
 sudo apt-get update > "$out/apt.log" 2>&1
 sudo apt-get install -y imagemagick "linux-tools-$(uname -r)" linux-tools-common >> "$out/apt.log" 2>&1 || sudo apt-get install -y imagemagick linux-tools-generic linux-tools-common >> "$out/apt.log" 2>&1
 
@@ -86,26 +91,33 @@ perf=$(ls /usr/lib/linux-tools/*/perf | head -n 1)
 "$perf" --version
 
 : > "$report"
-for name in phone-truecolor phone-palette screen-truecolor screen-palette; do
+for name in phone-truecolor phone-palette screen-truecolor screen-palette preview-issue1; do
   picture=$out/$name.png
-  "$harness" "$picture" "$rounds" full > "$out/phases-$name.txt"
-  sudo "$perf" record -F 10000 -o "$out/perf-$name.data" -- "$harness" "$picture" 30 full > /dev/null 2> "$out/perf-record-$name.log"
   {
     echo "### $name.png at full size within 4320 x 4320, $rounds rounds after 20"
     echo
     describe "$picture" | sed 's/^/    /'
     echo
-    echo "| Source | Phase | Median, µs | 90th percentile, µs | Max, µs |"
-    echo "|---|---|---|---|---|"
-    sed -n 's/^PROFILE //p' "$out/phases-$name.txt"
-    echo
-    echo "perf record, 50 rounds with the warm-up, no prepare:"
-    echo
-    echo '```'
-    sudo "$perf" report -i "$out/perf-$name.data" --no-children --sort dso,sym --stdio --percent-limit 0.3 2> /dev/null | grep -v '^#' | grep -v '^$' | head -n 40
-    echo '```'
-    echo
   } >> "$report"
+  for variant in without with; do
+    harness=$out/picture-profile-$variant
+    "$harness" "$picture" "$rounds" full > "$out/phases-$name-$variant.txt"
+    sudo "$perf" record -F 10000 -o "$out/perf-$name-$variant.data" -- "$harness" "$picture" 30 full > /dev/null 2> "$out/perf-record-$name-$variant.log"
+    {
+      echo "#### $variant the inflate patch"
+      echo
+      echo "| Source | Phase | Median, µs | 90th percentile, µs | Max, µs |"
+      echo "|---|---|---|---|---|"
+      sed -n 's/^PROFILE //p' "$out/phases-$name-$variant.txt"
+      echo
+      echo "perf record, 50 rounds with the warm-up, no prepare:"
+      echo
+      echo '```'
+      sudo "$perf" report -i "$out/perf-$name-$variant.data" --no-children --sort dso,sym --stdio --percent-limit 0.3 2> /dev/null | grep -v '^#' | grep -v '^$' | head -n 25
+      echo '```'
+      echo
+    } >> "$report"
+  done
 done
 
 cat "$report"
