@@ -1148,6 +1148,9 @@ static sandbox *ready_session(void)
 {
   sandbox *session = NULL;
 
+#ifdef SANDBOX_FRESH
+  return NULL;
+#endif
   if (!run_keeper())
     return NULL;
   lock_pool();
@@ -1165,6 +1168,9 @@ static int close_later(sandbox *session)
 {
   int queued;
 
+#ifdef SANDBOX_FRESH
+  return 0;
+#endif
   if (!run_keeper())
     return 0;
   lock_pool();
@@ -1455,7 +1461,7 @@ static sandbox *prepared_session(void)
 
 static int spare_wanted(void)
 {
-#if WASM_RT_MEMCHECK_GUARD_PAGES
+#if WASM_RT_MEMCHECK_GUARD_PAGES && !defined(SANDBOX_RELEASE_ONLY)
   return ready_count < SPARE_SESSIONS && displayed_ns != 0 && sandbox_now_ns() < displayed_ns + SPARE_IDLE_NS;
 #else
   return 0;
