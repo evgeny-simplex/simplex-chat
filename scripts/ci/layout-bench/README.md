@@ -32,7 +32,8 @@ and its measurement returns its size. A second traversal places the children and
 `box-constraints/bench.c` reads the trees of `gen.py` and maps their flexbox properties:
 `dir` to row or column; `grow` to `BC_GROW` and `shrink` without `grow` to `BC_SHRINK`, with that weight;
 `ai` and `as` to each child's alignment; `jc` to the main-axis packing; `pos=abs` with `ins` to an overlay.
-`basis` is left out: every row of these trees has at most one child with a weight, which takes the same space with a basis of 0 or auto.
+`basis` is left out: every row of the chat list and chat trees has at most one child with a weight, which takes the same space with a basis of 0 or auto,
+and the hostile tree, sized by its content, leaves no space to share.
 
 ## Scenarios
 
