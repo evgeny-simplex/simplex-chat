@@ -55,6 +55,7 @@ struct sandbox {
   sandbox *next_armed;
   worker *worker;
   snapshot *snapshot;
+  int abnormal_end;
 };
 
 typedef void (*Call)(sandbox *session, void *argument);
@@ -81,6 +82,8 @@ SANDBOX_HIDDEN int host_start(const sandbox_limits *limits, size_t size, sandbox
                               sandbox **result);
 
 SANDBOX_HIDDEN void host_probe(sandbox *session, void *argument);
+
+SANDBOX_HIDDEN uint32_t host_instances(void);
 
 SANDBOX_HIDDEN int host_read_header(sandbox *session, uint32_t address, sandbox_header *header);
 

@@ -1303,6 +1303,8 @@ static int execute(worker *w)
     unblock_signals();
     status = trapped(session);
   }
+  if (status != 0 || session->grow_failed)
+    session->abnormal_end = 1;
   disarm(session);
   return status;
 }
@@ -1403,19 +1405,29 @@ typedef struct {
   void *argument;
 } First;
 
+static atomic_uint instances;
+
 static void instantiate(sandbox *session, void *argument)
 {
   const First *first = argument;
 
   session->instantiated = 1;
+  atomic_fetch_add(&instances, 1);
   wasm2c_image_instantiate(&session->instance, &session->env, &session->wasi);
   w2c_image_0x5Finitialize(&session->instance);
   session->message_address = w2c_image_error(&session->instance);
   session->too_large_address = w2c_image_oversize(&session->instance);
-  host_leave_module(session);
-  session->snapshot = snapshot_of(session);
-  host_enter_module(session);
+  if (session->call == CALL_DISPLAY) {
+    host_leave_module(session);
+    session->snapshot = snapshot_of(session);
+    host_enter_module(session);
+  }
   first->call(session, first->argument);
+}
+
+uint32_t host_instances(void)
+{
+  return atomic_load(&instances);
 }
 
 int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader, void *context, Call call, void *argument, sandbox **result)
@@ -1430,7 +1442,10 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
     return SANDBOX_INVALID_ARGUMENT;
   if (max_pages < wasm2c_image_min_env_memory)
     return SANDBOX_MEMORY_LIMIT;
-  if (!init_key() || !host_handle_faults() || (!(session = idle_session()) && !(session = calloc(1, sizeof(*session)))))
+  if (!init_key() || !host_handle_faults())
+    return SANDBOX_OUT_OF_MEMORY;
+  session = limits->call == CALL_DISPLAY ? idle_session() : NULL;
+  if (!session && !(session = calloc(1, sizeof(*session))))
     return SANDBOX_OUT_OF_MEMORY;
   *result = session;
   session->env.deadline_ns = limits->deadline_ns;
@@ -1702,7 +1717,7 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t
 
 void sandbox_close(sandbox *session)
 {
-  if (!session || (session->snapshot && reset(session) && keep_idle(session)))
+  if (!session || (session->snapshot && !session->abnormal_end && reset(session) && keep_idle(session)))
     return;
   free(session->snapshot);
   if (session->instantiated)

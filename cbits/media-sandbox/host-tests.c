@@ -257,14 +257,13 @@ static size_t table_size(const w2c_image *instance)
   return (size_t)instance->w2c_T0.size * sizeof(*instance->w2c_T0.data);
 }
 
-static int scribbled(const sandbox_limits *limits, uint32_t pages, Fresh *fresh, sandbox **first, char *message)
+static int scribbled(const sandbox_limits *limits, uint32_t pages, Fresh *fresh, char *message)
 {
   const size_t initial = sandbox_initial_memory();
   Scribble canary = {pages, 0, 0xA5, 0};
   sandbox *session;
   int status = host_start(limits, 0, NULL, NULL, nothing, NULL, &session);
 
-  *first = session;
   if (status == 0) {
     fresh->instance = session->instance;
     fresh->memory = malloc(initial);
@@ -285,14 +284,12 @@ static int scribbled(const sandbox_limits *limits, uint32_t pages, Fresh *fresh,
   return status;
 }
 
-static const char *reset_differs(const sandbox *first, const sandbox *session, const Fresh *fresh)
+static const char *reset_differs(const sandbox *session, const Fresh *fresh)
 {
   const size_t initial = sandbox_initial_memory(), stack = fresh->instance.w2c_0x5F_stack_pointer;
   const uint8_t *data = session->env.memory.data;
   size_t i;
 
-  if (session != first)
-    return "the second call took a new sandbox";
   if (session->env.memory.size != initial || session->env.memory.pages != initial / WASM_DEFAULT_PAGE_SIZE)
     return "the memory size differs from a new instance's";
   for (i = 0; i < stack; i++)
@@ -310,36 +307,31 @@ static const char *reset_differs(const sandbox *first, const sandbox *session, c
   return NULL;
 }
 
-static int reused_as_fresh(const sandbox_limits *limits, const sandbox *first, const Fresh *fresh, char *message)
+static const char *grown_pages_differ(sandbox *session, uint32_t pages, int *status)
 {
-  Test beyond = {(uint32_t)sandbox_initial_memory(), 1};
+  const uint32_t initial = (uint32_t)sandbox_initial_memory();
+  Scribble growth = {pages, UINT32_MAX, 0, 0};
+  Test first = {initial, 1}, last = {initial + (pages - 1) * WASM_DEFAULT_PAGE_SIZE, 1};
+
+  if (host_guarded(session, load, &first) != SANDBOX_TRAP || session->trap != WASM_RT_TRAP_OOB)
+    return "a page grown before the reset is accessible";
+  if ((*status = host_guarded(session, scribble, &growth)) != 0 || (*status = host_guarded(session, load, &first)) != 0 ||
+      (*status = host_guarded(session, load, &last)) != 0)
+    return NULL;
+  return first.value == 0 && last.value == 0 ? NULL : "a page grown again after the reset is not zero";
+}
+
+static int reused_as_fresh(const sandbox_limits *limits, uint32_t pages, const Fresh *fresh, char *message)
+{
+  const uint32_t instances = host_instances();
   const char *differs = NULL;
   sandbox *session;
   int status = host_start(limits, 0, NULL, NULL, nothing, NULL, &session);
 
   if (status == 0)
-    differs = reset_differs(first, session, fresh);
-  if (status == 0 && !differs && (host_guarded(session, load, &beyond) != SANDBOX_TRAP || session->trap != WASM_RT_TRAP_OOB))
-    differs = "a page grown before the reset is accessible";
-  if (session)
-    memcpy(message, session->message, SANDBOX_MESSAGE_SIZE);
-  sandbox_close(session);
-  return differs ? check_failed(message, differs) : status;
-}
-
-static int grown_as_fresh(const sandbox_limits *limits, const sandbox *first, char *message)
-{
-  Scribble growth = {1, UINT32_MAX, 0, 0};
-  Test beyond = {(uint32_t)sandbox_initial_memory(), 1};
-  const char *differs = NULL;
-  sandbox *session;
-  int status = host_start(limits, 0, NULL, NULL, nothing, NULL, &session);
-
-  if (status == 0 && session != first)
-    differs = "the third call took a new sandbox";
-  if (status == 0 && !differs && (status = host_guarded(session, scribble, &growth)) == 0 && (status = host_guarded(session, load, &beyond)) == 0 &&
-      beyond.value != 0)
-    differs = "a page grown again after the reset is not zero";
+    differs = host_instances() != instances ? "the second call took a new instance" : reset_differs(session, fresh);
+  if (status == 0 && !differs)
+    differs = grown_pages_differ(session, pages, &status);
   if (session)
     memcpy(message, session->message, SANDBOX_MESSAGE_SIZE);
   sandbox_close(session);
@@ -349,53 +341,60 @@ static int grown_as_fresh(const sandbox_limits *limits, const sandbox *first, ch
 int sandbox_pool_reset(const sandbox_limits *limits, uint32_t pages, char *message)
 {
   Fresh fresh = {0};
-  sandbox *first;
-  int status = scribbled(limits, pages, &fresh, &first, message);
+  int status = scribbled(limits, pages, &fresh, message);
 
   if (status == 0)
-    status = reused_as_fresh(limits, first, &fresh, message);
-  if (status == 0)
-    status = grown_as_fresh(limits, first, message);
+    status = reused_as_fresh(limits, pages, &fresh, message);
   free(fresh.memory);
   free(fresh.table);
   return status;
 }
 
-static const char *call_reusing(const sandbox_limits *limits, Call call, void *argument, const sandbox *first, int *status)
+static const char *called(const sandbox_limits *limits, Call call, void *argument, int reuse, int expected)
 {
-  const char *differs;
+  const uint32_t instances = host_instances();
   sandbox *session;
+  const int status = host_start(limits, 0, NULL, NULL, call, argument, &session);
+  const int reused = host_instances() == instances;
 
-  *status = host_start(limits, 0, NULL, NULL, call, argument, &session);
-  differs = session == first ? NULL : "the call took a new sandbox";
   sandbox_close(session);
-  return differs;
+  if (reused != reuse)
+    return reuse ? "a call took a new instance after a normal end" : "a call reused an instance";
+  return status == expected ? NULL : "a call ended with another status";
 }
 
-int sandbox_pool_limits(const sandbox_limits *large, const sandbox_limits *short_deadline, const sandbox_limits *small, uint64_t *spin_ns, char *message)
+static const char *grown_to(const sandbox_limits *limits, uint32_t pages, int reuse)
 {
-  const uint64_t initial_pages = wasm2c_image_min_env_memory;
-  Test large_growth = {0, 0}, first_byte = {0, 1}, small_growth = {0, 0};
+  const uint32_t initial = (uint32_t)wasm2c_image_min_env_memory;
+  Scribble growth = {pages - initial, UINT32_MAX, 0, 0};
+  const char *differs = called(limits, scribble, &growth, reuse, 0);
+
+  return differs ? differs : growth.size == pages ? NULL : "a call grew to another limit";
+}
+
+static uint32_t pages_of(const sandbox_limits *limits)
+{
+  return (uint32_t)(limits->memory_limit / WASM_DEFAULT_PAGE_SIZE);
+}
+
+int sandbox_pool_limits(const sandbox_limits *picked, const sandbox_limits *others, const sandbox_limits *short_deadline, const sandbox_limits *prepare,
+                        uint64_t *spin_ns, char *message)
+{
+  const uint32_t initial = (uint32_t)wasm2c_image_min_env_memory;
+  Scribble beyond = {pages_of(others) - initial + 1, UINT32_MAX, 0, 0};
+  const uint64_t started = sandbox_now_ns();
   const char *differs;
-  sandbox *first;
-  uint64_t started;
-  int status;
 
   message[0] = 0;
-  status = host_start(large, 0, NULL, NULL, grow, &large_growth, &first);
-  sandbox_close(first);
-  if (status != 0)
-    return status;
-  if (large_growth.value != large->memory_limit / WASM_DEFAULT_PAGE_SIZE - initial_pages)
-    return check_failed(message, "the first call grew to another limit");
-  started = sandbox_now_ns();
-  if ((differs = call_reusing(short_deadline, spin, NULL, first, &status)) || status != SANDBOX_DEADLINE)
-    return check_failed(message, differs ? differs : "the call with a short deadline was not stopped at its deadline");
+  if ((differs = grown_to(picked, pages_of(picked), 0)) || (differs = grown_to(others, pages_of(others), 1)) ||
+      (differs = grown_to(picked, pages_of(picked), 1)) || (differs = called(others, scribble, &beyond, 1, 0)) ||
+      (differs = beyond.size == initial ? NULL : "a call grew beyond its limit") || (differs = called(others, nothing, NULL, 0, 0)))
+    return check_failed(message, differs);
+  if ((differs = called(short_deadline, spin, NULL, 1, SANDBOX_DEADLINE)))
+    return check_failed(message, differs);
   *spin_ns = sandbox_now_ns() - started;
-  if ((differs = call_reusing(large, load, &first_byte, first, &status)) || status != 0)
-    return check_failed(message, differs ? differs : "a call after a stopped call failed");
-  if ((differs = call_reusing(small, grow, &small_growth, first, &status)) || status != 0 ||
-      small_growth.value != small->memory_limit / WASM_DEFAULT_PAGE_SIZE - initial_pages)
-    return check_failed(message, differs ? differs : "the call with a small limit grew to another limit");
+  if ((differs = called(others, nothing, NULL, 0, 0)) || (differs = called(prepare, nothing, NULL, 0, 0)) || (differs = called(prepare, nothing, NULL, 0, 0)) ||
+      (differs = called(others, nothing, NULL, 1, 0)))
+    return check_failed(message, differs);
   return 0;
 }
