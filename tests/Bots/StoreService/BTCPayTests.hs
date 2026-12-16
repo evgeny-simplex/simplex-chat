@@ -794,10 +794,10 @@ testFakeRefusesUnprovenNameInvoices :: IO ()
 testFakeRefusesUnprovenNameInvoices = withNamesProvider $ \fake p reported -> do
   let refused cc = do
         r <- pCreateInvoice p (SPMCrypto cc) fiftyFourDollars
-        ref <- last <$> fakeInvoiceIds fake
+        made <- last <$> fakeInvoiceIds fake
         r `shouldSatisfy` namesInError "is not proven from the keys of [names_btcpay]"
-        r `shouldSatisfy` namesInError ("; invoice " <> ref <> " is cancelled")
-        length <$> apiRequests fake "POST" ["invoices", ref, "status"] `shouldReturn` 1
+        r `shouldSatisfy` namesInError ("; invoice " <> made <> " is cancelled")
+        length <$> apiRequests fake "POST" ["invoices", made, "status"] `shouldReturn` 1
       told = fmap length reported
   refused CCBtc
   told `shouldReturn` 1
