@@ -4,6 +4,11 @@ set -euo pipefail
 
 prefix=("$@")
 
+if [ "$(uname -m)" = aarch64 ]; then
+  bash scripts/ci/pool-ab.sh
+  exit 0
+fi
+
 build() {
   ${prefix[@]+"${prefix[@]}"} "$@" < /dev/null
 }
