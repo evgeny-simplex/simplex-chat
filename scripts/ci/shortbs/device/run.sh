@@ -91,7 +91,7 @@ log "phone: $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb sh
 log "host: $(uname -srm), $(python3 --version 2>&1), $(nproc) cores"
 adb logcat -G 16M > /dev/null 2>&1 || log "logcat buffer: not resized"
 
-"$ui" start "$apk" NetworkSMPProxyMode=Never || fail "the app did not install or start"
+"$ui" start "$apk" || fail "the app did not install or start"
 adb shell dumpsys package "$package" | grep -E 'primaryCpuAbi|versionName|pkgFlags' | tr -d '\r' | tee -a "$out/run.log"
 adb shell "run-as $package id" | tr -d '\r' | grep -q 'uid=' || fail "run-as does not reach the app's data"
 
