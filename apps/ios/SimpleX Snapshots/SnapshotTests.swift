@@ -28,7 +28,7 @@ final class SnapshotTests: XCTestCase {
         BadgeModel.shared.set(userId: User.sampleData.userId, badgeState: nil)
         let commands = CoreCommands()
         let sendCmd = sendSimpleXCmdStr
-        sendSimpleXCmdStr = { cmd, ctrl, retryNum in commands.track(cmd) { sendCmd(cmd, ctrl, retryNum) } }
+        sendSimpleXCmdStr = { cmd, ctrl, retryNum in commands.track(cmd) { print("core cmd: \(cmd.prefix(200))"); return nil } }
         defer { sendSimpleXCmdStr = sendCmd }
         var index: [[String: Any]] = []
         for dark in [false, true] {
@@ -38,7 +38,10 @@ final class SnapshotTests: XCTestCase {
                 try autoreleasepool {
                     let themeName = dark ? "dark" : "light"
                     let file = "\(scene.name)-\(themeName)-\(size).png"
+                    print("snapshot scene start: \(scene.name) \(themeName) \(size)")
+                    let sceneStart = Date()
                     let image = try renderScene(scene, theme.toAppTheme(), dark: dark, fixedQRCode: fixedQRCode, commands: commands, in: windowScene)
+                    print("snapshot scene end: \(scene.name) \(themeName) \(size) \(String(format: "%.2f", Date().timeIntervalSince(sceneStart))) s")
                     try XCTUnwrap(image.pngData()).write(to: dir.appendingPathComponent(file))
                     index.append([
                         "scene": scene.name,

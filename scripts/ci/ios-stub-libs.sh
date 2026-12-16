@@ -16,8 +16,36 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # The linker resolves symbols by name only, so the stub signatures are not checked.
-sed -n 's/^extern [^(]*[ *]\([a-z_]*\)(.*/\1/p' "$IOS_DIR/SimpleXChat/SimpleX.h" "$IOS_DIR/SimpleXChat/hs_init.c" \
-    | sort -u | sed -E -e 's/^(chat_migrate_init|chat_migrate_init_key)$/void *calloc(unsigned long, unsigned long); char *\1(void) { return calloc(1, 1); }/' -e t -e 's/.*/void &(void) {}/' > "$tmp/stubs.c"
+cat > "$tmp/stubs.c" <<'EOF'
+#include <stdio.h>
+#include <stdlib.h>
+static char *logged(const char *f, const char *arg) { fprintf(stderr, "core call: %s %.200s\n", f, arg ? arg : ""); fflush(stderr); return calloc(1, 1); }
+void hs_init(int argc, char **argv[]) {}
+void hs_init_with_rtsopts(int *argc, char **argv[]) {}
+char *chat_migrate_init(char *path, char *key, char *confirm, void **ctrl) { return logged("chat_migrate_init", path); }
+char *chat_migrate_init_key(char *path, char *key, int keepKey, char *confirm, int bg, void **ctrl) { return logged("chat_migrate_init_key", path); }
+char *chat_close_store(void *ctl) { return logged("chat_close_store", NULL); }
+char *chat_reopen_store(void *ctl) { return logged("chat_reopen_store", NULL); }
+char *chat_send_cmd_retry(void *ctl, char *cmd, int retryNum) { return logged("chat_send_cmd_retry", cmd); }
+char *chat_recv_msg_wait(void *ctl, int wait) { return logged("chat_recv_msg_wait", NULL); }
+char *chat_parse_markdown(char *str) { return logged("chat_parse_markdown", str); }
+char *chat_parse_server(char *str) { return logged("chat_parse_server", str); }
+char *chat_parse_uri(char *str, int safe) { return logged("chat_parse_uri", str); }
+char *chat_password_hash(char *pwd, char *salt) { return logged("chat_password_hash", NULL); }
+char *chat_valid_name(char *name) { return logged("chat_valid_name", name); }
+char *chat_parse_badge_code(char *code) { return logged("chat_parse_badge_code", code); }
+int chat_json_length(char *str) { logged("chat_json_length", str); return 0; }
+char *chat_encrypt_media(void *ctl, char *key, char *frame, int len) { return logged("chat_encrypt_media", NULL); }
+char *chat_decrypt_media(char *key, char *frame, int len) { return logged("chat_decrypt_media", NULL); }
+char *chat_resize_image(char *data, int len, int maxSize, int png) { return logged("chat_resize_image", NULL); }
+char *chat_resize_image_uri(char *data, int len, int maxSize) { return logged("chat_resize_image_uri", NULL); }
+char *chat_resize_image_file(char *path, int maxSize, int png) { return logged("chat_resize_image_file", path); }
+char *chat_resize_image_file_uri(char *path, int maxSize) { return logged("chat_resize_image_file_uri", path); }
+char *chat_write_file(void *ctl, char *path, char *data, int len) { return logged("chat_write_file", path); }
+char *chat_read_file(char *path, char *key, char *nonce) { return logged("chat_read_file", path); }
+char *chat_encrypt_file(void *ctl, char *fromPath, char *toPath) { return logged("chat_encrypt_file", fromPath); }
+char *chat_decrypt_file(char *fromPath, char *key, char *nonce, char *toPath) { return logged("chat_decrypt_file", fromPath); }
+EOF
 
 if [ ! -s "$tmp/stubs.c" ]; then
     echo "Error: no extern functions found in SimpleX.h and hs_init.c" >&2
