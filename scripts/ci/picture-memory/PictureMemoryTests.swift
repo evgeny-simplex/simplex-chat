@@ -69,6 +69,7 @@ final class PictureMemoryTests: XCTestCase {
         window.isHidden = false
         settle()
         let before = memoryFootprint()
+        let ledgerBefore = memoryLedger()
         let sampler = FootprintSampler()
         let cpuStart = processCPUSeconds()
         autoreleasepool {
@@ -91,6 +92,7 @@ final class PictureMemoryTests: XCTestCase {
         }
         let cpuScroll = processCPUSeconds()
         let scrollPeak = sampler.peak()
+        let ledgerScrolled = memoryLedger()
         for _ in 0..<10 {
             autoreleasepool {
                 ChatModel.shared.objectWillChange.send()
@@ -99,11 +101,13 @@ final class PictureMemoryTests: XCTestCase {
         }
         let cpuRefresh = processCPUSeconds()
         let end = memoryFootprint()
+        let ledgerEnd = memoryLedger()
         let peak = sampler.stop()
         window.isHidden = true
         window.rootViewController = nil
         settle()
         let after = memoryFootprint()
+        let ledgerAfter = memoryLedger()
         let steps = upSteps + downSteps
         let result: [String: Any] = [
             "variant": env["MEMORY_VARIANT"] ?? "",
@@ -125,7 +129,12 @@ final class PictureMemoryTests: XCTestCase {
             "stepMaxMs": (steps.max() ?? 0) * 1000,
             "stepTotalMs": steps.reduce(0, +) * 1000,
             "scrollCpuS": cpuScroll - cpuStart,
-            "refreshCpuS": cpuRefresh - cpuScroll
+            "refreshCpuS": cpuRefresh - cpuScroll,
+            "ledgerBefore": ledgerBefore,
+            "ledgerAtPeak": sampler.ledgerAtPeak(),
+            "ledgerScrolled": ledgerScrolled,
+            "ledgerEnd": ledgerEnd,
+            "ledgerAfter": ledgerAfter
         ]
         try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: out)
         print("picture memory \(result)")
@@ -180,6 +189,52 @@ private func memoryFootprint() -> (current: UInt64, peak: UInt64) {
     return result == KERN_SUCCESS ? (info.phys_footprint, UInt64(info.ledger_phys_footprint_peak)) : (0, 0)
 }
 
+private func memoryLedger() -> [String: Any] {
+    var ledger = frameLedger()
+    let (reservations, committed, dirty) = sandboxReservations()
+    ledger["sandboxInstances"] = reservations
+    ledger["sandboxCommittedMB"] = megabytes(committed)
+    ledger["sandboxDirtyMB"] = megabytes(dirty)
+    ledger["footprintNowMB"] = megabytes(memoryFootprint().current)
+    return ledger
+}
+
+private func sandboxReservations() -> (count: Int, committed: UInt64, dirty: UInt64) {
+    var regions: [(start: UInt64, size: UInt64, protection: vm_prot_t, dirty: UInt64)] = []
+    var address: vm_address_t = 0
+    var depth: natural_t = 0
+    while true {
+        var size: vm_size_t = 0
+        var info = vm_region_submap_info_data_64_t()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_region_submap_info_data_64_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: Int32.self, capacity: Int(count)) {
+                vm_region_recurse_64(mach_task_self_, &address, &size, &depth, $0, &count)
+            }
+        }
+        if result != KERN_SUCCESS { break }
+        if info.is_submap != 0 {
+            depth += 1
+            continue
+        }
+        regions.append((UInt64(address), UInt64(size), info.protection, UInt64(info.pages_dirty + info.pages_swapped_out) * UInt64(vm_page_size)))
+        address += size
+    }
+    let reserved: UInt64 = (1 << 32) + (2 << 20)
+    var found = 0
+    var committed: UInt64 = 0
+    var dirty: UInt64 = 0
+    for guardRegion in regions where guardRegion.protection == 0 && guardRegion.size > (3 << 30) && guardRegion.size <= reserved {
+        let start = guardRegion.start + guardRegion.size - reserved
+        found += 1
+        for region in regions where region.start >= start && region.start < guardRegion.start {
+            committed += region.size
+            dirty += region.dirty
+        }
+    }
+    return (found, committed, dirty)
+}
+
 private func processCPUSeconds() -> Double {
     var usage = rusage()
     getrusage(RUSAGE_SELF, &usage)
@@ -199,6 +254,8 @@ private final class FootprintSampler {
     private let lock = NSLock()
     private var running = true
     private var maximum: UInt64 = 0
+    private var ledgerMaximum: UInt64 = 0
+    private var ledger: [String: Any] = [:]
 
     init() {
         Thread.detachNewThread { [self] in
@@ -211,9 +268,25 @@ private final class FootprintSampler {
     private func sample() -> Bool {
         let current = memoryFootprint().current
         lock.lock()
-        defer { lock.unlock() }
         maximum = max(maximum, current)
-        return running
+        let record = current > ledgerMaximum + (1 << 20)
+        let isRunning = running
+        lock.unlock()
+        if record {
+            var snapshot = memoryLedger()
+            snapshot["footprintMB"] = megabytes(current)
+            lock.lock()
+            ledgerMaximum = current
+            ledger = snapshot
+            lock.unlock()
+        }
+        return isRunning
+    }
+
+    func ledgerAtPeak() -> [String: Any] {
+        lock.lock()
+        defer { lock.unlock() }
+        return ledger
     }
 
     func peak() -> UInt64 {

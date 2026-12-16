@@ -103,11 +103,12 @@ public final class PictureFrames {
         let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
         let duration = chat_image_next_frame(handle, pixels, Int32(rowBytes), 1)
         guard duration >= 0,
-              let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, _ in data.deallocate() })
+              let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, size in data.deallocate(); frameReleased(size) })
         else {
             pixels.deallocate()
             return nil
         }
+        frameAllocated(size)
         let alpha: CGImageAlphaInfo = hasAlpha ? .premultipliedFirst : .noneSkipFirst
         return CGImage(
             width: width,
@@ -219,6 +220,38 @@ private final class CachedPicture {
     init(_ picture: LoadedPicture) {
         self.picture = picture
     }
+}
+
+private let frameLedgerLock = NSLock()
+
+private var liveFrameSizes: [Int: Int] = [:]
+
+private func frameAllocated(_ size: Int) {
+    frameLedgerLock.lock()
+    liveFrameSizes[size, default: 0] += 1
+    frameLedgerLock.unlock()
+}
+
+private func frameReleased(_ size: Int) {
+    frameLedgerLock.lock()
+    liveFrameSizes[size, default: 0] -= 1
+    if liveFrameSizes[size] == 0 { liveFrameSizes[size] = nil }
+    frameLedgerLock.unlock()
+}
+
+public func pictureLedger() -> [String: Any] {
+    frameLedgerLock.lock()
+    let sizes = liveFrameSizes
+    frameLedgerLock.unlock()
+    weakPicturesLock.lock()
+    let weak = weakPictures.objectEnumerator()?.allObjects.count ?? 0
+    weakPicturesLock.unlock()
+    return [
+        "frames": sizes.values.reduce(0, +),
+        "frameMB": (Double(sizes.reduce(0) { $0 + $1.key * $1.value }) / 1_048_576 * 10).rounded() / 10,
+        "frameSizes": Dictionary(uniqueKeysWithValues: sizes.map { (String($0.key), $0.value) }),
+        "weakPictures": weak
+    ]
 }
 
 private let pictureCacheMode = ProcessInfo.processInfo.environment["PICTURE_CACHE"] ?? "128"

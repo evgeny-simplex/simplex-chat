@@ -22,6 +22,8 @@ xcrun simctl bootstatus "$SIM_UDID" -b
 for tree in "$branch" "$master"; do
   cat scripts/ci/picture-memory/PictureMemoryTests.swift >> "$tree/apps/ios/SimpleX Snapshots/SnapshotTests.swift"
 done
+cat scripts/ci/picture-memory/ledger-branch.swift >> "$branch/apps/ios/SimpleX Snapshots/SnapshotTests.swift"
+cat scripts/ci/picture-memory/ledger-master.swift >> "$master/apps/ios/SimpleX Snapshots/SnapshotTests.swift"
 
 xcode() {
   local tree=$1 derived=$2
@@ -50,12 +52,7 @@ xcode "$master" "$RUNNER_TEMP/derived-master" build-for-testing -quiet -only-tes
 
 # name, app, test, PICTURE_CACHE (MiB or weak)
 variants='master master testLoadedPictures -
-branch-128 branch testLoadedPictures 128
-branch-64 branch testLoadedPictures 64
-branch-32 branch testLoadedPictures 32
-branch-weak branch testLoadedPictures weak
-master master testPreviews -
-branch branch testPreviews -'
+branch-weak branch testLoadedPictures weak'
 
 for round in $(seq 1 "$rounds"); do
   while read -r name app test picture; do
