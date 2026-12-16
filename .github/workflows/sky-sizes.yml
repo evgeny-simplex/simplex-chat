@@ -1,0 +1,24 @@
+name: skylighting sizes
+
+on:
+  push:
+    branches:
+      - ep/code-highlight-sizes
+    paths:
+      - .github/measure/sky/**
+      - .github/workflows/sky-sizes.yml
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/measure
+          fetch-depth: 1
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: '9.14.2'
+          cabal-version: '3.16.1.0'
+      - run: bash .github/measure/sky/sky-sizes.sh

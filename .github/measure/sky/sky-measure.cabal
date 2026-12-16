@@ -1,0 +1,80 @@
+cabal-version: 2.4
+name:          sky-measure
+version:       0.1
+build-type:    Simple
+
+common opts
+  default-language: Haskell2010
+  ghc-options:      -rtsopts "-with-rtsopts=-T" -optl-fuse-ld=bfd -optl-Wl,--gc-sections
+
+executable sky-base
+  import:        opts
+  main-is:       Base.hs
+  other-modules: SampleText
+  ghc-options:   -optl-Wl,-Map=sky-base.map
+  build-depends:
+    , aeson
+    , attoparsec
+    , base
+    , base64-bytestring
+    , binary
+    , blaze-html
+    , bytestring
+    , case-insensitive
+    , colour
+    , conduit
+    , conduit-extra
+    , containers
+    , data-default
+    , deepseq
+    , directory
+    , filepath
+    , mtl
+    , resourcet
+    , text
+    , transformers
+
+executable sky-nine
+  import:         opts
+  main-is:        Nine.hs
+  hs-source-dirs: . gen
+  other-modules:
+    SampleText
+    Samples
+    Skylighting.Syntax.Alert
+    Skylighting.Syntax.Bash
+    Skylighting.Syntax.Comments
+    Skylighting.Syntax.Diff
+    Skylighting.Syntax.Doxygen
+    Skylighting.Syntax.Hamlet
+    Skylighting.Syntax.Haskell
+    Skylighting.Syntax.Javascript
+    Skylighting.Syntax.Json
+    Skylighting.Syntax.Kotlin
+    Skylighting.Syntax.Modelines
+    Skylighting.Syntax.Rest
+    Skylighting.Syntax.SpdxComments
+    Skylighting.Syntax.Swift
+    Skylighting.Syntax.Typescript
+    Skylighting.Syntax.Yaml
+  ghc-options:    -optl-Wl,-Map=sky-nine.map
+  build-depends:
+    , base
+    , binary
+    , bytestring
+    , containers
+    , skylighting-core ==0.16.1
+    , text
+
+executable sky-all
+  import:        opts
+  main-is:       All.hs
+  other-modules:
+    SampleText
+    Samples
+  ghc-options:   -optl-Wl,-Map=sky-all.map
+  build-depends:
+    , base
+    , containers
+    , skylighting ==0.16.1
+    , text

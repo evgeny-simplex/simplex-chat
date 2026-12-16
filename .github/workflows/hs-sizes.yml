@@ -17,13 +17,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ghc: ['9.14.1', '9.6.3', '8.10.7']
+        ghc: ['9.14.2']
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: .github/measure
           fetch-depth: 1
-      - uses: haskell-actions/setup@v2
+      - uses: simplex-chat/setup-haskell-action@v2
         with:
           ghc-version: ${{ matrix.ghc }}
       - run: bash .github/measure/hs-sizes.sh
