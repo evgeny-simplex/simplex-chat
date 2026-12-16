@@ -71,8 +71,10 @@ final class PictureMemoryTests: XCTestCase {
         let before = memoryFootprint()
         let sampler = FootprintSampler()
         let cpuStart = processCPUSeconds()
-        scrollView.updateItems(merged.items)
-        settle()
+        autoreleasepool {
+            scrollView.updateItems(merged.items)
+            settle()
+        }
         var upSteps: [Double] = []
         var downSteps: [Double] = []
         var reachedOldest = 0
@@ -90,8 +92,10 @@ final class PictureMemoryTests: XCTestCase {
         let cpuScroll = processCPUSeconds()
         let scrollPeak = sampler.peak()
         for _ in 0..<10 {
-            ChatModel.shared.objectWillChange.send()
-            RunLoop.main.run(until: Date.now.addingTimeInterval(0.1))
+            autoreleasepool {
+                ChatModel.shared.objectWillChange.send()
+                RunLoop.main.run(until: Date.now.addingTimeInterval(0.1))
+            }
         }
         let cpuRefresh = processCPUSeconds()
         let end = memoryFootprint()
@@ -132,14 +136,16 @@ final class PictureMemoryTests: XCTestCase {
 
 @MainActor
 private func scrollStep(_ scrollView: UIScrollView, _ dy: CGFloat) -> Double {
-    let start = CACurrentMediaTime()
-    scrollView.contentOffset.y += dy
-    scrollView.setNeedsLayout()
-    scrollView.layoutIfNeeded()
-    CATransaction.flush()
-    let time = CACurrentMediaTime() - start
-    RunLoop.main.run(until: Date.now.addingTimeInterval(0.02))
-    return time
+    autoreleasepool {
+        let start = CACurrentMediaTime()
+        scrollView.contentOffset.y += dy
+        scrollView.setNeedsLayout()
+        scrollView.layoutIfNeeded()
+        CATransaction.flush()
+        let time = CACurrentMediaTime() - start
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.02))
+        return time
+    }
 }
 
 private func memoryPhoto(_ seed: Int, _ size: CGSize, quality: CGFloat) -> Data {

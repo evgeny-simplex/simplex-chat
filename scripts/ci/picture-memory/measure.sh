@@ -51,15 +51,15 @@ xcode "$master" "$RUNNER_TEMP/derived-master" build-for-testing -quiet -only-tes
 # name, app, test, PICTURE_CACHE (MiB or weak), PREVIEW_CACHE (MiB, 0 for none, empty for the count limit alone)
 variants='master master testLoadedPictures - -
 branch-128 branch testLoadedPictures 128 -
+branch-64 branch testLoadedPictures 64 -
 branch-32 branch testLoadedPictures 32 -
 branch-0 branch testLoadedPictures 0 -
 branch-weak branch testLoadedPictures weak -
-branch-weak-p16 branch testLoadedPictures weak 16
-branch-0-p0 branch testLoadedPictures 0 0
 master master testPreviews - -
 branch-128 branch testPreviews 128 -
-branch-weak-p16 branch testPreviews weak 16
-branch-0-p0 branch testPreviews 0 0'
+branch-128-p32 branch testPreviews 128 32
+branch-128-p16 branch testPreviews 128 16
+branch-128-p0 branch testPreviews 128 0'
 
 for round in $(seq 1 "$rounds"); do
   while read -r name app test picture preview; do
