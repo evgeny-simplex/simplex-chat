@@ -1,0 +1,20 @@
+--- a/JuicyPixels-spng/cbits/libspng/spng/spng.c
++++ b/JuicyPixels-spng/cbits/libspng/spng/spng.c
+@@ -1386,7 +1386,7 @@
+     return ret;
+ }
+
+-static int read_scanline_bytes(spng_ctx *ctx, unsigned char *dest, size_t len)
++__attribute__((noinline)) static int read_scanline_bytes(spng_ctx *ctx, unsigned char *dest, size_t len)
+ {
+     if(ctx == NULL || dest == NULL) return SPNG_EINTERNAL;
+
+@@ -1449,7 +1449,7 @@
+    *prev_scanline and *scanline should point to the first pixel,
+    scanline_width is the width of the scanline including the filter byte.
+ */
+-static int defilter_scanline(const unsigned char *prev_scanline, unsigned char *scanline,
++__attribute__((noinline)) static int defilter_scanline(const unsigned char *prev_scanline, unsigned char *scanline,
+                              size_t scanline_width, unsigned bytes_per_pixel, unsigned filter)
+ {
+     if(prev_scanline == NULL || scanline == NULL || !scanline_width) return SPNG_EINTERNAL;

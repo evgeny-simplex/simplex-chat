@@ -104,9 +104,8 @@ int main(int argc, char **argv)
   hs_init_with_rtsopts(&rts_argc, &rts);
   const int count = atoi(argv[2]);
   const char *which = argc > 3 ? argv[3] : "all";
-  char *preview = preview_of(argv[1]);
   if (strcmp(which, "all") == 0 || strcmp(which, "preview") == 0)
-    measure("preview", preview, count);
+    measure("preview", preview_of(argv[1]), count);
   if (strcmp(which, "all") == 0 || strcmp(which, "full") == 0)
     measure("full size", argv[1], count);
   if (strcmp(which, "all") == 0 || strcmp(which, "tiny") == 0)

@@ -1,0 +1,70 @@
+name: png-profile-arm
+
+on:
+  push:
+    branches: [ep/sandbox-png-profile-arm]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: png-profile-arm-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+  CORE_PKG: desktop-core-linux-aarch64.tar.gz
+
+jobs:
+  profile:
+    name: PNG decoding profile, ubuntu-24.04-arm
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          uname -r
+          nproc
+          lscpu
+          free -h
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev patchelf imagemagick
+
+      - name: Build core library
+        run: scripts/ci/desktop-linux/build-core.sh ~/core/${{ env.CORE_PKG }}
+
+      - name: Install core library
+        run: scripts/ci/desktop-linux/install-core.sh ~/core/${{ env.CORE_PKG }}
+
+      - name: Profile PNG decoding
+        timeout-minutes: 40
+        run: scripts/ci/png-profile-arm.sh "$RUNNER_TEMP/profile"
+
+      - name: Upload profile
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: png-profile-arm
+          path: |
+            ${{ runner.temp }}/profile/*.md
+            ${{ runner.temp }}/profile/*.txt
+            ${{ runner.temp }}/profile/*.log
+          retention-days: 3
+          if-no-files-found: warn
