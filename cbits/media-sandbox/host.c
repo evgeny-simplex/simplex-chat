@@ -17,6 +17,9 @@
 #ifdef __linux__
 #include <sys/syscall.h>
 #endif
+#ifdef __ANDROID__
+#include <sched.h>
+#endif
 #ifdef __APPLE__
 #include <sys/event.h>
 #endif
@@ -70,6 +73,10 @@ struct worker {
   atomic_int sending;
 #elif defined(__linux__)
   pid_t tid;
+#endif
+#ifdef __ANDROID__
+  cpu_set_t cpus;
+  int placed;
 #endif
 };
 
@@ -1163,6 +1170,9 @@ static void serve(worker *w)
     unlock_worker(w);
 #ifdef __APPLE__
     pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0);
+#elif defined(__ANDROID__)
+    if (w->placed)
+      sched_setaffinity(0, sizeof(w->cpus), &w->cpus);
 #endif
     w->status = execute(w);
     w->session = NULL;
@@ -1215,6 +1225,42 @@ static void give_back(worker *w, const sandbox *session)
   unlock_pool();
 }
 
+#ifdef __ANDROID__
+static pthread_once_t frequencies_once = PTHREAD_ONCE_INIT;
+static unsigned max_frequencies[CPU_SETSIZE];
+
+static void read_frequencies(void)
+{
+  const long count = sysconf(_SC_NPROCESSORS_CONF);
+  char path[64];
+  FILE *file;
+  long cpu;
+
+  for (cpu = 0; cpu < count && cpu < CPU_SETSIZE; cpu++) {
+    snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%ld/cpufreq/cpuinfo_max_freq", cpu);
+    if ((file = fopen(path, "re"))) {
+      if (fscanf(file, "%u", &max_frequencies[cpu]) != 1)
+        max_frequencies[cpu] = 0;
+      fclose(file);
+    }
+  }
+}
+
+static int caller_cluster(cpu_set_t *cpus)
+{
+  const int caller = sched_getcpu();
+  int cpu;
+
+  if (pthread_once(&frequencies_once, read_frequencies) != 0 || caller < 0 || caller >= CPU_SETSIZE || max_frequencies[caller] == 0 ||
+      sched_getaffinity(0, sizeof(*cpus), cpus) != 0)
+    return 0;
+  for (cpu = 0; cpu < CPU_SETSIZE; cpu++)
+    if (max_frequencies[cpu] != max_frequencies[caller])
+      CPU_CLR(cpu, cpus);
+  return 1;
+}
+#endif
+
 int host_guarded(sandbox *session, Call call, void *argument)
 {
   const uint64_t requested_ns = sandbox_now_ns();
@@ -1230,6 +1276,8 @@ int host_guarded(sandbox *session, Call call, void *argument)
   w->argument = argument;
 #ifdef __APPLE__
   w->qos = qos_class_self();
+#elif defined(__ANDROID__)
+  w->placed = caller_cluster(&w->cpus);
 #endif
   w->running = 1;
   wake_worker(w);
