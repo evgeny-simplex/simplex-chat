@@ -8,7 +8,7 @@
 {-# LANGUAGE TupleSections #-}
 {-# LANGUAGE UnboxedTuples #-}
 
-module Simplex.Chat.PinnedCensus (pinnedCensusToFile) where
+module Simplex.Chat.PinnedCensus (pinnedCensusToFile, pinnedCensusWatcher) where
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM
@@ -36,12 +36,17 @@ import Simplex.Chat.Store.Shared (ChatLockEntity (..))
 import Simplex.Chat.Types (B64UrlByteString (..), User (..), UserPwdHash (..))
 import Simplex.Messaging.Agent.Client (AgentClient (..), SMPConnectedClient (..), SessionVar (..))
 import Simplex.Messaging.Agent.Store (RcvQueueSub (..))
+import Simplex.Messaging.Agent.Store.Common (DBStore (..))
 import Simplex.Messaging.Agent.TSessionSubs (SessSubs (..), TSessionSubs (..))
 import Simplex.Messaging.Client (ProtocolClient (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Protocol (ProtocolServer (..))
 import Simplex.Messaging.Transport (EntityId (..), THandleAuth (..), THandleParams (..), TransportPeer (..))
+import Simplex.Messaging.Util (whenM)
 import System.CPUTime (getCPUTime)
+import System.Directory (doesFileExist, removeFile)
+import System.FilePath (takeDirectory, (</>))
+import System.IO (readFile')
 import System.Mem (performBlockingMajorGC)
 
 data PinnedArray = PinnedArray {arrayAddr :: Word64, arrayBytes :: Int, valueBytes :: Int}
@@ -59,6 +64,16 @@ pinnedCensusToFile ctrl outFile = do
   sites <- chatSites ctrl
   v <- pinnedCensus outFile sites
   LB.appendFile outFile $ J.encode v <> "\n"
+
+pinnedCensusWatcher :: ChatController -> IO ()
+pinnedCensusWatcher ctrl@ChatController {chatStore = DBStore {dbFilePath}} = forever $ do
+  threadDelay 2000000
+  let dir = takeDirectory dbFilePath
+      request = dir </> "pinned-request"
+  whenM (doesFileExist request) $ do
+    label <- takeWhile (`notElem` ['\n', '\r']) <$> readFile' request
+    pinnedCensusToFile ctrl (dir </> ("pinned-" <> label <> ".json"))
+    removeFile request
 
 chatSites :: ChatController -> IO [Site]
 chatSites ChatController {smpAgent, currentUser, entityLocks, chatRelayTests} = do

@@ -81,7 +81,7 @@ import Simplex.Chat.Operators
 import Simplex.Chat.Options
 import Simplex.Chat.PaymentService (AppleTransactionFacts (..), ServicePayment (..), appleTransactionFacts, appleTransactionRef, googlePurchaseRef)
 import Simplex.Chat.PaymentService.Types (PaymentProvider (..), StoreTransactionRef (..))
-import Simplex.Chat.PinnedCensus (pinnedCensusToFile)
+import Simplex.Chat.PinnedCensus (pinnedCensusToFile, pinnedCensusWatcher)
 import Simplex.Chat.ProfileGenerator (generateRandomProfile)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Remote
@@ -288,6 +288,7 @@ startChatController mainApp enableSndFiles serviceRequests = do
           void $ forkIO $ mapM_ startExpireCIs users
           startRelayChecks users
           startWebPreview users
+          ask >>= void . liftIO . forkIO . pinnedCensusWatcher
         else when enableSndFiles $ startXFTP xftpStartSndWorkers
       pure a1
     startXFTP startWorkers = do
