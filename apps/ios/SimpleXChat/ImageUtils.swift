@@ -197,7 +197,7 @@ public func clearRefusedPictures() {
     refusedPicturesLock.unlock()
 }
 
-private let MAX_PICTURE_SIDE: Int32 = 4320
+private let MAX_PICTURE_SIDE: Int32 = Int32(ProcessInfo.processInfo.environment["PICTURE_SIDE"] ?? "") ?? 4320
 
 private let refusedPicturesLock = NSLock()
 
