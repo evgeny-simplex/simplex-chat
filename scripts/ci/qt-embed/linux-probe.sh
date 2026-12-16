@@ -941,7 +941,7 @@ video_default_layers() {
   caption "Show Qt view: a Qt Quick list appears as a native child window inside the Compose window"
   click "$toggle_x" "$buttons_y"
   sleep 3
-  caption "Mouse wheel over the Qt list: Qt scrolls it"
+  caption "Mouse wheel over the Qt list: Qt scrolls it. Mallory's HTML name shows as plain text; the hostile avatar URLs are refused"
   timeout 10 xdotool mousemove "$field_x" "$(row_y 3)"
   sleep 0.5
   timeout 10 xdotool click --repeat 8 --delay 250 5
@@ -989,10 +989,10 @@ video_default_layers() {
   sleep 1.5
   resize_steps $((width * 3 / 4)) $((height * 4 / 5)) "$width" "$height"
   sleep 1.5
-  caption "App zoom 1.5, as Settings > Appearance > Zoom sets it: Compose and the Qt rows scale together"
+  caption "App zoom 1.5, the Appearance setting: the Qt rows grow, but Qt's canvas lands at 2/3 of its place and size, and its area turns black"
   echo "zoom 1.5" >> "$commands"
   sleep 4
-  caption "App zoom 1.0 again"
+  caption "App zoom 1.0 again: the canvas returns to its place"
   echo "zoom 1" >> "$commands"
   sleep 2.5
   record_stop

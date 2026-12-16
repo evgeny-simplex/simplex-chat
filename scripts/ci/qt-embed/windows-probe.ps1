@@ -868,7 +868,7 @@ function VideoDefaultLayers {
   Caption "Show Qt view: a Qt Quick list appears as a native child window inside the Compose window"
   Click $script:toggleX $script:buttonsY
   Start-Sleep 3
-  Caption "Mouse wheel over the Qt list: Qt scrolls it"
+  Caption "Mouse wheel over the Qt list: Qt scrolls it. Mallory's HTML name shows as plain text; the hostile avatar URLs are refused"
   [void][Win]::SetCursorPos($script:fieldX, (RowY 3))
   Start-Sleep -Milliseconds 500
   Wheel -120 8
@@ -918,10 +918,10 @@ function VideoDefaultLayers {
   Start-Sleep -Milliseconds 1500
   ResizeSteps ([int]($w * 3 / 4)) ([int]($h * 4 / 5)) $w $h
   Start-Sleep -Milliseconds 1500
-  Caption "App zoom 1.5, as Settings > Appearance > Zoom sets it: Compose and the Qt rows scale together"
+  Caption "App zoom 1.5, the Appearance setting: the Qt rows grow, but Qt's canvas lands at 2/3 of its place and size, and its area turns black"
   ProbeCommand "zoom 1.5"
   Start-Sleep 4
-  Caption "App zoom 1.0 again"
+  Caption "App zoom 1.0 again: the canvas returns to its place"
   ProbeCommand "zoom 1"
   Start-Sleep -Milliseconds 2500
   RecordStop

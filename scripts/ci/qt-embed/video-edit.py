@@ -40,7 +40,7 @@ def captions(path):
         for line in f:
             if line.strip():
                 ms, text = line.strip().split(" ", 1)
-                items.append((max(int(ms) / 1000 - LEAD, 0), text))
+                items.append((max(int(ms) / 1000 - LEAD, 0) if items else 0, text))
     return items
 
 
