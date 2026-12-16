@@ -4,6 +4,9 @@ set -euo pipefail
 
 out=$RUNNER_TEMP/r8
 here=$(cd "$(dirname "$0")" && pwd)
+abis=${ABIS:-arm64-v8a armeabi-v7a}
+quoted=$(printf '"%s", ' $abis)
+quoted=${quoted%, }
 mkdir -p "$out/upload"
 keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass cicicici -keypass cicicici -alias ci \
   -keyalg RSA -keysize 2048 -validity 30 -dname CN=ci > /dev/null
@@ -11,12 +14,15 @@ signing=(-Pandroid.injected.signing.store.file="$RUNNER_TEMP/ci.jks" -Pandroid.i
   -Pandroid.injected.signing.key.alias=ci -Pandroid.injected.signing.key.password=cicicici)
 
 build() {
-  local name=$1 started=$SECONDS
-  (cd "$name" && scripts/ci/android/install-core.sh ~/core/android-core-arm64-v8a.tar.gz arm64-v8a)
-  (cd "$name" && scripts/ci/android/install-core.sh ~/core/android-core-armeabi-v7a.tar.gz armeabi-v7a)
+  local name=$1 started=$SECONDS abi
+  for abi in $abis; do
+    (cd "$name" && scripts/ci/android/install-core.sh ~/core/android-core-$abi.tar.gz "$abi")
+  done
+  sed -i "s/include(.*/include($quoted)/; s/abiFilters(.*/abiFilters($quoted)/" "$name/apps/multiplatform/android/build.gradle.kts"
+  grep -n -E 'include\(|abiFilters\(|isMinifyEnabled' "$name/apps/multiplatform/android/build.gradle.kts"
   printf 'compression.level=5\n' > "$name/apps/multiplatform/local.properties"
   (cd "$name/apps/multiplatform" && ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets "${signing[@]}" :android:assembleFossRelease)
-  echo "TIME $name assembleFossRelease, both ABIs, compression 5: $((SECONDS - started)) s"
+  echo "TIME $name assembleFossRelease, $abis, compression 5: $((SECONDS - started)) s"
   mkdir -p "$out/$name"
   cp "$name"/apps/multiplatform/android/build/outputs/apk/foss/release/simplex*.apk "$out/$name/"
   ls -la "$name"/apps/multiplatform/android/build/outputs/apk/foss/release
@@ -26,7 +32,7 @@ build master
 build branch
 
 echo "::group::sizes"
-python3 "$here/report.py" "$out"/master/simplex.apk "$out"/master/simplex-armv7a.apk "$out"/branch/simplex.apk "$out"/branch/simplex-armv7a.apk
+python3 "$here/report.py" "$out"/master/simplex*.apk "$out"/branch/simplex*.apk
 echo "::endgroup::"
 
 mappings=branch/apps/multiplatform/android/build/outputs/mapping/fossRelease

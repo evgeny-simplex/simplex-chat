@@ -14,6 +14,16 @@ ls "$RUNNER_SDK/cmdline-tools"
 retrace=$(find "$RUNNER_SDK/cmdline-tools" -path '*/bin/retrace' | sort -V | tail -n 1)
 echo "retrace: $retrace"
 cat "$(dirname "$(dirname "$retrace")")/source.properties" || true
+version=$(sed -n 's/^# compiler_version: //p' "$out/map/mapping.txt" | head -n 1)
+curl -fsSL -o "$out/map/r8.jar" "https://dl.google.com/dl/android/maven2/com/android/tools/r8/$version/r8-$version.jar"
+retrace_r8() {
+  java -cp "$out/map/r8.jar" com.android.tools.r8.retrace.Retrace "$@"
+}
+retrace_r8 --version
+echo "== verify the mapping's hash, retrace of the SDK"
+"$retrace" --verify-mapping-file-hash "$out/map/mapping.txt" || echo "exit $?"
+echo "== verify the mapping's hash, R8 $version"
+retrace_r8 --verify-mapping-file-hash "$out/map/mapping.txt" || echo "exit $?"
 
 scripts/ci/android/smoke-test.sh "$dir/simplex.apk" "$out/smoke" onboarding
 
@@ -24,7 +34,10 @@ adb shell ls -l /data/anr
 trace=$(adb shell ls -t /data/anr | head -n 1 | tr -d '\r')
 adb shell cat "/data/anr/$trace" > "$out/threads.txt"
 echo "frames: $(grep -c '^  at ' "$out/threads.txt")"
-"$retrace" "$out/map/mapping.txt" "$out/threads.txt" > "$out/threads-retraced.txt"
+"$retrace" "$out/map/mapping.txt" "$out/threads.txt" > "$out/threads-retraced.txt" || echo "exit $?"
+retrace_r8 "$out/map/mapping.txt" "$out/threads.txt" > "$out/threads-retraced-r8.txt" || echo "exit $?"
+echo "== retrace of the SDK and R8 $version on the dump:"
+diff "$out/threads-retraced.txt" "$out/threads-retraced-r8.txt" | head -n 40 || true
 echo "::group::threads with frames of the app, as dumped"
 python3 "$here/blocks.py" "$out/threads.txt" "CoreKt" 3
 echo "::endgroup::"
@@ -46,7 +59,10 @@ adb logcat -c
 adb shell "am broadcast -f 32 -n '$package/.SimplexService\$AutoRestartReceiver'"
 sleep 30
 adb logcat -d -v threadtime > "$out/worker.log"
-"$retrace" "$out/map/mapping.txt" "$out/worker.log" > "$out/worker-retraced.log"
+"$retrace" "$out/map/mapping.txt" "$out/worker.log" > "$out/worker-retraced.log" || echo "exit $?"
+retrace_r8 "$out/map/mapping.txt" "$out/worker.log" > "$out/worker-retraced-r8.log" || echo "exit $?"
+echo "== retrace of the SDK and R8 $version on the worker's log:"
+diff "$out/worker-retraced.log" "$out/worker-retraced-r8.log" | head -n 40 || true
 echo "::group::the worker's exception, as logged"
 grep -n -B 2 -A 25 'IllegalArgumentException' "$out/worker.log" | head -n 60 || true
 echo "::endgroup::"
