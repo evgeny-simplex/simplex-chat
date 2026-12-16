@@ -1,0 +1,31 @@
+name: jpeg-sample
+
+on:
+  push:
+    branches: [ep/jpeg-sample]
+
+permissions:
+  contents: read
+
+jobs:
+  sample:
+    name: JPEG files written by ImageIO
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/jpeg-sample
+
+      - name: Write the files
+        run: |
+          swift scripts/ci/jpeg-sample/sample.swift "$RUNNER_TEMP/jpeg-sample"
+          ls -la "$RUNNER_TEMP/jpeg-sample"
+
+      - name: Upload the files
+        uses: actions/upload-artifact@v7
+        with:
+          name: jpeg-sample
+          path: ${{ runner.temp }}/jpeg-sample
+          retention-days: 3
