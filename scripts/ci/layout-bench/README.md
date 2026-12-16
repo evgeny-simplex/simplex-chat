@@ -16,17 +16,17 @@ It runs on pushes to the branches `ep/layout-bench` and `ep/layout-bench-b2`; th
 
 ## box-constraints
 
-Each node is measured once per pass: its parent offers it a minimum and a maximum width and height,
-and the node returns its size. A second traversal places the children and gives each its final size.
+Each node is measured once per pass: its parent passes it a minimum and a maximum width and height,
+and its measurement returns its size. A second traversal places the children and sets each one's final size.
 
 | Part | Rule |
 |---|---|
 | row, column | children without a weight are measured first, in order, each with the main-axis space the earlier ones left; then the weighted ones share the rest by weight, `BC_GROW` taking its whole share and `BC_SHRINK` at most its share |
 | size | fixed, a percentage of the parent's inner maximum, or from the content, between a minimum and a maximum; an aspect ratio sets one side from the other |
-| stretch | a child with alignment stretch and no size on the cross axis is measured within the parent's maximum and placed at the parent's final cross size; the final size lies between its measured size and the maximum it was offered, where a text keeps its lines |
+| stretch | a child with alignment stretch and no size on the cross axis is measured within the parent's maximum and placed at the parent's final cross size; the final size lies between its measured size and the maximum it was measured with, where a text keeps its lines |
 | overlay | measured after its parent's final size and placed by its insets, as a layer of a stack |
-| text | the measurer is called once per text per pass: exactly, at most, or unbounded on the width the parent offered |
-| change | a node that is not dirty and gets the same offer keeps its size without a new measurement; a placed node that keeps its final size keeps its children's frames |
+| text | the measurer is called once per text per pass: exactly, at most, or unbounded on the width the parent passed |
+| change | a node that is not dirty and receives the same limits keeps its size without a new measurement; a placed node that keeps its final size keeps its children's frames |
 | frames | rounded to whole pixels as Yoga rounds them: positions relative to the parent, sizes from absolute edges, and a text's edges outward, so that a text is never narrowed; right to left mirrors each frame in its parent |
 
 `box-constraints/bench.c` reads the trees of `gen.py` and maps their flexbox properties:

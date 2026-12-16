@@ -13,7 +13,7 @@ typedef struct {
   void *text;
   int parent, first, last, next;
   bool dirty, fresh;
-  bc_limits offer;
+  bc_limits limits;
   float lo[2], hi[2], size[2], pos[2], final[2];
   bc_frame frame;
 } bc_node;
@@ -47,17 +47,17 @@ static bool fills(const bc_style *s, int cross) {
   return s->align == BC_STRETCH && s->size[cross].unit == BC_AUTO;
 }
 
-static void measure(bc_tree *t, int i, const bc_limits *offer);
+static void measure(bc_tree *t, int i, const bc_limits *limits);
 
-static void offer_child(bc_tree *t, int k, int m, float main_lo, float main_hi, const bc_limits *inner) {
+static void measure_child(bc_tree *t, int k, int m, float main_lo, float main_hi, const bc_limits *inner) {
   const bc_style *s = &t->nodes[k].style;
   int c = 1 - m;
-  bc_limits offer = {{0, 0}, {0, 0}, {inner->base[BC_X], inner->base[BC_Y]}};
-  offer.min[m] = fmaxf(0, main_lo - margins(s, m));
-  offer.max[m] = fmaxf(0, main_hi - margins(s, m));
-  offer.max[c] = fmaxf(0, inner->max[c] - margins(s, c));
-  offer.min[c] = fills(s, c) && inner->min[c] == inner->max[c] ? offer.max[c] : 0;
-  measure(t, k, &offer);
+  bc_limits limits = {{0, 0}, {0, 0}, {inner->base[BC_X], inner->base[BC_Y]}};
+  limits.min[m] = fmaxf(0, main_lo - margins(s, m));
+  limits.max[m] = fmaxf(0, main_hi - margins(s, m));
+  limits.max[c] = fmaxf(0, inner->max[c] - margins(s, c));
+  limits.min[c] = fills(s, c) && inner->min[c] == inner->max[c] ? limits.max[c] : 0;
+  measure(t, k, &limits);
 }
 
 static void extend(float content[2], const bc_node *n, int m) {
@@ -81,7 +81,7 @@ static void measure_children(bc_tree *t, int i, const bc_limits *inner, float co
   for (int k = t->nodes[i].first; k >= 0; k = t->nodes[k].next) {
     bc_node *child = &t->nodes[k];
     if (child->style.overlay || child->style.flex != BC_RIGID) continue;
-    offer_child(t, k, m, 0, rest, inner);
+    measure_child(t, k, m, 0, rest, inner);
     rest -= child->size[m] + margins(&child->style, m);
     extend(content, child, m);
   }
@@ -89,24 +89,24 @@ static void measure_children(bc_tree *t, int i, const bc_limits *inner, float co
     bc_node *child = &t->nodes[k];
     if (child->style.overlay || child->style.flex == BC_RIGID) continue;
     float share = child->style.weight > 0 ? fmaxf(rest, 0) * child->style.weight / weights : 0;
-    offer_child(t, k, m, child->style.flex == BC_GROW && isfinite(share) ? share : 0, share, inner);
+    measure_child(t, k, m, child->style.flex == BC_GROW && isfinite(share) ? share : 0, share, inner);
     extend(content, child, m);
   }
 }
 
-static void measure(bc_tree *t, int i, const bc_limits *offer) {
+static void measure(bc_tree *t, int i, const bc_limits *limits) {
   bc_node *n = &t->nodes[i];
-  if (!n->dirty && memcmp(&n->offer, offer, sizeof *offer) == 0) return;
+  if (!n->dirty && memcmp(&n->limits, limits, sizeof *limits) == 0) return;
   const bc_style *s = &n->style;
-  n->offer = *offer;
+  n->limits = *limits;
   n->dirty = false;
   n->fresh = true;
   for (int a = 0; a < 2; a++) {
-    float lo = resolve(s->min[a], offer->base[a], 0);
-    float hi = resolve(s->max[a], offer->base[a], INFINITY);
-    float fixed = resolve(s->size[a], offer->base[a], NAN);
-    n->lo[a] = bound(isnan(fixed) ? offer->min[a] : fixed, lo, hi);
-    n->hi[a] = isnan(fixed) ? bound(offer->max[a], lo, hi) : n->lo[a];
+    float lo = resolve(s->min[a], limits->base[a], 0);
+    float hi = resolve(s->max[a], limits->base[a], INFINITY);
+    float fixed = resolve(s->size[a], limits->base[a], NAN);
+    n->lo[a] = bound(isnan(fixed) ? limits->min[a] : fixed, lo, hi);
+    n->hi[a] = isnan(fixed) ? bound(limits->max[a], lo, hi) : n->lo[a];
   }
   if (s->ratio > 0) {
     if (n->lo[BC_X] < n->hi[BC_X] && n->lo[BC_Y] == n->hi[BC_Y]) {
@@ -146,13 +146,13 @@ static float inset_position(const bc_style *s, int a, float container, float siz
 static void place_overlay(bc_tree *t, int k, const float container[2]) {
   bc_node *child = &t->nodes[k];
   const bc_style *s = &child->style;
-  bc_limits offer;
+  bc_limits limits;
   for (int a = 0; a < 2; a++) {
-    offer.min[a] = 0;
-    offer.max[a] = fmaxf(0, container[a] - margins(s, a));
-    offer.base[a] = container[a];
+    limits.min[a] = 0;
+    limits.max[a] = fmaxf(0, container[a] - margins(s, a));
+    limits.base[a] = container[a];
   }
-  measure(t, k, &offer);
+  measure(t, k, &limits);
   for (int a = 0; a < 2; a++) child->pos[a] = inset_position(s, a, container[a], child->size[a]);
   place(t, k, child->size[BC_X], child->size[BC_Y]);
 }
@@ -265,12 +265,12 @@ void bc_dirty(bc_tree *t, int node) {
 }
 
 void bc_layout(bc_tree *t, float width, float height, bool rtl) {
-  bc_limits offer = {
+  bc_limits limits = {
       {isfinite(width) ? width : 0, isfinite(height) ? height : 0},
       {width, height},
       {width, height},
   };
-  measure(t, 0, &offer);
+  measure(t, 0, &limits);
   place(t, 0, t->nodes[0].size[BC_X], t->nodes[0].size[BC_Y]);
   finish(t, 0, 0, 0, t->nodes[0].final[BC_X], rtl);
 }
