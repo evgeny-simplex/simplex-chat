@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - ep/ci-fast-nix-test
     paths:
       - flake.nix
       - flake.lock
