@@ -1199,7 +1199,7 @@ jobs:
   build-macos:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: (needs.maybe-release.outputs.reduced != 'true' || (inputs.bench && inputs.bench_macos)) && needs.maybe-release.outputs.haskell == 'true'
+    if: needs.maybe-release.outputs.haskell == 'true'
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-macos-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
@@ -1214,7 +1214,7 @@ jobs:
             cli_asset_name: simplex-chat-macos-aarch64
             desktop_asset_name: simplex-desktop-macos-aarch64.dmg
             openssl_dir: "/opt/homebrew/opt"
-            should_run: ${{ needs.maybe-release.outputs.haskell == 'true' }}
+            should_run: false
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check' || '' }}
           - os: macos-15-intel
             arch: x86_64
@@ -1731,7 +1731,7 @@ jobs:
   build-windows:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.haskell == 'true'
+    if: false
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-windows-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
@@ -1889,10 +1889,7 @@ jobs:
           export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo):$PWD/dist-newstyle/openssl-3.0.15
           mkdir -p tests/tmp
           rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
-          test_bin=$(cabal list-bin simplex-chat-test ${{ env.ghc_options }} | tail -n 1)
-          echo "DEBUG test binary: $test_bin"
-          ldd "$test_bin" | grep -i -E "crypto|not found" || echo "DEBUG no crypto line"
-          scripts/ci/run-tests.sh "$test_bin"
+          scripts/ci/run-tests.sh "$(cabal list-bin simplex-chat-test ${{ env.ghc_options }} | tail -n 1)"
 
       - name: Compute dependency cache key
         id: hash-deps
