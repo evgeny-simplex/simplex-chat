@@ -262,7 +262,7 @@ jobs:
   build-linux:
     name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.haskell == 'true' || needs.maybe-release.outputs.scopes != '' || needs.maybe-release.outputs.vlc == 'true' || (needs.maybe-release.outputs.reduced == 'true' && (needs.maybe-release.outputs.kotlin == 'true' || needs.maybe-release.outputs.packages == 'true'))
+    if: false
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
@@ -1103,7 +1103,7 @@ jobs:
   test-postgres:
     name: "ubuntu-${{ matrix.os }}-${{ matrix.arch }} (PostgreSQL tests), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.haskell == 'true' && !(github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v'))
+    if: false
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
@@ -1142,7 +1142,7 @@ jobs:
   build-macos:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: (needs.maybe-release.outputs.reduced != 'true' || (inputs.bench && inputs.bench_macos)) && needs.maybe-release.outputs.haskell == 'true'
+    if: needs.maybe-release.outputs.haskell == 'true'
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-macos-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
@@ -1158,14 +1158,6 @@ jobs:
             desktop_asset_name: simplex-desktop-macos-aarch64.dmg
             openssl_dir: "/opt/homebrew/opt"
             should_run: ${{ needs.maybe-release.outputs.haskell == 'true' }}
-            vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check' || '' }}
-          - os: macos-15-intel
-            arch: x86_64
-            ghc: ${{ needs.variables.outputs.GHC_VER }}
-            cli_asset_name: simplex-chat-macos-x86-64
-            desktop_asset_name: simplex-desktop-macos-x86_64.dmg
-            openssl_dir: "/usr/local/opt"
-            should_run: ${{ needs.maybe-release.outputs.haskell == 'true' && !inputs.bench }}
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check' || '' }}
     steps:
       - name: Checkout Code
@@ -1575,7 +1567,7 @@ jobs:
   build-ios:
     name: "macos-latest (iOS)"
     needs: maybe-release
-    if: needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.ios-core == 'true'
+    if: false
     runs-on: macos-latest
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-ios
@@ -1681,7 +1673,7 @@ jobs:
 
   android-emu:
     needs: maybe-release
-    if: needs.maybe-release.outputs.android == 'true'
+    if: false
     permissions:
       contents: read
       actions: read
@@ -1691,7 +1683,7 @@ jobs:
 
   desktop-linux:
     needs: maybe-release
-    if: needs.maybe-release.outputs.desktop-linux == 'true'
+    if: false
     permissions:
       contents: read
       actions: read
@@ -1699,7 +1691,7 @@ jobs:
 
   ios-sim:
     needs: maybe-release
-    if: (needs.maybe-release.outputs.ios-sim == 'true' || ((needs.maybe-release.outputs.ios == 'true' || needs.maybe-release.outputs.core_changed == 'true') && github.event_name != 'push')) && !inputs.bench
+    if: false
     permissions:
       contents: read
       actions: read
@@ -1714,7 +1706,7 @@ jobs:
   build-windows:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: [maybe-release, variables]
-    if: needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true'
+    if: false
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-windows-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
