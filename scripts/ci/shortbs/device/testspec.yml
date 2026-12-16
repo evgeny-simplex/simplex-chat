@@ -1,0 +1,24 @@
+version: 0.1
+
+android_test_host: amazon_linux_2
+
+phases:
+  install:
+    commands:
+      - adb version
+
+  pre_test:
+    commands:
+      - adb devices
+
+  test:
+    commands:
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH
+      - bash tests/run.sh "$DEVICEFARM_APP_PATH" tests/data "$DEVICEFARM_LOG_DIR/out"
+
+  post_test:
+    commands:
+      - adb shell am force-stop chat.simplex.app.debug || true
+
+artifacts:
+  - $DEVICEFARM_LOG_DIR

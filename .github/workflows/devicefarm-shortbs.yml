@@ -1,0 +1,58 @@
+name: devicefarm-shortbs
+
+# Packages what scripts/ci/shortbs/device/run.sh runs on a phone of AWS Device Farm, with the armv7a debug APK of an
+# android-emu run of ep/shortbs-census-chat: prepare.sh's data made with the CLI of a shortbs run of that branch.
+# Measurement only; a fork branch never merged.
+
+on:
+  push:
+    branches:
+      - ep/devicefarm-shortbs
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  SHORTBS_RUN: "49791437333"
+
+jobs:
+  package:
+    name: test package and extra data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sqlite3 imagemagick fonts-dejavu-core zip
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download backend
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$SHORTBS_RUN" -R "$GITHUB_REPOSITORY" -n shortbs-backend -D ~/backend
+          ls -la ~/backend
+
+      - name: Prepare data
+        run: scripts/ci/shortbs/prepare.sh ~/backend/shortbs-backend.tar.gz "$RUNNER_TEMP/work" no-files
+
+      - name: Package
+        run: scripts/ci/shortbs/device/package.sh "$RUNNER_TEMP/work/app/data/simplex" "$RUNNER_TEMP/out"
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: shortbs-devicefarm
+          path: ${{ runner.temp }}/out
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
