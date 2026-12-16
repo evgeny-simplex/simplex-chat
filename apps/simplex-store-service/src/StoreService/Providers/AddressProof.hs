@@ -43,7 +43,7 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
 import Data.Char (ord)
-import Data.List (elemIndex, foldl')
+import Data.List (elemIndex)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word32, Word8)
