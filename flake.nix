@@ -39,7 +39,8 @@
       # `appendOverlays` with a singleton is identical to `extend`.
       let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26]; in
       let pkgs8107 = haskellNix-ghc8107.legacyPackages.${system}.appendOverlays [android26]; in
-      let mediaSandbox = import ./scripts/nix/media-sandbox.nix { inherit pkgs; }; in
+      let mediaSandbox = import ./scripts/nix/media-sandbox.nix { inherit pkgs; patches = builtins.getEnv "SANDBOX_PATCHES"; }; in
+      let sandboxCC = builtins.filter (option: option != "") (pkgs.lib.splitString " " (builtins.getEnv "SANDBOX_CC")); in
       let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc963", ... }: pkgs'.haskell-nix.project {
         inherit compiler-nix-name;
         index-state = "2023-12-12T00:00:00Z";
@@ -68,7 +69,7 @@
           })
 
           ({ pkgs,lib, ... }: lib.mkIf (pkgs.stdenv.hostPlatform.isAndroid) {
-            packages.simplex-chat.components.library.ghcOptions = [ "-pie" ];
+            packages.simplex-chat.components.library.ghcOptions = [ "-pie" ] ++ map (option: "-optc${option}") sandboxCC;
           })
 
           ({ lib, ... }: {
@@ -370,7 +371,7 @@
                 # template haskell cross compilation. Thus we just pass them as linker options (-optl).
                 # 32-bit ARM only: processAgentMessageConn is too large for ARM's PC-relative constant-pool
                 # range at -O2; -O1 is appended after the cabal -O2 here, so it wins (aarch64 stays -O2).
-                setupBuildFlags = map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-optl-lHSrts_thr" "-optl-lffi" "-j1" "-O1"];
+                setupBuildFlags = map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-optl-lHSrts_thr" "-optl-lffi" "-optl-Wl,--version-script=${./cbits/media-sandbox/hidden-symbols.map}" "-j1" "-O1"];
                 postInstall = ''
                   set -x
                   ${pkgs8107.tree}/bin/tree $out
@@ -463,6 +464,7 @@
                   # "-debug"
                   "-optl-lffi"
                   "-optl-Wl,-z,max-page-size=16384"
+                  "-optl-Wl,--version-script=${./cbits/media-sandbox/hidden-symbols.map}"
                   "-j1"
                 ]
                 # This is fairly idiotic. LLD will strip out foreign exported
@@ -505,7 +507,6 @@
                   "chat_image_open"
                   "chat_image_next_frame"
                   "chat_image_close"
-                  "chat_image_bmp_header"
                 ];
                 postInstall = ''
                   set -x

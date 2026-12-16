@@ -44,7 +44,11 @@ EOF
 cbits/media-sandbox/tools/prepare.sh
 cabal build -j lib:simplex-chat
 
-build_dir=dist-newstyle/build/aarch64-osx/ghc-$ghc_ver/simplex-chat-$version/build
+arch=$(uname -m)
+if [ "$arch" = arm64 ]; then
+  arch=aarch64
+fi
+build_dir=dist-newstyle/build/$arch-osx/ghc-$ghc_ver/simplex-chat-$version/build
 ls -la "$build_dir"/libHSsimplex-chat-*
 
 ghc_lib=$(ls "$build_dir"/libHSsimplex-chat-*-ghc"$ghc_ver".a)

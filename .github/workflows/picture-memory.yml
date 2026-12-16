@@ -20,11 +20,12 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: 1
   DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
   MASTER: 7232f692d3b1fd064b4b54553c29c84c6c28dd30
+  SIM_ARCH: x86_64
 
 jobs:
   measure:
-    name: memory and scroll times, master and branch
-    runs-on: macos-26
+    name: memory and scroll times, master and branch, x86_64 simulator
+    runs-on: macos-15-intel
     timeout-minutes: 300
     steps:
       - name: Checkout code
@@ -35,7 +36,7 @@ jobs:
 
       - name: Artifact names
         id: names
-        run: echo "core=ios-sim-core-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+        run: echo "core=ios-sim-core-x86_64-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: core
@@ -48,6 +49,9 @@ jobs:
           sw_vers
           sysctl -n hw.ncpu hw.memsize
           xcodebuild -version
+
+      - name: Use Xcode 26
+        run: scripts/ci/picture-memory/use-xcode26.sh
 
       - name: Use the macOS 26 SDK
         run: scripts/ci/ios-sim/use-macos26-sdk.sh

@@ -16,7 +16,8 @@ The last job, `all-ok`, runs in every run, a cancelled one included, as GitHub c
 
 The jobs that build the core check out the submodules recursively with scripts/ci/submodules.sh,
 without wabt's testsuite, gtest, ply, wasm-c-api and uvwasi and simde's munit, which the module's build does not use,
-and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them, all from GitHub:
+and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them,
+all from GitHub:
 libwebp, libtiff and skcms from their copies in simplex-chat,
 and mozjpeg, libspng and miniz as the submodules of hs-jpeg-turbo.
 
@@ -342,7 +343,10 @@ Pushes start none of the app workflows. build.yml runs each for a pull request t
 | `claude` | scripted test, then Claude | scripted test, then Claude | scripted test, then Claude |
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
-| `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), uploaded without a test |
+| `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), and the picture sandbox tests with them in an emulator of API 30 |
+| `bench` | — | also the time and memory of pictures shown through the core against master's decoders, in the job summary | also the time and memory of pictures shown through the core against master's decoders, in the job summary |
+| `bench_patches` | — | — | with `bench`: also a core for each line, a `SANDBOX_PATCHES` value (`\n` in JSON), such as `hs-jpeg-turbo/* mozjpeg/*` for all patches but stb's; the times of sending and showing pictures with each, after the default's, in the same emulator; the APKs as the artifact `android-bench-apps` |
+| `bench_cc` | — | — | with `bench`: also a core with these C options for simplex-chat, such as `-O3`, and all patches, measured as a `bench_patches` value |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 

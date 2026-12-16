@@ -1,6 +1,9 @@
 package chat.simplex.app
 
 import android.graphics.Bitmap
+import android.os.ParcelFileDescriptor
+import android.os.Process
+import android.system.OsConstants
 import android.util.Base64
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -10,6 +13,7 @@ import chat.simplex.common.platform.chatImageClose
 import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.chatPrepareImage
+import chat.simplex.testjni.SignalHandlers
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -21,6 +25,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 @RunWith(AndroidJUnit4::class)
 class PictureSandboxTest {
@@ -83,6 +88,24 @@ class PictureSandboxTest {
   }
 
   @Test
+  fun preparePipeOfASlowProvider() {
+    val jpeg = compressed(Bitmap.CompressFormat.JPEG, 640, 480)
+    val (read, write) = ParcelFileDescriptor.createPipe()
+    val provider = thread {
+      ParcelFileDescriptor.AutoCloseOutputStream(write).use { out ->
+        out.write(jpeg, 0, jpeg.size / 2)
+        out.flush()
+        Thread.sleep(1000)
+        out.write(jpeg, jpeg.size / 2, jpeg.size - jpeg.size / 2)
+      }
+    }
+    val prepared = JSONObject(chatPrepareImage(null, read.detachFd(), """{"picked":true,"square":false,"picture":{"maxSize":261120,"format":"auto"},"previewMaxSize":14000}"""))
+    provider.join()
+    assertEquals("prepared", prepared.getString("type"))
+    assertTrue(prepared.getString("preview").startsWith("data:image/jpg;base64,"))
+  }
+
+  @Test
   fun concurrentCalls() {
     val jpeg = file("concurrent.jpg", compressed(Bitmap.CompressFormat.JPEG, 1280, 720))
     val gif = asset("animated.gif").path
@@ -100,6 +123,26 @@ class PictureSandboxTest {
     }
     assertEquals((1..32).map { if (it % 2 == 0) 0 else 500 }, results.map { it.get(60, TimeUnit.SECONDS) })
     pool.shutdown()
+  }
+
+  @Test
+  fun replacedSignalHandler() {
+    val jpeg = file("handler.jpg", compressed(Bitmap.CompressFormat.JPEG, 8, 8))
+    assertEquals(0, statusWithIgnored(null, jpeg))
+    assertEquals(if (Process.is64Bit()) 5 else 0, statusWithIgnored(OsConstants.SIGSEGV, jpeg))
+    assertEquals(5, statusWithIgnored(SignalHandlers.deadlineSignal(), jpeg))
+    assertEquals(0, statusWithIgnored(null, jpeg))
+  }
+
+  private fun statusWithIgnored(signal: Int?, jpeg: File): Int {
+    if (signal != null) assertTrue(SignalHandlers.ignore(signal))
+    val (info, image) = try {
+      open(jpeg.path, picked = 1)
+    } finally {
+      if (signal != null) assertTrue(SignalHandlers.restore(signal))
+    }
+    if (image != 0L) chatImageClose(image)
+    return info[0]
   }
 
   private fun open(source: String, picked: Int, box: Int = 4320, key: String? = null, nonce: String? = null): Pair<IntArray, Long> {

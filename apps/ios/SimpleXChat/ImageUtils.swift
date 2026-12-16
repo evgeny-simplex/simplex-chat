@@ -10,6 +10,7 @@ import Foundation
 import SwiftUI
 import AVKit
 import LinkPresentation
+import UniformTypeIdentifiers
 
 public func getLoadedFileSource(_ file: CIFile?) -> CryptoFile? {
     if let file = file, file.loaded {
@@ -22,10 +23,11 @@ public func getLoadedImage(_ file: CIFile?) -> UIImage? {
     getLoadedPicture(file)?.image
 }
 
-public func getLoadedPicture(_ file: CIFile?) -> LoadedPicture? {
+public func getLoadedPicture(_ file: CIFile?, box: CGSize? = nil) -> LoadedPicture? {
     guard let file, let fileSource = getLoadedFileSource(file) else { return nil }
     let path = getAppFilePath(fileSource.filePath).path
-    let key = "\(file.fileId) \(path)" as NSString
+    let (width, height) = pictureBox(box)
+    let key = "\(file.fileId) \(path) \(width)x\(height)" as NSString
     if pictureCacheMode == "weak" {
         weakPicturesLock.lock()
         let image = weakPictures.object(forKey: key)
@@ -37,7 +39,7 @@ public func getLoadedPicture(_ file: CIFile?) -> LoadedPicture? {
     } else if let picture = loadedPictureCache.object(forKey: key) {
         return picture.picture
     }
-    let picture = loadPicture(.file(path, fileSource.cryptoArgs), key: key as String)
+    let picture = loadPicture(.file(path, fileSource.cryptoArgs), key: key as String, box: box)
     if let picture {
         if pictureCacheMode == "weak" {
             weakPicturesLock.lock()
@@ -76,8 +78,8 @@ public final class PictureFrames {
     public let frameCount: Int
     public let loopCount: Int
     public let animated: Bool
+    public let hasAlpha: Bool
     private let handle: UnsafeMutableRawPointer
-    private let hasAlpha: Bool
     private let colourSpace: CGColorSpace
 
     fileprivate init(_ handle: UnsafeMutableRawPointer, _ info: chat_image_info) {
@@ -124,19 +126,21 @@ public final class PictureFrames {
     }
 }
 
-public func openPicture(_ source: PictureSource) -> OpenedPicture {
+public func openPicture(_ source: PictureSource, picked: Bool = false, box: CGSize? = nil) -> OpenedPicture {
     var info = chat_image_info()
     let handle: UnsafeMutableRawPointer?
+    let cPicked: Int32 = picked ? 1 : 0
+    let (width, height) = pictureBox(box)
     switch source {
     case let .dataUri(uri):
         var cUri = uri.cString(using: .utf8)!
-        handle = chat_image_open(&cUri, nil, nil, 0, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
+        handle = chat_image_open(&cUri, nil, nil, cPicked, width, height, &info)
     case let .file(path, cryptoArgs):
         var cPath = path.cString(using: .utf8)!
         if let cryptoArgs, var cKey = cryptoArgs.fileKey.cString(using: .utf8), var cNonce = cryptoArgs.fileNonce.cString(using: .utf8) {
-            handle = chat_image_open(&cPath, &cKey, &cNonce, 0, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
+            handle = chat_image_open(&cPath, &cKey, &cNonce, cPicked, width, height, &info)
         } else {
-            handle = chat_image_open(&cPath, nil, nil, 0, MAX_PICTURE_SIDE, MAX_PICTURE_SIDE, &info)
+            handle = chat_image_open(&cPath, nil, nil, cPicked, width, height, &info)
         }
     }
     if let handle {
@@ -197,7 +201,13 @@ public func clearRefusedPictures() {
     refusedPicturesLock.unlock()
 }
 
-private let MAX_PICTURE_SIDE: Int32 = Int32(ProcessInfo.processInfo.environment["PICTURE_SIDE"] ?? "") ?? 4320
+private let MAX_PICTURE_SIDE: Int32 = 4320
+
+private func pictureBox(_ box: CGSize?) -> (Int32, Int32) {
+    guard let box else { return (MAX_PICTURE_SIDE, MAX_PICTURE_SIDE) }
+    func side(_ points: CGFloat) -> Int32 { Int32(min(CGFloat(MAX_PICTURE_SIDE), max(1, points.rounded(.up)))) }
+    return (side(box.width), side(box.height))
+}
 
 private let refusedPicturesLock = NSLock()
 
@@ -213,8 +223,6 @@ private final class CachedPicture {
 
 private let pictureCacheMode = ProcessInfo.processInfo.environment["PICTURE_CACHE"] ?? "128"
 
-private let previewCacheMB = Int(ProcessInfo.processInfo.environment["PREVIEW_CACHE"] ?? "")
-
 private let weakPicturesLock = NSLock()
 
 private let weakPictures = NSMapTable<NSString, UIImage>.strongToWeakObjects()
@@ -227,12 +235,12 @@ private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
     return cache
 }()
 
-private func loadPicture(_ source: PictureSource, key: String) -> LoadedPicture? {
+private func loadPicture(_ source: PictureSource, key: String, box: CGSize? = nil) -> LoadedPicture? {
     refusedPicturesLock.lock()
     let refused = refusedPictures.contains(key)
     refusedPicturesLock.unlock()
     if refused { return nil }
-    switch openPicture(source) {
+    switch openPicture(source, box: box) {
     case let .opened(frames):
         if let frame = frames.nextFrame() {
             return LoadedPicture(image: UIImage(cgImage: frame.image), source: source, frameCount: frames.frameCount, animated: frames.animated)
@@ -244,6 +252,14 @@ private func loadPicture(_ source: PictureSource, key: String) -> LoadedPicture?
     refusedPictures.insert(key)
     refusedPicturesLock.unlock()
     return nil
+}
+
+func loadPickedImage(_ path: String) -> UIImage? {
+    switch openPicture(.file(path, nil), picked: true) {
+    case let .opened(frames): frames.nextFrame().map { UIImage(cgImage: $0.image) }
+    case .unsupported: UIImage(contentsOfFile: path)
+    case .refused, .failed: nil
+    }
 }
 
 public enum ImageFileType: CaseIterable {
@@ -412,26 +428,22 @@ public func downsampleImage(at url: URL, to size: Int64) -> UIImage? {
 public func saveFileFromURL(_ url: URL) -> CryptoFile? {
     let encrypted = privacyEncryptLocalFilesGroupDefault.get()
     let savedFile: CryptoFile?
-    if url.startAccessingSecurityScopedResource() {
-        do {
-            let fileName = uniqueCombine(url.lastPathComponent)
-            let toPath = getAppFilePath(fileName).path
-            if encrypted {
-                let cfArgs = try encryptCryptoFile(fromPath: url.path, toPath: toPath)
-                savedFile = CryptoFile(filePath: fileName, cryptoArgs: cfArgs)
-            } else {
-                try FileManager.default.copyItem(atPath: url.path, toPath: toPath)
-                savedFile = CryptoFile.plain(fileName)
-            }
-        } catch {
-            logger.error("FileUtils.saveFileFromURL error: \(error.localizedDescription)")
-            savedFile = nil
+    let scoped = url.startAccessingSecurityScopedResource()
+    do {
+        let fileName = uniqueCombine(url.lastPathComponent)
+        let toPath = getAppFilePath(fileName).path
+        if encrypted {
+            let cfArgs = try encryptCryptoFile(fromPath: url.path, toPath: toPath)
+            savedFile = CryptoFile(filePath: fileName, cryptoArgs: cfArgs)
+        } else {
+            try FileManager.default.copyItem(atPath: url.path, toPath: toPath)
+            savedFile = CryptoFile.plain(fileName)
         }
-    } else {
-        logger.error("FileUtils.saveFileFromURL startAccessingSecurityScopedResource returned false")
+    } catch {
+        logger.error("FileUtils.saveFileFromURL error: \(error.localizedDescription)")
         savedFile = nil
     }
-    url.stopAccessingSecurityScopedResource()
+    if scoped { url.stopAccessingSecurityScopedResource() }
     return savedFile
 }
 
@@ -469,7 +481,7 @@ public func saveWallpaperFile(url: URL) -> String? {
 public func saveWallpaperFile(image: UIImage) -> String? {
     let hasAlpha = imageHasAlpha(image)
     let destFile = URL(fileURLWithPath: generateNewFileName(getWallpaperDirectory().path + "/" + "wallpaper", hasAlpha ? "png" : "jpg", fullPath: true))
-    guard let dataResized = resizeImageToDataSize(image, maxDataSize: 5_000_000, hasAlpha: hasAlpha) else { return nil }
+    guard let dataResized = resizeImageToDataSize(image, maxDataSize: MAX_WALLPAPER_SIZE, hasAlpha: hasAlpha) else { return nil }
     do {
         try dataResized.write(to: destFile)
         return destFile.lastPathComponent
@@ -626,10 +638,8 @@ public func imageFromBase64(_ base64Encoded: String?) -> UIImage? {
         if let img = imageCache.object(forKey: base64Encoded as NSString) {
             return img
         } else if let img = loadPicture(.dataUri(base64Encoded.hasPrefix("data:image/") ? base64Encoded : "data:image/jpg;base64,\(base64Encoded)"), key: base64Encoded)?.image {
-            if previewCacheMB != 0 {
-                imageCacheQueue.async {
-                    imageCache.setObject(img, forKey: base64Encoded as NSString, cost: Int(img.size.width * img.size.height) * 4)
-                }
+            imageCacheQueue.async {
+                imageCache.setObject(img, forKey: base64Encoded as NSString, cost: Int(img.size.width * img.size.height) * 4)
             }
             return img
         } else {
@@ -645,9 +655,7 @@ private let imageCacheQueue = DispatchQueue.global(qos: .background)
 private var imageCache: NSCache<NSString, UIImage> = {
     var cache = NSCache<NSString, UIImage>()
     cache.countLimit = 1000
-    if let previewCacheMB, previewCacheMB > 0 {
-        cache.totalCostLimit = previewCacheMB << 20
-    }
+    cache.totalCostLimit = 64 << 20
     return cache
 }()
 
@@ -659,14 +667,14 @@ public func getLinkPreview(url: URL, cb: @escaping (LinkPreview?) -> Void) {
         }
         if let metadata = metadata,
            let imageProvider = metadata.imageProvider,
-           imageProvider.canLoadObject(ofClass: UIImage.self) {
-            imageProvider.loadObject(ofClass: UIImage.self){ object, error in
+           imageProvider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            imageProvider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, error in
                 var linkPreview: LinkPreview? = nil
                 if let error = error {
                     logger.error("Couldn't load image preview from link metadata with error: \(error.localizedDescription)")
                 } else {
-                    if let image = object as? UIImage,
-                       let resized = resizeImageToStrSizeSync(image, maxDataSize: 14000),
+                    if let data,
+                       let resized = linkPicturePreview(data),
                        let title = metadata.title,
                        let uri = metadata.originalURL {
                         linkPreview = LinkPreview(uri: uri.absoluteString, title: title, image: resized)
@@ -678,6 +686,21 @@ public func getLinkPreview(url: URL, cb: @escaping (LinkPreview?) -> Void) {
             logger.error("Could not load link preview image")
             cb(nil)
         }
+    }
+}
+
+private func linkPicturePreview(_ data: Data) -> String? {
+    let url = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "link", "data", fullPath: true))
+    do {
+        try data.write(to: url)
+    } catch let err {
+        logger.error("linkPicturePreview write error: \(err.localizedDescription)")
+        return nil
+    }
+    defer { try? FileManager.default.removeItem(at: url) }
+    return switch preparePicture(url, picked: false, maxSize: nil, previewMaxSize: 14000) {
+    case let .prepared(_, preview), let .animation(preview), let .animationBeyondOthers(preview): preview
+    case .unsupported, .tooLarge, .refused, .transient: nil
     }
 }
 

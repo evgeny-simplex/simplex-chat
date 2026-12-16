@@ -37,7 +37,7 @@ xcode() {
       -onlyUsePackageVersionsFromResolvedFile \
       -skipPackagePluginValidation \
       -skipMacroValidation \
-      ARCHS=arm64 \
+      ARCHS="${SIM_ARCH:-arm64}" \
       CODE_SIGN_STYLE=Manual \
       CODE_SIGN_IDENTITY=- \
       DEVELOPMENT_TEAM= \
@@ -48,27 +48,22 @@ xcode() {
 xcode "$branch" "$RUNNER_TEMP/derived-branch" build-for-testing -quiet -only-testing:"SimpleX Snapshots/PictureMemoryTests"
 xcode "$master" "$RUNNER_TEMP/derived-master" build-for-testing -quiet -only-testing:"SimpleX Snapshots/PictureMemoryTests"
 
-# name, app, test, PICTURE_CACHE (MiB or weak), PREVIEW_CACHE (MiB, 0 for none, empty for the count limit alone),
-# PICTURE_SIDE (the side of the decode box, 4320 when empty)
-variants='master master testLoadedPictures - - -
-branch-32 branch testLoadedPictures 32 - -
-branch-32-s932 branch testLoadedPictures 32 - 932
-branch-64-s932 branch testLoadedPictures 64 - 932
-branch-128-s932 branch testLoadedPictures 128 - 932
-branch-weak-s932 branch testLoadedPictures weak - 932
-master master testPreviews - - -
-branch-128-p32 branch testPreviews 128 32 -
-branch-128-p64 branch testPreviews 128 64 -'
+# name, app, test, PICTURE_CACHE (MiB or weak)
+variants='master master testLoadedPictures -
+branch-128 branch testLoadedPictures 128
+branch-64 branch testLoadedPictures 64
+branch-32 branch testLoadedPictures 32
+branch-weak branch testLoadedPictures weak
+master master testPreviews -
+branch branch testPreviews -'
 
 for round in $(seq 1 "$rounds"); do
-  while read -r name app test picture preview side; do
+  while read -r name app test picture; do
     result="$out/$test-$name-$round"
     echo "round $round: $test $name"
     if (
       export TEST_RUNNER_MEMORY_OUT="$result.json" TEST_RUNNER_MEMORY_VARIANT="$name"
       [ "$picture" = - ] || export TEST_RUNNER_PICTURE_CACHE="$picture"
-      [ "$preview" = - ] || export TEST_RUNNER_PREVIEW_CACHE="$preview"
-      [ "$side" = - ] || export TEST_RUNNER_PICTURE_SIDE="$side"
       xcode "$([ "$app" = master ] && echo "$master" || echo "$branch")" "$RUNNER_TEMP/derived-$app" \
         test-without-building -only-testing:"SimpleX Snapshots/PictureMemoryTests/$test"
     ) < /dev/null > "$result.log" 2>&1; then

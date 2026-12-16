@@ -13,8 +13,8 @@ Every run builds the core library, and the backend when it's asked for, from the
 | Job | Does | Time |
 |---|---|---|
 | `plan` | chooses the jobs, finds earlier core and backend builds | 10 s |
-| `core` | `scripts/desktop/build-lib-linux.sh` via `build-core.sh`, which fails when `nm -D --defined-only` lists a `host_` or `sandbox_` function of the picture sandbox among the symbols libsimplex.so exports | skipped when reused, about 24 min not |
-| `app` | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, desktopTest with the snapshots, `smoke-test.sh` | about 12 min: build 4.5, desktopTest 0.7, smoke test 3.5 |
+| `core` | `scripts/desktop/build-lib-linux.sh` via `build-core.sh`, which fails when `nm -D --defined-only` lists a symbol of the picture sandbox (`host_`, `sandbox_`, `w2c_`, `wasm2c_`, `wasm_rt_`, `media_sandbox_`) among the symbols libsimplex.so exports | skipped when reused, about 24 min not |
+| `app` | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, desktopTest with the snapshots and with the core's library for `PictureSandboxTest`, `smoke-test.sh`; with `bench`, desktopTest's `PictureBenchTest` also times pictures shown by master's ImageIO decode and by the core, the wait of a preview while the core's host threads are busy, and the memory of the pictures and of 10, 20 and 40 animations shown at once, into the job summary | about 12 min: build 4.5, desktopTest 0.7, smoke test 3.5 |
 | `claude` (opt-in) | after `app` passed: its distributable at the first screen, then Claude Code drives it | about 4 min, Claude 3 |
 | `backend` (opt-in) | `build-backend.sh`: `simplex-chat`, `simplex-directory-service`, and `smp-server` from the simplexmq commit `cabal.project` pins | about 30 min, skipped when reused |
 | `release` (opt-in) | the latest release's .deb for this Ubuntu, onboarding only, to tell a branch's failure from the runner's | 1.5 min |
@@ -24,10 +24,11 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
 ## Scripts
 
 - `ui`: the UI driver. Compose for Desktop has no accessibility tree on Linux, so it finds text on screenshots by OCR (tesseract) and acts with xdotool on an Xvfb display. `ui` alone prints its commands: start (with app settings), shot, text, find, wait, click, right-click, click-text, scroll, type, key, avatar (a profile image's colour), ink (a text's height), do (several in a row), stop. `screen-text.py`, `screen-colour.py` and `screen-ink.py` are its helpers.
-- `smoke-test.sh <app dir> <out dir> [start|onboarding|setup|backend]`: the scripted cases; the default is onboarding, a local group, both layouts, and `tests/fixtures/test.jpg` and `logo-large-rgba.png` picked in the file dialog, resized by the core, previewed and sent in the group. `setup` also creates a local group and makes the test SMP server the app's only names server; `backend` does that, connects to the seeded name, and checks both layouts.
+- `smoke-test.sh <app dir> <out dir> [start|onboarding|setup|backend]`: the scripted cases; the default is onboarding, a local group, both layouts, and `tests/fixtures/test.jpg` and `logo-large-rgba.png` picked in the file dialog, resized by the core, previewed and sent in the group, then test.jpg pasted as a file path from the clipboard (xclip) and dropped from `DragFile.java`, a drag source over XDND, `logo-large-rgba.png` pasted as an `image/png` bitmap of the clipboard, sent as the core prepares its bytes, and `gif/animated.gif` sent, which must play in the chat. `setup` also creates a local group and makes the test SMP server the app's only names server; `backend` does that, connects to the seeded name, and checks both layouts.
 - `backend.sh start <tar.gz> <dir>` / `stop <dir>`: the test backend, below.
 - `claude-test.sh`, `claude-test.md` (the prompt), `claude-scope` (whether the prompt uses the test backend, and optionally the session's turns and budget), `claude-guard.py`, `claude-usage.py`: the Claude job.
 - `build-core.sh`, `install-core.sh`, `build-backend.sh`, `earlier-run.sh`, `release-app.sh`, `test-summary.py`: builds, reuse and reports.
+- `DragFile.java <file> <x> <y>`: a window at x,y from which a drag offers the file, run by `java` as a source file; it prints whether the drop was accepted and exits.
 
 ## Snapshots
 

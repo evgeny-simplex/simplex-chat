@@ -2471,15 +2471,36 @@ final class PictureSandboxTests: XCTestCase {
         let gifName = "funnel-\(UUID().uuidString).gif"
         try FileManager.default.createDirectory(at: getAppFilePath(gifName).deletingLastPathComponent(), withIntermediateDirectories: true)
         try animatedGif().write(to: getAppFilePath(gifName))
+        defer { removeFile(gifName) }
         let gif = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9001, fileName: gifName, filePath: gifName)))
         XCTAssertEqual([gif.frameCount, Int(gif.image.size.width)], [3, 32])
         XCTAssertTrue(gif.animated)
         let jpegName = "funnel-\(UUID().uuidString).jpg"
         try XCTUnwrap(picture(CGSize(width: 40, height: 30), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(jpegName))
+        defer { removeFile(jpegName) }
         let still = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9002, fileName: jpegName, filePath: jpegName)))
         XCTAssertEqual([still.frameCount, Int(still.image.size.width), Int(still.image.size.height)], [1, 40, 30])
         XCTAssertFalse(still.animated)
         XCTAssertNil(getLoadedPicture(CIFile.getSample(fileId: 9003, fileName: "missing.jpg", filePath: "missing-\(UUID().uuidString).jpg")))
+    }
+
+    func testChatPictureAtItsBoxAndFullScreenAtFullSize() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "box-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 1744, height: 1308), .green).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9200, fileName: name, filePath: name)
+        let item = ChatItem.getSample(1, .directRcv, .now, "", file: file)
+        let landscape = CIImageView(chatItem: item, preview: picture(CGSize(width: 40, height: 30), .green), maxWidth: 310, showFullScreenImage: .constant(false))
+        let portrait = CIImageView(chatItem: item, preview: picture(CGSize(width: 30, height: 40), .green), maxWidth: 310, showFullScreenImage: .constant(false))
+        let small = CIImageView(chatItem: item, preview: picture(CGSize(width: 40, height: 30), .green), maxWidth: 44, smallView: true, showFullScreenImage: .constant(false))
+        XCTAssertEqual(landscape.pictureBox(3), CGSize(width: 930, height: CGFloat.infinity))
+        XCTAssertEqual(portrait.pictureBox(3), CGSize(width: 697.5, height: CGFloat.infinity))
+        XCTAssertEqual(small.pictureBox(3), CGSize(width: 176, height: 132))
+        let chat = try XCTUnwrap(getLoadedPicture(file, box: landscape.pictureBox(3)))
+        XCTAssertEqual(chat.image.size, CGSize(width: 930, height: 698))
+        let full = try XCTUnwrap(getLoadedPicture(file))
+        XCTAssertEqual(full.image.size, CGSize(width: 1744, height: 1308))
     }
 
     func testComposedPictures() throws {
@@ -2499,6 +2520,82 @@ final class PictureSandboxTests: XCTestCase {
         let broken = try file("compose-broken.jpg", Data([0xFF, 0xD8, 0xFF, 0xD9]))
         guard case .refused = preparePicture(broken, previewMaxSize: 14000) else { return XCTFail("not refused") }
         XCTAssertNil(UploadContent.loadImageFileFromURL(url: broken))
+    }
+
+    @MainActor
+    func testSixthAnimationShowsItsFirstFrame() throws {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let gif = try animatedGif()
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let names = (0..<6).map { "playing-\($0)-\(UUID().uuidString).gif" }
+        defer { names.forEach(removeFile) }
+        let views = try names.enumerated().map { (i, name) -> AnimatedImageView in
+            try gif.write(to: getAppFilePath(name))
+            let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: Int64(9100 + i), fileName: name, filePath: name)))
+            return AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
+        }
+        let window = UIWindow(windowScene: windowScene)
+        window.frame = CGRect(x: 0, y: 0, width: 320, height: 64)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            views.forEach { $0.removeFromSuperview() }
+        }
+        let firstFrames = views.map { shownImage($0) }
+        for (i, view) in views.enumerated() {
+            view.frame = CGRect(x: i * 50, y: 0, width: 48, height: 48)
+            window.addSubview(view)
+        }
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1.2))
+        XCTAssertEqual(zip(views, firstFrames).map { shownImage($0) !== $1 }, [true, true, true, true, true, false])
+        views[0].removeFromSuperview()
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1.2))
+        XCTAssertTrue(shownImage(views[5]) !== firstFrames[5])
+    }
+
+    func testReplacedSignalHandler() throws {
+        let jpeg = try file("handler.jpg", XCTUnwrap(picture(CGSize(width: 8, height: 8), .red).jpegData(compressionQuality: 0.9)))
+        XCTAssertEqual(statusWithIgnored(nil, jpeg), 0)
+        XCTAssertEqual(statusWithIgnored(SIGSEGV, jpeg), 5)
+        XCTAssertEqual(statusWithIgnored(SIGUSR1, jpeg), 5)
+        XCTAssertEqual(statusWithIgnored(nil, jpeg), 0)
+    }
+
+    func testSharedPictureOverMemoryLeft() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let jpeg = try file("shared.jpg", XCTUnwrap(picture(CGSize(width: 1280, height: 960), .orange).jpegData(compressionQuality: 0.9)))
+        var offered: CryptoFile?
+        let refused = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: jpeg)), User.sampleData.profile, shareMemoryMB: 17) { offered = $0 }
+        guard case let .failure(alert) = refused else { return XCTFail("not refused") }
+        XCTAssertEqual(alert.title, "Picture is too large")
+        let file = try XCTUnwrap(offered)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: getAppFilePath(file.filePath).path))
+        removeFile(file.filePath)
+        let shared = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: jpeg)), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("refused") }
+        guard case let .success(.image(preview, sent)) = shared else { return XCTFail("not prepared") }
+        XCTAssertTrue(preview.hasPrefix("data:image/jpg;base64,"))
+        removeFile(sent.filePath)
+    }
+
+    func testFrameTiming() {
+        XCTAssertEqual([0, 10, 11, 20, 500].map(frameDuration), [100, 100, 20, 20, 500])
+    }
+
+    private func statusWithIgnored(_ signal: Int32?, _ jpeg: URL) -> Int32 {
+        var ignore = sigaction()
+        ignore.__sigaction_u.__sa_handler = SIG_IGN
+        var saved = sigaction()
+        if let signal { XCTAssertEqual(sigaction(signal, &ignore, &saved), 0) }
+        var info = chat_image_info()
+        let image = open(jpeg.path, picked: 1, &info)
+        if let signal { XCTAssertEqual(sigaction(signal, &saved, nil), 0) }
+        if let image { chat_image_close(image) }
+        return info.status
+    }
+
+    private func shownImage(_ view: AnimatedImageView) -> UIImage? {
+        (view.subviews.first as? UIImageView)?.image
     }
 
     private func open(_ source: String, picked: Int32, _ info: inout chat_image_info, box: Int32 = 4320) -> UnsafeMutableRawPointer? {

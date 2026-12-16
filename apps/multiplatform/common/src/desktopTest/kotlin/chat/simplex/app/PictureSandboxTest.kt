@@ -11,6 +11,10 @@ import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.processPickedMedia
 import chat.simplex.common.views.helpers.MAX_IMAGE_SIZE
 import chat.simplex.common.views.helpers.UploadContent
+import com.sun.jna.Memory
+import com.sun.jna.NativeLibrary
+import com.sun.jna.Platform
+import com.sun.jna.Pointer
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -143,9 +147,46 @@ class PictureSandboxTest {
     assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(wbmp.toURI())), content)
   }
 
-  private fun pickMedia(picked: File): Pair<List<String>, List<UploadContent>> {
+  @Test
+  fun aPastedWindowsBitmapIsSentAsTheCorePreparesItsDib() = withTempDir { dir ->
+    val red = BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB).apply { createGraphics().apply { color = java.awt.Color.RED; fillRect(0, 0, 8, 8); dispose() } }
+    val bmp = ByteArrayOutputStream().also { ImageIO.write(red, "bmp", it) }.toByteArray()
+    val dib = File(dir.toFile(), "pasted.$DIB_EXTENSION").apply { writeBytes(bmp.copyOfRange(14, bmp.size)) }
+    val (images, content) = pickMedia(dib, transferred = true)
+    assertTrue(images.single().startsWith("data:image/"))
+    val sent = ImageIO.read((content.single() as UploadContent.PreparedImage).uri.toFile())
+    assertEquals(8 to 8, sent.width to sent.height)
+    val pixel = java.awt.Color(sent.getRGB(4, 4))
+    assertTrue(pixel.red > 240 && pixel.green < 16 && pixel.blue < 16, "the sent JPEG's pixel is $pixel")
+  }
+
+  @Test
+  fun replacedSignalHandler() {
+    assertEquals(0, statusWithIgnored(null))
+    assertEquals(5, statusWithIgnored(SIGSEGV))
+    assertEquals(5, statusWithIgnored(libc.getFunction("__libc_current_sigrtmax").invokeInt(arrayOf<Any>()) - 4))
+    assertEquals(0, statusWithIgnored(null))
+  }
+
+  private fun statusWithIgnored(signal: Int?): Int {
+    val ignore = Memory(SIGACTION_BYTES).apply { clear(); setPointer(0, Pointer.createConstant(1)) }
+    val saved = Memory(SIGACTION_BYTES)
+    if (signal != null) assertEquals(0, sigaction(signal, ignore, saved))
+    val (info, image) = try {
+      open(TEST_JPG, picked = 1)
+    } finally {
+      if (signal != null) assertEquals(0, sigaction(signal, saved, null))
+    }
+    if (image != 0L) chatImageClose(image)
+    return info[0]
+  }
+
+  private fun sigaction(signal: Int, action: Pointer?, previous: Pointer?): Int =
+    libc.getFunction("sigaction").invokeInt(arrayOf<Any?>(signal, action, previous))
+
+  private fun pickMedia(picked: File, transferred: Boolean = false): Pair<List<String>, List<UploadContent>> {
     val state = mutableStateOf(ComposeState(useLinkPreviews = false))
-    runBlocking { state.processPickedMedia(listOf(picked.toURI()), null) }
+    runBlocking { state.processPickedMedia(listOf(picked.toURI()), null, transferred) }
     val media = state.value.preview as ComposePreview.MediaPreview
     return media.images to media.content
   }
@@ -160,6 +201,9 @@ class PictureSandboxTest {
   private companion object {
     const val TEST_JPG = "../../../tests/fixtures/test.jpg"
     const val GIFS = "../../../tests/fixtures/gif"
+    const val SIGSEGV = 11
+    const val SIGACTION_BYTES = 256L
+    val libc: NativeLibrary = NativeLibrary.getInstance(Platform.C_LIBRARY_NAME)
     var loaded = false
   }
 }

@@ -21,7 +21,11 @@ static volatile uint32_t sink;
 
 static uint8_t *whole;
 
+static size_t whole_size;
+
 #define ADDRESS(p) ((uint32_t)(uintptr_t)(p))
+
+#define BMP_FILE_HEADER_SIZE 14
 
 __attribute__((import_module("env"), import_name("read"))) void host_read(uint64_t offset, uint8_t *bytes, uint32_t size);
 
@@ -64,6 +68,7 @@ static DecodeMemory canvas_memory(void)
 
 static const char *read_whole(size_t size)
 {
+  whole_size = size;
   if (!(whole = malloc(size ? size : 1)))
     return "image is too large";
   if (size)
@@ -71,7 +76,54 @@ static const char *read_whole(size_t size)
   return NULL;
 }
 
-__attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
+static uint32_t dib_field(const uint8_t *dib, size_t size, uint32_t info_size, uint32_t offset, uint32_t length)
+{
+  uint32_t value = 0;
+
+  if (offset + length > info_size || offset + length > size)
+    return 0;
+  while (length--)
+    value = value << 8 | dib[offset + length];
+  return value;
+}
+
+static void write_le32(uint8_t *bytes, uint64_t value)
+{
+  int i;
+
+  if (value > UINT32_MAX)
+    value = UINT32_MAX;
+  for (i = 0; i < 4; i++)
+    bytes[i] = (uint8_t)(value >> (8 * i));
+}
+
+static const char *read_dib(size_t size)
+{
+  const uint8_t *dib;
+  uint32_t info_size, core, bit_count, compression, colours, masks, entries;
+
+  if (size > UINT32_MAX - BMP_FILE_HEADER_SIZE)
+    return guest_too_large;
+  whole_size = size + BMP_FILE_HEADER_SIZE;
+  if (!(whole = calloc(whole_size, 1)))
+    return "image is too large";
+  dib = whole + BMP_FILE_HEADER_SIZE;
+  if (size)
+    input_read(0, whole + BMP_FILE_HEADER_SIZE, (uint32_t)size);
+  info_size = dib_field(dib, size, UINT32_MAX, 0, 4);
+  core = info_size == 12;
+  bit_count = core ? dib_field(dib, size, info_size, 10, 2) : dib_field(dib, size, info_size, 14, 2);
+  compression = dib_field(dib, size, info_size, 16, 4);
+  colours = dib_field(dib, size, info_size, 32, 4);
+  masks = info_size == 40 && compression == 3 ? 12 : info_size == 40 && compression == 6 ? 16 : 0;
+  entries = colours == 0 && (bit_count == 1 || bit_count == 2 || bit_count == 4 || bit_count == 8) ? 1u << bit_count : colours;
+  memcpy(whole, "BM", 2);
+  write_le32(whole + 2, whole_size);
+  write_le32(whole + 10, (uint64_t)BMP_FILE_HEADER_SIZE + info_size + masks + (uint64_t)entries * (core ? 3 : 4));
+  return NULL;
+}
+
+__attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size, uint32_t input)
 {
   uint8_t signature[12] = {0};
   const uint32_t length = size < sizeof(signature) ? size : sizeof(signature);
@@ -80,13 +132,18 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
   header.format = 0;
   header.width = header.height = 0;
   header.frames = header.loops = header.orientation = 1;
-  if (length)
-    input_read(0, signature, length);
-  header.format = image_format(signature, length);
-  if (header.format == FORMAT_TIFF && tiff_camera_raw(size))
-    header.format = 0;
-  if (header.format == FORMAT_WEBP || header.format == FORMAT_GIF || header.format == FORMAT_BMP)
-    error = read_whole(size);
+  if (input == INPUT_DIB) {
+    header.format = FORMAT_BMP;
+    error = read_dib(size);
+  } else {
+    if (length)
+      input_read(0, signature, length);
+    header.format = image_format(signature, length);
+    if (header.format == FORMAT_TIFF && tiff_camera_raw(size))
+      header.format = 0;
+    if (header.format == FORMAT_WEBP || header.format == FORMAT_GIF || header.format == FORMAT_BMP)
+      error = read_whole(size);
+  }
   if (!error) {
     switch (header.format) {
     case FORMAT_JPEG:
@@ -103,7 +160,7 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size)
       memory = canvas_memory();
       break;
     case FORMAT_BMP:
-      error = bmp_header(whole, size, &header.width, &header.height);
+      error = bmp_header(whole, whole_size, &header.width, &header.height);
       memory = canvas_memory();
       break;
     case FORMAT_TIFF:
@@ -130,7 +187,7 @@ static const char *decode_image(size_t size, uint32_t width, uint32_t height, ui
   case FORMAT_GIF:
     return gif_decode(whole, size, width, height, four_channels, image);
   case FORMAT_BMP:
-    return bmp_decode(whole, size, width, height, four_channels, image);
+    return bmp_decode(whole, whole_size, width, height, four_channels, image);
   case FORMAT_TIFF:
     return tiff_decode(size, width, height, four_channels, image);
   default:
@@ -151,35 +208,38 @@ static void fit_within(uint32_t box_width, uint32_t box_height, uint32_t *width,
   *height = (uint32_t)fmax(1, round(header.height * scale));
 }
 
-static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t playback, uint32_t *width, uint32_t *height)
+static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t playback, uint32_t *width, uint32_t *height, uint32_t *decode_width,
+                               uint32_t *decode_height)
 {
   const int swapped = header.orientation >= 5;
   uint32_t other_width, other_height, scale;
 
   fit_within(swapped ? box_height : box_width, swapped ? box_width : box_height, width, height);
+  *decode_width = *width;
+  *decode_height = *height;
   if (playback == PLAYBACK_STILL && header.format == FORMAT_JPEG) {
     for (scale = 8; scale > 1 && (ceil_div(header.width, scale) < *width || ceil_div(header.height, scale) < *height); scale /= 2)
       ;
-    *width = (uint32_t)ceil_div(header.width, scale);
-    *height = (uint32_t)ceil_div(header.height, scale);
+    *decode_width = (uint32_t)ceil_div(header.width, scale);
+    *decode_height = (uint32_t)ceil_div(header.height, scale);
   } else if (playback == PLAYBACK_STILL && header.format == FORMAT_WEBP) {
     fit_within(swapped ? box_width : box_height, swapped ? box_height : box_width, &other_width, &other_height);
-    *width = maximum(maximum(*width, other_width), (uint32_t)ceil_div(header.width, 256));
-    *height = maximum(maximum(*height, other_height), (uint32_t)ceil_div(header.height, 256));
+    *width = *decode_width = maximum(maximum(*width, other_width), (uint32_t)ceil_div(header.width, 256));
+    *height = *decode_height = maximum(maximum(*height, other_height), (uint32_t)ceil_div(header.height, 256));
   }
-  return (uint64_t)*width * *height > SANDBOX_MAX_PIXELS ? guest_too_large : NULL;
+  return (uint64_t)*decode_width * *decode_height > SANDBOX_MAX_PIXELS ? guest_too_large : NULL;
 }
 
 __attribute__((export_name("start"))) uint32_t guest_start(uint32_t size, uint32_t box_width, uint32_t box_height, uint32_t memory_mb, uint32_t playback)
 {
   Image image = {0};
-  uint32_t width, height;
-  const char *error = decode_size(box_width, box_height, playback, &width, &height);
+  uint32_t width, height, decode_width, decode_height;
+  const char *error = decode_size(box_width, box_height, playback, &width, &height, &decode_width, &decode_height);
 
   if (!error && playback == PLAYBACK_STILL) {
-    error = decode_image(size, width, height, memory_mb, 1, &image);
+    error = decode_image(size, decode_width, decode_height, memory_mb, 1, &image);
     if (!error)
-      error = frames_still(&image, width, height, header.orientation);
+      error = frames_still(&image, decode_width, decode_height, width, height, header.orientation);
   } else if (!error) {
     error = frames_animate(whole, size, header.format, width, height, header.frames, header.orientation, &image);
   }

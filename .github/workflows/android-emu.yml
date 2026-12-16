@@ -19,6 +19,18 @@ on:
         description: Also build the core library for 32-bit Arm (armeabi-v7a)
         type: boolean
         default: false
+      bench:
+        description: Also measure showing pictures through the core against master's decoders
+        type: boolean
+        default: false
+      bench_patches:
+        description: With bench, also a core with each of these SANDBOX_PATCHES values, one per line, measured after the default in the same emulator
+        type: string
+        default: ''
+      bench_cc:
+        description: With bench, also a core with these C options for simplex-chat, such as -O3, and all patches
+        type: string
+        default: ''
   workflow_call:
     inputs:
       armv7a:
@@ -53,6 +65,8 @@ jobs:
       run-backend: ${{ steps.jobs.outputs.backend }}
       run-release: ${{ steps.jobs.outputs.release }}
       run-armv7a: ${{ steps.jobs.outputs.armv7a }}
+      run-bench: ${{ steps.jobs.outputs.bench }}
+      variants: ${{ steps.variants.outputs.variants }}
       claude-backend: ${{ steps.scope.outputs.backend }}
       core: ${{ steps.names.outputs.core }}
       core-run: ${{ steps.core.outputs.run-id }}
@@ -68,11 +82,13 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           RELEASE: ${{ inputs.release }}
           ARMV7A: ${{ inputs.armv7a }}
+          BENCH: ${{ inputs.bench }}
         run: |
           echo "claude=$CLAUDE" | tee -a "$GITHUB_OUTPUT"
           echo "backend=$BACKEND" | tee -a "$GITHUB_OUTPUT"
           echo "release=$RELEASE" | tee -a "$GITHUB_OUTPUT"
           echo "armv7a=$ARMV7A" | tee -a "$GITHUB_OUTPUT"
+          echo "bench=$BENCH" | tee -a "$GITHUB_OUTPUT"
 
       - name: Checkout code
         uses: actions/checkout@v6
@@ -105,6 +121,32 @@ jobs:
           echo "core=android-core-$core_hash" >> "$GITHUB_OUTPUT"
           echo "core32=android-core-armeabi-v7a-$core_hash" >> "$GITHUB_OUTPUT"
           echo "backend=desktop-linux-backend-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/desktop-linux/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Core variants
+        id: variants
+        env:
+          BENCH: ${{ steps.jobs.outputs.bench }}
+          PATCHES: ${{ inputs.bench_patches }}
+          CC: ${{ inputs.bench_cc }}
+          CORE: ${{ steps.names.outputs.core }}
+        run: |
+          variants='[]'
+          add() {
+            local hash
+            hash=$(printf '%s|%s' "$1" "$2" | sha256sum | cut -c 1-12)
+            variants=$(jq -c --arg patches "$1" --arg cc "$2" --arg label "$3" --arg name "$CORE-$hash" '. + [{patches: $patches, cc: $cc, label: $label, name: $name}]' <<< "$variants")
+          }
+          if [ "$BENCH" = true ]; then
+            while IFS= read -r patches; do
+              if [ -n "$patches" ]; then
+                add "$patches" "" "SANDBOX_PATCHES=$patches"
+              fi
+            done <<< "$PATCHES"
+            if [ -n "$CC" ]; then
+              add "" "$CC" "C options $CC"
+            fi
+          fi
+          echo "variants=$variants" | tee -a "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: core
@@ -201,6 +243,46 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  variant-core:
+    name: core library for Android arm64, ${{ matrix.label }}
+    needs: plan
+    if: needs.plan.outputs.variants != '[]' && needs.plan.outputs.variants != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.variants || '[]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Find core library
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/desktop-linux/earlier-run.sh "${{ matrix.name }}"
+
+      - name: Build core library
+        if: steps.find.outputs.run-id == ''
+        env:
+          SANDBOX_PATCHES: ${{ matrix.patches }}
+          SANDBOX_CC: ${{ matrix.cc }}
+        run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE_PKG }}
+
+      - name: Upload core library
+        if: steps.find.outputs.run-id == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: ~/core/${{ env.CORE_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
   core-armv7a:
     name: core library for Android armv7a
     needs: plan
@@ -238,7 +320,7 @@ jobs:
     needs: [plan, core-armv7a]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.run-armv7a == 'true' && needs.core-armv7a.result != 'cancelled' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -267,10 +349,11 @@ jobs:
         working-directory: apps/multiplatform
         run: |
           printf 'application_id.suffix=.debug\napp.name=SimpleX Debug\n' > local.properties
-          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=armeabi-v7a :android:assembleFossDebug
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=armeabi-v7a :android:assembleFossDebug :android:assembleFossDebugAndroidTest
           mkdir -p "$RUNNER_TEMP/apk"
           ls -la android/build/intermediates/apk/foss/debug
           cp "android/build/intermediates/apk/foss/debug/$APK32" "$RUNNER_TEMP/apk"
+          find android/build -name '*-androidTest.apk' -exec cp {} "$RUNNER_TEMP/apk/picture-sandbox-tests.apk" \;
           unzip -l "$RUNNER_TEMP/apk/$APK32" | grep -E ' lib/'
 
       - name: Upload app
@@ -282,13 +365,42 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
+          dpkg-query -W libpulse0 libegl1
+
+      - name: Install emulator and system image
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" 30
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/picture-sandbox-armv7a"
+
+      - name: Run picture sandbox tests
+        timeout-minutes: 20
+        run: |
+          adb install -r -t "$RUNNER_TEMP/apk/$APK32"
+          adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
+          adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/picture-sandbox-armv7a/picture-sandbox-tests.txt"
+          grep -q "^OK (" "$RUNNER_TEMP/picture-sandbox-armv7a/picture-sandbox-tests.txt"
+
+      - name: Upload picture sandbox test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-armeabi-v7a-picture-sandbox-tests
+          path: ${{ runner.temp }}/picture-sandbox-armv7a
+          retention-days: 3
+          if-no-files-found: warn
+
   app:
     name: Android app in the emulator
-    needs: [plan, core, backend]
+    needs: [plan, core, backend, variant-core]
     # core and backend are skipped when an earlier run built them, and backend also when the run doesn't start it
-    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && needs.core.result != 'cancelled' && needs.backend.result != 'cancelled' }}
+    if: ${{ !cancelled() && !failure() && needs.plan.result == 'success' && needs.core.result != 'cancelled' && needs.backend.result != 'cancelled' && needs.variant-core.result != 'cancelled' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: ${{ needs.plan.outputs.variants != '[]' && 120 || 75 }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -354,6 +466,7 @@ jobs:
         working-directory: apps/multiplatform
         run: |
           ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug :android:assembleFossDebugAndroidTest
+          echo "android-home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/apk"
           cp "android/build/intermediates/apk/foss/debug/$APK" "$RUNNER_TEMP/apk"
           find android/build -name '*-androidTest.apk' -exec cp {} "$RUNNER_TEMP/apk/picture-sandbox-tests.apk" \;
@@ -408,6 +521,32 @@ jobs:
           adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
           adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
           grep -q "^OK (" "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
+
+      - name: Run picture benchmark
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.smoke.outcome != 'skipped' && needs.plan.outputs.run-bench == 'true' }}
+        timeout-minutes: 30
+        run: scripts/ci/android/picture-bench.sh "$RUNNER_TEMP/smoke-test/picture-bench.md"
+
+      - name: Run picture benchmark of core variants
+        id: variants
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.smoke.outcome != 'skipped' && needs.plan.outputs.run-bench == 'true' && needs.plan.outputs.variants != '[]' }}
+        timeout-minutes: 45
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARIANTS: ${{ needs.plan.outputs.variants }}
+          BUILD_ANDROID_HOME: ${{ steps.build.outputs.android-home }}
+        run: scripts/ci/android/bench-variants.sh "$VARIANTS" "$RUNNER_TEMP/smoke-test"
+
+      - name: Upload benchmark apps
+        if: ${{ !cancelled() && steps.variants.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-bench-apps
+          path: |
+            ${{ runner.temp }}/apk/*.apk
+            ${{ runner.temp }}/apk/*.txt
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Emulator state after a failed smoke test
         if: ${{ !cancelled() && steps.smoke.outcome == 'failure' }}

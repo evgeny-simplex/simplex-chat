@@ -31,10 +31,10 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
   For a core change, in the runs for a pull request, the merge queue and a dispatch,
   `/Media sandbox/` and `/Image resize/` also run on Linux aarch64,
   and in the full matrix on Windows x86_64 and macOS x86_64.
-  The picture sandbox is also tested in the apps' processes:
+  The picture sandbox is also tested in the apps' processes, and in a JVM with the desktop's libraries:
   `PictureSandboxTest` in the Android emulator (android-emu), `PictureSandboxTests` in the iOS simulator (ios-sim),
-  and `PictureSandboxTest` of desktopTest in the JVM (desktop-linux), when `PICTURE_SANDBOX_LIBS` names the directory
-  of the built libapp-lib and core.
+  and `PictureSandboxTest` of desktopTest in Gradle's test JVM (desktop-linux), when `PICTURE_SANDBOX_LIBS` names
+  the directory of the built libapp-lib and core.
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 - The whole suite runs under `parallel` (Test.hs). A test that changes process-wide state, such as signal handlers,
   or that times calls of the picture sandbox's pool runs alone in a child process of the test binary:
@@ -221,7 +221,7 @@ In apps/multiplatform:
 | common/src/commonTest | `:common:desktopTest` | tests of common code (kotlin.test) |
 | common/src/desktopTest | `:common:desktopTest` | JVM tests: Compose views with `runComposeUiTest`, layout positions with `renderScene` and `Modifier.record` ([LayoutRecorder.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/LayoutRecorder.kt)), files with `withTempDir`, [app fixtures](#app-fixtures), [snapshots](#desktop-snapshots) |
 | android/src/test | `:android:testFossDebugUnitTest` | a template test, `ExampleUnitTest` |
-| android/src/androidTest | `connectedFossDebugAndroidTest`, with a device or an emulator; android-emu runs `PictureSandboxTest` after its smoke test | `PictureSandboxTest`: the core's picture exports in the app's process (stills, animations, refusals, `chat_prepare_image`, concurrent calls), with the GIF fixtures of tests/fixtures/gif as assets; a template test, `ExampleInstrumentedTest` |
+| android/src/androidTest | `connectedFossDebugAndroidTest`, with a device or an emulator; android-emu runs `PictureSandboxTest` after its smoke test | `PictureSandboxTest`: the core's picture exports in the app's process (stills, animations, refusals, `chat_prepare_image`, concurrent calls, and the refusal of a call while another handler replaces the sandbox's SIGSEGV or deadline handler, under ART's sigchain, with the JNI library of apps/multiplatform/test-jni, which only the test APK contains; the 32-bit core checks bounds in place of guard pages and installs no SIGSEGV handler, so there only the deadline handler is checked), with the GIF fixtures of tests/fixtures/gif as assets; a template test, `ExampleInstrumentedTest` |
 
 - Run: `./gradlew :common:desktopTest`; one class: `./gradlew :common:desktopTest --tests chat.simplex.app.ChatItemUpdateTest`. The CI command: [CI guide, kotlin](../../scripts/ci/README.md#kotlin).
 - CI: build.yml, step "Build and test Kotlin apps" (kotlin scope); desktop-linux, app job.
@@ -252,7 +252,7 @@ In apps/ios, SimpleX.xcodeproj:
 | Target | Kind | Scheme | CI |
 |---|---|---|---|
 | SimpleX Unit Tests | unit tests hosted by the app | SimpleX Unit Tests | build.yml, build-ios, step "Run iOS unit tests" (ios scope) |
-| SimpleX Snapshots | unit tests hosted by the app: preview renders, tests of a running chat, and `PictureSandboxTests` of the core's picture exports in the app's process | SimpleX (iOS) | ios-sim, after the smoke test; in build.yml, `testPreviews`, `VoicePlaybackTests` and `PictureSandboxTests` only (ios scope or a core change) |
+| SimpleX Snapshots | unit tests hosted by the app: preview renders, tests of a running chat, and `PictureSandboxTests` of the core's picture exports, the app's picture funnels and its animation player, with at most five animations playing, and the refusal of a call while another handler replaces the sandbox's SIGSEGV or deadline handler, in the app's process; the share extension's picture over the memory left, with ShareModel.swift, ShareAPI.swift and SEChatState.swift of SimpleX SE also compiled into this target | SimpleX (iOS) | ios-sim, after the smoke test; in build.yml, `testPreviews`, `VoicePlaybackTests` and `PictureSandboxTests` only (ios scope or a core change) |
 | Tests iOS | UI tests of Xcode's template | SimpleX (iOS) | local runs only |
 
 A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBXFileReference, the target's group and its Sources phase.
@@ -273,8 +273,9 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
 - Write: a new `PreviewProvider` is added to `previewScenes()`, or to `EXCLUDED` of [check-previews.py](../../apps/ios/SimpleX%20Snapshots/check-previews.py) when its renders differ between runs; check-previews.py fails on a `#Preview`. A preview uses `previewDate` in place of the current time.
 - Record and check: `scripts/ci/snapshots-remote.py ios record|check`, as for [desktop](#desktop-snapshots).
 - Run, from the repository root, with the core in apps/ios/Libraries/sim and a simulator where the app has a running chat: `SIM_UDID=<udid> scripts/ci/ios-sim/snapshots.sh <derived data> <out dir>` ([snapshots.sh](../../scripts/ci/ios-sim/snapshots.sh)).
-- CI: build-ios runs check-previews.py; ios-sim renders and compares at the end of the smoke test,
-  whose step fails on a difference.
+- CI: build-ios runs check-previews.py, and check-picture-decoders.py, which fails when the app decodes a picture
+  with UIKit or ImageIO outside the sites it lists, as other pictures are decoded in the core's picture sandbox;
+  ios-sim renders and compares at the end of the smoke test, whose step fails on a difference.
   build.yml runs ios-sim for a pull request in the ios scope or with a core change,
   with `testPreviews`, `VoicePlaybackTests` and `PictureSandboxTests` only;
   the renders and diff images are in its artifact `ios-sim-smoke-test`.
