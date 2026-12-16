@@ -1,6 +1,9 @@
 name: r8-measure
 
 on:
+  push:
+    branches:
+      - ep/android-r8-measure
   workflow_dispatch:
     inputs:
       core_run:
