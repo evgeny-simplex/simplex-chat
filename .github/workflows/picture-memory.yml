@@ -20,12 +20,12 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: 1
   DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
   MASTER: 7232f692d3b1fd064b4b54553c29c84c6c28dd30
-  SIM_ARCH: x86_64
+  SIM_ARCH: arm64
 
 jobs:
   measure:
-    name: memory and scroll times, master and branch, x86_64 simulator
-    runs-on: macos-15-intel
+    name: memory and scroll times, master and branch, arm64 simulator
+    runs-on: macos-26
     timeout-minutes: 300
     steps:
       - name: Checkout code
@@ -36,7 +36,7 @@ jobs:
 
       - name: Artifact names
         id: names
-        run: echo "core=ios-sim-core-x86_64-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+        run: echo "core=ios-sim-core-${{ env.SIM_ARCH }}-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: core
