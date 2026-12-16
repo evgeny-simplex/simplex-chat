@@ -337,7 +337,7 @@ static size_t table_bytes(const w2c_image *instance)
 
 static snapshot *snapshot_of(const sandbox *session)
 {
-#if WASM_RT_MEMCHECK_GUARD_PAGES
+#if WASM_RT_MEMCHECK_GUARD_PAGES && !defined(SANDBOX_FRESH)
   const w2c_image *instance = &session->instance;
   const size_t stack = instance->w2c_0x5F_stack_pointer, initial = sandbox_initial_memory(), table = table_bytes(instance);
   snapshot *s;
