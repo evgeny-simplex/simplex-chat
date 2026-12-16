@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master-test-release
+      - ep/test-release-ghc914-run2
   schedule:
     - cron: "0 2 * * *"
   workflow_dispatch:
