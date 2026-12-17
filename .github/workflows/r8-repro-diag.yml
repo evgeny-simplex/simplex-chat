@@ -15,7 +15,7 @@ jobs:
   diag:
     name: pids and Nix sandbox in the build container, ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:

@@ -7,21 +7,14 @@ sudo sysctl kernel.pid_max=65535
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
 work=$(mktemp -d)
-git clone --depth 1 --branch "$TAG" https://github.com/evgeny-simplex/simplex-chat.git "$work/src"
-mkdir -p "$work/ctx"
-cd "$work/ctx" || exit 1
-if ! DOCKER_BUILDKIT=1 docker build --no-cache -f "$work/src/Dockerfile.build" -t sx-local-android \
-  --build-arg=USER_UID="$(id -u)" --build-arg=USER_GID="$(id -g)" . > "$work/docker-build.log" 2>&1; then
-  tail -50 "$work/docker-build.log"
-  exit 1
-fi
+base='ubuntu:24.04@sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237'
 
 run() {
   name=$1
-  shift
+  image=$2
+  shift 2
   docker run -t -d --name "$name" --device /dev/fuse --cap-add SYS_ADMIN \
-    --security-opt apparmor:unconfined --security-opt seccomp:unconfined "$@" \
-    -v "$work/src:/project" sx-local-android
+    --security-opt apparmor:unconfined --security-opt seccomp:unconfined "$@" "$image"
 }
 
 spawn() {
@@ -55,16 +48,22 @@ cat /nix/store/*-pid-probe 2>/dev/null || tail -20 "$tmp/build.log"
 EOF
 }
 
-run c-script
-spawn c-script
-docker exec -u root c-script sh -c 'echo 65535 > /proc/sys/kernel/pid_max'
+docker pull "$base"
+run p-script "$base"
+spawn p-script
+docker exec -u root p-script sh -c 'echo 65535 > /proc/sys/kernel/pid_max'
 echo "root writes pid_max in the container: exit $?"
-docker exec c-script cat /proc/sys/kernel/pid_max
+run p-hostpid "$base" --pid=host
+spawn p-hostpid
+
+git clone --depth 1 --branch "$TAG" https://github.com/evgeny-simplex/simplex-chat.git "$work/src"
+mkdir -p "$work/ctx"
+cd "$work/ctx" || exit 1
+timeout 1500 env DOCKER_BUILDKIT=1 docker build --progress=plain --no-cache -f "$work/src/Dockerfile.build" -t sx-local-android \
+  --build-arg=USER_UID="$(id -u)" --build-arg=USER_GID="$(id -g)" .
+echo "docker build exit $?"
+
+run c-script sx-local-android
 nix_probe c-script
-
-run c-hostpid --pid=host
-spawn c-hostpid
-
-run c-unmasked --security-opt systempaths=unconfined
+run c-unmasked sx-local-android --security-opt systempaths=unconfined
 nix_probe c-unmasked
-spawn c-unmasked
