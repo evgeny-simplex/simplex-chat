@@ -35,7 +35,6 @@ import Data.ByteArray (ScrubbedBytes)
 import qualified Data.ByteArray as BA
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
-import qualified Data.ByteString.Short as SB
 import Data.Char (ord)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
@@ -1649,7 +1648,7 @@ throwDBError :: DatabaseError -> CM ()
 throwDBError = throwError . ChatErrorDatabase
 
 chatErrorAgent :: AgentErrorType -> ChatError
-chatErrorAgent e = ChatErrorAgent e (AgentConnId SB.empty) Nothing
+chatErrorAgent e = ChatErrorAgent e (AgentConnId "") Nothing
 
 -- TODO review errors, some of it can be covered by HTTP2 errors
 data RemoteHostError
