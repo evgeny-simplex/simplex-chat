@@ -33,6 +33,7 @@ import Data.Bifunctor (first)
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
+import qualified Data.ByteString.Short as SBS
 import Data.Char (isDigit)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (partitionEithers, rights)
@@ -486,7 +487,7 @@ cryptoFileDigest :: CryptoFile -> CM FD.FileDigest
 cryptoFileDigest (CryptoFile filePath cfArgs) = do
   fsPath <- lift $ toFSFilePath filePath
   r <- liftIO $ runExceptT $ CF.readFile (CryptoFile fsPath cfArgs)
-  either (throwChatError . CEInternalError . show) (pure . FD.FileDigest . LC.sha512Hash) r
+  either (throwChatError . CEInternalError . show) (pure . FD.FileDigest . SBS.toShort . LC.sha512Hash) r
 
 xftpSndFileRedirect :: User -> FileTransferId -> ValidFileDescription 'FRecipient -> CM FileTransferMeta
 xftpSndFileRedirect user ftId vfd = do
@@ -2732,7 +2733,7 @@ sendGroupRosterToRelay user g@(GIK gInfo@GroupInfo {rosterVersion} _) relayMembe
 sendRoster :: User -> GroupInfoKeys -> [GroupMember] -> VersionRoster -> [RosterMember] -> CM ()
 sendRoster user gInfo members rosterVer roster = do
   let blob = encodeRosterBlob roster
-      fileInv = InlineFileInvitation {fileSize = fromIntegral (B.length blob), fileDigest = FD.FileDigest $ LC.sha512Hash $ LB.fromStrict blob}
+      fileInv = InlineFileInvitation {fileSize = fromIntegral (B.length blob), fileDigest = FD.FileDigest $ SBS.toShort $ LC.sha512Hash $ LB.fromStrict blob}
   SndMessage {sharedMsgId} <- sendGroupMessage' user gInfo members (XGrpRoster GroupRoster {version = rosterVer, fileInv})
   sendInlineBlobChunks user gInfo members sharedMsgId blob
 
