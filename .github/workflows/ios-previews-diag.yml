@@ -31,7 +31,8 @@ jobs:
         run: |
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
           xcodebuild -version
-          SIM_UDID=$(xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime" || xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
+          device=$(xcrun simctl list runtimes --json | python3 -c 'import json, sys; r = next(r for r in json.load(sys.stdin)["runtimes"] if r["identifier"] == sys.argv[1]); ids = [t["identifier"] for t in r["supportedDeviceTypes"]]; print(next(d for d in ["com.apple.CoreSimulator.SimDeviceType.iPhone-17", "com.apple.CoreSimulator.SimDeviceType.iPhone-16"] if d in ids))' "$runtime")
+          SIM_UDID=$(xcrun simctl create ci-iphone "$device" "$runtime")
           echo "simulator $SIM_UDID, runtime $runtime"
           export SIM_UDID
           xcrun simctl boot "$SIM_UDID"
