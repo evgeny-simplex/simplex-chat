@@ -98,17 +98,17 @@ public final class PictureFrames {
     }
 
     public func nextFrame() -> (image: CGImage, durationMs: Int)? {
-        let rowBytes = width * 4
+        let rowBytes = pictureVariant == "rowbytes" ? (width * 4 + 63) & ~63 : width * 4
         let size = rowBytes * height
         let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
         let duration = chat_image_next_frame(handle, pixels, Int32(rowBytes), 1)
         guard duration >= 0,
-              let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, size in data.deallocate(); frameReleased(size) })
+              let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, _ in frameReleased(data); data.deallocate() })
         else {
             pixels.deallocate()
             return nil
         }
-        frameAllocated(size)
+        frameAllocated(pixels, size)
         let alpha: CGImageAlphaInfo = hasAlpha ? .premultipliedFirst : .noneSkipFirst
         return CGImage(
             width: width,
@@ -224,37 +224,47 @@ private final class CachedPicture {
 
 private let frameLedgerLock = NSLock()
 
-private var liveFrameSizes: [Int: Int] = [:]
+private var liveFrames: [Int: (size: Int, sequence: Int)] = [:]
 
-private func frameAllocated(_ size: Int) {
+private var framesAllocated = 0
+
+private func frameAllocated(_ pixels: UnsafeMutablePointer<UInt8>, _ size: Int) {
     frameLedgerLock.lock()
-    liveFrameSizes[size, default: 0] += 1
+    framesAllocated += 1
+    liveFrames[Int(bitPattern: pixels)] = (size, framesAllocated)
     frameLedgerLock.unlock()
 }
 
-private func frameReleased(_ size: Int) {
+private func frameReleased(_ pixels: UnsafeRawPointer) {
     frameLedgerLock.lock()
-    liveFrameSizes[size, default: 0] -= 1
-    if liveFrameSizes[size] == 0 { liveFrameSizes[size] = nil }
+    liveFrames[Int(bitPattern: pixels)] = nil
     frameLedgerLock.unlock()
 }
 
 public func pictureLedger() -> [String: Any] {
     frameLedgerLock.lock()
-    let sizes = liveFrameSizes
+    let frames = liveFrames
+    let allocated = framesAllocated
     frameLedgerLock.unlock()
     weakPicturesLock.lock()
     let weak = weakPictures.objectEnumerator()?.allObjects.count ?? 0
     weakPicturesLock.unlock()
+    let bySequence = frames.sorted { $0.value.sequence < $1.value.sequence }
+    let traced = bySequence.isEmpty ? [] : [bySequence[bySequence.count / 2], bySequence[0]]
     return [
-        "frames": sizes.values.reduce(0, +),
-        "frameMB": (Double(sizes.reduce(0) { $0 + $1.key * $1.value }) / 1_048_576 * 10).rounded() / 10,
-        "frameSizes": Dictionary(uniqueKeysWithValues: sizes.map { (String($0.key), $0.value) }),
+        "frames": frames.count,
+        "framesAllocated": allocated,
+        "frameMB": (Double(frames.values.reduce(0) { $0 + $1.size }) / 1_048_576 * 10).rounded() / 10,
+        "frameSizes": Dictionary(grouping: frames.values, by: { String($0.size) }).mapValues(\.count),
+        "traceFrames": traced.map { String(format: "0x%lx", $0.key) },
+        "traceFrameSequences": traced.map { $0.value.sequence },
         "weakPictures": weak
     ]
 }
 
 private let pictureCacheMode = ProcessInfo.processInfo.environment["PICTURE_CACHE"] ?? "128"
+
+private let pictureVariant = ProcessInfo.processInfo.environment["PICTURE_VARIANT"] ?? ""
 
 private let weakPicturesLock = NSLock()
 

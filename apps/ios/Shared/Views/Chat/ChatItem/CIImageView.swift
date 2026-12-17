@@ -28,9 +28,10 @@ struct CIImageView: View {
         VStack(alignment: .center, spacing: 6) {
             if let picture = getLoadedPicture(file, box: pictureBox(displayScale)) {
                 let animation = picture.animated ? picture : nil
+                let coverPicture: LoadedPicture? = ProcessInfo.processInfo.environment["PICTURE_VARIANT"] == "cover" ? nil : picture
                 Group { if smallView { smallViewImageView(picture.image, animation: animation) } else { imageView(picture.image, animation: animation) } }
                 .fullScreenCover(isPresented: $showFullScreenImage) {
-                    FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: getLoadedPicture(file) ?? picture, showView: $showFullScreenImage)
+                    FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: getLoadedPicture(file) ?? coverPicture, showView: $showFullScreenImage)
                 }
                 .if(!smallView) { view in
                     view.modifier(PrivacyBlur(blurred: $blurred))

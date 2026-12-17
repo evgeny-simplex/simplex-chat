@@ -12,10 +12,23 @@ protocol ReusableView {
     func prepareForReuse()
 }
 
+var liveHostingCells = 0
+
 /// `UIHostingConfiguration` back-port for iOS14 and iOS15
 /// Implemented as a `UIView` that wraps and manages a generic `UIHostingController`
 final class HostingCell<Hosted: View>: UIView, ReusableView {
     private let hostingController = UIHostingController<Hosted?>(rootView: nil)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        liveHostingCells += 1
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        liveHostingCells -= 1
+    }
 
     /// Updates content of the cell
     /// For reference: https://noahgilmore.com/blog/swiftui-self-sizing-cells/

@@ -36,3 +36,28 @@ for scenario in ("loaded", "previews"):
         growth = statistics.median(r["peakMB"] - r["beforeMB"] for r in rs)
         print(f"| {variant} | {len(rs)} | " + " | ".join(cells) + f" | {growth:.1f} |")
     print()
+
+ledger_columns = [
+    ("ledgerEnd", "frames", "frames at the end"),
+    ("ledgerEnd", "frameMB", "frame MiB at the end"),
+    ("cellsEnd", "live", "live cells at the end"),
+    ("cellsEnd", "reachable", "cells of the scroll view at the end"),
+    ("cellsEnd", "hostChildren", "hosts at the end"),
+    ("ledgerAfter", "frames", "frames after closing"),
+    ("cellsAfter", "live", "live cells after closing"),
+    ("ledgerReleased", "frames", "frames after releasing the cells"),
+    ("ledgerReleased", "frameMB", "frame MiB after releasing the cells"),
+    ("ledgerReleased", "footprintNowMB", "MiB after releasing the cells"),
+    ("cellsReleased", "live", "live cells after releasing"),
+]
+
+print("### ledger\n")
+print("| variant | " + " | ".join(title for _, _, title in ledger_columns) + " |")
+print("|---" * (len(ledger_columns) + 1) + "|")
+for (scenario, variant), rs in results.items():
+    cells = []
+    for group, key, _ in ledger_columns:
+        values = [r[group][key] for r in rs if group in r and key in r[group]]
+        cells.append(f"{statistics.median(values):g}" if values else "–")
+    print(f"| {variant} | " + " | ".join(cells) + " |")
+print()

@@ -1,7 +1,8 @@
 #!/bin/bash
 
-# Measures the app's memory and scroll times on a chat of 60 received pictures, master's app against this branch's
-# app with several sizes of the cache of decoded pictures, in one iPhone simulator, the variants alternating.
+# Measures the app's memory and scroll times on a chat of 60 received pictures, this branch's app in the variants
+# below, in one iPhone simulator, the variants alternating; in round 1 of the variant marked graph, the memory graph
+# of the app's process at the end of the scroll, with the references to two live frames.
 # Usage: scripts/ci/picture-memory/measure.sh <master's checkout> <output dir> <rounds>
 # Both apps are built from apps/ios of their checkout, with the core library already in apps/ios/Libraries.
 
@@ -49,7 +50,7 @@ xcode() {
   )
 }
 
-for app in branch master; do
+for app in branch; do
   if ! xcode "$([ "$app" = master ] && echo "$master" || echo "$branch")" "$RUNNER_TEMP/derived-$app" build-for-testing -quiet \
     -only-testing:"SimpleX Snapshots/PictureMemoryTests" > "$out/build-$app.log" 2>&1; then
     grep -n -E "error:|BUILD FAILED|failed with" "$out/build-$app.log" | head -n 100
@@ -57,20 +58,63 @@ for app in branch master; do
   fi
 done
 
-# name, app, test, PICTURE_CACHE (MiB or weak)
-variants='master master testLoadedPictures -
-branch-weak branch testLoadedPictures weak'
+# name, app, test, PICTURE_CACHE (MiB or weak), PICTURE_VARIANT, memory graph in round 1
+variants='branch-weak branch testLoadedPictures weak - graph
+branch-cover branch testLoadedPictures weak cover -
+branch-rowbytes branch testLoadedPictures weak rowbytes -'
+
+memory_graph() {
+  local result=$1 test_pid=$2 graph app_pid addresses address
+  graph="$RUNNER_TEMP/$(basename "$result").memgraph"
+  while [ ! -f "$result.pause" ] && kill -0 "$test_pid" 2> /dev/null; do
+    sleep 2
+  done
+  if [ ! -f "$result.pause" ]; then
+    echo "::warning::the test ended without pausing for the memory graph"
+    return 0
+  fi
+  read -r app_pid addresses < "$result.pause"
+  echo "memory graph of process $app_pid, frames $addresses"
+  perl -e 'alarm shift; exec @ARGV' 900 leaks --outputGraph "$graph" "$app_pid" > "$result.leaks.txt" 2>&1 || true
+  if [ ! -s "$graph" ]; then
+    tail -n 20 "$result.leaks.txt"
+    perl -e 'alarm shift; exec @ARGV' 900 sudo leaks --outputGraph "$graph" "$app_pid" > "$result.leaks-sudo.txt" 2>&1 || true
+    sudo chown "$(id -un)" "$graph" || true
+  fi
+  if [ -s "$graph" ]; then
+    ls -l "$graph"
+    for address in $addresses; do
+      perl -e 'alarm shift; exec @ARGV' 600 leaks --traceTree "$address" "$graph" > "$result.trace-$address.txt" 2>&1 || true
+      echo "trace tree of frame $address:"
+      head -n 200 "$result.trace-$address.txt"
+    done
+  else
+    echo "::warning::leaks wrote no memory graph"
+    tail -n 20 "$result.leaks-sudo.txt" || true
+    leaks --help 2>&1 | head -n 80 || true
+  fi
+  touch "$result.resume"
+}
 
 for round in $(seq 1 "$rounds"); do
-  while read -r name app test picture; do
+  while read -r name app test picture variant graph; do
     result="$out/$test-$name-$round"
     echo "round $round: $test $name"
-    if (
+    (
       export TEST_RUNNER_MEMORY_OUT="$result.json" TEST_RUNNER_MEMORY_VARIANT="$name"
       [ "$picture" = - ] || export TEST_RUNNER_PICTURE_CACHE="$picture"
+      [ "$variant" = - ] || export TEST_RUNNER_PICTURE_VARIANT="$variant"
+      if [ "$graph" = graph ] && [ "$round" = 1 ]; then
+        export TEST_RUNNER_MEMORY_GRAPH="$result"
+      fi
       xcode "$([ "$app" = master ] && echo "$master" || echo "$branch")" "$RUNNER_TEMP/derived-$app" \
         test-without-building -only-testing:"SimpleX Snapshots/PictureMemoryTests/$test"
-    ) < /dev/null > "$result.log" 2>&1; then
+    ) < /dev/null > "$result.log" 2>&1 &
+    test_pid=$!
+    if [ "$graph" = graph ] && [ "$round" = 1 ]; then
+      memory_graph "$result" "$test_pid" < /dev/null
+    fi
+    if wait "$test_pid"; then
       cat "$result.json"
     else
       echo "::warning::$test $name round $round failed"

@@ -102,12 +102,26 @@ final class PictureMemoryTests: XCTestCase {
         let cpuRefresh = processCPUSeconds()
         let end = memoryFootprint()
         let ledgerEnd = memoryLedger()
+        let cellsEnd = cellCounts(scrollView)
         let peak = sampler.stop()
+        if let graph = env["MEMORY_GRAPH"], let addresses = ledgerEnd["traceFrames"] as? [String], !addresses.isEmpty {
+            try "\(ProcessInfo.processInfo.processIdentifier) \(addresses.joined(separator: " "))\n".write(toFile: graph + ".pause", atomically: true, encoding: .utf8)
+            let deadline = Date.now.addingTimeInterval(900)
+            while !FileManager.default.fileExists(atPath: graph + ".resume") && Date.now < deadline {
+                RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
+            }
+        }
         window.isHidden = true
         window.rootViewController = nil
         settle()
         let after = memoryFootprint()
         let ledgerAfter = memoryLedger()
+        let cellsAfter = cellCounts(scrollView)
+        releaseCells(scrollView)
+        settle()
+        let released = memoryFootprint()
+        let ledgerReleased = memoryLedger()
+        let cellsReleased = cellCounts(scrollView)
         let steps = upSteps + downSteps
         let result: [String: Any] = [
             "variant": env["MEMORY_VARIANT"] ?? "",
@@ -119,6 +133,7 @@ final class PictureMemoryTests: XCTestCase {
             "peakMB": megabytes(peak),
             "endMB": megabytes(end.current),
             "afterMB": megabytes(after.current),
+            "releasedMB": megabytes(released.current),
             "ledgerPeakMB": megabytes(after.peak),
             "upSteps": upSteps.count,
             "downSteps": downSteps.count,
@@ -134,7 +149,11 @@ final class PictureMemoryTests: XCTestCase {
             "ledgerAtPeak": sampler.ledgerAtPeak(),
             "ledgerScrolled": ledgerScrolled,
             "ledgerEnd": ledgerEnd,
-            "ledgerAfter": ledgerAfter
+            "ledgerAfter": ledgerAfter,
+            "ledgerReleased": ledgerReleased,
+            "cellsEnd": cellsEnd,
+            "cellsAfter": cellsAfter,
+            "cellsReleased": cellsReleased
         ]
         try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: out)
         print("picture memory \(result)")
@@ -155,6 +174,34 @@ private func scrollStep(_ scrollView: UIScrollView, _ dy: CGFloat) -> Double {
         RunLoop.main.run(until: Date.now.addingTimeInterval(0.02))
         return time
     }
+}
+
+@MainActor
+private func cellCounts(_ scrollView: EndlessScrollView<MergedItem>) -> [String: Int] {
+    let visible = scrollView.listState.visibleItems.map { ObjectIdentifier($0.view) }
+    let toReuse = scrollView.cellsToReuse.map { ObjectIdentifier($0) }
+    let subviews = scrollView.subviews.filter { $0 is ReusableView }.map { ObjectIdentifier($0) }
+    return [
+        "live": liveCells(),
+        "visible": visible.count,
+        "toReuse": toReuse.count,
+        "subviews": subviews.count,
+        "reachable": Set(visible + toReuse + subviews).count,
+        "hostChildren": (scrollView.next as? UIViewController)?.children.count ?? -1
+    ]
+}
+
+@MainActor
+private func releaseCells(_ scrollView: EndlessScrollView<MergedItem>) {
+    if let controller = scrollView.next as? UIViewController {
+        for child in controller.children {
+            child.willMove(toParent: nil)
+            child.removeFromParent()
+        }
+    }
+    scrollView.subviews.filter { $0 is ReusableView }.forEach { $0.removeFromSuperview() }
+    scrollView.listState.visibleItems = []
+    scrollView.cellsToReuse = []
 }
 
 private func memoryPhoto(_ seed: Int, _ size: CGSize, quality: CGFloat) -> Data {
