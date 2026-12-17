@@ -1,0 +1,20 @@
+name: cleanup-probe
+
+on: pull_request
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Write the probe file
+        run: echo "$GITHUB_RUN_ID" > probe.txt
+
+      - name: Save the probe cache
+        uses: actions/cache/save@v4
+        with:
+          path: probe.txt
+          key: cleanup-probe-${{ github.run_id }}
+
+      - name: Stay in progress
+        run: sleep 1800
