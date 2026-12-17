@@ -294,9 +294,10 @@ fun QtView(covered: Boolean, modifier: Modifier) {
   }
   Box(modifier) {
     QtBridge.lastFrame.value?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
-    if (shown) {
-      val density = LocalDensity.current
-      CompositionLocalProvider(LocalDensity provides Density(density.density / zoom, density.fontScale)) {
+    val window = simplexWindowState.window
+    if (shown && window != null) {
+      val windowDensity = Density(window.graphicsConfiguration.defaultTransform.scaleX.toFloat(), LocalDensity.current.fontScale)
+      CompositionLocalProvider(LocalDensity provides windowDensity) {
         SwingPanel(factory = { QtCanvas() }, modifier = Modifier.fillMaxSize())
       }
     }
