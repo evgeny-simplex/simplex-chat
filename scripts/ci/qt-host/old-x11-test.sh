@@ -8,9 +8,12 @@ out=$3
 mkdir -p "$out"
 
 apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xdotool x11-utils libssl3 libgl1 libegl1 libfontconfig1 \
-  libdbus-1-3 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
-  libxcb-xinerama0 libxcb-xkb1 libxcb-randr0 libxcb-shape0 libxtst6 libxi6 libxrender1 > /dev/null
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xvfb openbox xdotool x11-utils \
+  libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libegl-mesa0 libx11-6 libxext6 libxrender1 libxtst6 libxi6 libxrandr2 \
+  libxcursor1 libxinerama1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+  libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxcb-randr0 libxcb-shape0 libfreetype6 \
+  fontconfig fonts-dejavu-core libasound2 libpulse0 libdbus-1-3 libglib2.0-0 libgtk-3-0 libgmp10 zlib1g libssl3 \
+  libzstd1 > "$out/apt.log" 2>&1
 dpkg-query -W libx11-6 | tee "$out/libx11.txt"
 
 Xvfb :98 -screen 0 1440x900x24 -nolisten tcp > "$out/xvfb.log" 2>&1 &
@@ -19,6 +22,7 @@ for _ in $(seq 20); do
   xdpyinfo > /dev/null 2>&1 && break
   sleep 0.5
 done
+openbox --sm-disable > "$out/openbox.log" 2>&1 &
 
 XDG_DATA_HOME=$state/data XDG_CONFIG_HOME=$state/config JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=/tmp -Dskiko.renderApi=SOFTWARE" \
   LD_LIBRARY_PATH=$app/lib/app/resources QT_QUICK_BACKEND=software "$app/bin/simplex" > "$out/app.log" 2>&1 &
