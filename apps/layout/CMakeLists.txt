@@ -34,7 +34,7 @@ if(NOT WIN32)
 endif()
 
 if(SXL_TESTS)
-  foreach(test records conform api)
+  foreach(test records conform api fitprobe)
     add_executable(sxlayout-${test} tests/${test}.c)
     target_include_directories(sxlayout-${test} PRIVATE src)
     target_link_libraries(sxlayout-${test} sxlayout)

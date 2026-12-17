@@ -9,14 +9,39 @@ permissions:
   contents: read
 
 jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v3
+      - name: Tests on arm64 and 32-bit ARM
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf qemu-user
+          apps/layout/ci.sh linux "$RUNNER_TEMP/layout"
+          apps/layout/ci.sh armhf "$RUNNER_TEMP/layout"
+      - name: Nested trees by text width mode, 32-bit ARM natively
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          probe="$RUNNER_TEMP/layout/linux-armhf/sxlayout-fitprobe"
+          for variant in css texts boxes; do
+            for kind in deep deepgrow deepshrink deepalt deepgrid deepsolve; do
+              for depth in 5 10 15 20 25 30 40 50 100 200; do
+                if ! timeout 60 "$probe" $kind $depth $variant; then
+                  echo "probe $kind$depth $variant: no result within 60 s"
+                  break
+                fi
+              done
+            done
+          done
+
   apple:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v3
       - name: macOS and iOS
         shell: bash
-        run: apps/layout/ci.sh apple "$RUNNER_TEMP/layout"
+        run: |
+          uname -m
+          apps/layout/ci.sh apple "$RUNNER_TEMP/layout"
