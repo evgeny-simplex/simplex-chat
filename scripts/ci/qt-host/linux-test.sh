@@ -507,7 +507,7 @@ overlay() {
 
 overlays() {
   overlay "user picker" "$profile_x" "$toolbar_y" "Settings"
-  overlay "new chat" "$new_chat_x" "$toolbar_y" "New chat"
+  overlay "new chat" "$new_chat_x" "$toolbar_y" "Create group"
 }
 
 dialog_keeps_focus() {
