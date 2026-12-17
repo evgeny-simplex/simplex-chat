@@ -28,7 +28,10 @@ public static class Win {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   public delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -72,6 +75,17 @@ public static class Win {
     RECT r;
     GetWindowRect(h, out r);
     return string.Format("{0} {1} {2} {3}", r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+  }
+
+  public static string VisibleRect(IntPtr h, IntPtr frame) {
+    RECT r, c;
+    GetWindowRect(h, out r);
+    GetClientRect(frame, out c);
+    var p = new POINT();
+    ClientToScreen(frame, ref p);
+    int left = Math.Max(r.Left, p.X), top = Math.Max(r.Top, p.Y);
+    int right = Math.Min(r.Right, p.X + c.Right), bottom = Math.Min(r.Bottom, p.Y + c.Bottom);
+    return string.Format("{0} {1} {2} {3}", left, top, right - left, bottom - top);
   }
 
   public static string Tree(IntPtr root) {
@@ -246,9 +260,10 @@ function RowY($index) { $script:canvasY + (31 + 32 + 64 * $index) * $script:scal
 function GeometryEqualsCanvas {
   $canvas = [Win]::Rect((Canvas))
   $view = [Win]::Rect((View))
+  $visible = [Win]::VisibleRect((Canvas), $script:hwnd)
   $magenta = MagentaRect
-  Log "geometry: canvas $canvas, view $view, magenta border $magenta"
-  ($canvas -eq $view) -and ($canvas -eq $magenta)
+  Log "geometry: canvas $canvas, view $view, canvas in the window's client area $visible, magenta border $magenta"
+  ($canvas -eq $view) -and ($visible -eq $magenta)
 }
 
 function Setting($name, $value) {
@@ -258,8 +273,8 @@ function Setting($name, $value) {
 }
 
 function FullSize {
-  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  [void][Win]::MoveWindow($script:hwnd, 0, 0, [Math]::Min(1366, $screen.Width), [Math]::Min(768, $screen.Height - 40), $true)
+  $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  [void][Win]::MoveWindow($script:hwnd, $area.X, $area.Y, [Math]::Min(1366, $area.Width), [Math]::Min(768, $area.Height), $true)
 }
 
 function StartApp($javaOptions, $qtScale) {
