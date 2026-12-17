@@ -249,7 +249,7 @@ function Setting($name, $value) {
 
 function StartApp($javaOptions, $qtScale) {
   $env:QT_FORCE_STDERR_LOGGING = "1"
-  $env:QT_QUICK_BACKEND = "software"
+  if ($script:mode -eq "default-renderer") { Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue } else { $env:QT_QUICK_BACKEND = "software" }
   if ($qtScale) { $env:QT_SCALE_FACTOR = $qtScale } else { Remove-Item Env:QT_SCALE_FACTOR -ErrorAction SilentlyContinue }
   $env:JAVA_TOOL_OPTIONS = $javaOptions
   $script:stderr = Join-Path $Out "app-$($script:mode)-stderr.log"
@@ -615,6 +615,13 @@ if (StartApp "" $null) {
   StopApp
 }
 Setting "DesktopCloseBehavior" "Quit"
+
+$script:mode = "default-renderer"
+if (StartApp "" $null) {
+  Check "with Qt's default renderer, the view's geometry equals the canvas's" { GeometryEqualsCanvas }
+  Overlay "user picker" $script:profileX $script:toolbarY
+  StopApp
+}
 
 $script:mode = "scale2"
 $script:scale = 2
