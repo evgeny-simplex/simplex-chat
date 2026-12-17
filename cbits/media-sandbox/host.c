@@ -17,6 +17,9 @@
 #ifdef __linux__
 #include <sys/syscall.h>
 #endif
+#ifdef __ANDROID__
+#include <errno.h>
+#endif
 #ifdef __APPLE__
 #include <sys/event.h>
 #endif
@@ -1150,11 +1153,37 @@ static int execute(worker *w)
   return status;
 }
 
+#if defined(__ANDROID__) && defined(SANDBOX_UCLAMP)
+struct clamp_attr {
+  uint32_t size, policy;
+  uint64_t flags;
+  int32_t nice;
+  uint32_t priority;
+  uint64_t runtime, deadline, period;
+  uint32_t util_min, util_max;
+};
+
+static void clamp(uint32_t util_min)
+{
+  static int logged;
+  struct clamp_attr attr = {sizeof(attr), 0, 0x08 | 0x10 | 0x20, 0, 0, 0, 0, 0, util_min, 0};
+  const long result = syscall(__NR_sched_setattr, 0, &attr, 0);
+
+  if (!logged) {
+    logged = 1;
+    fprintf(stderr, "SANDBOX uclamp.min %u of thread %d: %s\n", util_min, (int)syscall(SYS_gettid), result == 0 ? "set" : strerror(errno));
+  }
+}
+#endif
+
 static void serve(worker *w)
 {
   set_worker(w);
 #if defined(__linux__)
   w->tid = (pid_t)syscall(SYS_gettid);
+#endif
+#ifdef __ANDROID__
+  pthread_setname_np(pthread_self(), "sandbox worker");
 #endif
   lock_worker(w);
   for (;;) {
@@ -1163,6 +1192,9 @@ static void serve(worker *w)
     unlock_worker(w);
 #ifdef __APPLE__
     pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0);
+#endif
+#if defined(__ANDROID__) && defined(SANDBOX_UCLAMP)
+    clamp(w->session->call == CALL_DISPLAY ? 1024 : 0);
 #endif
     w->status = execute(w);
     w->session = NULL;
