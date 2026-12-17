@@ -109,6 +109,7 @@ setup_git "$TEMPDIR" "$REPO_NAME"
 checkout_git "$build_directory" "$tag"
 
 setup_container "$build_directory" "$apk_directory"
+printf 'pid_max in the container: %s\n' "$(docker exec "${CONTAINER_NAME}" cat /proc/sys/kernel/pid_max)"
 use_hydra_cache
 
 case "$arch" in
