@@ -15,6 +15,7 @@ import Simplex.Chat.Store.SQLite.Migrations.M20251117_member_relations_vector
 import Simplex.Messaging.Agent.Store.Interface (DBOpts (..))
 import Simplex.Messaging.Agent.Store.SQLite.Common (SQLiteFuncDef (..), SQLiteFuncPtrs (..))
 import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (..))
+import System.Environment (lookupEnv)
 import System.FilePath (combine)
 
 data ChatDbOpts = ChatDbOpts
@@ -99,11 +100,12 @@ mobileDbOpts :: CString -> CString -> IO ChatDbOpts
 mobileDbOpts fp key = do
   dbFilePrefix <- peekCString fp
   dbKey <- BA.convert <$> B.packCString key
+  trackAll <- (Just "all" ==) <$> lookupEnv "SIMPLEX_TRACK_QUERIES"
   pure $
     ChatDbOpts
       { dbFilePrefix,
         dbKey,
-        trackQueries = TQSlow 5000, -- 5ms
+        trackQueries = if trackAll then TQAll else TQSlow 5000,
         vacuumOnMigration = True
       }
 
