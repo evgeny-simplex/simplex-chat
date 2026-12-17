@@ -154,6 +154,8 @@ import Control.Monad
 import Control.Monad.Except
 import Control.Monad.IO.Class
 import Crypto.Random (ChaChaDRG)
+import qualified Data.Aeson as J
+import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Bifunctor (first)
 import Data.ByteString.Char8 (ByteString)
 import Data.Char (toLower)
@@ -192,6 +194,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
 import Simplex.Messaging.Encoding (smpDecode, smpEncode)
 import Simplex.Messaging.Util (eitherToMaybe)
+import System.IO (hPutStrLn, stderr)
 import UnliftIO.STM
 #if defined(dbPostgres)
 import Database.PostgreSQL.Simple (FromRow, In (..), Only (..), Query, ToRow, (:.) (..))
@@ -764,8 +767,25 @@ getChatPreviews db cxt user withPCC pagination query = do
   let refs = sortTake $ concat [directChats, groupChats, localChats, cReqChats, connChats]
   directPreview <- getDirectChatPreviews_ db cxt user refs
   groupPreview <- getGroupChatPreviews_ db cxt user refs
-  mapM (runExceptT <$> getChatPreview directPreview groupPreview) refs
+  batched <- mapM (runExceptT <$> getChatPreview directPreview groupPreview) refs
+  perRow <- mapM (runExceptT <$> getChatPreviewPerRow) refs
+  let encoded = map (either (\e -> "error: " <> show e) (LB.unpack . J.encode))
+  if encoded batched == encoded perRow
+    then hPutStrLn stderr $ "CHAT_LIST_COMPARE equal rows=" <> show (length refs)
+    else do
+      hPutStrLn stderr $ "CHAT_LIST_COMPARE MISMATCH rows=" <> show (length refs)
+      forM_ (zip (encoded batched) (encoded perRow)) $ \(b, p) ->
+        when (b /= p) $ hPutStrLn stderr $ "batched: " <> b <> "\nper row: " <> p
+      E.throwIO $ userError "CHAT_LIST_COMPARE mismatch"
+  pure batched
   where
+    getChatPreviewPerRow :: AChatPreviewData -> ExceptT StoreError IO AChat
+    getChatPreviewPerRow (ACPD cType cpd) = case cType of
+      SCTDirect -> getDirectChatPreviewPerRow db cxt user cpd
+      SCTGroup -> getGroupChatPreviewPerRow db cxt user cpd
+      SCTLocal -> getLocalChatPreview_ db user cpd
+      SCTContactRequest -> let (ContactRequestPD _ chat) = cpd in pure chat
+      SCTContactConnection -> let (ContactConnectionPD _ chat) = cpd in pure chat
     ts :: AChatPreviewData -> UTCTime
     ts (ACPD _ cpd) = case cpd of
       (DirectChatPD t _ _ _) -> t
@@ -1055,6 +1075,28 @@ getGroupChatPreviews_ db cxt user@User {userId, userContactId} refs = do
   where
     itemIds :: [ChatItemId]
     itemIds = [itemId | ACPD _ (GroupChatPD _ _ (Just itemId) _) <- refs]
+
+getDirectChatPreviewPerRow :: DB.Connection -> StoreCxt -> User -> ChatPreviewData 'CTDirect -> ExceptT StoreError IO AChat
+getDirectChatPreviewPerRow db cxt user (DirectChatPD _ contactId lastItemId_ stats) = do
+  contact <- getContact db cxt user contactId
+  ts <- liftIO getCurrentTime
+  lastItem <- case lastItemId_ of
+    Just lastItemId -> do
+      previewItem <- liftIO $ safeGetDirectItem db user contact ts lastItemId
+      pure [previewItem]
+    Nothing -> pure []
+  pure $ AChat SCTDirect (Chat (DirectChat contact) lastItem stats)
+
+getGroupChatPreviewPerRow :: DB.Connection -> StoreCxt -> User -> ChatPreviewData 'CTGroup -> ExceptT StoreError IO AChat
+getGroupChatPreviewPerRow db cxt user (GroupChatPD _ groupId lastItemId_ stats) = do
+  groupInfo <- getGroupInfo db cxt user groupId
+  ts <- liftIO getCurrentTime
+  lastItem <- case lastItemId_ of
+    Just lastItemId -> do
+      previewItem <- liftIO $ safeGetGroupItem db user groupInfo ts lastItemId
+      pure [previewItem]
+    Nothing -> pure []
+  pure $ AChat SCTGroup (Chat (GroupChat groupInfo Nothing) lastItem stats)
 
 itemRowsById :: [ChatItemRow :. r] -> Map ChatItemId (ChatItemRow :. r)
 itemRowsById = M.fromListWith (\_ row -> row) . map (\row@(((itemId, _, _, _, _, _, _, _) :. _) :. _) -> (itemId, row))
