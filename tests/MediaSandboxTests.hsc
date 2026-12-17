@@ -80,6 +80,7 @@ mediaSandboxTests = do
     it "should fail calls while another handler replaces a signal handler of the host" $
       if os == "mingw32" then pendingWith "the handlers of Windows are vectored exception handlers" else alone "testReplacedHandlers"
     it "should decode and trap in concurrent calls" testConcurrent
+    it "should free a closed display sandbox on its own thread, and a prepare sandbox on the caller's" $ alone "testDeferredRelease"
   describe "frames" $ do
     it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA, and free it after its frame; refuse a buffer of fewer rows" testStillFrames
     it "should write a halved PNG still as the average of 2 by 2 pixels" testHalvedFrames
@@ -103,7 +104,8 @@ aloneTests =
     ("testDisplayBesidePrepares", testDisplayBesidePrepares),
     ("testSmallBesideLarge", testSmallBesideLarge),
     ("testDeadlineInReadCallback", testDeadlineInReadCallback),
-    ("testReplacedHandlers", testReplacedHandlers)
+    ("testReplacedHandlers", testReplacedHandlers),
+    ("testDeferredRelease", testDeferredRelease)
   ]
 
 alone :: String -> Expectation
@@ -502,6 +504,14 @@ testReplacedHandlers = do
   loadSandboxByte small 0 `shouldReturn` Right 0
   where
     small = defaultLimits {memoryMB = 16}
+
+testDeferredRelease :: IO ()
+testDeferredRelease =
+  withCallLimits CallDisplay defaultLimits \display -> withCallLimits CallPrepare defaultLimits \prepared ->
+    with 0 \byDisplay -> with 0 \byPrepare -> allocaBytes #{const SANDBOX_MESSAGE_SIZE} \message -> do
+      status <- sandboxReleased display prepared byDisplay byPrepare message
+      (status,) <$> peekCAString message `shouldReturn` (0, "")
+      (,) <$> peek byDisplay <*> peek byPrepare `shouldReturn` (1, 0)
 
 testConcurrent :: IO ()
 testConcurrent = do
@@ -968,6 +978,8 @@ foreign import ccall safe "sandbox_tree" sandboxTree :: Ptr () -> Word32 -> Ptr 
 foreign import ccall safe "sandbox_grow" sandboxGrow :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_trap_after_failures" sandboxTrapAfterFailures :: Ptr () -> Ptr Word8 -> CSize -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_released" sandboxReleased :: Ptr () -> Ptr () -> Ptr Word32 -> Ptr Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_read_header" sandboxReadHeader :: Ptr () -> Word32 -> Ptr Word8 -> Word32 -> Ptr () -> CString -> IO CInt
 
