@@ -1,0 +1,126 @@
+name: chat-list-measure
+
+# Times /_get chats of the desktop core library built from master and from this branch
+# on the 785-chat database of the desktop memory harness, and compares their responses.
+
+on:
+  push:
+    branches:
+      - ep/chat-list-batch-measure
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: chat-list-measure-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+  GEN_LARGE_COMMIT: 97fd070d7145288b111c573406f7aa3995692b6b
+
+jobs:
+  core:
+    name: core library, ${{ matrix.build }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      matrix:
+        include:
+          - build: base
+            ref: ep/chat-list-batch-measure-base
+          - build: head
+            ref: ${{ github.sha }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.ref }}
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev patchelf
+
+      - name: Build core library
+        run: |
+          git log -1 --format='%H %s'
+          scripts/ci/desktop-linux/build-core.sh ~/core/core.tar.gz
+          git rev-parse HEAD > ~/core/commit.txt
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-${{ matrix.build }}
+          path: ~/core
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  measure:
+    name: measure
+    needs: core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+          python3 --version
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi8 libgmp10 libnuma1 sqlite3
+
+      - name: Download core libraries
+        uses: actions/download-artifact@v8
+        with:
+          pattern: core-*
+          path: ${{ runner.temp }}/core
+
+      - name: Unpack core libraries
+        run: |
+          for b in base head; do
+            mkdir -p "$RUNNER_TEMP/libs/$b"
+            tar -xzf "$RUNNER_TEMP/core/core-$b/core.tar.gz" -C "$RUNNER_TEMP/libs/$b"
+            echo "$b: $(cat "$RUNNER_TEMP/core/core-$b/commit.txt")"
+            ls -la "$RUNNER_TEMP/libs/$b"
+          done
+
+      - name: Generate the chat database
+        run: |
+          git fetch --depth 1 origin "$GEN_LARGE_COMMIT"
+          git show "$GEN_LARGE_COMMIT:scripts/ci/desktop-memory/gen-large.py" > "$RUNNER_TEMP/gen-large.py"
+          grep -o -E '\("[0-9]{8}_[a-z0-9_]+",' src/Simplex/Chat/Store/SQLite/Migrations.hs | tr -d '(",' > "$RUNNER_TEMP/migrations.txt"
+          mkdir -p "$RUNNER_TEMP/data"
+          python3 "$RUNNER_TEMP/gen-large.py" app "$RUNNER_TEMP/data/simplex_v1_chat.db" src/Simplex/Chat/Store/SQLite/Migrations/chat_schema.sql "$RUNNER_TEMP/migrations.txt"
+          sqlite3 "$RUNNER_TEMP/data/simplex_v1_chat.db" "SELECT 'contacts', count(*) FROM contacts; SELECT 'groups', count(*) FROM groups; SELECT 'chat items', count(*) FROM chat_items; SELECT 'profiles with images', count(*) FROM contact_profiles WHERE image IS NOT NULL;"
+          ls -la "$RUNNER_TEMP/data"
+
+      - name: Measure
+        run: python3 scripts/ci/chat-list-measure/measure.py run "$RUNNER_TEMP/data" "$RUNNER_TEMP/out" 7 "base=$RUNNER_TEMP/libs/base" "head=$RUNNER_TEMP/libs/head"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: chat-list-measure
+          path: |
+            ${{ runner.temp }}/out/*.json
+            ${{ runner.temp }}/out/*.md
+          retention-days: 14
