@@ -25,7 +25,7 @@ mkdir -p "$archives"
 
 download() {
   local url=$1 file=$archives/$2 sha256=$3
-  if ! echo "$sha256  $file" | sha256sum -c --quiet - 2> /dev/null; then
+  if ! [ -f "$file" ] || ! echo "$sha256  $file" | sha256sum -c --quiet -; then
     curl --tlsv1.2 -fsSL "$url" -o "$file"
     echo "$sha256  $file" | sha256sum -c -
   fi

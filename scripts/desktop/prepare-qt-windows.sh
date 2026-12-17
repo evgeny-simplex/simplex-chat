@@ -20,7 +20,7 @@ mkdir -p "$archives"
 
 download() {
   local url=$1 file=$archives/$2 sha256=$3
-  if ! echo "$sha256  $file" | sha256sum -c --quiet - 2> /dev/null; then
+  if ! [ -f "$file" ] || ! echo "$sha256  $file" | sha256sum -c --quiet -; then
     curl --tlsv1.2 -fsSL "$url" -o "$file"
     echo "$sha256  $file" | sha256sum -c -
   fi
@@ -34,7 +34,7 @@ for archive in qtbase qtdeclarative; do
 done
 qt=$(dirname "$(dirname "$(dirname "$(dirname "$(find "$work/qt" -path '*/lib/cmake/Qt6/Qt6Config.cmake' | head -n 1)")")")")
 
-"$cmake" -S "$(cygpath -m "$src")" -B "$(cygpath -m "$work/sxqt")" -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$(cygpath -m "$qt")"
+"$cmake" -S "$(cygpath -m "$src")" -B "$(cygpath -m "$work/sxqt")" -A x64 -DCMAKE_PREFIX_PATH="$(cygpath -m "$qt")"
 "$cmake" --build "$(cygpath -m "$work/sxqt")" --config Release
 
 rm -rf "$dest"
