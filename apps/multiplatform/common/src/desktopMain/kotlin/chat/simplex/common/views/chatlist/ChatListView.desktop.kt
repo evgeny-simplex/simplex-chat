@@ -48,12 +48,13 @@ private fun startColumnCovered(userPickerState: MutableStateFlow<AnimatedViewSta
   val userPicker = userPickerState.collectAsState().value.isVisible()
   val startModal = ModalManager.start.hasModalsOpen
   val fullscreenModal = ModalManager.fullscreen.hasModalsOpen
-  val alert = AlertManager.shared.hasAlertsShown || AlertManager.privacySensitive.hasAlertsShown
+  val alert = AlertManager.shared.hasAlertsShown
+  val privacyAlert = AlertManager.privacySensitive.hasAlertsShown
   val menu = shownDropdownMenus.value > 0
   val locked = AppLock.userAuthorized.value != true
   val callInvitation = chatModel.activeCallInvitation.value != null
   val switchingUsers = chatModel.switchingUsersAndHosts.value
-  return userPicker || startModal || fullscreenModal || alert || menu || locked || callInvitation || switchingUsers
+  return userPicker || startModal || fullscreenModal || alert || privacyAlert || menu || locked || callInvitation || switchingUsers
 }
 
 @Composable
