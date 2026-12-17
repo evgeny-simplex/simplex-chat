@@ -1,0 +1,110 @@
+name: r8-repro-build
+
+on:
+  push:
+    branches:
+      - ep/r8-repro-build
+
+permissions:
+  contents: read
+
+env:
+  TAG: r8-repro-1
+
+jobs:
+  build:
+    name: simplex-${{ matrix.arch }}.apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, armv7a]
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/r8-repro
+          path: scripts-repo
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+          id
+          docker version
+          ls -la /dev/fuse || true
+          sysctl kernel.pid_max kernel.apparmor_restrict_unprivileged_userns || true
+
+      - name: Host settings
+        run: |
+          [ -e /dev/fuse ] || sudo modprobe fuse
+          sudo sysctl kernel.pid_max=65535
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Build as the reproduce script builds
+        run: |
+          mkdir -p "$RUNNER_TEMP/build"
+          cd "$RUNNER_TEMP/build"
+          sh "$GITHUB_WORKSPACE/scripts-repo/scripts/ci/r8-repro/build.sh" "$TAG" "${{ matrix.arch }}"
+
+      - name: Upload the unsigned APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: built-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/build/${{ env.TAG }}-simplex-chat/android/simplex-${{ matrix.arch }}.apk.built
+            ${{ runner.temp }}/build/${{ env.TAG }}-simplex-chat/android/simplex-${{ matrix.arch }}-mapping.txt.gz
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Disk
+        if: always()
+        run: df -h /
+
+  publish:
+    name: sign and publish
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/r8-repro
+          path: scripts-repo
+
+      - name: Download the unsigned APKs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: built-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/apks
+
+      - name: Install the verification tools of Dockerfile.build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apksigner
+          python3 -m venv "$RUNNER_TEMP/venv"
+          printf '%s\n' \
+            'apksigcopier==1.1.1 --hash=sha256:0834bb7d6f3607bb0994cf8cd2e26b8f0c9d481e13b75872e0fa9cec052e519b' \
+            'repro-apk==0.3.0 --hash=sha256:09091a5e6d725d73ad418aa98ec72d0737452d3ce3803b56dd5c270b887fceb9' \
+            'click==8.5.0 --hash=sha256:255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360' \
+            > "$RUNNER_TEMP/requirements.txt"
+          "$RUNNER_TEMP/venv/bin/pip" install --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/requirements.txt"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Sign with a test key, check as the reproduce script checks
+        id: sign
+        run: bash scripts-repo/scripts/ci/r8-repro/sign.sh "$RUNNER_TEMP/apks"
+
+      - name: Publish the test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINGERPRINT: ${{ steps.sign.outputs.fingerprint }}
+        run: bash scripts-repo/scripts/ci/r8-repro/publish.sh "$RUNNER_TEMP/apks"
