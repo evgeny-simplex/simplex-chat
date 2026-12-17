@@ -34,7 +34,7 @@ actual fun TagsRow(content: @Composable() (() -> Unit)) {
 actual val qtChatList: Boolean = qtAvailable
 
 @Composable
-actual fun BoxScope.QtChatList(userPickerState: MutableStateFlow<AnimatedViewState>) {
+actual fun QtChatList(userPickerState: MutableStateFlow<AnimatedViewState>) {
   val oneHandUI = remember { appPrefs.oneHandUI.state }.value
   val toolbar = AppBarHeight * fontSizeSqrtMultiplier
   QtView(

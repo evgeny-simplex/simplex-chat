@@ -47,7 +47,7 @@ actual fun TagsRow(content: @Composable() (() -> Unit)) {
 actual val qtChatList: Boolean = false
 
 @Composable
-actual fun BoxScope.QtChatList(userPickerState: MutableStateFlow<AnimatedViewState>) {}
+actual fun QtChatList(userPickerState: MutableStateFlow<AnimatedViewState>) {}
 
 @Composable
 actual fun ActiveCallInteractiveArea(call: Call) {

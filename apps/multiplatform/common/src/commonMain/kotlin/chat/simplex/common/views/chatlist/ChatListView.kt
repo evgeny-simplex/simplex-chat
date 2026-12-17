@@ -806,7 +806,7 @@ expect fun ActiveCallInteractiveArea(call: Call)
 expect val qtChatList: Boolean
 
 @Composable
-expect fun BoxScope.QtChatList(userPickerState: MutableStateFlow<AnimatedViewState>)
+expect fun QtChatList(userPickerState: MutableStateFlow<AnimatedViewState>)
 
 fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel) {
   Log.d(TAG, "connectIfOpenedViaUri: opened via link")
