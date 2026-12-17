@@ -151,7 +151,6 @@ private object QtBridge {
   }
 
   fun cover() {
-    Log.i(TAG, "Qt view: DIAG cover held=${canvas?.focusHeld} owner=${canvas?.isFocusOwner} kfm=${KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner?.javaClass?.name}")
     restoreFocus = canvas?.focusHeld == true
   }
 
@@ -206,7 +205,6 @@ private class QtCanvas : Canvas() {
     background = java.awt.Color.WHITE
     addFocusListener(object : FocusListener {
       override fun focusGained(e: FocusEvent) {
-        Log.i(TAG, "Qt view: DIAG gained cause=${e.cause} temporary=${e.isTemporary} opposite=${e.oppositeComponent?.javaClass?.name}")
         focusHeld = true
         QtBridge.hostFocus(this@QtCanvas, true)
         val forward = pendingTabOut
@@ -215,7 +213,6 @@ private class QtCanvas : Canvas() {
       }
 
       override fun focusLost(e: FocusEvent) {
-        Log.i(TAG, "Qt view: DIAG lost cause=${e.cause} temporary=${e.isTemporary} opposite=${e.oppositeComponent?.javaClass?.name}")
         if (!e.isTemporary && e.oppositeComponent !is Window) focusHeld = false
         QtBridge.hostFocus(this@QtCanvas, false)
       }
@@ -228,7 +225,6 @@ private class QtCanvas : Canvas() {
         QtBridge.attach(this)
         if (QtBridge.restoreFocus) {
           QtBridge.restoreFocus = false
-          Log.i(TAG, "Qt view: DIAG restore requested")
           requestFocus(FocusEvent.Cause.ACTIVATION)
         }
       }

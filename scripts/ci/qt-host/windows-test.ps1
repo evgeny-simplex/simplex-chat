@@ -447,7 +447,8 @@ function InputMethod {
   $firstKana = "{0}u3042" -f [char]92
   while ($first.ElapsedMilliseconds -lt 30000 -and -not (QtState).Contains("preedit=`"$firstKana`"")) { Start-Sleep -Milliseconds 250 }
   Log "the IME of $([Win]::ClassOf($focus)) showed its first preedit in the view after $($first.ElapsedMilliseconds) ms"
-  Keys "{ESC}"
+  Keys "{ENTER}"
+  Keys "^a{BACKSPACE}"
   Start-Sleep 1
   Keys "nihongo"
   Shot "ime-composing"
