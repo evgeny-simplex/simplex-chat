@@ -607,7 +607,6 @@ static void add_node(Scenario *sc, char *line) {
       if (sscanf(value, "%d.%d", &s->row, &s->column) != 2) fail("bad cell ", value);
     } else if (strcmp(field, "alt") == 0) s->kind = BC_ALT;
     else if (strcmp(field, "solve") == 0) s->kind = BC_SOLVE;
-    else if (strcmp(field, "tw") == 0) s->longest = strcmp(value, "longest") == 0;
     else if (strcmp(field, "fit") == 0) s->fit = strtof(value, NULL);
     else if (strcmp(field, "trail") == 0) s->trail = atoi(value);
     else if (strcmp(field, "tgap") == 0) s->trail_gap = strtof(value, NULL);
@@ -805,13 +804,13 @@ static int compare_doubles(const void *a, const void *b) {
 }
 
 static uint64_t hash_frames(const Frame *fs, int n) {
-  uint64_t h = 1469598103934665603ULL;
+  uint64_t h = 14695981039346656037ULL;
   for (int i = 0; i < n; i++) {
-    long values[5] = {fs[i].x, fs[i].y, fs[i].w, fs[i].h, fs[i].hidden};
-    for (int k = 0; k < 5; k++) {
-      uint64_t v = (uint64_t)(int64_t)values[k];
-      for (int b = 0; b < 8; b++) {
-        h ^= (v >> (8 * b)) & 0xff;
+    long values[4] = {fs[i].x, fs[i].y, fs[i].w, fs[i].h};
+    for (int v = 0; v < 4; v++) {
+      uint32_t bits = (uint32_t)(int32_t)values[v];
+      for (int b = 0; b < 4; b++) {
+        h ^= (bits >> (8 * b)) & 0xff;
         h *= 1099511628211ULL;
       }
     }
@@ -969,7 +968,24 @@ typedef struct {
 } Hash;
 
 static const Hash HASHES[] = {
-    {"deep50", 0},
+    {"deep50", 0x782c0e875b533f2bULL},
+    {"deep100", 0xe7a8583effe14537ULL},
+    {"deep200", 0x689f4057b5008ae9ULL},
+    {"deepgrow50", 0x2881330fb74042edULL},
+    {"deepgrow100", 0xdfb494aec45231d1ULL},
+    {"deepgrow200", 0x6266c29f77dba3f0ULL},
+    {"deepshrink50", 0x19cbaf6966951787ULL},
+    {"deepshrink100", 0x24979c4ed959d39dULL},
+    {"deepshrink200", 0xb28f7e2f3e3afa0bULL},
+    {"deepalt50", 0x3d9e6d847a50972fULL},
+    {"deepalt100", 0x98507bd25c7fa2ccULL},
+    {"deepalt200", 0x14793af8e1a7b5cdULL},
+    {"deepgrid50", 0x1d3e5b1ea1ebaee3ULL},
+    {"deepgrid100", 0xbea8177fcdb80838ULL},
+    {"deepgrid200", 0x8c2938a0211ad2b5ULL},
+    {"deepsolve50", 0xe4876c6ed2299b1dULL},
+    {"deepsolve100", 0x1ea0b110248c7920ULL},
+    {"deepsolve200", 0x973d6ac3bfe2525fULL},
 };
 
 static uint64_t hash_named(const char *name) {

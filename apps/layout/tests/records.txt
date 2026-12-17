@@ -13,6 +13,12 @@ expect 3 12 6 152 20
 expect 4 0 32 176 54
 expect 5 12 39 152 40
 expect 6 0 86 176 1
+expect-css 1 0 0 240 87
+expect-css 2 0 0 240 32
+expect-css 3 12 6 216 20
+expect-css 4 0 32 240 54
+expect-css 5 12 39 216 40
+expect-css 6 0 86 240 1
 scenario I2a 300 record zero max
 -1 box w=300 ai=start
 0 box ai=start
@@ -171,6 +177,9 @@ expect 5 hidden
 expect 6 hidden
 expect 7 hidden
 expect 8 hidden
+expect-css 3 20 76 216 40
+expect-css 4 20 76 217 40
+expect-css-rtl 4 154 76 217 40
 scenario I5b 360 record zero max
 -1 box w=360
 0 box when=aw>375 p=0,20,0,20 ai=start
@@ -190,6 +199,8 @@ expect 5 0 0 360 116
 expect 6 16 0 254 76
 expect 7 16 76 200 40
 expect 8 16 76 200 40
+expect-css 7 16 76 203 40
+expect-css 8 16 76 203 40
 scenario I6 378 record zero max
 -1 box w=378
 0 box dir=row p=0,14,0,14 ai=start
@@ -270,6 +281,8 @@ expect 4 hidden
 expect 5 hidden
 expect 6 hidden
 expect 7 0 0 72 80
+expect-css 1 0 0 100 80
+expect-css 7 0 0 100 80
 scenario I11a 360 record zero 640
 -1 box w=360 h=640
 0 box minh=100% jc=between
@@ -484,6 +497,8 @@ expect 3 152 360 56 20
 expect 4 8 380 344 40
 expect 5 0 420 360 172
 expect 6 80 592 200 48
+expect-css 2 0 360 360 60
+expect-css 4 0 380 360 40
 scenario K8b 360 record zero 480
 -1 box w=360 h=480
 0 box ar=1 shrink=1 as=center
@@ -499,6 +514,8 @@ expect 3 152 352 56 20
 expect 4 8 372 344 40
 expect 5 0 412 360 20
 expect 6 80 432 200 48
+expect-css 2 0 352 360 60
+expect-css 4 0 372 360 40
 scenario K8c 376 record zero max
 -1 box w=376
 0 box dir=row gap=8
@@ -523,9 +540,10 @@ expect 0 0 0 110 13
 expect 1 0 0 104 13
 scenario K10 200 record zero max
 -1 box w=200
-0 text t=10.10.10 tw=longest as=center
+0 text t=10.10.10 as=center
 expect 0 0 0 200 40
 expect 1 16 0 168 40
+expect-css 1 0 0 200 40
 scenario K11 360 record zero 640
 -1 box w=360 h=640
 0 box h=560
@@ -756,6 +774,10 @@ expect 0 0 0 300 40
 expect 1 0 0 300 40
 expect 2 0 0 200 40
 expect 3 200 0 100 40
+expect-fit 0 0 0 300 80
+expect-fit 1 0 0 300 80
+expect-fit 2 0 0 150 80
+expect-fit 3 150 20 150 40
 scenario IRb 300 record zero max
 -1 box w=300
 0 box dir=row jc=between ai=center
@@ -765,3 +787,5 @@ expect 0 0 0 300 40
 expect 1 0 0 300 40
 expect 2 0 10 36 20
 expect 3 36 0 264 40
+expect-fit 2 0 10 48 20
+expect-fit 3 100 0 200 40

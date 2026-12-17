@@ -17,11 +17,12 @@ build() {
 }
 
 run_tests() {
-  local dir=$1
+  local dir=$1 failed=0
   shift
-  "$@" "$dir/sxlayout-api"
-  "$@" "$dir/sxlayout-records" "$here/tests/records.txt"
-  "$@" "$dir/sxlayout-conform" "$here/tests/css/fixtures.txt"
+  "$@" "$dir/sxlayout-api" || failed=1
+  "$@" "$dir/sxlayout-records" "$here/tests/records.txt" || failed=1
+  "$@" "$dir/sxlayout-conform" "$here/tests/css/fixtures.txt" || failed=1
+  return $failed
 }
 
 size() {
