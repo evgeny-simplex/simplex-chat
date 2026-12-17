@@ -65,6 +65,7 @@ jobs:
             -skipMacroValidation \
             -testLanguage en \
             -testRegion US \
+            -collect-test-diagnostics never \
             ARCHS=arm64 \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY=- \
@@ -87,38 +88,6 @@ jobs:
           for sim in $SIM_UDID; do xcrun simctl bootstatus "$sim" -b > /dev/null; done
           echo "$(date +%T) booted"
           scripts/ci/ios-sim/snapshots.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/ios-snapshots/snapshots" 2>&1 | while IFS= read -r line; do echo "$(date +%T) $line"; done
-
-      - name: Measure test run overheads
-        if: ${{ !cancelled() && steps.ios-build.outcome == 'success' }}
-        run: |
-          read -r s1 s2 <<< "$SIM_UDID"
-          run() {
-            local name=$1 start=$(date +%s)
-            shift
-            xcodebuild test-without-building \
-              -project apps/ios/SimpleX.xcodeproj \
-              -scheme "SimpleX Unit Tests" \
-              -configuration Debug \
-              -destination "id=$s1" \
-              -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-              -onlyUsePackageVersionsFromResolvedFile \
-              -skipPackagePluginValidation \
-              -skipMacroValidation \
-              -testLanguage en \
-              -testRegion US \
-              "-only-testing:SimpleX Unit Tests/ReadMoreTests" \
-              "$@" \
-              ARCHS=arm64 \
-              CODE_SIGN_STYLE=Manual \
-              CODE_SIGN_IDENTITY=- \
-              DEVELOPMENT_TEAM= \
-              PROVISIONING_PROFILE_SPECIFIER= 2>&1 | while IFS= read -r line; do echo "$(date +%T) $name: $line"; done > "$RUNNER_TEMP/$name.log"
-            echo "$name took $(( $(date +%s) - start )) s"
-            grep -E "Command line invocation:|Test Suite 'Selected tests' (started|passed|failed)|TEST EXECUTE|Testing started completed" "$RUNNER_TEMP/$name.log" || true
-          }
-          run default
-          run no-diagnostics -collect-test-diagnostics never
-          run default-again
 
       - name: Upload logs
         if: ${{ !cancelled() }}
