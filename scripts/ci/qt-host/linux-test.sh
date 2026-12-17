@@ -559,6 +559,7 @@ group_with_image() {
   type_text overlays
   click $((canvas_x + 111 * scale)) $((canvas_y + 361 * scale))
   check "group: the view's window is back after a group is created" view_shown
+  click "$compose_x" "$toolbar_y"
   key Escape
   printf '%s' "$state/image.png" | xclip -selection clipboard
   click "$center_x" $((toolbar_y - 57 * scale))

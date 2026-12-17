@@ -604,6 +604,7 @@ function GroupWithImage {
   Keys "overlays"
   Click ($script:canvasX + 111 * $s) ($script:canvasY + 361 * $s)
   Check "group: the view's window is back after a group is created" { ViewShown }
+  Click $script:composeX $script:toolbarY
   Keys "{ESC}"
   FullSize
   Start-Sleep 2
