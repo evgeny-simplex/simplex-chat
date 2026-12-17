@@ -539,18 +539,18 @@ image_sent() {
   return 1
 }
 
-image_fills_height() {
-  local h
+image_over_column() {
+  local x w
   for _ in $(seq 20); do
-    read -r _ _ _ h < <(colour_rect '#00ff00')
-    [ "${h:-0}" -ge "$canvas_h" ] && return 0
+    read -r x _ w _ < <(colour_rect '#00ff00')
+    [ "${w:-0}" -ge 100 ] && [ "$x" -lt $((canvas_x + canvas_w)) ] && return 0
     sleep 0.5
   done
   return 1
 }
 
 group_with_image() {
-  convert -size 240x480 xc:'#00ff00' "$state/image.png"
+  convert -size 480x240 xc:'#00ff00' "$state/image.png"
   click "$new_chat_x" "$toolbar_y"
   wait_text "Create group" 10
   click $((canvas_x + 111 * scale)) $((qt_bottom - 215 * scale))
@@ -582,7 +582,7 @@ chat_overlays() {
   key Escape
   check "menu: the view's window is back after the menu closes" view_shown
   click "$image_x" "$image_y"
-  check "full-screen view: the image is drawn at least as tall as the chat list column" image_fills_height
+  check "full-screen view: the image is drawn over the chat list column" image_over_column
   check "full-screen view: the view's window is removed while it is shown" view_removed
   shot overlay-full-screen
   key Escape

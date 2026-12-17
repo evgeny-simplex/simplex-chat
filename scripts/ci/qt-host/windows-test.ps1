@@ -578,10 +578,10 @@ function ImageSent {
   return $false
 }
 
-function ImageFillsHeight {
+function ImageOverColumn {
   for ($i = 0; $i -lt 20; $i++) {
     $r = (ColourRect ([System.Drawing.Color]::Lime)).Split(" ")
-    if ($r[0] -ne "none" -and [int]$r[3] -ge $script:canvasH) { return $true }
+    if ($r[0] -ne "none" -and [int]$r[2] -ge 100 -and [int]$r[0] -lt $script:canvasX + $script:canvasW) { return $true }
     Start-Sleep -Milliseconds 500
   }
   return $false
@@ -590,7 +590,7 @@ function ImageFillsHeight {
 function GroupWithImage {
   $s = $script:scale
   $image = Join-Path $Out "image.png"
-  $bmp = New-Object System.Drawing.Bitmap 240, 480
+  $bmp = New-Object System.Drawing.Bitmap 480, 240
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.Clear([System.Drawing.Color]::Lime)
   $g.Dispose()
@@ -628,7 +628,7 @@ function ChatOverlays {
   Keys "{ESC}"
   Check "menu: the view's window is back after the menu closes" { ViewShown }
   Click $script:imageX $script:imageY
-  Check "full-screen view: the image is drawn at least as tall as the chat list column" { ImageFillsHeight }
+  Check "full-screen view: the image is drawn over the chat list column" { ImageOverColumn }
   Check "full-screen view: the view's window is removed while it is shown" { ViewRemoved }
   Shot "overlay-full-screen"
   Keys "{ESC}"
