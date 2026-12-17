@@ -226,6 +226,8 @@ uint8_t *grab(Embed &e, int *width, int *height)
     if (!e.host)
         return nullptr;
     const QImage image = e.view->grabWindow().convertToFormat(QImage::Format_ARGB32);
+    if (image.isNull())
+        return nullptr;
     const qsizetype rowBytes = qsizetype(image.width()) * 4;
     uint8_t *pixels = static_cast<uint8_t *>(std::malloc(rowBytes * image.height()));
     if (!pixels)
