@@ -411,7 +411,8 @@ jobs:
         if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
         timeout-minutes: 10
         run: |
-          cp -r "$RUNNER_TEMP/qt-view-state" "$RUNNER_TEMP/qt-view-state-old-x11"
+          mkdir -p "$RUNNER_TEMP/qt-view-state-old-x11"
+          cp -r "$RUNNER_TEMP/qt-view-state/data" "$RUNNER_TEMP/qt-view-state/config" "$RUNNER_TEMP/qt-view-state-old-x11/"
           docker run --rm \
             -v "$PWD/apps/multiplatform/release/main/app/simplex:/app:ro" \
             -v "$PWD/scripts/ci/qt-host:/scripts:ro" \
