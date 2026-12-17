@@ -411,7 +411,8 @@ function translateTest(group, fileName, xml) {
       if (self !== undefined && self !== "auto") use("align-self-basic");
     }
     if (absolute) {
-      out.push("abs", "al=start");
+      const self = a["align-self"];
+      out.push("abs", `al=${alignOf(self !== undefined && self !== "auto" ? self : parent.attrs["align-items"], false)}`);
       if (parentDisplay === "grid" && ["grid-row-start", "grid-row-end", "grid-column-start", "grid-column-end"].some((k) => a[k] !== undefined)) {
         use("grid-abs-area");
       }

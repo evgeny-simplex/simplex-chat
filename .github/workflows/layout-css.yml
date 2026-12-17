@@ -20,7 +20,6 @@ env:
   TAFFY: c74da34971bf2dceb597dedb937e7dbbf83a96dc
   KIWI: 898d5cf9aa1b3a2ffa9019feaa6f51c25feacd56
   GROUPS: flex grid gridflex leaf blockflex blockgrid
-  ENGINES: f1-kiwi f1-css f1-css-all f1-css-base f1-css-flexed f1-css-pad f1-css-factor f1-css-definite f1-css-automin f1-css-fixes
 
 jobs:
   linux-x64:
@@ -58,8 +57,9 @@ jobs:
       - name: Run
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          for e in $ENGINES; do
-            "$RUNNER_TEMP/build/$e-conform" "$RUNNER_TEMP/fixtures/fixtures.txt" > "$RUNNER_TEMP/out/results-$e.jsonl"
+          for exe in "$RUNNER_TEMP"/build/*-conform; do
+            e=$(basename "$exe" -conform)
+            "$exe" "$RUNNER_TEMP/fixtures/fixtures.txt" > "$RUNNER_TEMP/out/results-$e.jsonl"
             echo "$e: $(grep -c '"pass":true' "$RUNNER_TEMP/out/results-$e.jsonl") of $(wc -l < "$RUNNER_TEMP/out/results-$e.jsonl") passed"
           done
 
@@ -77,7 +77,7 @@ jobs:
             -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="-static -fuse-ld=lld"
           cmake --build "$RUNNER_TEMP/build-armhf" --parallel --target conform
           mkdir -p "$RUNNER_TEMP/bin-armhf"
-          for e in $ENGINES; do cp "$RUNNER_TEMP/build-armhf/$e-conform" "$RUNNER_TEMP/bin-armhf/"; done
+          cp "$RUNNER_TEMP"/build-armhf/*-conform "$RUNNER_TEMP/bin-armhf/"
           arm-linux-gnueabihf-gcc -O2 -static -o "$RUNNER_TEMP/bin-armhf/probe32" $LB/probe32.c
           file "$RUNNER_TEMP/bin-armhf"/*
 
@@ -132,8 +132,9 @@ jobs:
       - name: Run
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          for e in $ENGINES; do
-            ${{ steps.arm32.outputs.wrapper }} "$RUNNER_TEMP/bin/$e-conform" "$RUNNER_TEMP/fixtures/fixtures.txt" > "$RUNNER_TEMP/out/results-$e.jsonl"
+          for exe in "$RUNNER_TEMP"/bin/*-conform; do
+            e=$(basename "$exe" -conform)
+            ${{ steps.arm32.outputs.wrapper }} "$exe" "$RUNNER_TEMP/fixtures/fixtures.txt" > "$RUNNER_TEMP/out/results-$e.jsonl"
             echo "$e: $(grep -c '"pass":true' "$RUNNER_TEMP/out/results-$e.jsonl") of $(wc -l < "$RUNNER_TEMP/out/results-$e.jsonl") passed"
           done
           echo "${{ steps.arm32.outputs.target }}" > "$RUNNER_TEMP/out/target.txt"
@@ -163,8 +164,10 @@ jobs:
           a=$RUNNER_TEMP/all
           arm=$(cat "$a/result-arm32/target.txt" 2>/dev/null || echo arm32-linux)
           args=()
-          for e in $ENGINES; do
-            args+=(--results "linux-x64:$e:$a/result-linux-x64/results-$e.jsonl")
+          for f in "$a"/result-linux-x64/results-*.jsonl; do
+            e=$(basename "$f" .jsonl)
+            e=${e#results-}
+            args+=(--results "linux-x64:$e:$f")
             if [ -f "$a/result-arm32/results-$e.jsonl" ]; then args+=(--results "$arm:$e:$a/result-arm32/results-$e.jsonl"); fi
           done
           mkdir -p "$RUNNER_TEMP/report"

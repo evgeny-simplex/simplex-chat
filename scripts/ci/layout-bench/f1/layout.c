@@ -171,7 +171,9 @@ static void measure(bc_tree *t, int i, const bc_limits *limits) {
   bc_node *n = &t->nodes[i];
   n->wanted = *limits;
   if (!n->dirty) {
+#ifndef BC_FIX_CACHE
     if (same(&n->limits, limits)) return;
+#endif
     for (int k = 0; k < n->nkept; k++) {
       if (same(&n->kept[k].limits, limits)) {
         n->size[BC_X] = n->kept[k].size[BC_X];
@@ -306,7 +308,7 @@ static bool resolved_item(const bc_node *n, int pass) {
 
 static void resolve_flex(bc_tree *t, int i, int m, float rest, const bc_limits *inner, float content[2]) {
   int ids[BC_FLEX], count = 0;
-  float base[BC_FLEX], hyp[BC_FLEX], lo[BC_FLEX], hi[BC_FLEX], target[BC_FLEX], raw[BC_FLEX], outer[BC_FLEX];
+  float base[BC_FLEX], hyp[BC_FLEX], lo[BC_FLEX], hi[BC_FLEX], target[BC_FLEX], raw[BC_FLEX], outer[BC_FLEX], maxc[BC_FLEX];
   bool frozen[BC_FLEX], measured[BC_FLEX];
   for (int pass = 0; pass < 2; pass++) {
     for (int k = t->nodes[i].first; k >= 0 && count < BC_FLEX; k = t->nodes[k].next) {
@@ -332,6 +334,10 @@ static void resolve_flex(bc_tree *t, int i, int m, float rest, const bc_limits *
         t->nodes[k].flexed[m] = NAN;
         measure(t, k, &probe);
         float suggestion = t->nodes[k].natural[m], specified = resolve(ks->size[m], inner->base[m], NAN);
+        if (ks->ratio > 0) {
+          float factor = m == BC_X ? ks->ratio : 1 / ks->ratio;
+          suggestion = bound(suggestion, resolve(ks->min[c], inner->base[c], 0) * factor, resolve(ks->max[c], inner->base[c], INFINITY) * factor);
+        }
         if (!isnan(specified)) suggestion = fminf(suggestion, specified);
         lo[j] = fmaxf(lo[j], fminf(suggestion, hi[j]));
       }
@@ -352,6 +358,7 @@ static void resolve_flex(bc_tree *t, int i, int m, float rest, const bc_limits *
       } else {
         base[j] = resolve(ks->basis, inner->base[m], 0);
       }
+      maxc[j] = measured[j] ? t->nodes[k].natural[m] : NAN;
       hyp[j] = bound(base[j], lo[j], hi[j]);
       target[j] = hyp[j];
     }
@@ -359,7 +366,27 @@ static void resolve_flex(bc_tree *t, int i, int m, float rest, const bc_limits *
   float sum = 0, space = rest;
   for (int j = 0; j < count; j++) sum += hyp[j] + outer[j];
 #ifdef BC_FIX_DEFINITE
-  if (inner->min[m] < inner->max[m]) space = fmaxf(fminf(sum, rest), inner->min[m] - content[m]);
+  if (inner->min[m] < inner->max[m]) {
+    float wanted = sum;
+#ifdef BC_FIX_INTRINSIC
+    wanted = 0;
+    for (int j = 0; j < count; j++) {
+      int k = ids[j];
+      const bc_style *ks = &t->nodes[k].style;
+      if (isnan(maxc[j])) {
+        t->nodes[k].flexed[m] = NAN;
+        measure_child(t, k, m, 0, INFINITY, inner);
+        maxc[j] = t->nodes[k].natural[m];
+      }
+      float contribution = maxc[j], preferred = resolve(ks->size[m], inner->base[m], NAN);
+      if (!isnan(preferred)) contribution = fmaxf(contribution, preferred);
+      if (ks->grow <= 0) contribution = fminf(contribution, base[j]);
+      if (ks->shrink <= 0) contribution = fmaxf(contribution, base[j]);
+      wanted += bound(contribution, lo[j], hi[j]) + outer[j];
+    }
+#endif
+    space = fmaxf(fminf(wanted, rest), inner->min[m] - content[m]);
+  }
 #endif
   if (isfinite(space)) {
     bool growing = sum < space;
@@ -835,7 +862,7 @@ static void compute(bc_tree *t, int i, const bc_limits *limits) {
   n = &t->nodes[i];
   for (int a = 0; a < 2; a++) {
     n->size[a] = bound(content[a] + pad[a], n->lo[a], n->hi[a]);
-    n->natural[a] = isnan(fixed[a]) ? content[a] + pad[a] : fixed[a];
+    n->natural[a] = !isnan(fixed[a]) ? fixed[a] : ratio > 0 ? n->size[a] : content[a] + pad[a];
   }
   keep(n, limits);
 }
@@ -926,7 +953,20 @@ static void place_overlay(bc_tree *t, int k, int container) {
   }
   measure(t, k, &limits);
   bc_node *child = &t->nodes[k];
-  for (int a = 0; a < 2; a++) child->pos[a] = inset_position(s, a, outer[a], child->size[a]);
+  for (int a = 0; a < 2; a++) {
+    child->pos[a] = inset_position(s, a, outer[a], child->size[a]);
+#ifdef BC_FIX_STATIC
+    const bc_style *p = &t->nodes[container].style;
+    bool unset = isnan(resolve(s->inset[a], outer[a], NAN)) && isnan(resolve(s->inset[a + 2], outer[a], NAN));
+    if (unset && p->kind == BC_FLOW) {
+      float free = outer[a] - p->padding[a] - p->padding[a + 2] - child->size[a] - margins(s, a);
+      bool main = (p->direction == BC_ROW) == (a == BC_X);
+      bool center = main ? p->pack == BC_PACK_CENTER : s->align == BC_ALIGN_CENTER;
+      bool end = main ? p->pack == BC_PACK_END : s->align == BC_ALIGN_END;
+      child->pos[a] = p->padding[a] + s->margin[a] + (center ? free / 2 : end ? free : 0);
+    }
+#endif
+  }
   apply_position_refs(t, k, container);
   place(t, k, child->size[BC_X], child->size[BC_Y]);
 }
