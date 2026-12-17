@@ -20,7 +20,7 @@ env:
   TAFFY: c74da34971bf2dceb597dedb937e7dbbf83a96dc
   KIWI: 898d5cf9aa1b3a2ffa9019feaa6f51c25feacd56
   GROUPS: flex grid gridflex leaf blockflex blockgrid
-  ENGINES: f1-kiwi f1-css
+  ENGINES: f1-kiwi f1-css f1-css-all f1-css-base f1-css-flexed f1-css-pad f1-css-factor f1-css-definite f1-css-automin f1-css-fixes
 
 jobs:
   linux-x64:
@@ -53,7 +53,7 @@ jobs:
       - name: Build
         run: |
           cmake -S $LB/f1 -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DKIWI_DIR="$RUNNER_TEMP/kiwi"
-          cmake --build "$RUNNER_TEMP/build" --parallel --target f1-kiwi-conform f1-css-conform
+          cmake --build "$RUNNER_TEMP/build" --parallel --target conform
 
       - name: Run
         run: |
@@ -75,7 +75,7 @@ jobs:
             -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DCMAKE_C_COMPILER_TARGET=armv7a-linux-gnueabihf -DCMAKE_CXX_COMPILER_TARGET=armv7a-linux-gnueabihf \
             -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="-static -fuse-ld=lld"
-          cmake --build "$RUNNER_TEMP/build-armhf" --parallel --target f1-kiwi-conform f1-css-conform
+          cmake --build "$RUNNER_TEMP/build-armhf" --parallel --target conform
           mkdir -p "$RUNNER_TEMP/bin-armhf"
           for e in $ENGINES; do cp "$RUNNER_TEMP/build-armhf/$e-conform" "$RUNNER_TEMP/bin-armhf/"; done
           arm-linux-gnueabihf-gcc -O2 -static -o "$RUNNER_TEMP/bin-armhf/probe32" $LB/probe32.c
@@ -168,7 +168,8 @@ jobs:
             if [ -f "$a/result-arm32/results-$e.jsonl" ]; then args+=(--results "$arm:$e:$a/result-arm32/results-$e.jsonl"); fi
           done
           mkdir -p "$RUNNER_TEMP/report"
-          node $LB/css/report.mjs --tests "$a/fixtures/tests.jsonl" --features "$a/fixtures/features.json" "${args[@]}" > "$RUNNER_TEMP/report/report.md"
+          node $LB/css/report.mjs --tests "$a/fixtures/tests.jsonl" --features "$a/fixtures/features.json" \
+            --main f1-kiwi,f1-css --base f1-css "${args[@]}" > "$RUNNER_TEMP/report/report.md"
           cat "$RUNNER_TEMP/report/report.md" >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/report/report.md"
 

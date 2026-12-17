@@ -4,7 +4,7 @@ const args = process.argv.slice(2);
 const option = (name) => args.filter((_, k) => args[k - 1] === name);
 const tests = readFileSync(option("--tests")[0], "utf8").trim().split("\n").map((l) => JSON.parse(l));
 const features = JSON.parse(readFileSync(option("--features")[0], "utf8"));
-const runs = option("--results").map((spec) => {
+const allRuns = option("--results").map((spec) => {
   const [target, engine, path] = spec.split(":");
   const results = new Map();
   for (const line of readFileSync(path, "utf8").split("\n")) {
@@ -14,6 +14,9 @@ const runs = option("--results").map((spec) => {
   }
   return { target, engine, results };
 });
+const mainEngines = (option("--main")[0] || "").split(",").filter(Boolean);
+const baseEngine = option("--base")[0];
+const runs = mainEngines.length ? allRuns.filter((r) => mainEngines.includes(r.engine)) : allRuns;
 const outside = new Set(["display-block-container", "float"]);
 const groups = [...new Set(tests.map((t) => t.group))];
 const pct = (n, d) => (d ? `${((100 * n) / d).toFixed(1)}%` : "—");
@@ -106,22 +109,44 @@ for (let step = 1; step <= candidates.length; step++) {
   print(`| ${step} | ${best} | ${features[best][0]} | ${gain} | ${expressible} (${pct(expressible, tests.length)}) |`);
 }
 
-if (runs.length > 1) {
+const base = allRuns.find((r) => r.engine === baseEngine);
+const variants = base ? allRuns.filter((r) => r.target === base.target && r !== base && !mainEngines.includes(r.engine)) : [];
+if (variants.length) {
   print();
-  print("### Targets and engines compared");
+  print(`### Experimental fixes against ${base.engine} on ${base.target}`);
   print();
-  print("| Run | Against | Tests with other frames |");
-  print("|---|---|---|");
-  for (let i = 1; i < runs.length; i++) {
-    for (let j = 0; j < i; j++) {
-      const a = runs[i], b = runs[j];
+  print(`| Engine | Passed | Gained | Lost | ${groups.map((g) => `Passed, ${g}`).join(" | ")} |`);
+  print(`|---|---|---|---|${groups.map(() => "---").join("|")}|`);
+  for (const run of variants) {
+    const passed = tests.filter((t) => classify(t, run) === "pass");
+    const gained = passed.filter((t) => classify(t, base) !== "pass").length;
+    const lost = tests.filter((t) => classify(t, base) === "pass" && classify(t, run) !== "pass").length;
+    const byGroup = groups.map((g) => passed.filter((t) => t.group === g).length);
+    print(`| ${run.engine} | ${passed.length} | ${gained} | ${lost} | ${byGroup.join(" | ")} |`);
+  }
+}
+
+const engines = [...new Set(allRuns.map((r) => r.engine))];
+const targets = [...new Set(allRuns.map((r) => r.target))];
+if (targets.length > 1) {
+  print();
+  print(`### Targets compared with ${targets[0]}`);
+  print();
+  print(`| Engine | ${targets.slice(1).map((t) => `Tests with other frames on ${t}`).join(" | ")} |`);
+  print(`|---|${targets.slice(1).map(() => "---").join("|")}|`);
+  for (const e of engines) {
+    const ref = allRuns.find((r) => r.engine === e && r.target === targets[0]);
+    const cells = targets.slice(1).map((target) => {
+      const other = allRuns.find((r) => r.engine === e && r.target === target);
+      if (!ref || !other) return "—";
       let n = 0;
-      for (const [id, r] of a.results) {
-        const s = b.results.get(id);
+      for (const [id, r] of ref.results) {
+        const s = other.results.get(id);
         if (!s || JSON.stringify(s.bad) !== JSON.stringify(r.bad)) n++;
       }
-      print(`| ${a.engine} on ${a.target} | ${b.engine} on ${b.target} | ${n} |`);
-    }
+      return `${n} of ${ref.results.size}`;
+    });
+    print(`| ${e} | ${cells.join(" | ")} |`);
   }
 }
 console.log(out.join("\n"));

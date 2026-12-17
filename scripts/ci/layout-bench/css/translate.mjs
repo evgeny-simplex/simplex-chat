@@ -8,9 +8,9 @@ const FEATURES = {
   "flex-wrap-column": ["css-flexbox-1 5.2", false],
   "flex-wrap-reverse": ["css-flexbox-1 5.2", false],
   "flex-wrap-balance": ["Chrome flex-wrap: balance, flex-line-count (no CSS spec)", false],
-  "flex-grow-shrink": ["css-flexbox-1 7.1, 9.7", true],
-  "flex-basis-length": ["css-flexbox-1 7.3.3", true],
-  "flex-basis-keyword": ["css-flexbox-1 7.3.3; css-sizing-3 3.2", false],
+  "flex-grow-shrink": ["css-flexbox-1 7.2.1, 7.2.2, 9.7", true],
+  "flex-basis-length": ["css-flexbox-1 7.2.3", true],
+  "flex-basis-keyword": ["css-flexbox-1 7.2.3; css-sizing-3 3.2", false],
   "justify-content-basic": ["css-flexbox-1 8.2", true],
   "justify-content-around-evenly": ["css-flexbox-1 8.2; css-align-3 3.1", false],
   "justify-content-left-right": ["css-align-3 5.1", false],
@@ -437,8 +437,12 @@ function translateTest(group, fileName, xml) {
     if (a.width !== undefined || a.height !== undefined) use("size-length");
     if (w !== "auto") out.push(`w=${w}`);
     if (h !== "auto") out.push(`h=${h}`);
+    const scroll = ["overflow-x", "overflow-y"].some((k) => a[k] !== undefined && !["visible", "clip"].includes(a[k]));
     for (const [k, key, extra] of [["min-width", "minw", extraW], ["max-width", "maxw", extraW], ["min-height", "minh", extraH], ["max-height", "maxh", extraH]]) {
-      if (a[k] === undefined) continue;
+      if (a[k] === undefined) {
+        if (scroll && key.startsWith("min")) out.push(`${key}=0`);
+        continue;
+      }
       use("min-max-size");
       const v = sizeOf(a[k], extra);
       if (v !== "auto") out.push(`${key}=${v}`);
