@@ -16,7 +16,7 @@ import Control.Concurrent.STM
 import Control.Exception (Exception)
 import Control.Monad (when)
 import qualified Data.Aeson.TH as J
-import qualified Data.ByteString.Short as SBS
+import qualified Data.ByteString.Short as SB
 import Data.Int (Int64)
 import qualified Data.Map.Strict as M
 import Data.Text (Text)
@@ -134,7 +134,7 @@ rhsSessionState = \case
   RHSessionConnected {tls} -> RHSConnected {sessionCode = tlsSessionCode tls}
 
 tlsSessionCode :: TLS p -> Text
-tlsSessionCode = verificationCode . SBS.fromShort . tlsUniq
+tlsSessionCode = verificationCode . SB.fromShort . tlsUniq
 
 data RemoteProtocolError
   = -- | size prefix is malformed
