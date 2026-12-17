@@ -18,6 +18,7 @@ final class SnapshotTests: XCTestCase {
 
     @MainActor
     func testPreviews() throws {
+        setvbuf(stdout, nil, _IONBF, 0)
         NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: "UTC"))
         let env = ProcessInfo.processInfo.environment
         let dir = URL(fileURLWithPath: env["SNAPSHOT_DIR"] ?? NSTemporaryDirectory() + "snapshots", isDirectory: true)

@@ -23,7 +23,7 @@ static char *logged(const char *f, const char *arg) { fprintf(stderr, "core call
 void hs_init(int argc, char **argv[]) {}
 void hs_init_with_rtsopts(int *argc, char **argv[]) {}
 char *chat_migrate_init(char *path, char *key, char *confirm, void **ctrl) { return logged("chat_migrate_init", path); }
-char *chat_migrate_init_key(char *path, char *key, int keepKey, char *confirm, int bg, void **ctrl) { return logged("chat_migrate_init_key", path); }
+char *chat_migrate_init_key(char *path, char *key, int keepKey, char *confirm, int bg, void **ctrl) { *ctrl = (void *)1; return logged("chat_migrate_init_key", path); }
 char *chat_close_store(void *ctl) { return logged("chat_close_store", NULL); }
 char *chat_reopen_store(void *ctl) { return logged("chat_reopen_store", NULL); }
 char *chat_send_cmd_retry(void *ctl, char *cmd, int retryNum) { return logged("chat_send_cmd_retry", cmd); }
