@@ -303,6 +303,7 @@ static char *copy(const char *s) {
 
 static bc_length length(const char *v) {
   if (strcmp(v, "auto") == 0) return (bc_length){BC_AUTO, 0, 0};
+  if (strcmp(v, "fit") == 0) return (bc_length){BC_FIT, 0, 0};
   char *end;
   float value = strtof(v, &end);
   if (*end == '%') return (bc_length){BC_PERCENT, value, end[1] != '\0' ? strtof(end + 1, NULL) : 0};

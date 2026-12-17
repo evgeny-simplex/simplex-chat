@@ -22,19 +22,28 @@ CORE = 2 * FREE
 
 
 class Scenario:
-    def __init__(self, name, width, mode, minimum, height=None):
+    def __init__(self, name, width, mode, minimum, height=None, css=False):
         self.lines = [f"scenario {name} {width} {mode} {minimum}" + (f" {height}" if height is not None else "")]
         self.relations = []
         self.count = 0
+        self.css = css
+        self.rows = set()
 
     def rel(self, container, lhs, op, rhs, strength):
         self.relations.append(f"rel {container} {lhs} {op} {rhs} {strength}")
 
     def node(self, parent, kind, props):
+        if self.css and parent in self.rows and "w" not in props and "shrink" not in props:
+            props = {**props, "shrink": 1}
         fields = " ".join(f"{key.rstrip('_')}={value_text(value)}" for key, value in props.items())
         self.lines.append(f"{parent} {kind} {fields}".rstrip())
         self.count += 1
+        if props.get("dir") == "row":
+            self.rows.add(self.count - 1)
         return self.count - 1
+
+    def fit(self):
+        return {"basis": "fit"} if self.css else {}
 
     def box(self, parent, **props):
         return self.node(parent, "box", props)
@@ -182,7 +191,7 @@ class Chat:
         self.previous = sender
         if sent:
             row = s.box(root, dir="row", jc="end", p=(4 if first else 0, 12, 0, 75))
-            bubble = s.box(row, shrink=1, maxw="84%")
+            bubble = s.box(row, shrink=1, maxw="84%", **s.fit())
         elif first:
             column = WIDTH - 8 - 75
             wrapper = s.box(root, ai="start", p=(8, 75, 0, 8))
@@ -193,11 +202,11 @@ class Chat:
                 s.text(names, [[5]], lines=1, m=(0, 10, 0, 15))
             item = s.box(member, dir="row", as_="start", ai="start")
             s.box(item, w=37, h=37)
-            holder = s.box(item, shrink=1, p=(2, 0, 0, 4), maxw=column - 37)
+            holder = s.box(item, shrink=1, p=(2, 0, 0, 4), maxw=column - 37, **s.fit())
             bubble = s.box(holder, as_="start", shrink=1, maxw=column - 37 - 4)
         else:
             row = s.box(root, dir="row", p=(0, 75, 0, 49))
-            bubble = s.box(row, shrink=1, maxw="84%")
+            bubble = s.box(row, shrink=1, maxw="84%", **s.fit())
         text = bubble_content(s, bubble, tx, kind, sent, quote)
         if text is not None:
             own.append(text)
@@ -238,8 +247,8 @@ def chat_row(s, root, tx):
         s.text(badge, [[unread]], lines=1)
 
 
-def rows(name, count, add_row):
-    s = Scenario(name, WIDTH, "rows", "zero")
+def rows(name, count, add_row, css=False):
+    s = Scenario(name, WIDTH, "rows", "zero", css=css)
     root = s.box(-1, w=WIDTH)
     rng = random.Random(SEED)
     for _ in range(count):
@@ -247,7 +256,7 @@ def rows(name, count, add_row):
     return s
 
 
-def chat_rows(name, count):
+def chat_rows(name, count, css=False):
     chat = None
 
     def add(s, root, rng):
@@ -256,10 +265,10 @@ def chat_rows(name, count):
             chat = Chat(rng)
         chat.row(s, root)
 
-    return rows(name, count, add)
+    return rows(name, count, add, css)
 
 
-def list_rows(name, count):
+def list_rows(name, count, css=False):
     texts = None
 
     def add(s, root, rng):
@@ -268,7 +277,7 @@ def list_rows(name, count):
             texts = Texts(rng)
         chat_row(s, root, texts)
 
-    return rows(name, count, add)
+    return rows(name, count, add, css)
 
 
 def deep(depth):
@@ -347,6 +356,7 @@ def deep_solve(depth):
 
 def main():
     scenarios = [list_rows("list40", 40), list_rows("list785", 785), chat_rows("chat60", 60), chat_rows("chat1000", 1000)]
+    scenarios += [list_rows("list40c", 40, True), list_rows("list785c", 785, True), chat_rows("chat60c", 60, True), chat_rows("chat1000c", 1000, True)]
     for depth in DEPTHS:
         scenarios += [deep(depth), deep_rows("deepgrow", depth, FREE), deep_rows("deepshrink", depth, -FREE), deep_alternating(depth), deep_grid(depth), deep_solve(depth)]
     for s in scenarios:

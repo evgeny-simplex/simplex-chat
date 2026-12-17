@@ -45,6 +45,13 @@ if(NOT MSVC)
   target_link_libraries(f1layout-yoga PUBLIC m)
 endif()
 
+add_library(f1layout-css STATIC layout.c)
+target_include_directories(f1layout-css PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(f1layout-css PRIVATE BC_CSS_EVERY)
+if(NOT MSVC)
+  target_link_libraries(f1layout-css PUBLIC m)
+endif()
+
 add_library(f1amoeba STATIC solver-amoeba.c)
 target_include_directories(f1amoeba PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${AMOEBA_DIR})
 
@@ -66,6 +73,11 @@ add_executable(f1-kiwi-bench bench.c)
 target_compile_definitions(f1-kiwi-bench PRIVATE ENGINE="f1-kiwi")
 target_link_libraries(f1-kiwi-bench f1layout f1kiwi)
 set_target_properties(f1-kiwi-bench PROPERTIES LINKER_LANGUAGE CXX)
+
+add_executable(f1-css-bench bench.c)
+target_compile_definitions(f1-css-bench PRIVATE ENGINE="f1-css")
+target_link_libraries(f1-css-bench f1layout-css f1kiwi)
+set_target_properties(f1-css-bench PROPERTIES LINKER_LANGUAGE CXX)
 
 if(LB_PROBES)
   add_library(f1-probe SHARED probe.c)

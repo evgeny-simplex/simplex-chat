@@ -44,6 +44,10 @@ target_include_directories(f3kiwi PUBLIC ${F1_DIR} ${KIWI_DIR})
 add_executable(f3-bench bench.cpp)
 target_link_libraries(f3-bench yogacore f3kiwi)
 
+add_executable(f3-none-bench bench.cpp)
+target_compile_definitions(f3-none-bench PRIVATE ENGINE="f3-none" LB_ERRATA_NONE)
+target_link_libraries(f3-none-bench yogacore f3kiwi)
+
 if(LB_PROBES)
   add_library(f3-probe SHARED probe.cpp)
   target_link_libraries(f3-probe yogacore f3kiwi)

@@ -5,7 +5,7 @@ import os
 import statistics
 import sys
 
-ENGINES = ["f1", "f1-kiwi", "f1-yoga", "f2", "f3", "box-constraints"]
+ENGINES = ["f1", "f1-kiwi", "f1-yoga", "f1-css", "f2", "f3", "f3-none", "box-constraints"]
 TARGETS = ["arm32-linux", "android-emu", "android-emu-slow", "linux-x64", "macos-arm64", "windows-x64"]
 WIDTH = 360
 FRAME_MS = 16.7

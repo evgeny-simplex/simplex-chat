@@ -9,9 +9,9 @@ import subprocess
 import sys
 import time
 
-ROWS = ["list40", "chat60", "list785", "chat1000"]
+ROWS = ["list40", "chat60", "list785", "chat1000", "list40c", "chat60c", "list785c", "chat1000c"]
 HOSTILE = [f"{kind}{depth}" for kind in ["deep", "deepgrow", "deepshrink", "deepalt", "deepgrid", "deepsolve"] for depth in (50, 100, 200)]
-RECORD_ENGINES = ["f1", "f1-kiwi", "f1-yoga", "f2", "f3"]
+RECORD_ENGINES = ["f1", "f1-kiwi", "f1-yoga", "f1-css", "f2", "f3", "f3-none"]
 WALL_TIMEOUT = 300
 CAPTURED = [("list40", "ltr"), ("list40", "rtl"), ("chat60", "ltr"), ("chat60", "rtl"), ("list785", "ltr"), ("chat1000", "ltr"), ("deep50", "ltr")]
 

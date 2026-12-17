@@ -99,6 +99,10 @@ static bool flexible(const bc_style *s) {
   return s->grow > 0 || s->shrink > 0;
 }
 
+static bool content_based(const bc_style *s) {
+  return s->basis.unit == BC_AUTO || s->basis.unit == BC_FIT;
+}
+
 static bool in_flow(const bc_node *n) {
   return !n->hidden && !n->style.overlay;
 }
@@ -302,12 +306,12 @@ static void resolve_flex(bc_tree *t, int i, int m, float rest, const bc_limits *
     outer[j] = margins(ks, m);
     lo[j] = resolve(ks->min[m], inner->base[m], 0);
     hi[j] = resolve(ks->max[m], inner->base[m], INFINITY);
-    measured[j] = ks->basis.unit == BC_AUTO;
+    measured[j] = content_based(ks);
     if (measured[j]) {
 #ifdef BC_YOGA_BASIS
       measure_child(t, k, m, 0, inner->max[m], inner);
 #else
-      measure_child(t, k, m, 0, INFINITY, inner);
+      measure_child(t, k, m, 0, ks->basis.unit == BC_FIT ? rest : INFINITY, inner);
 #endif
       base[j] = t->nodes[k].size[m];
     } else {
@@ -372,7 +376,7 @@ static void measure_flow(bc_tree *t, int i, const bc_limits *inner, float conten
     count++;
     if (!flexible(ks)) continue;
     flex++;
-    content_basis = content_basis || ks->basis.unit == BC_AUTO;
+    content_basis = content_basis || content_based(ks);
   }
   float gaps = count > 1 ? s->gap * (count - 1) : 0, rest = inner->max[m] - gaps;
   content[m] = gaps;
@@ -388,7 +392,11 @@ static void measure_flow(bc_tree *t, int i, const bc_limits *inner, float conten
     }
   }
   if (flex == 0) return;
+#ifdef BC_CSS_EVERY
+  if (content_basis) {
+#else
   if (flex >= 2 && content_basis) {
+#endif
     resolve_flex(t, i, m, rest, inner, content);
   } else {
     share_weights(t, i, m, rest, inner, content);

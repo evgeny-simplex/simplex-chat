@@ -385,7 +385,7 @@ enum Len {
 }
 
 fn parse_len(v: &str) -> Len {
-    if v == "auto" {
+    if v == "auto" || v == "fit" {
         return Len::Auto;
     }
     match v.split_once('%') {

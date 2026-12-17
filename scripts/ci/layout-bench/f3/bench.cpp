@@ -17,6 +17,10 @@
 
 #include "solver.h"
 
+#ifndef ENGINE
+#define ENGINE "f3"
+#endif
+
 namespace {
 
 constexpr float kCharWidth = 8.0f;
@@ -125,6 +129,7 @@ struct Scenario {
   std::vector<Spec> nodes;
   std::vector<std::pair<int, std::string>> rels;
   float safeBottom = 0;
+  bool minZero = false;
 };
 
 uint64_t gCalls = 0;
@@ -184,6 +189,7 @@ Scenario load(const std::string& path, const std::string& name) {
         sc.width = fields[2] == "max" ? NAN : std::stof(fields[2]);
         sc.height = fields.size() > 5 && fields[5] != "max" ? std::stof(fields[5]) : NAN;
         sc.mode = fields[3] == "rows" ? MODE_ROWS : fields[3] == "record" ? MODE_RECORD : MODE_WHOLE;
+        sc.minZero = fields.size() > 4 && fields[4] == "zero";
       }
       continue;
     }
@@ -790,11 +796,17 @@ class Engine {
     YGNodeStyleSetFlexGrow(node, number(spec, "grow", 0));
     YGNodeStyleSetFlexShrink(node, number(spec, "shrink", 0));
     const std::string* basis = prop(spec, "basis");
-    if (basis == nullptr || *basis == "auto") {
+    if (basis == nullptr || *basis == "auto" || *basis == "fit") {
       YGNodeStyleSetFlexBasisAuto(node);
     } else {
       YGNodeStyleSetFlexBasis(node, std::stof(*basis));
     }
+#ifdef LB_ERRATA_NONE
+    if (sc_.minZero) {
+      YGNodeStyleSetMinWidth(node, 0);
+      YGNodeStyleSetMinHeight(node, 0);
+    }
+#endif
     setLength(node, spec, "w", YGNodeStyleSetWidth, YGNodeStyleSetWidthPercent);
     setLength(node, spec, "h", YGNodeStyleSetHeight, YGNodeStyleSetHeightPercent);
     setLength(node, spec, "minw", YGNodeStyleSetMinWidth, YGNodeStyleSetMinWidthPercent);
@@ -1536,6 +1548,9 @@ class Bench {
   explicit Bench(Scenario sc) : sc_(std::move(sc)) {
     config_ = YGConfigNew();
     YGConfigSetPointScaleFactor(config_, 1.0f);
+#ifdef LB_ERRATA_NONE
+    YGConfigSetErrata(config_, YGErrataNone);
+#endif
     texts_.resize(sc_.nodes.size());
     for (size_t i = 0; i < sc_.nodes.size(); i++) {
       if (sc_.nodes[i].text) {
@@ -1579,7 +1594,7 @@ class Bench {
 
 void head(const char* measure, const Scenario& sc, const char* dir) {
   std::printf(
-      "{\"engine\":\"f3\",\"scenario\":\"%s\",\"dir\":\"%s\",\"measure\":\"%s\",\"cost_us\":%g,\"memo\":%s,\"line_memo\":%s",
+      "{\"engine\":\"" ENGINE "\",\"scenario\":\"%s\",\"dir\":\"%s\",\"measure\":\"%s\",\"cost_us\":%g,\"memo\":%s,\"line_memo\":%s",
       sc.name.c_str(),
       dir,
       measure,
@@ -1638,7 +1653,7 @@ void open(Bench& b, bool rtl, const char* dirName, const std::string& framesDir)
       static_cast<unsigned long long>(hashFrames(first)));
   std::fflush(stdout);
   if (!framesDir.empty()) {
-    std::string path = framesDir + "/f3." + sc.name + "." + dirName + ".frames";
+    std::string path = framesDir + "/" ENGINE "." + sc.name + "." + dirName + ".frames";
     std::FILE* f = std::fopen(path.c_str(), "w");
     if (f == nullptr) fail("cannot write " + path);
     for (const Out& o : first) {
@@ -1752,7 +1767,7 @@ int main(int argc, char** argv) {
     }
   }
   if (positional.size() < 3 || positional.size() > 4) {
-    std::fprintf(stderr, "usage: f3-bench <scenarios> <scenario> ltr|rtl [frames dir] [--cost <us>] [--memo | --line-memo]\n");
+    std::fprintf(stderr, "usage: " ENGINE "-bench <scenarios> <scenario> ltr|rtl [frames dir] [--cost <us>] [--memo | --line-memo]\n");
     return 2;
   }
   facebook::yoga::Event::subscribe(countPass);

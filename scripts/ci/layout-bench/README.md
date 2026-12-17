@@ -43,6 +43,7 @@ and the hostile tree, sized by its content, leaves no space to share.
 |---|---|
 | list40, list785 | chat-list rows as `ChatPreviewView.kt` lays them out: avatar 72, name and time, a two-line preview, an unread badge in 20% of rows, a 36 × 36 preview for images and voice messages |
 | chat60, chat1000 | messages of the seeded group Hiking (`seed.mjs` of the Android perf harness: senders, kinds and text lengths); the first 60 are chat60 |
+| list40c, list785c, chat60c, chat1000c | the same rows with CSS's default shrink 1 on each row item without a fixed width, so that rows have two flexible items with bases from content, and `basis=fit` on the items that hold a message bubble; box-constraints reads `basis` as before, so its frames there follow neither rule |
 | deep50, deep100 | Taffy's "super deep" tree: per level one container and two leaves, row direction, grow 1, margin 10, sized by content |
 
 Message rows model the records I1 (the bubble as wide as its widest part, the quote stretched),

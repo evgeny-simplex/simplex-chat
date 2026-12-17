@@ -14,7 +14,7 @@ typedef enum { BC_FLOW, BC_GRID, BC_ALT, BC_SOLVE } bc_kind;
 typedef enum { BC_STRETCH, BC_ALIGN_START, BC_ALIGN_CENTER, BC_ALIGN_END } bc_align;
 typedef enum { BC_PACK_START, BC_PACK_CENTER, BC_PACK_END, BC_PACK_BETWEEN } bc_pack;
 typedef enum { BC_EXACTLY, BC_AT_MOST, BC_UNBOUNDED } bc_mode;
-typedef enum { BC_AUTO, BC_POINTS, BC_PERCENT } bc_unit;
+typedef enum { BC_AUTO, BC_POINTS, BC_PERCENT, BC_FIT } bc_unit;
 typedef enum { BC_TRACK_POINTS, BC_TRACK_MAX, BC_TRACK_FR } bc_track_kind;
 typedef enum { BC_TRAIL_BELOW_IF_DIRECTIONS_DIFFER, BC_TRAIL_BELOW_IF_RTL } bc_trail_rule;
 typedef enum { BC_ABOVE, BC_BELOW, BC_EITHER } bc_side;
