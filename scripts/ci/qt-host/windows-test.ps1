@@ -505,7 +505,6 @@ function HostileRows {
 function KeyPath {
   Click $script:composeX $script:toolbarY
   FieldFocused
-  Click $script:composeX $script:toolbarY
   $thread = [Win]::OpenThread(0x0002, $false, $script:awtThread)
   [void][Win]::SuspendThread($thread)
   Log "app window thread $($script:awtThread) suspended"
@@ -519,7 +518,7 @@ function KeyPath {
   [void][Win]::CloseHandle($thread)
   Log "app window thread resumed"
   Start-Sleep 3
-  Check "keys typed into the view's field while the app window's thread is suspended reach it" { StateShows 'field="xyz"' }
+  Check "with the view focused, keys typed after a click into its field while the app window's thread is suspended reach it" { StateShows 'field="xyz"' }
 }
 
 function LastFrameTop($canvas) {
