@@ -139,7 +139,8 @@ app_env() {
   export XDG_DATA_HOME=$state/data XDG_CONFIG_HOME=$state/config
   export JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$state/tmp -Dskiko.renderApi=SOFTWARE"
   export LD_LIBRARY_PATH=$app_dir/lib/app/resources
-  export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 QT_QUICK_BACKEND=software
+  export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
+  [ "$mode" = default-renderer ] || export QT_QUICK_BACKEND=software
   [ "$mode" = hidpi ] && export GDK_SCALE=2
 }
 
@@ -604,6 +605,13 @@ case "$mode" in
     restart
     shot view-shown
     input_method
+    stop_app
+    ;;
+  default-renderer)
+    restart
+    shot view-shown
+    check "with Qt's default renderer, the view's geometry equals the canvas's" geometry_equals_canvas
+    overlay "user picker" "$profile_x" "$toolbar_y" "Settings"
     stop_app
     ;;
   hidpi)

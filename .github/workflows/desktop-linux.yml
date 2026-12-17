@@ -347,7 +347,7 @@ jobs:
             libxkbcommon-dev libx11-dev libxcb1-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
             libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxcb-randr0 libxcb-shape0 libxkbcommon-x11-0 x11-utils \
             xclip dbus-x11 at-spi2-core python3-pyatspi gir1.2-atspi-2.0 ibus ibus-libpinyin fcitx5 fcitx5-chinese-addons \
-            sway xwayland grim netcat-openbsd fonts-noto-cjk
+            sway xwayland grim netcat-openbsd fonts-noto-cjk libgl1-mesa-dri
 
       - name: Restore Qt archives
         if: ${{ !cancelled() && steps.without-qt.outcome != 'skipped' }}
@@ -386,6 +386,11 @@ jobs:
         if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
         timeout-minutes: 8
         run: scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/fcitx" "$RUNNER_TEMP/qt-view-state" fcitx
+
+      - name: Test the Qt view with Qt's default renderer
+        if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
+        timeout-minutes: 8
+        run: scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/default-renderer" "$RUNNER_TEMP/qt-view-state" default-renderer
 
       - name: Test the Qt view at scale 2
         if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
