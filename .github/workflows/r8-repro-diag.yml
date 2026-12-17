@@ -13,9 +13,13 @@ env:
 
 jobs:
   diag:
-    name: pids and Nix sandbox in the build container
-    runs-on: ubuntu-24.04
+    name: pids and Nix sandbox in the build container, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04]
     steps:
       - name: Checkout scripts
         uses: actions/checkout@v6
