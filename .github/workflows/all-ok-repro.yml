@@ -36,7 +36,17 @@ jobs:
       - name: expression
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: echo "the expression sees a failed or cancelled job"
+      - name: Fail unless every job passed or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          others=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"' <<< "$NEEDS")
+          if [ -n "$others" ]; then
+            echo "$others"
+            exit 1
+          fi
       - name: jobs of the run
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
