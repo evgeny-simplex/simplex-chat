@@ -8,13 +8,10 @@ on:
 permissions:
   contents: read
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-
 jobs:
   previews:
-    runs-on: macos-15
-    timeout-minutes: 120
+    runs-on: macos-latest
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v6
 
@@ -23,14 +20,18 @@ jobs:
           sw_vers
           sysctl -n hw.ncpu hw.memsize
           xcodebuild -version
-          xcrun simctl list runtimes
+          xcrun simctl list devices available
 
       - name: Point Command Line Tools SDK to Xcode SDK
         run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
 
+      - name: Check the previews listed in the snapshot tests
+        run: python3 "apps/ios/SimpleX Snapshots/check-previews.py"
+
       - name: Build iOS app and tests
+        id: ios-build
+        timeout-minutes: 60
         run: |
-          start=$(date +%s)
           scripts/ci/ios-stub-libs.sh
           xcodebuild build-for-testing -quiet \
             -project apps/ios/SimpleX.xcodeproj \
@@ -46,26 +47,59 @@ jobs:
             CODE_SIGN_IDENTITY=- \
             DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER=
-          echo "build took $(( $(date +%s) - start )) s"
 
-      - name: Measure simulator boots and test run overheads
+      - name: Run iOS unit tests
+        timeout-minutes: 30
         run: |
-          nohup bash -c 'while true; do echo "$(date +%T) $(memory_pressure | tail -n 1) $(sysctl -n vm.swapusage)"; sleep 20; done' > "$RUNNER_TEMP/load.log" 2>&1 &
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
-          sims=$(for i in 1 2; do xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime"; done | xargs)
-          read -r s1 s2 <<< "$sims"
-          start=$(date +%s)
-          xcrun simctl boot "$s2"
-          echo "$(date +%T) second boot command returned after $(( $(date +%s) - start )) s"
+          udid=$(xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
+          echo "SIM_UDID=$udid" >> "$GITHUB_ENV"
+          xcodebuild test-without-building \
+            -project apps/ios/SimpleX.xcodeproj \
+            -scheme "SimpleX Unit Tests" \
+            -configuration Debug \
+            -destination "id=$udid" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -testLanguage en \
+            -testRegion US \
+            ARCHS=arm64 \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER= 2>&1 | while IFS= read -r line; do echo "$(date +%T) $line"; done
+
+      - name: Compare iOS snapshots
+        id: ios-snapshots
+        if: ${{ !cancelled() && steps.ios-build.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          SNAPSHOT_TESTS: SimpleX Snapshots/SnapshotTests/testPreviews,SimpleX Snapshots/VoicePlaybackTests
+        run: |
+          echo "$(date +%T) start"
+          xcrun simctl shutdown all
+          SIM_UDID="$SIM_UDID $(xcrun simctl clone "$SIM_UDID" ci-iphone)"
+          export SIM_UDID
+          echo "$(date +%T) cloned"
+          for sim in $SIM_UDID; do xcrun simctl boot "$sim"; done
+          for sim in $SIM_UDID; do xcrun simctl bootstatus "$sim" -b > /dev/null; done
+          echo "$(date +%T) booted"
+          scripts/ci/ios-sim/snapshots.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/ios-snapshots/snapshots" 2>&1 | while IFS= read -r line; do echo "$(date +%T) $line"; done
+
+      - name: Measure test run overheads
+        if: ${{ !cancelled() && steps.ios-build.outcome == 'success' }}
+        run: |
+          read -r s1 s2 <<< "$SIM_UDID"
           run() {
-            local name=$1 sim=$2 start
-            shift 2
-            start=$(date +%s)
+            local name=$1 start=$(date +%s)
+            shift
             xcodebuild test-without-building \
               -project apps/ios/SimpleX.xcodeproj \
               -scheme "SimpleX Unit Tests" \
               -configuration Debug \
-              -destination "id=$sim" \
+              -destination "id=$s1" \
               -derivedDataPath "$RUNNER_TEMP/DerivedData" \
               -onlyUsePackageVersionsFromResolvedFile \
               -skipPackagePluginValidation \
@@ -80,21 +114,19 @@ jobs:
               DEVELOPMENT_TEAM= \
               PROVISIONING_PROFILE_SPECIFIER= 2>&1 | while IFS= read -r line; do echo "$(date +%T) $name: $line"; done > "$RUNNER_TEMP/$name.log"
             echo "$name took $(( $(date +%s) - start )) s"
-            grep -E "Test Suite 'Selected tests' (started|passed|failed)|TEST EXECUTE|Testing started completed" "$RUNNER_TEMP/$name.log" || true
+            grep -E "Command line invocation:|Test Suite 'Selected tests' (started|passed|failed)|TEST EXECUTE|Testing started completed" "$RUNNER_TEMP/$name.log" || true
           }
-          run first-boot "$s1"
-          xcrun simctl bootstatus "$s2" -b > /dev/null
-          echo "$(date +%T) second simulator booted $(( $(date +%s) - start )) s after its boot command"
-          run booted "$s1"
-          run booted-again "$s1"
-          run no-diagnostics "$s1" -collect-test-diagnostics never
-          run second-sim "$s2"
-          cat "$RUNNER_TEMP/load.log"
+          run default
+          run no-diagnostics -collect-test-diagnostics never
+          run default-again
 
       - name: Upload logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: ios-previews-overheads
-          path: ${{ runner.temp }}/*.log
+          path: |
+            ${{ runner.temp }}/*.log
+            ${{ runner.temp }}/ios-snapshots/snapshots/*.json
+            ${{ runner.temp }}/ios-snapshots/snapshots-diff
           retention-days: 7
