@@ -173,9 +173,19 @@ function Wheel($delta, $count) {
   Log "wheel $delta x $count"
 }
 
+function AppLog {
+  try {
+    $stream = [System.IO.File]::Open($script:stderr, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    $reader = New-Object System.IO.StreamReader($stream)
+    $text = $reader.ReadToEnd()
+    $reader.Close()
+    $text
+  } catch { "" }
+}
+
 function QtState {
-  $line = Select-String -Path $script:stderr -Pattern 'state [0-9]+ focusWindow=.*' -Encoding utf8 | Select-Object -Last 1
-  if ($line) { $line.Matches[0].Value } else { "" }
+  $states = [regex]::Matches((AppLog), 'state [0-9]+ focusWindow=[^\r\n]*')
+  if ($states.Count -gt 0) { $states[$states.Count - 1].Value } else { "" }
 }
 
 function StateShows($text) {
@@ -455,9 +465,10 @@ function HostileRows {
   Check "a listener runs on the hostile row's address" { @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue).Count -gt 0 }
   Check "no connection reached the listener of the hostile row's URLs" { -not (Test-Path $listenerLog) -or @(Get-Content $listenerLog).Count -eq 0 }
   Check "no SMB connection follows the file URL with a host" { $smb -le $script:smbBefore }
-  Check "the view refused the hostile http URL" { Select-String -Path $script:stderr -Pattern "sxqt: url refused: http://127.0.0.1:8765/avatar.png" -SimpleMatch -Quiet }
-  Check "the view refused the file URL with a host" { Select-String -Path $script:stderr -Pattern "sxqt: url refused: file://127.0.0.1/share/avatar.png" -SimpleMatch -Quiet }
-  Check "the view refused the hostless file URL of a UNC path" { Select-String -Path $script:stderr -Pattern 'sxqt: url refused: file:.*127\.0\.0\.1/share/x\.png' -Quiet }
+  $log = AppLog
+  Check "the view refused the hostile http URL" { $log.Contains("sxqt: url refused: http://127.0.0.1:8765/avatar.png") }
+  Check "the view refused the file URL with a host" { $log.Contains("sxqt: url refused: file://127.0.0.1/share/avatar.png") }
+  Check "the view refused the hostless file URL of a UNC path" { $log -match 'sxqt: url refused: file:.*127\.0\.0\.1/share/x\.png' }
   Check "the hostile name reaches UI Automation as literal text" { $focusAtMallory.Contains('Mallory <img src=') }
   for ($i = 0; $i -lt 14; $i++) { [System.Windows.Forms.SendKeys]::SendWait("{UP}") }
   Start-Sleep 1
