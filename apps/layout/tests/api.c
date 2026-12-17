@@ -182,6 +182,31 @@ static void incremental(void) {
   sxl_tree_free(tree);
 }
 
+static void flexed_sibling(void) {
+  SxlTree *tree = sxl_tree_new(measure, NULL, 1);
+  set_text(1, "12.12.12.11", 0, false);
+  set_text(2, "12.12", 0, false);
+  sxl_box(tree, 1);
+  sxl_box(tree, 2);
+  sxl_text(tree, 3, 1);
+  sxl_text(tree, 4, 2);
+  sxl_style_value(tree, 1, SXL_S_WIDTH, SXL_EDGE_ALL, points(300));
+  sxl_style_enum(tree, 2, SXL_S_FLEX_DIRECTION, SXL_FLEX_ROW);
+  sxl_style_enum(tree, 2, SXL_S_JUSTIFY, SXL_JUSTIFY_SPACE_BETWEEN);
+  sxl_style_enum(tree, 2, SXL_S_ALIGN_ITEMS, SXL_ALIGN_CENTER);
+  sxl_style_float(tree, 3, SXL_S_SHRINK, 1);
+  sxl_style_float(tree, 4, SXL_S_SHRINK, 1);
+  sxl_set_children(tree, 1, (SxlNode[]){2}, 1);
+  sxl_set_children(tree, 2, (SxlNode[]){3, 4}, 2);
+  SxlResult first = sxl_layout(tree, 1, 300, INFINITY, SXL_LTR);
+  bool shrunk = frame_is(tree, 3, 0, 0, 200, 40) && frame_is(tree, 4, 200, 0, 100, 40);
+  sxl_text_changed(tree, 4);
+  SxlResult again = sxl_layout(tree, 1, 300, INFINITY, SXL_LTR);
+  bool kept = frame_is(tree, 3, 0, 0, 200, 40) && frame_is(tree, 4, 200, 0, 100, 40);
+  check(first == SXL_OK && again == SXL_OK && shrunk && kept, "two shrinking texts by CSS's flex base sizes, record IRa; the unchanged one keeps its size when the other one changes");
+  sxl_tree_free(tree);
+}
+
 static void trail(void) {
   SxlTree *tree = sxl_tree_new(measure, NULL, 1);
   set_text(1, "6.6.6.6.6", 0, false);
@@ -296,6 +321,7 @@ static void point_scale(void) {
 int main(void) {
   text_widths();
   incremental();
+  flexed_sibling();
   trail();
   references();
   errors();

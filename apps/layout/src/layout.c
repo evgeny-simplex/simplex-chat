@@ -183,7 +183,6 @@ static void measure(bc_tree *t, int i, const bc_limits *limits) {
   bc_node *n = &t->nodes[i];
   n->wanted = *limits;
   if (!n->dirty) {
-    if (same(&n->limits, limits)) return;
     for (int k = 0; k < n->nkept; k++) {
       if (same(&n->kept[k].limits, limits)) {
         n->size[BC_X] = n->kept[k].size[BC_X];
@@ -1558,6 +1557,7 @@ static bc_result check(bc_tree *t) {
 }
 
 bc_result bc_layout(bc_tree *t, int root, float width, float height, bool rtl) {
+  t->nchanged = 0;
   if (t->stale) {
     bc_result valid = check(t);
     if (valid != BC_OK) return valid;
@@ -1568,7 +1568,6 @@ bc_result bc_layout(bc_tree *t, int root, float width, float height, bool rtl) {
   }
   t->rtl = rtl;
   t->failed = false;
-  t->nchanged = 0;
   bc_node *r = &t->nodes[root];
   r->pos[BC_X] = r->pos[BC_Y] = 0;
   bc_limits limits = {

@@ -21,6 +21,17 @@ jobs:
           apps/layout/ci.sh linux "$RUNNER_TEMP/layout"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;23.1.7779620" > /dev/null
           ANDROID_NDK="$ANDROID_HOME/ndk/23.1.7779620" apps/layout/ci.sh android "$RUNNER_TEMP/layout"
+      - name: Probe, the early return of measure put back
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cp -r apps/layout "$RUNNER_TEMP/probe"
+          sed -i 's/^  if (!n->dirty) {$/&\n    if (same(\&n->limits, limits)) return;/' "$RUNNER_TEMP/probe/src/layout.c"
+          grep -n -A2 'if (!n->dirty) {' "$RUNNER_TEMP/probe/src/layout.c"
+          cmake -S "$RUNNER_TEMP/probe" -B "$RUNNER_TEMP/probe-build" -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build "$RUNNER_TEMP/probe-build" --parallel > /dev/null
+          "$RUNNER_TEMP/probe-build/sxlayout-api" || true
+          "$RUNNER_TEMP/probe-build/sxlayout-records" apps/layout/tests/records.txt | grep -v '^PASS' || true
 
   arm:
     runs-on: ubuntu-24.04-arm
