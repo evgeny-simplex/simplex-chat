@@ -521,7 +521,7 @@ function LastFrameTop($canvas) {
   ($m[0] -eq $c[0]) -and ($m[1] -eq $c[1]) -and ($m[2] -eq $c[2])
 }
 
-function Overlay($name, $openX, $openY) {
+function Overlay($name, $openX, $openY, $closeX, $closeY) {
   [void][Win]::SetCursorPos($script:fieldX, (RowY 2))
   Wheel -120 3
   $before = StateValue "contentY"
@@ -532,7 +532,7 @@ function Overlay($name, $openX, $openY) {
     Check "${name}: the column shows the view's last frame above the picker" { LastFrameTop $canvas }
   }
   Shot "overlay-$name"
-  Click $script:centerX $script:centerY
+  Click $closeX $closeY
   Check "${name}: the view's window is back after it closes" { ViewShown }
   Start-Sleep 2
   $after = StateValue "contentY"
@@ -631,8 +631,8 @@ if (StartApp "" $null) {
   ClipboardChecks
   HostileRows
   KeyPath
-  Overlay "user picker" $script:profileX $script:toolbarY
-  Overlay "new chat" $script:newChatX $script:toolbarY
+  Overlay "user picker" $script:profileX $script:toolbarY $script:centerX $script:centerY
+  Overlay "new chat" $script:newChatX $script:toolbarY $script:profileX $script:toolbarY
   DialogKeepsFocus
   ResizeAndMove
   MinimiseRestore
@@ -650,7 +650,7 @@ Setting "DesktopCloseBehavior" "Quit"
 $script:mode = "default-renderer"
 if (StartApp "" $null) {
   Check "with Qt's default renderer, the view's geometry equals the canvas's" { GeometryEqualsCanvas }
-  Overlay "user picker" $script:profileX $script:toolbarY
+  Overlay "user picker" $script:profileX $script:toolbarY $script:centerX $script:centerY
   StopApp
 }
 
