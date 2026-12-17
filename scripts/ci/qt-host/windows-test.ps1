@@ -28,7 +28,10 @@ public static class Win {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   public delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -72,6 +75,17 @@ public static class Win {
     RECT r;
     GetWindowRect(h, out r);
     return string.Format("{0} {1} {2} {3}", r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+  }
+
+  public static string VisibleRect(IntPtr h, IntPtr frame) {
+    RECT r, c;
+    GetWindowRect(h, out r);
+    GetClientRect(frame, out c);
+    var p = new POINT();
+    ClientToScreen(frame, ref p);
+    int left = Math.Max(r.Left, p.X), top = Math.Max(r.Top, p.Y);
+    int right = Math.Min(r.Right, p.X + c.Right), bottom = Math.Min(r.Bottom, p.Y + c.Bottom);
+    return string.Format("{0} {1} {2} {3}", left, top, right - left, bottom - top);
   }
 
   public static string Tree(IntPtr root) {
@@ -246,15 +260,21 @@ function RowY($index) { $script:canvasY + (31 + 32 + 64 * $index) * $script:scal
 function GeometryEqualsCanvas {
   $canvas = [Win]::Rect((Canvas))
   $view = [Win]::Rect((View))
+  $visible = [Win]::VisibleRect((Canvas), $script:hwnd)
   $magenta = MagentaRect
-  Log "geometry: canvas $canvas, view $view, magenta border $magenta"
-  ($canvas -eq $view) -and ($canvas -eq $magenta)
+  Log "geometry: canvas $canvas, view $view, canvas in the window's client area $visible, magenta border $magenta"
+  ($canvas -eq $view) -and ($visible -eq $magenta)
 }
 
 function Setting($name, $value) {
   $lines = @(Get-Content $settings -Encoding utf8 | Where-Object { -not $_.StartsWith("$name=") })
   $lines += "$name=$value"
   [System.IO.File]::WriteAllLines($settings, [string[]]$lines)
+}
+
+function FullSize {
+  $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  [void][Win]::MoveWindow($script:hwnd, $area.X, $area.Y, [Math]::Min(1366, $area.Width), [Math]::Min(768, $area.Height), $true)
 }
 
 function StartApp($javaOptions, $qtScale) {
@@ -280,7 +300,7 @@ function StartApp($javaOptions, $qtScale) {
   $script:awtThread = [Win]::GetWindowThreadProcessId($script:hwnd, [ref]$owner)
   $script:proc = Get-Process -Id $owner
   $null = $script:proc.Handle
-  [void][Win]::MoveWindow($script:hwnd, 0, 0, 1366, 768, $true)
+  FullSize
   [void][Win]::SetForegroundWindow($script:hwnd)
   for ($i = 0; $i -lt 120; $i++) {
     if ((QtState) -and ((View) -ne [IntPtr]::Zero)) { break }
@@ -501,7 +521,7 @@ function LastFrameTop($canvas) {
   ($m[0] -eq $c[0]) -and ($m[1] -eq $c[1]) -and ($m[2] -eq $c[2])
 }
 
-function Overlay($name, $openX, $openY) {
+function Overlay($name, $openX, $openY, $closeX, $closeY) {
   [void][Win]::SetCursorPos($script:fieldX, (RowY 2))
   Wheel -120 3
   $before = StateValue "contentY"
@@ -512,7 +532,7 @@ function Overlay($name, $openX, $openY) {
     Check "${name}: the column shows the view's last frame above the picker" { LastFrameTop $canvas }
   }
   Shot "overlay-$name"
-  Click $script:centerX $script:centerY
+  Click $closeX $closeY
   Check "${name}: the view's window is back after it closes" { ViewShown }
   Start-Sleep 2
   $after = StateValue "contentY"
@@ -537,17 +557,17 @@ function DialogKeepsFocus {
 }
 
 function ResizeAndMove {
-  [void][Win]::MoveWindow($script:hwnd, 0, 0, 1100, 700, $true)
+  [void][Win]::MoveWindow($script:hwnd, 0, 0, 900, 600, $true)
   Start-Sleep 3
   Layout
   Shot "resized"
   Check "after a resize, the view's geometry equals the canvas's" { GeometryEqualsCanvas }
-  [void][Win]::MoveWindow($script:hwnd, 80, 60, 1100, 700, $true)
+  [void][Win]::MoveWindow($script:hwnd, 60, 40, 900, 600, $true)
   Start-Sleep 3
   Layout
   Shot "moved"
   Check "after a move, the view's geometry equals the canvas's" { GeometryEqualsCanvas }
-  [void][Win]::MoveWindow($script:hwnd, 0, 0, 1366, 768, $true)
+  FullSize
   Start-Sleep 3
   Layout
 }
@@ -611,8 +631,8 @@ if (StartApp "" $null) {
   ClipboardChecks
   HostileRows
   KeyPath
-  Overlay "user picker" $script:profileX $script:toolbarY
-  Overlay "new chat" $script:newChatX $script:toolbarY
+  Overlay "user picker" $script:profileX $script:toolbarY $script:centerX $script:centerY
+  Overlay "new chat" $script:newChatX $script:toolbarY $script:profileX $script:toolbarY
   DialogKeepsFocus
   ResizeAndMove
   MinimiseRestore
@@ -630,7 +650,7 @@ Setting "DesktopCloseBehavior" "Quit"
 $script:mode = "default-renderer"
 if (StartApp "" $null) {
   Check "with Qt's default renderer, the view's geometry equals the canvas's" { GeometryEqualsCanvas }
-  Overlay "user picker" $script:profileX $script:toolbarY
+  Overlay "user picker" $script:profileX $script:toolbarY $script:centerX $script:centerY
   StopApp
 }
 

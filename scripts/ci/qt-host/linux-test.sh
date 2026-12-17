@@ -485,7 +485,7 @@ hostile_rows() {
 }
 
 overlay() {
-  local name=$1 open_x=$2 open_y=$3 shown_text=$4 before after canvas
+  local name=$1 open_x=$2 open_y=$3 shown_text=$4 close_x=$5 close_y=$6 before after canvas
   timeout 10 xdotool mousemove "$field_x" "$(row_y 2)" click --repeat 3 --delay 120 5
   sleep 2
   before=$(state_value contentY)
@@ -495,7 +495,7 @@ overlay() {
   check "$name: the view's window is removed while it covers the column" view_removed
   [ "$name" = "user picker" ] && check "$name: the column shows the view's last frame above the picker" last_frame_top "$canvas"
   shot "overlay-$name"
-  click "$center_x" "$center_y"
+  click "$close_x" "$close_y"
   check "$name: the view's window is back after it closes" view_shown
   sleep 2
   after=$(state_value contentY)
@@ -506,8 +506,8 @@ overlay() {
 }
 
 overlays() {
-  overlay "user picker" "$profile_x" "$toolbar_y" "Settings"
-  overlay "new chat" "$new_chat_x" "$toolbar_y" "Create group"
+  overlay "user picker" "$profile_x" "$toolbar_y" "Settings" "$center_x" "$center_y"
+  overlay "new chat" "$new_chat_x" "$toolbar_y" "Create group" "$profile_x" "$toolbar_y"
 }
 
 dialog_keeps_focus() {
@@ -611,7 +611,7 @@ case "$mode" in
     restart
     shot view-shown
     check "with Qt's default renderer, the view's geometry equals the canvas's" geometry_equals_canvas
-    overlay "user picker" "$profile_x" "$toolbar_y" "Settings"
+    overlay "user picker" "$profile_x" "$toolbar_y" "Settings" "$center_x" "$center_y"
     stop_app
     ;;
   hidpi)

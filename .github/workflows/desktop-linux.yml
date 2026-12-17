@@ -362,7 +362,7 @@ jobs:
         if: ${{ !cancelled() && steps.without-qt.outcome != 'skipped' }}
         run: |
           QT_ARCHIVES="$RUNNER_TEMP/qt-archives" scripts/desktop/prepare-qt-linux.sh
-          (cd apps/multiplatform && ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable)
+          (cd apps/multiplatform && ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :desktop:createDistributable --rerun)
           app=apps/multiplatform/release/main/app/simplex
           qt=$app/lib/app/resources/qt
           readelf -d "$qt/lib/libsxqt.so" | grep -E 'NEEDED|RUNPATH'
