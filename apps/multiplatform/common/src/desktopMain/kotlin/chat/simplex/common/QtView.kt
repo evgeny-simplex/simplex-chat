@@ -87,13 +87,18 @@ private object QtBridge {
 
   fun start(scale: Double) {
     thread(name = "qt-start", isDaemon = true) {
+      val start = System.nanoTime()
       val result = try {
         sxqt.sxqt_start(dir.absolutePath, scale, callback)
       } catch (e: Throwable) {
         Log.e(TAG, "Qt view: ${e.stackTraceToString()}")
         -1
       }
-      if (result != 0) Log.e(TAG, "Qt view: start failed with $result")
+      if (result == 0) {
+        Log.i(TAG, "Qt view: Qt started in ${(System.nanoTime() - start) / 1_000_000} ms, the library load included")
+      } else {
+        Log.e(TAG, "Qt view: start failed with $result")
+      }
       started.complete(result == 0)
     }
   }
