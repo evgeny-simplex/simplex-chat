@@ -257,6 +257,11 @@ function Setting($name, $value) {
   [System.IO.File]::WriteAllLines($settings, [string[]]$lines)
 }
 
+function FullSize {
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  [void][Win]::MoveWindow($script:hwnd, 0, 0, [Math]::Min(1366, $screen.Width), [Math]::Min(768, $screen.Height - 40), $true)
+}
+
 function StartApp($javaOptions, $qtScale) {
   $env:QT_FORCE_STDERR_LOGGING = "1"
   if ($script:mode -eq "default-renderer") { Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue } else { $env:QT_QUICK_BACKEND = "software" }
@@ -280,7 +285,7 @@ function StartApp($javaOptions, $qtScale) {
   $script:awtThread = [Win]::GetWindowThreadProcessId($script:hwnd, [ref]$owner)
   $script:proc = Get-Process -Id $owner
   $null = $script:proc.Handle
-  [void][Win]::MoveWindow($script:hwnd, 0, 0, 1366, 768, $true)
+  FullSize
   [void][Win]::SetForegroundWindow($script:hwnd)
   for ($i = 0; $i -lt 120; $i++) {
     if ((QtState) -and ((View) -ne [IntPtr]::Zero)) { break }
@@ -537,17 +542,17 @@ function DialogKeepsFocus {
 }
 
 function ResizeAndMove {
-  [void][Win]::MoveWindow($script:hwnd, 0, 0, 1100, 700, $true)
+  [void][Win]::MoveWindow($script:hwnd, 0, 0, 900, 600, $true)
   Start-Sleep 3
   Layout
   Shot "resized"
   Check "after a resize, the view's geometry equals the canvas's" { GeometryEqualsCanvas }
-  [void][Win]::MoveWindow($script:hwnd, 80, 60, 1100, 700, $true)
+  [void][Win]::MoveWindow($script:hwnd, 60, 40, 900, 600, $true)
   Start-Sleep 3
   Layout
   Shot "moved"
   Check "after a move, the view's geometry equals the canvas's" { GeometryEqualsCanvas }
-  [void][Win]::MoveWindow($script:hwnd, 0, 0, 1366, 768, $true)
+  FullSize
   Start-Sleep 3
   Layout
 }
