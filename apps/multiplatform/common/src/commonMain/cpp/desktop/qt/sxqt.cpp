@@ -280,7 +280,7 @@ void runQt(QString dir, double scale)
     LocalOnly urls(root);
     OfflineNetwork network(root);
     QQuickView view;
-    view.setTitle(QStringLiteral("SimpleX"));
+    view.setTitle(QStringLiteral("Chats"));
     view.setResizeMode(QQuickView::SizeRootObjectToView);
     view.setColor(Qt::white);
     Bridge bridge;
