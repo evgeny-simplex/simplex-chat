@@ -1433,7 +1433,7 @@ data EventAuthor
 data EventRoute = RouteDirect | RouteDirectOrForwarded
   deriving (Eq, Show)
 
-data EventSignature = SigRequired | SigRequiredKnownKey | SigSignable | SigNone
+data EventSignature = SigRequired | SigRequiredKnownKey | SigSent | SigSignable | SigNone
   deriving (Eq, Show)
 
 eventPolicy :: GroupKind -> CMEventTag e -> EventPolicy
@@ -1448,7 +1448,7 @@ eventPolicy kind = \case
   XFileAcpt_ -> refused
   XFileAcptInv_ -> direct AuthorMember
   XFileCancel_ -> EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigNone
-  XInfo_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigRequiredKnownKey
+  XInfo_ -> EventPolicy AuthorMember RouteDirectOrForwarded requiredKnownKeyInRelays
   XContact_ -> refused
   XMember_ -> refused
   XDirectDel_ -> refused
@@ -1458,12 +1458,12 @@ eventPolicy kind = \case
   XGrpAcpt_ -> refused
   XGrpLinkInv_ -> refused
   XGrpLinkReject_ -> refused
-  XGrpLinkMem_ -> EventPolicy AuthorMember RouteDirect SigRequired
+  XGrpLinkMem_ -> EventPolicy AuthorMember RouteDirect requiredInRelays
   XGrpLinkAcpt_ -> direct AuthorMember
-  XGrpRelayInv_ -> EventPolicy AuthorRefused RouteDirect SigRequired
+  XGrpRelayInv_ -> EventPolicy AuthorRefused RouteDirect requiredInRelays
   XGrpRelayAcpt_ -> refused
   XGrpRelayTest_ -> refused
-  XGrpRelayNew_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
+  XGrpRelayNew_ -> EventPolicy AuthorOwner RouteDirectOrForwarded requiredInRelays
   XGrpRelayReject_ -> refused
   XGrpRelayCap_ -> direct AuthorRelay
   XGrpMemNew_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigNone
@@ -1471,18 +1471,18 @@ eventPolicy kind = \case
   XGrpMemInv_ -> direct AuthorInvitee
   XGrpMemFwd_ -> direct AuthorMember
   XGrpMemInfo_ -> refused
-  XGrpMemRole_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigRequired
-  XGrpMemRestrict_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigRequired
+  XGrpMemRole_ -> EventPolicy AuthorMember RouteDirectOrForwarded requiredInRelays
+  XGrpMemRestrict_ -> EventPolicy AuthorMember RouteDirectOrForwarded requiredInRelays
   XGrpMemCon_ -> direct AuthorMember
   XGrpMemConAll_ -> refused
-  XGrpMemDel_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigRequired
-  XGrpLeave_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigRequiredKnownKey
-  XGrpDel_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
-  XGrpInfo_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
-  XGrpPrefs_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
+  XGrpMemDel_ -> EventPolicy AuthorMember RouteDirectOrForwarded requiredInRelays
+  XGrpLeave_ -> EventPolicy AuthorMember RouteDirectOrForwarded requiredKnownKeyInRelays
+  XGrpDel_ -> EventPolicy AuthorOwner RouteDirectOrForwarded requiredInRelays
+  XGrpInfo_ -> EventPolicy AuthorOwner RouteDirectOrForwarded requiredInRelays
+  XGrpPrefs_ -> EventPolicy AuthorOwner RouteDirectOrForwarded requiredInRelays
   XGrpDirectInv_ -> direct AuthorMember
   -- only an owner may sign a roster; otherwise a relay could route it as a member whose key it controls
-  XGrpRoster_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
+  XGrpRoster_ -> EventPolicy AuthorOwner RouteDirectOrForwarded requiredInRelays
   XGrpRosterAck_ -> direct AuthorMember
   XGrpRosterRequest_ -> direct AuthorMember
   XGrpMsgForward_ -> case kind of
@@ -1502,6 +1502,12 @@ eventPolicy kind = \case
   where
     direct author = EventPolicy author RouteDirect SigNone
     refused = direct AuthorRefused
+    requiredInRelays = case kind of
+      GKPeer -> SigSent
+      GKRelays -> SigRequired
+    requiredKnownKeyInRelays = case kind of
+      GKPeer -> SigSent
+      GKRelays -> SigRequiredKnownKey
 
 eventAuthorAllowed :: EventAuthor -> Maybe GroupMember -> Bool
 eventAuthorAllowed author = \case

@@ -4189,9 +4189,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               signed status = VMSigned status sm chatMsg
           Nothing -> VMUnsigned chatMsg <$ guard signatureOptional
           where
-            kind = groupKind gInfo
-            sigRule = eventSignature $ eventPolicy kind (toCMEventTag chatMsgEvent)
-            signatureOptional = kind == GKPeer || sigRule == SigSignable || sigRule == SigNone
+            sigRule = eventSignature $ eventPolicy (groupKind gInfo) (toCMEventTag chatMsgEvent)
+            signatureOptional = case sigRule of
+              SigRequired -> False
+              SigRequiredKnownKey -> False
+              SigSent -> True
+              SigSignable -> True
+              SigNone -> True
             unknownKeyAllowed =
               sigRule == SigRequiredKnownKey
                 && memberRole' membership < GRModerator

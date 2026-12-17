@@ -2423,6 +2423,7 @@ groupMsgSigning sign (GIK gInfo@GroupInfo {membership = GroupMember {memberId}} 
     shouldSign = badgePresented || case eventSignature $ eventPolicy (groupKind gInfo) (toCMEventTag evt) of
       SigRequired -> True
       SigRequiredKnownKey -> True
+      SigSent -> True
       SigSignable -> sign
       SigNone -> False
     badgePresented = case evt of

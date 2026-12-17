@@ -120,7 +120,7 @@ groupEventPolicyTests = describe "group event policy" $
         both XFileAcpt_ refused,
         both XFileAcptInv_ $ directOnly AuthorMember,
         both XFileCancel_ $ EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigNone,
-        both XInfo_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequiredKnownKey,
+        sentInPeer XInfo_ (EventPolicy AuthorMember RouteDirectOrForwarded) SigRequiredKnownKey,
         both XContact_ refused,
         both XMember_ refused,
         both XDirectDel_ refused,
@@ -128,12 +128,12 @@ groupEventPolicyTests = describe "group event policy" $
         both XGrpAcpt_ refused,
         both XGrpLinkInv_ refused,
         both XGrpLinkReject_ refused,
-        both XGrpLinkMem_ $ EventPolicy AuthorMember RouteDirect SigRequired,
+        sentInPeer XGrpLinkMem_ (EventPolicy AuthorMember RouteDirect) SigRequired,
         both XGrpLinkAcpt_ $ directOnly AuthorMember,
-        both XGrpRelayInv_ $ EventPolicy AuthorRefused RouteDirect SigRequired,
+        sentInPeer XGrpRelayInv_ (EventPolicy AuthorRefused RouteDirect) SigRequired,
         both XGrpRelayAcpt_ refused,
         both XGrpRelayTest_ refused,
-        both XGrpRelayNew_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        sentInPeer XGrpRelayNew_ (EventPolicy AuthorOwner RouteDirectOrForwarded) SigRequired,
         both XGrpRelayReject_ refused,
         both XGrpRelayCap_ $ directOnly AuthorRelay,
         both XGrpMemNew_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigNone,
@@ -141,17 +141,17 @@ groupEventPolicyTests = describe "group event policy" $
         both XGrpMemInv_ $ directOnly AuthorInvitee,
         both XGrpMemFwd_ $ directOnly AuthorMember,
         both XGrpMemInfo_ refused,
-        both XGrpMemRole_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequired,
-        both XGrpMemRestrict_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequired,
+        sentInPeer XGrpMemRole_ (EventPolicy AuthorMember RouteDirectOrForwarded) SigRequired,
+        sentInPeer XGrpMemRestrict_ (EventPolicy AuthorMember RouteDirectOrForwarded) SigRequired,
         both XGrpMemCon_ $ directOnly AuthorMember,
         both XGrpMemConAll_ refused,
-        both XGrpMemDel_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequired,
-        both XGrpLeave_ $ EventPolicy AuthorMember RouteDirectOrForwarded SigRequiredKnownKey,
-        both XGrpDel_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
-        both XGrpInfo_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
-        both XGrpPrefs_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        sentInPeer XGrpMemDel_ (EventPolicy AuthorMember RouteDirectOrForwarded) SigRequired,
+        sentInPeer XGrpLeave_ (EventPolicy AuthorMember RouteDirectOrForwarded) SigRequiredKnownKey,
+        sentInPeer XGrpDel_ (EventPolicy AuthorOwner RouteDirectOrForwarded) SigRequired,
+        sentInPeer XGrpInfo_ (EventPolicy AuthorOwner RouteDirectOrForwarded) SigRequired,
+        sentInPeer XGrpPrefs_ (EventPolicy AuthorOwner RouteDirectOrForwarded) SigRequired,
         both XGrpDirectInv_ $ directOnly AuthorMember,
-        both XGrpRoster_ $ EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired,
+        sentInPeer XGrpRoster_ (EventPolicy AuthorOwner RouteDirectOrForwarded) SigRequired,
         both XGrpRosterAck_ $ directOnly AuthorMember,
         both XGrpRosterRequest_ $ directOnly AuthorMember,
         (jsonTag XGrpMsgForward_, directOnly $ AuthorRole GRAdmin, directOnly AuthorRelay),
@@ -169,6 +169,7 @@ groupEventPolicyTests = describe "group event policy" $
       ]
     jsonTag = ACMEventTag SJson
     both t p = (jsonTag t, p, p)
+    sentInPeer t policy relaysSig = (jsonTag t, policy SigSent, policy relaysSig)
     directOnly author = EventPolicy author RouteDirect SigNone
     refused = directOnly AuthorRefused
 
