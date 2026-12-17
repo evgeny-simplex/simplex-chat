@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 YOGA_MAIN=b38f93241eed496eeceeec049f4f9da6c4b86a86
 AMOEBA=9b1aacd47cdcea5d5af1bf2a960f3ab3be8ffaec
 KIWI=898d5cf9aa1b3a2ffa9019feaa6f51c25feacd56
-ENGINES=" $(tr '\n' ' ' < "$here/engines.txt") "
+ENGINES=" $(tr -d '\r' < "$here/engines.txt" | tr '\n' ' ') "
 
 wanted() {
   case "$ENGINES" in
