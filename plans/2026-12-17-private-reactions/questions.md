@@ -22,9 +22,30 @@ Released apps drop a reaction forwarded as the channel. They cannot show a react
 
 - (a) Recommended. From the relay release, relays forward reactions as the channel to every member other than owners.
   - Users of released apps do not see new reactions of others in channels until they update.
+  - In released apps, counts of earlier reactions stay as they are, also when those reactions are removed.
   - Subscribers stay anonymous also to anyone who keeps a released app.
 - (b) Relays name reactions to members with released apps until most apps are updated.
   - Anyone with a released app sees who reacts during that time.
-  - It needs a chat protocol version.
+  - It needs a chat protocol version, unless this change ships in the release that first ships version 23:
+    released apps have version 22.
 
 Rules shaped: R6.
+
+## Q3. What do counts show on posts sent before a subscriber joined?
+
+History sent to a new subscriber has no reactions.
+A removal reaches the subscriber without its sender, so the subscriber removes one received reaction of that kind,
+also when it never received the removed one.
+
+- (a) Recommended. Accept it, and state in the user guide that counts on posts from before the join can be lower
+  than the reactions they have.
+  - Nothing added.
+- (b) History has one reaction without sender for each reaction on each post it sends.
+  - Counts in history are exact, and later removals match.
+  - History grows by up to one element per reaction per post.
+- (c) The relay sends a removal without sender only to members that were in the channel when the reaction was added.
+  - Counts of reactions after the join are exact; earlier ones are not shown.
+  - The relay compares each recipient's join time with the time of each removed reaction,
+    and builds each recipient's body from the removals it receives.
+
+Rules shaped: R3.

@@ -99,14 +99,19 @@ anonymousBody_ == Nothing -> job error "reaction job without anonymous body"
 Member, `x.msg.react` forwarded with `FwdChannel`:
 
 ```
-group without relays       -> message error "requires author", as before
-item in a chat with admins -> ignored
+group without relays                     -> message error "requires author", as before
+scope of a chat with admins              -> ignored
+item in a chat with admins               -> ignored
 item found, reactions allowed:
   added   -> row without sender
   removed -> delete one received row of this reaction, a row without sender first
   event chatItemReaction with direction CIChannelRcv
 item not found -> row without sender, as for a reaction with sender
 ```
+
+Member other than an owner, in a channel, `x.msg.react` with a sender, removed,
+when the sender has no row of this reaction: the removal without sender above.
+Such a removal comes from a relay of an earlier version after an add without sender from another relay.
 
 `groupMsgReaction` returns, for a reaction with sender:
 - `DJSGroup DJReaction` in a channel, for a reaction outside chats with admins;
@@ -134,21 +139,24 @@ sequenceDiagram
   A->>A: count + 1, sender in the list
 ```
 
-The sender receives its own reaction in the anonymous body. It drops it as a duplicate of its sent message
-(`createNewRcvMessage`, the same shared message ID).
+A job with one sender excludes the sender from its recipients (`getGroupMembersByCursor`).
+In a job with several senders, each sender receives its own reaction in the anonymous body,
+and drops it as a duplicate of its sent message (`createNewRcvMessage`, the same shared message ID).
 
 ## 4. Protocol and API
 
 - Messages, encodings and the chat protocol version are unchanged.
 - Reactions to members other than owners are forward elements with `channelFwd` and a plain JSON element.
 - The relay puts `x.grp.mem.new` of the senders into the bodies for owners only.
-- `APIGetReactionMembers` returns the reactions with a sender.
+- `APIGetReactionMembers` returns the reactions with a sender, to members of every role;
+  the apps show the list to owners only.
 - Documents:
   - docs/protocol/channels-protocol.md: "Message forwarding" and "Delivery pipeline": the `reaction` job,
     its two bodies, the recipients of each, and `anonymous_body`;
   - docs/protocol/simplex-chat.md, `x.msg.react`: reactions in channels;
   - docs/protocol/channels-overview.md, threat model: a relay can name the sender of a reaction to subscribers;
-  - docs/guide/channels.md: subscribers see reaction counts, the owner also sees who reacted.
+    reactions are anonymous to subscribers when every relay of the channel runs this version;
+  - docs/guide/channels.md: subscribers see reaction counts, the owner also sees who reacted (Q3).
 
 ## 5. Database
 
@@ -162,6 +170,10 @@ ALTER TABLE delivery_jobs ADD COLUMN anonymous_body BYTEA;
 ```
 
 The down migrations drop the column.
+
+- The column is added on every client; only relays write it.
+- After a downgrade, tasks and jobs with the tag `reaction` are marked failed by the earlier code
+  (`toJobScope_` returns `Nothing`), and these reactions are not delivered.
 
 Queries:
 
@@ -233,7 +245,8 @@ Reused from the branch f/channel-reactions-visibility, after review:
 | R4 | app fixtures: the owner's and a subscriber's group info of a channel, recorded in tests/fixtures/api/reactions; Kotlin desktopTest and iOS SimpleX Unit Tests check `showReactionMembers` |
 | R5 | `testSetGroupMessageReactions`, `testGroupMsgForwardReaction`: unchanged |
 | R5 | new: a subscriber reacts in its chat with admins of a channel; the moderator receives the reaction with the sender |
-| R6 | the relay sends the same anonymous body to members of every version: covered by R1 tests |
+| R6 | a subscriber with the previous version (`testCfgVPrev`) receives a reaction without sender and shows no item; the owner receives it with the sender |
+| R3 | a subscriber joins after a reaction; a later reaction is counted; the earlier one is removed; the count follows Q3 |
 | R7 | a forwarded reaction without sender in a group without relays: message error, no row |
 
 Reduced build selection:
