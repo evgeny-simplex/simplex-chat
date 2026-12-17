@@ -748,9 +748,11 @@ class Engine {
       island_[static_cast<size_t>(i)] = is.get();
       YGNodeSetContext(n, is.get());
       YGNodeSetMeasureFunc(n, measureIsland);
+      YGNodeSetNodeType(n, YGNodeTypeDefault);
       islands_.push_back(std::move(is));
     } else if (ratioLeaf(spec)) {
       YGNodeSetMeasureFunc(n, measureRatio);
+      YGNodeSetNodeType(n, YGNodeTypeDefault);
     }
     scale_[i] = 1;
     return n;
@@ -926,6 +928,7 @@ class Engine {
     }
     if (ratioLeaf(spec)) {
       YGNodeSetMeasureFunc(n, measureRatio);
+      YGNodeSetNodeType(n, YGNodeTypeDefault);
       return n;
     }
     for (int c : spec.children) YGNodeInsertChild(n, copy(c), YGNodeGetChildCount(n));
