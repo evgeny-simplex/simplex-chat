@@ -32,6 +32,7 @@ class PictureBenchTest {
     val lines = when {
       case == "send" -> sendRows()
       case == "display" -> displayRows()
+      case == "photo" -> photoRow()
       case == "wait" -> waitRows()
       case == "memory" -> listOf("| shown pictures | $variant | ${displayMemory(variant)} |")
       animations != null -> listOf("| $animations animations | $variant | ${animationsMemory(animations, variant)} |")
@@ -124,6 +125,15 @@ class PictureBenchTest {
       val (coreMs, coreSize) = timed(core)
       "| ${picture.name} | $shownAs | ${"%.1f".format(masterMs)} | ${"%.1f".format(coreMs)} | ${masterSize.first} x ${masterSize.second} | ${coreSize.first} x ${coreSize.second} |"
     }
+  }
+
+  private fun photoRow(): List<String> {
+    val picture = pictures()[0]
+    val bytes = picture.file.readBytes()
+    val (masterMs, _) = timed { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }
+    Thread.sleep(500)
+    val (coreMs, _) = timed { coreDecode(picture.file.path, sourceBox).let { it.width to it.height } }
+    return listOf("| ${picture.name} | chat and full screen | ${"%.1f".format(masterMs)} | ${"%.1f".format(coreMs)} |")
   }
 
   private fun waitRows(): List<String> {

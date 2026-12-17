@@ -502,7 +502,7 @@
                   ${pkgs.tree}/bin/tree $out/_pkg
 
                   # Strip from debug symbols
-                  find "$out/_pkg" -type f -name "*.so" -exec ${androidPkgs.stdenv.cc.targetPrefix}strip --strip-unneeded {} +
+                  find "$out/_pkg" -type f -name "*.so" -exec ${androidPkgs.stdenv.cc.targetPrefix}strip --strip-debug {} +
 
                   # Normalize permissions + timestamps
                   find "$out/_pkg" -type f -exec chmod 644 {} +

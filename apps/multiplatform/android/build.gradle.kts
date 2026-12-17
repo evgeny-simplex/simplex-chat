@@ -91,6 +91,7 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
         jniLibs.useLegacyPackaging = rootProject.extra["compression.level"] as Int != 0
+        jniLibs.keepDebugSymbols += "**/libsimplex.so"
     }
     android.sourceSets["main"].assets.setSrcDirs(listOf("../common/src/commonMain/resources/assets"))
     android.sourceSets["androidTest"].assets.setSrcDirs(listOf("../../../tests/fixtures/gif"))
