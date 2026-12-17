@@ -79,6 +79,16 @@ target_compile_definitions(f1-css-bench PRIVATE ENGINE="f1-css")
 target_link_libraries(f1-css-bench f1layout-css f1kiwi)
 set_target_properties(f1-css-bench PROPERTIES LINKER_LANGUAGE CXX)
 
+add_executable(f1-kiwi-conform conform.c)
+target_compile_definitions(f1-kiwi-conform PRIVATE ENGINE="f1-kiwi")
+target_link_libraries(f1-kiwi-conform f1layout f1kiwi)
+set_target_properties(f1-kiwi-conform PROPERTIES LINKER_LANGUAGE CXX)
+
+add_executable(f1-css-conform conform.c)
+target_compile_definitions(f1-css-conform PRIVATE ENGINE="f1-css")
+target_link_libraries(f1-css-conform f1layout-css f1kiwi)
+set_target_properties(f1-css-conform PROPERTIES LINKER_LANGUAGE CXX)
+
 if(LB_PROBES)
   add_library(f1-probe SHARED probe.c)
   target_link_libraries(f1-probe f1layout f1amoeba)

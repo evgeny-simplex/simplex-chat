@@ -1,0 +1,178 @@
+name: layout-css
+
+on:
+  push:
+    branches:
+      - ep/layout-css-conformance
+    paths:
+      - .github/workflows/layout-css.yml
+      - scripts/ci/layout-bench/**
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  LB: scripts/ci/layout-bench
+  TAFFY: c74da34971bf2dceb597dedb937e7dbbf83a96dc
+  KIWI: 898d5cf9aa1b3a2ffa9019feaa6f51c25feacd56
+  GROUPS: flex grid gridflex leaf blockflex blockgrid
+  ENGINES: f1-kiwi f1-css
+
+jobs:
+  linux-x64:
+    name: Fixtures, builds, linux-x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/layout-bench
+
+      - name: Taffy's fixtures and Kiwi
+        run: |
+          for repo in "taffy https://github.com/DioxusLabs/taffy.git $TAFFY" "kiwi https://github.com/nucleic/kiwi.git $KIWI"; do
+            set -- $repo
+            mkdir -p "$RUNNER_TEMP/$1"
+            git -C "$RUNNER_TEMP/$1" init -q
+            git -C "$RUNNER_TEMP/$1" fetch -q --depth 1 "$2" "$3"
+            git -C "$RUNNER_TEMP/$1" checkout -q FETCH_HEAD
+            echo "$2 $(git -C "$RUNNER_TEMP/$1" rev-parse HEAD)"
+          done
+          head -n 3 "$RUNNER_TEMP/taffy/LICENSE"
+          node --version
+
+      - name: Translate
+        run: |
+          mkdir -p "$RUNNER_TEMP/fixtures"
+          node $LB/css/translate.mjs "$RUNNER_TEMP/taffy/tests/xml" "$RUNNER_TEMP/fixtures" $GROUPS
+
+      - name: Build
+        run: |
+          cmake -S $LB/f1 -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DKIWI_DIR="$RUNNER_TEMP/kiwi"
+          cmake --build "$RUNNER_TEMP/build" --parallel --target f1-kiwi-conform f1-css-conform
+
+      - name: Run
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          for e in $ENGINES; do
+            "$RUNNER_TEMP/build/$e-conform" "$RUNNER_TEMP/fixtures/fixtures.txt" > "$RUNNER_TEMP/out/results-$e.jsonl"
+            echo "$e: $(grep -c '"pass":true' "$RUNNER_TEMP/out/results-$e.jsonl") of $(wc -l < "$RUNNER_TEMP/out/results-$e.jsonl") passed"
+          done
+
+      - name: Cross toolchain for 32-bit ARM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf clang lld llvm
+
+      - name: Linux armhf executables
+        run: |
+          flags="-mthumb -mfpu=neon"
+          cmake -S $LB/f1 -B "$RUNNER_TEMP/build-armhf" -DCMAKE_BUILD_TYPE=Release -DKIWI_DIR="$RUNNER_TEMP/kiwi" \
+            -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=arm -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_C_COMPILER_TARGET=armv7a-linux-gnueabihf -DCMAKE_CXX_COMPILER_TARGET=armv7a-linux-gnueabihf \
+            -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="-static -fuse-ld=lld"
+          cmake --build "$RUNNER_TEMP/build-armhf" --parallel --target f1-kiwi-conform f1-css-conform
+          mkdir -p "$RUNNER_TEMP/bin-armhf"
+          for e in $ENGINES; do cp "$RUNNER_TEMP/build-armhf/$e-conform" "$RUNNER_TEMP/bin-armhf/"; done
+          arm-linux-gnueabihf-gcc -O2 -static -o "$RUNNER_TEMP/bin-armhf/probe32" $LB/probe32.c
+          file "$RUNNER_TEMP/bin-armhf"/*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fixtures
+          path: ${{ runner.temp }}/fixtures
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-armhf
+          path: ${{ runner.temp }}/bin-armhf
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: result-linux-x64
+          path: ${{ runner.temp }}/out
+
+  arm32:
+    name: arm32-linux
+    needs: linux-x64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: fixtures
+          path: ${{ runner.temp }}/fixtures
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bin-armhf
+          path: ${{ runner.temp }}/bin
+
+      - name: 32-bit ARM code on this runner
+        id: arm32
+        run: |
+          chmod +x "$RUNNER_TEMP"/bin/*
+          uname -a
+          grep -m 1 -i '^features' /proc/cpuinfo
+          if "$RUNNER_TEMP/bin/probe32"; then
+            echo "target=arm32-linux" >> "$GITHUB_OUTPUT"
+            echo "wrapper=" >> "$GITHUB_OUTPUT"
+          else
+            echo "32-bit ARM code does not run natively (exit $?); qemu-arm used" >> "$GITHUB_STEP_SUMMARY"
+            sudo apt-get update
+            sudo apt-get install -y qemu-user
+            echo "target=arm32-linux-qemu" >> "$GITHUB_OUTPUT"
+            echo "wrapper=qemu-arm" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          for e in $ENGINES; do
+            ${{ steps.arm32.outputs.wrapper }} "$RUNNER_TEMP/bin/$e-conform" "$RUNNER_TEMP/fixtures/fixtures.txt" > "$RUNNER_TEMP/out/results-$e.jsonl"
+            echo "$e: $(grep -c '"pass":true' "$RUNNER_TEMP/out/results-$e.jsonl") of $(wc -l < "$RUNNER_TEMP/out/results-$e.jsonl") passed"
+          done
+          echo "${{ steps.arm32.outputs.target }}" > "$RUNNER_TEMP/out/target.txt"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: result-arm32
+          path: ${{ runner.temp }}/out
+
+  report:
+    name: Report
+    needs: [linux-x64, arm32]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/layout-bench
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/all
+
+      - name: Report
+        run: |
+          a=$RUNNER_TEMP/all
+          arm=$(cat "$a/result-arm32/target.txt" 2>/dev/null || echo arm32-linux)
+          args=()
+          for e in $ENGINES; do
+            args+=(--results "linux-x64:$e:$a/result-linux-x64/results-$e.jsonl")
+            if [ -f "$a/result-arm32/results-$e.jsonl" ]; then args+=(--results "$arm:$e:$a/result-arm32/results-$e.jsonl"); fi
+          done
+          mkdir -p "$RUNNER_TEMP/report"
+          node $LB/css/report.mjs --tests "$a/fixtures/tests.jsonl" --features "$a/fixtures/features.json" "${args[@]}" > "$RUNNER_TEMP/report/report.md"
+          cat "$RUNNER_TEMP/report/report.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/report/report.md"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: report
+          path: ${{ runner.temp }}/report
