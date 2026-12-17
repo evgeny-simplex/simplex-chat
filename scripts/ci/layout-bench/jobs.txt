@@ -1,3 +1,0 @@
-check
-arm32
-arm32-native
