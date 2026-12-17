@@ -1,0 +1,27 @@
+name: r8-repro-diag
+
+on:
+  push:
+    branches:
+      - ep/r8-repro-diag
+
+permissions:
+  contents: read
+
+env:
+  TAG: r8-repro-1
+
+jobs:
+  diag:
+    name: pids and Nix sandbox in the build container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/r8-repro
+          path: scripts-repo
+
+      - name: Probe
+        run: bash scripts-repo/scripts/ci/r8-repro/diag.sh
