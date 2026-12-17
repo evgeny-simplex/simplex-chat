@@ -199,7 +199,6 @@ private class QtCanvas : Canvas() {
   init {
     isFocusable = true
     enableInputMethods(false)
-    if (desktopPlatform.isWindows()) enableEvents(AWTEvent.KEY_EVENT_MASK)
     background = java.awt.Color.WHITE
     addFocusListener(object : FocusListener {
       override fun focusGained(e: FocusEvent) {
