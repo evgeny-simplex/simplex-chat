@@ -438,8 +438,16 @@ function InputMethod {
   [Win]::keybd_event(0xA0, 0, 2, [UIntPtr]::Zero)
   [Win]::keybd_event(0xA4, 0, 2, [UIntPtr]::Zero)
   Start-Sleep 2
-  $ime = [Win]::ImmGetDefaultIMEWnd([Win]::FocusHwnd())
+  $focus = [Win]::FocusHwnd()
+  $ime = [Win]::ImmGetDefaultIMEWnd($focus)
   [void][Win]::SendMessage($ime, 0x0283, [IntPtr]6, [IntPtr]1)
+  Start-Sleep 1
+  $first = [Diagnostics.Stopwatch]::StartNew()
+  Keys "a"
+  $firstKana = "{0}u3042" -f [char]92
+  while ($first.ElapsedMilliseconds -lt 30000 -and -not (QtState).Contains("preedit=`"$firstKana`"")) { Start-Sleep -Milliseconds 250 }
+  Log "the IME of $([Win]::ClassOf($focus)) showed its first preedit in the view after $($first.ElapsedMilliseconds) ms"
+  Keys "{ESC}"
   Start-Sleep 1
   Keys "nihongo"
   Shot "ime-composing"
@@ -497,7 +505,6 @@ function HostileRows {
 function KeyPath {
   Click $script:composeX $script:toolbarY
   FieldFocused
-  Click $script:composeX $script:toolbarY
   $thread = [Win]::OpenThread(0x0002, $false, $script:awtThread)
   [void][Win]::SuspendThread($thread)
   Log "app window thread $($script:awtThread) suspended"
@@ -511,7 +518,7 @@ function KeyPath {
   [void][Win]::CloseHandle($thread)
   Log "app window thread resumed"
   Start-Sleep 3
-  Check "keys typed into the view's field while the app window's thread is suspended reach it" { StateShows 'field="xyz"' }
+  Check "with the view focused, keys typed after a click into its field while the app window's thread is suspended reach it" { StateShows 'field="xyz"' }
 }
 
 function LastFrameTop($canvas) {

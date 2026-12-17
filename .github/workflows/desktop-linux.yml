@@ -407,18 +407,14 @@ jobs:
         timeout-minutes: 10
         run: scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/xwayland" "$RUNNER_TEMP/qt-view-state" xwayland
 
-      - name: Test the Qt view with libX11 1.7.5 on Ubuntu 22.04
+      - name: Test the Qt view with libX11 of Ubuntu 22.04
         if: ${{ !cancelled() && steps.qt-build.outcome == 'success' }}
         timeout-minutes: 10
         run: |
-          mkdir -p "$RUNNER_TEMP/qt-view-state-old-x11"
-          cp -r "$RUNNER_TEMP/qt-view-state/data" "$RUNNER_TEMP/qt-view-state/config" "$RUNNER_TEMP/qt-view-state-old-x11/"
-          docker run --rm \
-            -v "$PWD/apps/multiplatform/release/main/app/simplex:/app:ro" \
-            -v "$PWD/scripts/ci/qt-host:/scripts:ro" \
-            -v "$RUNNER_TEMP/qt-view-state-old-x11:/state" \
-            -v "$RUNNER_TEMP/qt-view/old-x11:/out" \
-            ubuntu:22.04 /scripts/old-x11-test.sh /app /state /out
+          mkdir -p "$RUNNER_TEMP/qt-view-state/old-x11"
+          docker run --rm -v "$RUNNER_TEMP/qt-view-state/old-x11:/out" ubuntu:22.04 bash -c \
+            'apt-get update -qq && apt-get install -y -qq --no-install-recommends libx11-6 libx11-xcb1 > /dev/null && cp -P /usr/lib/x86_64-linux-gnu/libX11.so.6* /usr/lib/x86_64-linux-gnu/libX11-xcb.so.1* /out/ && dpkg-query -W -f "\${Version}" libx11-6 > /out/version'
+          scripts/ci/qt-host/linux-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/qt-view/old-x11" "$RUNNER_TEMP/qt-view-state" old-x11
 
       - name: Upload Qt view test results
         if: ${{ !cancelled() && steps.without-qt.outcome != 'skipped' }}

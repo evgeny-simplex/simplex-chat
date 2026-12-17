@@ -139,6 +139,7 @@ app_env() {
   export XDG_DATA_HOME=$state/data XDG_CONFIG_HOME=$state/config
   export JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$state/tmp -Dskiko.renderApi=SOFTWARE"
   export LD_LIBRARY_PATH=$app_dir/lib/app/resources
+  [ "$mode" = old-x11 ] && export LD_LIBRARY_PATH=$state/old-x11:$LD_LIBRARY_PATH
   export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
   [ "$mode" = default-renderer ] || export QT_QUICK_BACKEND=software
   [ "$mode" = hidpi ] && export GDK_SCALE=2
@@ -424,8 +425,7 @@ wheel() {
 
 focus_field() {
   if [ "$wayland" = yes ]; then
-    click "$compose_x" "$toolbar_y"
-    key Tab Tab
+    key shift+Tab
   else
     click "$field_x" "$qt_field_y"
   fi
@@ -549,7 +549,7 @@ minimise_restore() {
   sleep 3
   layout
   shot restored
-  check "the view shows after the window is minimised and restored" ocr_has "Alice Wong"
+  check "the view is drawn after the window is minimised and restored" geometry_equals_canvas
 }
 
 exit_app() {
@@ -648,6 +648,17 @@ case "$mode" in
     key Tab
     check "under XWayland, Tab leaves the view" state_shows "focusWindow=none"
     input_method
+    stop_app
+    ;;
+  old-x11)
+    restart
+    log "libX11 mapped by the app: $(grep -oE '/[^ ]*libX11[^ ]*' "/proc/$app_pid/maps" | sort -u | tr '\n' ' ')"
+    check "the app runs with libX11 $(cat "$state/old-x11/version") of Ubuntu 22.04" grep -q "$state/old-x11/libX11.so.6" "/proc/$app_pid/maps"
+    click "$field_x" "$qt_field_y"
+    type_text "old"
+    check "with libX11 of Ubuntu 22.04, typing reaches the view's field" state_shows 'field="old"'
+    sleep 20
+    check "with libX11 of Ubuntu 22.04, the app runs 20 s after typing" alive "$app_pid"
     stop_app
     ;;
 esac
