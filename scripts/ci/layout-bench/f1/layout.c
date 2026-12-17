@@ -304,10 +304,10 @@ static void resolve_flex(bc_tree *t, int i, int m, float rest, const bc_limits *
     hi[j] = resolve(ks->max[m], inner->base[m], INFINITY);
     measured[j] = ks->basis.unit == BC_AUTO;
     if (measured[j]) {
-#ifdef BC_CSS_BASIS
-      measure_child(t, k, m, 0, INFINITY, inner);
-#else
+#ifdef BC_YOGA_BASIS
       measure_child(t, k, m, 0, inner->max[m], inner);
+#else
+      measure_child(t, k, m, 0, INFINITY, inner);
 #endif
       base[j] = t->nodes[k].size[m];
     } else {

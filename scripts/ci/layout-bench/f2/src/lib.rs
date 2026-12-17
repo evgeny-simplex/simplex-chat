@@ -255,7 +255,7 @@ struct Info {
     fit: f32,
     longest: bool,
     padding: [f32; 4],
-    fixed: [bool; 2],
+    fixed: [Option<f32>; 2],
 }
 
 pub struct Tree<M: Measurer> {
@@ -441,8 +441,8 @@ impl<M: Measurer> Tree<M> {
             add(&mut solver, &[(l, 1.0)], 0.0, 0, 1.0);
             add(&mut solver, &[(t, 1.0)], 0.0, 0, 1.0);
             let fixed = self.info[c].fixed;
-            let _ = solver.add_edit_variable(w, Strength::new(if fixed[0] { 1_000_000.0 } else { NATURAL }));
-            let _ = solver.add_edit_variable(h, Strength::new(if fixed[1] { 1_000_000.0 } else { NATURAL }));
+            let _ = solver.add_edit_variable(w, Strength::new(if fixed[0].is_some() { 1_000_000.0 } else { NATURAL }));
+            let _ = solver.add_edit_variable(h, Strength::new(if fixed[1].is_some() { 1_000_000.0 } else { NATURAL }));
         }
         add(&mut solver, &[(cw, 1.0), (maxw, -1.0)], 0.0, -1, -1.0);
         add(&mut solver, &[(ch, 1.0), (maxh, -1.0)], 0.0, -1, -1.0);
@@ -530,8 +530,10 @@ impl<M: Measurer> Tree<M> {
                 _ => (0.0, FAR),
             }
         };
-        let (minw, maxw) = bound(inputs.known_dimensions.width, inputs.available_space.width, px);
-        let (minh, maxh) = bound(inputs.known_dimensions.height, inputs.available_space.height, py);
+        let fixed = self.info[i].fixed;
+        let known = Size { width: inputs.known_dimensions.width.or(fixed[0]), height: inputs.known_dimensions.height.or(fixed[1]) };
+        let (minw, maxw) = bound(known.width, inputs.available_space.width, px);
+        let (minh, maxh) = bound(known.height, inputs.available_space.height, py);
         let started = Instant::now();
         let mut values = Vec::with_capacity(children.len());
         {
@@ -572,8 +574,8 @@ impl<M: Measurer> Tree<M> {
             (frames, s.solver.get_value(s.cw) as f32, s.solver.get_value(s.ch) as f32)
         };
         let size = Size {
-            width: inputs.known_dimensions.width.unwrap_or(cw + px),
-            height: inputs.known_dimensions.height.unwrap_or(ch + py),
+            width: known.width.unwrap_or(cw + px),
+            height: known.height.unwrap_or(ch + py),
         };
         if inputs.run_mode == RunMode::PerformLayout {
             for (j, &c) in children.iter().enumerate() {
@@ -836,7 +838,7 @@ impl<M: Measurer> Engine<M> {
                 fit: item.fit,
                 longest: item.longest,
                 padding: item.padding,
-                fixed: [item.fixed[0].is_some(), item.fixed[1].is_some()],
+                fixed: item.fixed,
             })
             .collect();
         let tree = Tree { nodes, info, measurer, trailer_size: vec![[0.0, 0.0]; n], rels, free_counts, rtl };
