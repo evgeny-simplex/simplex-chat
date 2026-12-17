@@ -3543,7 +3543,7 @@ mentionedMember (name, memberId, gmId_, mRole_, displayName_, localAlias) =
 
 getGroupCIMentionsByIds :: DB.Connection -> [ChatItemId] -> IO (Map ChatItemId (Map MemberName CIMention))
 getGroupCIMentionsByIds db itemIds =
-  M.map M.fromList . M.fromListWith (flip (<>)) . map (\(Only itemId :. row) -> (itemId, [mentionedMember row]))
+  M.map M.fromList . M.fromListWith (flip (<>)) . map (\(Only itemId :. row) -> (itemId, [mentionedMember row])) . take 0
     <$> DB.query
       db
       ( [sql|
