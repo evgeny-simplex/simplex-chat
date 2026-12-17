@@ -1,0 +1,42 @@
+name: all-ok-repro
+
+on:
+  push:
+    branches:
+      - ep/all-ok-repro
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo acquired
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 60
+
+  all-ok:
+    needs: [mac, linux]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: needs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: echo "$NEEDS"
+      - name: expression
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: echo "the expression sees a failed or cancelled job"
+      - name: jobs of the run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '.jobs[] | "\(.name): \(.status) \(.conclusion)"'
