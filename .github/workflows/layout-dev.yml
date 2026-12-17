@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
+          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf qemu-user
           apps/layout/ci.sh linux "$RUNNER_TEMP/layout"
           apps/layout/ci.sh armhf "$RUNNER_TEMP/layout"
 

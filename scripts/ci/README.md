@@ -189,7 +189,7 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   | Job | Environment | Mode | Built | Tested |
   |---|---|---|---|---|
   | build-linux | ubuntu-22.04 x86_64 | `linux`, `android` | Linux x86-64; Android armeabi-v7a and arm64-v8a with the apps' NDK 23.1.7779620 | Linux x86-64 |
-  | layout-arm | ubuntu-24.04-arm | `linux`, `armhf` | Linux aarch64; 32-bit ARM Linux, static | both, the 32-bit programs natively |
+  | layout-arm | ubuntu-24.04-arm | `linux`, `armhf` | Linux aarch64; 32-bit ARM Linux, static | both; the 32-bit programs natively, or under qemu-arm on a runner without 32-bit mode |
   | build-ios | macos-latest | `apple` | macOS arm64 and x86_64; iOS arm64 for devices and the simulator | macOS arm64 |
   | build-windows | windows-latest, MSYS2 UCRT64 | `windows` | Windows x86-64 | Windows x86-64 |
 
@@ -197,9 +197,10 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
     and the changed frames listed, the trailer after the last line, references, the errors returned at the boundary,
     caller ids, rounding to the pixels of a point scale.
   - `sxlayout-records`: the layout records of tests/records.txt in both text width modes and both directions;
-    nested trees of 50, 100 and 200 levels, each laid out within 16.7 ms and to its frames of tests/records.c;
+    nested trees of 50, 100 and 200 levels, each laid out to its frames of tests/records.c,
+    and within 16.7 ms when the ARM programs run natively;
     Kiwi's degenerate system of 360 variables solved to the sum of Kiwi's test; a constraint refused by Kiwi.
-  - `sxlayout-conform`: Chrome's layouts of tests/css/fixtures.txt, Taffy's test fixtures translated to the library's styles.
+  - `sxlayout-conform`: Chrome's layouts of tests/css/fixtures.txt, Taffy's fixtures in the library's styles.
   - build-ios and build-windows run for this scope in the reduced build too; build-windows runs its core steps only
     for a core change.
 - Local, with CMake 3.18 or newer and C11 and C++11 compilers: `apps/layout/ci.sh linux`.
