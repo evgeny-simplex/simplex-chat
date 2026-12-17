@@ -38,7 +38,7 @@ actual fun QtChatList(userPickerState: MutableStateFlow<AnimatedViewState>) {
   val oneHandUI = remember { appPrefs.oneHandUI.state }.value
   val toolbar = AppBarHeight * fontSizeSqrtMultiplier
   QtView(
-    covered = startColumnCovered(userPickerState),
+    covered = false,
     Modifier.fillMaxSize().padding(top = if (oneHandUI) 0.dp else toolbar, bottom = if (oneHandUI) toolbar else 0.dp)
   )
 }
