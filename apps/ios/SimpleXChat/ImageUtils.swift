@@ -246,9 +246,6 @@ public func pictureLedger() -> [String: Any] {
     let frames = liveFrames
     let allocated = framesAllocated
     frameLedgerLock.unlock()
-    weakPicturesLock.lock()
-    let weak = weakPictures.objectEnumerator()?.allObjects.count ?? 0
-    weakPicturesLock.unlock()
     let bySequence = frames.sorted { $0.value.sequence < $1.value.sequence }
     let traced = bySequence.isEmpty ? [] : [bySequence[bySequence.count / 2], bySequence[0]]
     return [
@@ -257,8 +254,7 @@ public func pictureLedger() -> [String: Any] {
         "frameMB": (Double(frames.values.reduce(0) { $0 + $1.size }) / 1_048_576 * 10).rounded() / 10,
         "frameSizes": Dictionary(grouping: frames.values, by: { String($0.size) }).mapValues(\.count),
         "traceFrames": traced.map { String(format: "0x%lx", $0.key) },
-        "traceFrameSequences": traced.map { $0.value.sequence },
-        "weakPictures": weak
+        "traceFrameSequences": traced.map { $0.value.sequence }
     ]
 }
 

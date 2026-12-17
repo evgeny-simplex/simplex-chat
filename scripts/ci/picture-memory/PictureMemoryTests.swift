@@ -178,30 +178,34 @@ private func scrollStep(_ scrollView: UIScrollView, _ dy: CGFloat) -> Double {
 
 @MainActor
 private func cellCounts(_ scrollView: EndlessScrollView<MergedItem>) -> [String: Int] {
-    let visible = scrollView.listState.visibleItems.map { ObjectIdentifier($0.view) }
-    let toReuse = scrollView.cellsToReuse.map { ObjectIdentifier($0) }
-    let subviews = scrollView.subviews.filter { $0 is ReusableView }.map { ObjectIdentifier($0) }
-    return [
-        "live": liveCells(),
-        "visible": visible.count,
-        "toReuse": toReuse.count,
-        "subviews": subviews.count,
-        "reachable": Set(visible + toReuse + subviews).count,
-        "hostChildren": (scrollView.next as? UIViewController)?.children.count ?? -1
-    ]
+    autoreleasepool {
+        let visible = scrollView.listState.visibleItems.map { ObjectIdentifier($0.view) }
+        let toReuse = scrollView.cellsToReuse.map { ObjectIdentifier($0) }
+        let subviews = scrollView.subviews.filter { $0 is ReusableView }.map { ObjectIdentifier($0) }
+        return [
+            "live": liveCells(),
+            "visible": visible.count,
+            "toReuse": toReuse.count,
+            "subviews": subviews.count,
+            "reachable": Set(visible + toReuse + subviews).count,
+            "hostChildren": (scrollView.next as? UIViewController)?.children.count ?? -1
+        ]
+    }
 }
 
 @MainActor
 private func releaseCells(_ scrollView: EndlessScrollView<MergedItem>) {
-    if let controller = scrollView.next as? UIViewController {
-        for child in controller.children {
-            child.willMove(toParent: nil)
-            child.removeFromParent()
+    autoreleasepool {
+        if let controller = scrollView.next as? UIViewController {
+            for child in controller.children {
+                child.willMove(toParent: nil)
+                child.removeFromParent()
+            }
         }
+        scrollView.subviews.filter { $0 is ReusableView }.forEach { $0.removeFromSuperview() }
+        scrollView.listState.visibleItems = []
+        scrollView.cellsToReuse = []
     }
-    scrollView.subviews.filter { $0 is ReusableView }.forEach { $0.removeFromSuperview() }
-    scrollView.listState.visibleItems = []
-    scrollView.cellsToReuse = []
 }
 
 private func memoryPhoto(_ seed: Int, _ size: CGSize, quality: CGFloat) -> Data {
@@ -237,13 +241,15 @@ private func memoryFootprint() -> (current: UInt64, peak: UInt64) {
 }
 
 private func memoryLedger() -> [String: Any] {
-    var ledger = frameLedger()
-    let (reservations, committed, dirty) = sandboxReservations()
-    ledger["sandboxInstances"] = reservations
-    ledger["sandboxCommittedMB"] = megabytes(committed)
-    ledger["sandboxDirtyMB"] = megabytes(dirty)
-    ledger["footprintNowMB"] = megabytes(memoryFootprint().current)
-    return ledger
+    autoreleasepool {
+        var ledger = frameLedger()
+        let (reservations, committed, dirty) = sandboxReservations()
+        ledger["sandboxInstances"] = reservations
+        ledger["sandboxCommittedMB"] = megabytes(committed)
+        ledger["sandboxDirtyMB"] = megabytes(dirty)
+        ledger["footprintNowMB"] = megabytes(memoryFootprint().current)
+        return ledger
+    }
 }
 
 private func sandboxReservations() -> (count: Int, committed: UInt64, dirty: UInt64) {
@@ -306,7 +312,7 @@ private final class FootprintSampler {
 
     init() {
         Thread.detachNewThread { [self] in
-            while sample() {
+            while autoreleasepool(invoking: { sample() }) {
                 usleep(1000)
             }
         }

@@ -1,8 +1,8 @@
 #!/bin/bash
 
-# Measures the app's memory and scroll times on a chat of 60 received pictures, this branch's app in the variants
-# below, in one iPhone simulator, the variants alternating; in round 1 of the variant marked graph, the memory graph
-# of the app's process at the end of the scroll, with the references to two live frames.
+# Measures the app's memory and scroll times on a chat of 60 received pictures, master's app and this branch's app
+# in the variants below, in one iPhone simulator, the variants alternating; in round 1 of a variant marked graph,
+# the memory graph of the app's process at the end of the scroll, with the references to two live frames.
 # Usage: scripts/ci/picture-memory/measure.sh <master's checkout> <output dir> <rounds>
 # Both apps are built from apps/ios of their checkout, with the core library already in apps/ios/Libraries.
 
@@ -50,7 +50,7 @@ xcode() {
   )
 }
 
-for app in branch; do
+for app in branch master; do
   if ! xcode "$([ "$app" = master ] && echo "$master" || echo "$branch")" "$RUNNER_TEMP/derived-$app" build-for-testing -quiet \
     -only-testing:"SimpleX Snapshots/PictureMemoryTests" > "$out/build-$app.log" 2>&1; then
     grep -n -E "error:|BUILD FAILED|failed with" "$out/build-$app.log" | head -n 100
@@ -59,9 +59,11 @@ for app in branch; do
 done
 
 # name, app, test, PICTURE_CACHE (MiB or weak), PICTURE_VARIANT, memory graph in round 1
-variants='branch-weak branch testLoadedPictures weak - graph
-branch-cover branch testLoadedPictures weak cover -
-branch-rowbytes branch testLoadedPictures weak rowbytes -'
+variants='master master testLoadedPictures - - -
+branch-128 branch testLoadedPictures 128 - -
+branch-128-rows64 branch testLoadedPictures 128 rowbytes -
+branch-32-rows64 branch testLoadedPictures 32 rowbytes -
+branch-weak-rows64 branch testLoadedPictures weak rowbytes -'
 
 memory_graph() {
   local result=$1 test_pid=$2 graph app_pid addresses address
