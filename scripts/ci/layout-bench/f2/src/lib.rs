@@ -50,6 +50,7 @@ pub trait Measurer {
 pub enum Kind {
     Box,
     Text,
+    Ratio,
     Alt,
     Solve,
 }
@@ -364,6 +365,21 @@ impl<M: Measurer> Tree<M> {
         output
     }
 
+    fn compute_ratio(&mut self, i: usize, inputs: LayoutInput) -> LayoutOutput {
+        let style = &self.nodes[i].style;
+        let r = style.aspect_ratio.unwrap_or(1.0);
+        compute_leaf_layout(inputs, style, |_, _| 0.0, |known, available| match (known.width, known.height) {
+            (Some(w), Some(h)) => Size { width: w, height: h },
+            (Some(w), None) => Size { width: w, height: w / r },
+            (None, Some(h)) => Size { width: h * r, height: h },
+            (None, None) => {
+                let most = |a: AvailableSpace| if let AvailableSpace::Definite(v) = a { v } else { f32::INFINITY };
+                let w = most(available.width).min(most(available.height) * r);
+                if w.is_finite() { Size { width: w, height: w / r } } else { Size::ZERO }
+            }
+        })
+    }
+
     fn padding(&self, i: usize) -> [f32; 4] {
         self.info[i].padding
     }
@@ -585,6 +601,7 @@ impl<M: Measurer> Tree<M> {
                 }
             }
             Kind::Text => self.compute_text(i, inputs),
+            Kind::Ratio => self.compute_ratio(i, inputs),
             Kind::Alt => self.compute_alt(i, inputs),
             Kind::Solve => self.compute_solve(i, inputs),
         };
@@ -633,6 +650,9 @@ impl<M: Measurer> LayoutPartialTree for Tree<M> {
     }
 
     fn compute_child_layout(&mut self, node_id: NodeId, inputs: LayoutInput) -> LayoutOutput {
+        if inputs.run_mode == RunMode::PerformHiddenLayout {
+            return compute_hidden_layout(self, node_id);
+        }
         compute_cached_layout(self, node_id, inputs, |tree, node, inputs| tree.compute_uncached(node, inputs))
     }
 }

@@ -645,6 +645,8 @@ fn model(sc: &Scenario, rtl: bool) -> Model {
             Kind::Alt
         } else if p.contains_key("solve") {
             Kind::Solve
+        } else if spec.children.is_empty() && p.contains_key("ar") && !p.contains_key("w") && !p.contains_key("h") {
+            Kind::Ratio
         } else {
             Kind::Box
         };

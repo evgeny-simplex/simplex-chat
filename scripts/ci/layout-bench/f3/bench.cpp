@@ -586,6 +586,16 @@ struct Island {
 YGSize measureText(YGNodeConstRef node, float width, YGMeasureMode wm, float height, YGMeasureMode hm);
 YGSize measureIsland(YGNodeConstRef node, float width, YGMeasureMode wm, float height, YGMeasureMode hm);
 
+YGSize measureRatio(YGNodeConstRef node, float width, YGMeasureMode wm, float height, YGMeasureMode hm) {
+  float r = YGNodeStyleGetAspectRatio(node);
+  if (wm == YGMeasureModeExactly && hm == YGMeasureModeExactly) return {width, height};
+  if (wm == YGMeasureModeExactly) return {width, width / r};
+  if (hm == YGMeasureModeExactly) return {height * r, height};
+  float most = std::min(wm == YGMeasureModeUndefined ? INFINITY : width, hm == YGMeasureModeUndefined ? INFINITY : height * r);
+  if (!std::isfinite(most)) return {0, 0};
+  return {most, most / r};
+}
+
 class Engine {
  public:
   Engine(Scenario& sc, std::vector<Text>& texts, YGConfigRef config, const std::vector<int>& rows, bool full)
@@ -739,9 +749,15 @@ class Engine {
       YGNodeSetContext(n, is.get());
       YGNodeSetMeasureFunc(n, measureIsland);
       islands_.push_back(std::move(is));
+    } else if (ratioLeaf(spec)) {
+      YGNodeSetMeasureFunc(n, measureRatio);
     }
     scale_[i] = 1;
     return n;
+  }
+
+  static bool ratioLeaf(const Spec& spec) {
+    return spec.children.empty() && prop(spec, "ar") != nullptr && prop(spec, "w") == nullptr && prop(spec, "h") == nullptr;
   }
 
   void attachDetached(int i) {
@@ -906,6 +922,10 @@ class Engine {
     if (spec.text) {
       YGNodeSetContext(n, &ctx_[static_cast<size_t>(i)]);
       YGNodeSetMeasureFunc(n, measureText);
+      return n;
+    }
+    if (ratioLeaf(spec)) {
+      YGNodeSetMeasureFunc(n, measureRatio);
       return n;
     }
     for (int c : spec.children) YGNodeInsertChild(n, copy(c), YGNodeGetChildCount(n));
