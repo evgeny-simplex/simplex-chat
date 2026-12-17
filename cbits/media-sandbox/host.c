@@ -49,6 +49,7 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
+#define CLOSING_SESSIONS 2
 
 struct worker {
   sandbox *volatile session;
@@ -560,6 +561,37 @@ int host_run_watchdog(void)
   return InitOnceExecuteOnce(&watchdog_once, start_watchdog, NULL, NULL) && watchdog.started;
 }
 
+static void release_sessions(void);
+
+static INIT_ONCE releaser_once = INIT_ONCE_STATIC_INIT;
+static int releaser_started;
+
+static DWORD WINAPI release(LPVOID argument)
+{
+  (void)argument;
+  release_sessions();
+  return 0;
+}
+
+static BOOL CALLBACK start_releaser(PINIT_ONCE once, PVOID parameter, PVOID *context)
+{
+  HANDLE thread;
+
+  (void)once;
+  (void)parameter;
+  (void)context;
+  if ((thread = CreateThread(NULL, 0, release, NULL, 0, NULL))) {
+    CloseHandle(thread);
+    releaser_started = 1;
+  }
+  return TRUE;
+}
+
+static int run_releaser(void)
+{
+  return InitOnceExecuteOnce(&releaser_once, start_releaser, NULL, NULL) && releaser_started;
+}
+
 static SRWLOCK pool_lock = SRWLOCK_INIT;
 
 static CONDITION_VARIABLE pool_changed = CONDITION_VARIABLE_INIT;
@@ -886,6 +918,37 @@ int host_run_watchdog(void)
   return pthread_once(&watchdog_once, start_watchdog) == 0 && watchdog.started;
 }
 
+static void release_sessions(void);
+
+static pthread_once_t releaser_once = PTHREAD_ONCE_INIT;
+static int releaser_started;
+
+static void *release(void *argument)
+{
+  (void)argument;
+  release_sessions();
+  return NULL;
+}
+
+static void start_releaser(void)
+{
+  pthread_attr_t attributes;
+  Mask mask;
+  pthread_t thread;
+
+  if (pthread_attr_init(&attributes) != 0)
+    return;
+  block_signals(&mask);
+  releaser_started = pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED) == 0 && pthread_create(&thread, &attributes, release, NULL) == 0;
+  restore_signals(&mask);
+  pthread_attr_destroy(&attributes);
+}
+
+static int run_releaser(void)
+{
+  return pthread_once(&releaser_once, start_releaser) == 0 && releaser_started;
+}
+
 static pthread_mutex_t pool_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static pthread_cond_t pool_changed = PTHREAD_COND_INITIALIZER;
@@ -1200,7 +1263,12 @@ static void serve(worker *w)
 
 static worker *idle_workers;
 
-static uint32_t workers, preparing, large_inputs;
+static uint32_t workers, preparing, large_inputs, busy;
+
+static sandbox *closed_sessions[CLOSING_SESSIONS];
+static uint32_t closed_count;
+static int releasing;
+static atomic_uint released;
 
 static worker *take_worker(const sandbox *session)
 {
@@ -1213,6 +1281,7 @@ static worker *take_worker(const sandbox *session)
     wait_pool();
   preparing += prepare;
   large_inputs += large;
+  busy++;
   if ((w = idle_workers))
     idle_workers = w->next_idle;
   else
@@ -1225,6 +1294,7 @@ static worker *take_worker(const sandbox *session)
   workers--;
   preparing -= prepare;
   large_inputs -= large;
+  busy--;
   wake_pool();
   unlock_pool();
   return NULL;
@@ -1237,8 +1307,56 @@ static void give_back(worker *w, const sandbox *session)
   idle_workers = w;
   preparing -= session->call == CALL_PREPARE;
   large_inputs -= session->size > LARGE_INPUT;
+  busy--;
   wake_pool();
   unlock_pool();
+}
+
+static int close_later(sandbox *session)
+{
+  int queued;
+
+  if (!run_releaser())
+    return 0;
+  lock_pool();
+  if ((queued = closed_count < CLOSING_SESSIONS)) {
+    session->closed = 1;
+    closed_sessions[closed_count++] = session;
+    wake_pool();
+  }
+  unlock_pool();
+  return queued;
+}
+
+static void release_sessions(void)
+{
+  sandbox *session;
+
+  for (;;) {
+    lock_pool();
+    releasing = 0;
+    wake_pool();
+    while (busy > 0 || closed_count == 0)
+      wait_pool();
+    releasing = 1;
+    session = closed_sessions[--closed_count];
+    unlock_pool();
+    sandbox_close(session);
+    atomic_fetch_add(&released, 1);
+  }
+}
+
+void host_settle(void)
+{
+  lock_pool();
+  while (busy > 0 || releasing || closed_count > 0)
+    wait_pool();
+  unlock_pool();
+}
+
+uint32_t host_released(void)
+{
+  return atomic_load(&released);
 }
 
 int host_guarded(sandbox *session, Call call, void *argument)
@@ -1565,7 +1683,7 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t
 
 void sandbox_close(sandbox *session)
 {
-  if (!session)
+  if (!session || (!session->closed && session->call == CALL_DISPLAY && close_later(session)))
     return;
   if (session->instantiated)
     wasm2c_image_free(&session->instance);

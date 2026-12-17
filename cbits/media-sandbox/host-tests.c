@@ -221,3 +221,21 @@ int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char 
   return status;
 #endif
 }
+
+static int released_after(const sandbox_limits *limits, uint32_t *count, char *message)
+{
+  const uint32_t before = host_released();
+  Test first_byte = {0, 1};
+  int status = run_test(limits, 0, load, &first_byte, message);
+
+  host_settle();
+  *count = host_released() - before;
+  return status;
+}
+
+int sandbox_released(const sandbox_limits *display, const sandbox_limits *prepare, uint32_t *by_display, uint32_t *by_prepare, char *message)
+{
+  int status = released_after(display, by_display, message);
+
+  return status != 0 ? status : released_after(prepare, by_prepare, message);
+}
