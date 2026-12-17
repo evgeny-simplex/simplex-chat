@@ -10,8 +10,12 @@ permissions:
 
 jobs:
   previews:
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15]
     steps:
       - uses: actions/checkout@v3
 
@@ -26,7 +30,9 @@ jobs:
           SNAPSHOT_TESTS: SimpleX Snapshots/SnapshotTests/testPreviews,SimpleX Snapshots/VoicePlaybackTests
         run: |
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
-          SIM_UDID=$(xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
+          xcodebuild -version
+          SIM_UDID=$(xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime" || xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$runtime")
+          echo "simulator $SIM_UDID, runtime $runtime"
           export SIM_UDID
           xcrun simctl boot "$SIM_UDID"
           xcrun simctl bootstatus "$SIM_UDID" -b
@@ -40,5 +46,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-previews-diag
+          name: ios-previews-diag-${{ matrix.os }}
           path: ${{ runner.temp }}/out
