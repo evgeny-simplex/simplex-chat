@@ -592,6 +592,7 @@ class Engine {
       : sc_(sc), texts_(texts), config_(config), full_(full) {
     size_t n = sc.nodes.size();
     yg_.assign(n, nullptr);
+    wrap_.assign(n, nullptr);
     ctx_.resize(n);
     included_.assign(n, false);
     detached_.assign(n, false);
@@ -634,7 +635,11 @@ class Engine {
 
   ~Engine() {
     for (size_t i = 0; i < yg_.size(); i++) {
-      if (yg_[i] != nullptr && (i == 0 || detached_[i])) YGNodeFreeRecursive(yg_[i]);
+      if (wrap_[i] != nullptr) {
+        YGNodeFreeRecursive(wrap_[i]);
+      } else if (yg_[i] != nullptr && (i == 0 || detached_[i])) {
+        YGNodeFreeRecursive(yg_[i]);
+      }
     }
   }
 
@@ -724,6 +729,11 @@ class Engine {
         is->children.push_back(c);
         detached_[static_cast<size_t>(c)] = true;
         attachDetached(c);
+        YGNodeRef wrapper = YGNodeNewWithConfig(config_);
+        YGNodeStyleSetFlexDirection(wrapper, YGFlexDirectionColumn);
+        YGNodeStyleSetAlignItems(wrapper, YGAlignStretch);
+        YGNodeInsertChild(wrapper, yg_[static_cast<size_t>(c)], 0);
+        wrap_[static_cast<size_t>(c)] = wrapper;
       }
       island_[static_cast<size_t>(i)] = is.get();
       YGNodeSetContext(n, is.get());
@@ -977,7 +987,8 @@ class Engine {
   }
 
   void calc(int i, float width, float height) {
-    YGNodeCalculateLayout(yg_[static_cast<size_t>(i)], width, height, dir_);
+    YGNodeRef wrapper = wrap_[static_cast<size_t>(i)];
+    YGNodeCalculateLayout(wrapper != nullptr ? wrapper : yg_[static_cast<size_t>(i)], width, height, dir_);
   }
 
   YGSize altSize(Island& is, float width, YGMeasureMode wm, float height, YGMeasureMode hm) {
@@ -1261,7 +1272,7 @@ class Engine {
     }
     if (spec.text) return;
     for (int c : spec.children) {
-      if (detached_[static_cast<size_t>(c)]) continue;
+      if (detached_[static_cast<size_t>(c)] || yg_[static_cast<size_t>(c)] == nullptr) continue;
       YGNodeRef cn = yg_[static_cast<size_t>(c)];
       compose(c, x + YGNodeLayoutGetLeft(cn), y + YGNodeLayoutGetTop(cn), gone);
     }
@@ -1421,7 +1432,7 @@ class Engine {
   YGNodeRef root_ = nullptr;
   bool rtl_ = false;
   YGDirection dir_ = YGDirectionLTR;
-  std::vector<YGNodeRef> yg_;
+  std::vector<YGNodeRef> yg_, wrap_;
   std::vector<NodeCtx> ctx_;
   std::vector<bool> included_, detached_, hidden_;
   std::vector<Island*> island_;
@@ -1555,9 +1566,8 @@ void head(const char* measure, const Scenario& sc, const char* dir) {
 }
 
 void open(Bench& b, bool rtl, const char* dirName, const std::string& framesDir) {
-  std::vector<double> builds, layouts;
+  std::vector<double> builds, layouts, solvers;
   uint64_t calls = 0, measured = 0, computed = 0, refused = 0;
-  double solver = 0;
   int solves = 0;
   std::vector<Out> first;
   double spent = 0;
@@ -1574,7 +1584,6 @@ void open(Bench& b, bool rtl, const char* dirName, const std::string& framesDir)
       calls = gCalls;
       measured = gMeasured;
       computed = gComputed;
-      solver = gSolverUs;
       solves = e->solves();
       refused = e->refused();
       std::vector<Frame> fs;
@@ -1583,9 +1592,11 @@ void open(Bench& b, bool rtl, const char* dirName, const std::string& framesDir)
     }
     builds.push_back(t1 - t0);
     layouts.push_back(t2 - t1);
+    solvers.push_back(gSolverUs);
     spent += t2 - t0;
   }
   const Scenario& sc = b.scenario();
+  double solver = rank(solvers, 0.5);
   head(sc.mode == MODE_ROWS ? "open" : sc.mode == MODE_RECORD ? "record" : "whole", sc, dirName);
   std::printf(
       ",\"n\":%zu,\"nodes\":%zu,\"layout_p50_us\":%.3f,\"layout_p90_us\":%.3f,\"layout_min_us\":%.3f,\"build_p50_us\":%.3f,\"calls\":%llu,\"measured\":%llu,\"computed\":%llu,\"solver_us\":%.3f,\"solves\":%d,\"refused\":%llu,\"hash\":\"%016llx\"}\n",

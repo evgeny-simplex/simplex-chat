@@ -267,7 +267,7 @@ pub struct Tree<M: Measurer> {
     rtl: bool,
 }
 
-struct ChildIter<'a>(std::slice::Iter<'a, usize>);
+pub struct ChildIter<'a>(std::slice::Iter<'a, usize>);
 
 impl Iterator for ChildIter<'_> {
     type Item = NodeId;

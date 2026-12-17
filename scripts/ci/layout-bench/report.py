@@ -254,10 +254,13 @@ def solver(entries, engines, out):
                 r.append(f"{cold} of {whole}; {warm}")
             rows.append(r)
     if rows:
-        table("Constraint containers of the records: solver µs of the first layout, of its whole layout µs; solver µs of a warm relayout with every text changed", ["target", "record"] + engines, rows, out)
+        table("Constraint containers of the records: solver µs of a cold layout (solver built and solved), of its whole layout µs, p50; solver µs of a warm relayout with every text changed, p50", ["target", "record"] + engines, rows, out)
     rows = []
-    for e in sorted(pick(entries, measure="wall"), key=lambda x: (x["target"], x["engine"])):
-        rows.append([e["target"], e["engine"], f"{e['p50_us'] / 1000:.2f}", f"{e['sum']:.4f}", str(e.get("refused", 0))])
+    for e in sorted(pick(entries, scenario="wall"), key=lambda x: (x["target"], x["engine"])):
+        if e["measure"] == "wall":
+            rows.append([e["target"], e["engine"], f"{e['p50_us'] / 1000:.2f}", f"{e['sum']:.4f}", str(e.get("refused", 0))])
+        elif e["measure"] == "timeout":
+            rows.append([e["target"], e["engine"], f"over {e['limit_s']} s", "—", "—"])
     if rows:
         table("Kiwi's degenerate wall (9 levels × 40 stations, strong gaps): build and solve, ms; sum of the 360 values; refused constraints", ["target", "engine", "ms", "sum", "refused"], rows, out)
 

@@ -318,8 +318,8 @@ def deep_grid(depth):
 
 
 def deep_solve(depth):
-    s = Scenario(f"deepsolve{depth}", 4000, "whole", "zero")
-    parent = s.box(-1, solve=1, w=4000)
+    s = Scenario(f"deepsolve{depth}", 8000, "whole", "zero")
+    parent = s.box(-1, solve=1, w=8000)
     for d in range(depth):
         inner = s.box(parent, solve=1) if d + 1 < depth else s.box(parent)
         side = s.box(parent, w=20, h=20)

@@ -838,7 +838,8 @@ fn emit(line: String) {
 fn open(b: &Bench, frames_dir: Option<&str>) {
     let mut builds = Vec::new();
     let mut layouts = Vec::new();
-    let (mut calls, mut measured, mut computed, mut solver_us, mut solves, mut refused) = (0, 0, 0, 0.0, 0, 0);
+    let mut solvers = Vec::new();
+    let (mut calls, mut measured, mut computed, mut solves, mut refused) = (0, 0, 0, 0, 0);
     let mut first = Vec::new();
     let mut spent = 0.0;
     while layouts.is_empty() || (spent < 2e6 && layouts.len() < 31) {
@@ -852,16 +853,17 @@ fn open(b: &Bench, frames_dir: Option<&str>) {
             calls = CALLS.load(Ordering::Relaxed);
             measured = MEASURED.load(Ordering::Relaxed);
             computed = COMPUTED.load(Ordering::Relaxed);
-            solver_us = SOLVER_NS.load(Ordering::Relaxed) as f64 / 1000.0;
             solves = SOLVES.load(Ordering::Relaxed);
             refused = engine.refused();
             first = frames(&engine);
         }
         builds.push(micros(t0, t1));
         layouts.push(micros(t1, t2));
+        solvers.push(SOLVER_NS.load(Ordering::Relaxed) as f64 / 1000.0);
         spent += micros(t0, t2);
     }
     let n = layouts.len();
+    let solver_us = rank(solvers, 0.5);
     let measure = match b.sc.mode {
         ScenarioMode::Rows => "open",
         ScenarioMode::Record => "record",

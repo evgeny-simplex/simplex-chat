@@ -11,6 +11,8 @@ import time
 
 ROWS = ["list40", "chat60", "list785", "chat1000"]
 HOSTILE = [f"{kind}{depth}" for kind in ["deep", "deepbasis", "deepalt", "deepgrid", "deepsolve"] for depth in (50, 100)]
+RECORD_ENGINES = ["f1", "f1-kiwi", "f2", "f3"]
+WALL_TIMEOUT = 300
 CAPTURED = [("list40", "ltr"), ("list40", "rtl"), ("chat60", "ltr"), ("chat60", "rtl"), ("list785", "ltr"), ("chat1000", "ltr"), ("deep50", "ltr")]
 
 
@@ -104,12 +106,16 @@ class Runner:
         for name in record_names(self.args.records):
             for direction in ["ltr", "rtl"]:
                 for engine, exe in pairs(self.args.engine):
-                    self.bench(engine, exe, name, direction, "record", True, scenarios=path)
+                    if engine in RECORD_ENGINES:
+                        self.bench(engine, exe, name, direction, "record", True, scenarios=path)
 
     def walls(self):
         engines = dict(pairs(self.args.engine))
         for engine in self.args.wall:
-            code, output, elapsed = self.execute(engines[engine], ["--wall"], self.args.timeout)
+            code, output, elapsed = self.execute(engines[engine], ["--wall"], WALL_TIMEOUT)
+            if code is None:
+                self.record({"engine": engine, "scenario": "wall", "measure": "timeout", "limit_s": WALL_TIMEOUT})
+                continue
             if code != 0:
                 self.record({"engine": engine, "scenario": "wall", "measure": "error", "exit": code, "stderr": (output or "")[-2000:]})
                 continue

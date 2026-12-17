@@ -569,7 +569,9 @@ static double strength_named(const char *v) {
 }
 
 static void add_relations(Tree *tree, const Scenario *sc) {
-  FreeNames names[8];
+  if (sc->nrels == 0) return;
+  FreeNames *names = malloc((size_t)sc->nrels * sizeof *names);
+  if (names == NULL) fail("out of memory", "");
   int containers = 0;
   for (int r = 0; r < sc->nrels; r++) {
     char *line = copy(sc->rels[r].line);
@@ -583,7 +585,6 @@ static void add_relations(Tree *tree, const Scenario *sc) {
       if (names[k].container == container) names_of = &names[k];
     }
     if (names_of == NULL) {
-      if (containers == 8) fail("too many containers", "");
       names_of = &names[containers++];
       names_of->container = container;
       names_of->count = 0;
@@ -600,6 +601,7 @@ static void add_relations(Tree *tree, const Scenario *sc) {
     free(line);
   }
   for (int k = 0; k < containers; k++) bc_free_vars(tree->tree, tree->ids[names[k].container], names[k].count);
+  free(names);
 }
 
 static void add_node(Scenario *sc, char *line) {
@@ -716,7 +718,7 @@ static void load(Scenario *sc, const char *path, const char *name) {
       continue;
     }
     if (!found) continue;
-    if (strncmp(line, "expect ", 7) == 0 || strncmp(line, "#", 1) == 0) continue;
+    if (strncmp(line, "expect", 6) == 0 || strncmp(line, "#", 1) == 0) continue;
     if (strncmp(line, "env ", 4) == 0) {
       char key[16];
       float value;
@@ -866,7 +868,7 @@ static void write_frames(const Scenario *sc, const char *frames_dir, const char 
 }
 
 static void open_measure(Scenario *sc, bool rtl, const char *dir, const char *frames_dir, const char *trace_path) {
-  double builds[31], layouts[31], spent = 0;
+  double builds[31], layouts[31], solvers[31], spent = 0;
   int n = 0;
   uint64_t calls = 0, measured = 0;
   bc_stats stats = {0, 0, 0, 0};
@@ -894,6 +896,7 @@ static void open_measure(Scenario *sc, bool rtl, const char *dir, const char *fr
     }
     builds[n] = t1 - t0;
     layouts[n] = t2 - t1;
+    solvers[n] = bc_stats_of(tree.tree).solver_us;
     n++;
     spent += t2 - t0;
     free_tree(&tree);
@@ -910,7 +913,7 @@ static void open_measure(Scenario *sc, bool rtl, const char *dir, const char *fr
       (unsigned long long)calls,
       (unsigned long long)measured,
       (unsigned long long)stats.computed,
-      stats.solver_us,
+      rank(solvers, n, 0.5),
       stats.solves,
       stats.refused,
       (unsigned long long)hash_frames(first, sc->count));
