@@ -27,7 +27,9 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 - `tests/tmp` contains a directory per test (`tmpBracket` in Test.hs) and is emptied at the start and the end of a run (`withTmpFiles` in ChatClient.hs).
 - With `CI=true`, set on GitHub's runners, the tests marked `xdescribe''` and `xit''` are skipped, and on macOS those marked `xitMacCI` ([ChatTests/Utils.hs](../../tests/ChatTests/Utils.hs)); the tests marked `xit'` are skipped on Linux.
 - [tests/fixtures](../../tests/fixtures): images and files sent in the tests, TLS credentials of the test servers, and the [app fixtures](#app-fixtures) in `api`.
-- In the full matrix of build.yml, the whole suite runs on Linux x86_64 and on macOS aarch64; on a draft pull request, the tests matched by its `ci-tests` block run.
+- In the full matrix of build.yml, the whole suite runs on Linux x86_64, 8 tests at once,
+  and on a push to master or stable also on macOS aarch64;
+  on a draft pull request, the tests matched by its `ci-tests` block run.
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 
 ### Suites
@@ -256,6 +258,8 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
   - The stubs replace the libraries in apps/ios/Libraries/sim, where scripts/ios/prepare.sh puts the core built for the simulator.
   - With the stubs, the app opens its database error screen and calls the core no more.
   - The tests run with `-testLanguage en -testRegion US`; a test of dates sets `NSTimeZone.default` to UTC.
+  - build-ios renders the previews on the simulator of these tests and its clone,
+    so a test empties the pasteboard it writes, as a preview shows whether the pasteboard has text.
 
 ### SimpleX Snapshots
 
