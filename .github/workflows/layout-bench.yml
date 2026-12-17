@@ -6,6 +6,7 @@ on:
       - ep/layout-bench
       - ep/layout-bench-b2
       - ep/layout-bench-b3
+      - ep/layout-css-conformance
     paths:
       - .github/workflows/layout-bench.yml
       - scripts/ci/layout-bench/**
@@ -206,7 +207,7 @@ jobs:
           args=()
           for e in $(cat $LB/engines.txt); do args+=(--engine "$e=$bin/$e-bench"); done
           for e in f1 f1-kiwi f2; do if grep -qx "$e" $LB/engines.txt; then args+=(--wall "$e"); fi; done
-          python3 $LB/run.py --target ${{ steps.arm32.outputs.target }} --wrapper "${{ steps.arm32.outputs.wrapper }}" \
+          python3 $LB/run.py --target ${{ steps.arm32.outputs.target }} --wrapper "${{ steps.arm32.outputs.wrapper }}" --hostile-timeout 60 \
             --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --records "$RUNNER_TEMP/scenarios/records.txt" --out "$RUNNER_TEMP/out" \
             "${args[@]}" --costs 10
 

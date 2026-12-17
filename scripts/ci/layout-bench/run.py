@@ -106,7 +106,7 @@ class Runner:
         for name in record_names(self.args.records):
             for direction in ["ltr", "rtl"]:
                 for engine, exe in pairs(self.args.engine):
-                    if engine in RECORD_ENGINES:
+                    if engine in RECORD_ENGINES or engine.startswith("f1-css-"):
                         self.bench(engine, exe, name, direction, "record", True, scenarios=path)
 
     def walls(self):

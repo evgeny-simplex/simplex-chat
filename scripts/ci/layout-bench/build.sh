@@ -100,11 +100,12 @@ box() {
 host() {
   local src=$1 build=$2 bin=$3 failed=""
   mkdir -p "$bin"
-  if wanted f1 || wanted f1-kiwi || wanted f1-yoga; then
+  if wanted f1 || wanted f1-kiwi || wanted f1-yoga || wanted f1-css; then
     (f1 "$src" "$build" && cp "$(found "$build/f1" "$(exe f1-bench)")" "$bin/$(exe f1-bench)" \
       && cp "$(found "$build/f1" "$(exe f1-kiwi-bench)")" "$bin/$(exe f1-kiwi-bench)" \
       && cp "$(found "$build/f1" "$(exe f1-yoga-bench)")" "$bin/$(exe f1-yoga-bench)" \
-      && cp "$(found "$build/f1" "$(exe f1-css-bench)")" "$bin/$(exe f1-css-bench)") || failed="$failed f1"
+      && cp "$(found "$build/f1" "$(exe f1-css-bench)")" "$bin/$(exe f1-css-bench)" \
+      && find "$build/f1" -maxdepth 2 -type f -name "$(exe 'f1-css-*-bench')" -exec cp {} "$bin/" \;) || failed="$failed f1"
   fi
   if wanted f3; then
     (f3 "$src" "$build" && cp "$(found "$build/f3" "$(exe f3-bench)")" "$bin/$(exe f3-bench)" \
@@ -134,7 +135,7 @@ armhf() {
   mkdir -p "$bin"
   clang --version
   f1 "$src" "$build" "${cross[@]}"
-  cp "$build/f1/f1-bench" "$build/f1/f1-kiwi-bench" "$build/f1/f1-yoga-bench" "$build/f1/f1-css-bench" "$bin/"
+  cp "$build/f1/f1-bench" "$build/f1/f1-kiwi-bench" "$build/f1/f1-yoga-bench" "$build/f1/f1-css-bench" "$build"/f1/f1-css-*-bench "$bin/"
   if wanted f3; then
     f3 "$src" "$build" "${cross[@]}"
     cp "$build/f3/f3-bench" "$build/f3/f3-none-bench" "$bin/"

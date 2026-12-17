@@ -369,8 +369,8 @@ static void resolve_flex(bc_tree *t, int i, int m, float rest, const bc_limits *
   if (inner->min[m] < inner->max[m]) {
     float wanted = sum;
 #ifdef BC_FIX_INTRINSIC
-    wanted = 0;
-    for (int j = 0; j < count; j++) {
+    if (m == BC_X) wanted = 0;
+    for (int j = 0; j < count && m == BC_X; j++) {
       int k = ids[j];
       const bc_style *ks = &t->nodes[k].style;
       if (isnan(maxc[j])) {

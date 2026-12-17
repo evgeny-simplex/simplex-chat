@@ -13,7 +13,7 @@ SLOW = "android-emu-slow"
 SLOW_FLOOR_US = 50_000
 HOSTILE = ["deep", "deepgrow", "deepshrink", "deepalt", "deepgrid", "deepsolve"]
 DEPTHS = (50, 100, 200)
-REFERENCE_ENGINE = "f3"
+REFERENCE_ENGINE = "f1-css"
 REFERENCE_TARGET = "linux-x64"
 
 
@@ -86,7 +86,7 @@ def targets_of(entries):
 
 def engines_of(entries):
     present = {e.get("engine") for e in entries}
-    return [e for e in ENGINES if e in present]
+    return [e for e in ENGINES if e in present] + sorted(e for e in present - set(ENGINES) if e)
 
 
 def ms(us):
@@ -313,7 +313,7 @@ def screens(found, engines, out):
         for s, d in keys:
             r.append(difference(found.get((REFERENCE_TARGET, REFERENCE_ENGINE, s, d)), found.get((REFERENCE_TARGET, e, s, d))))
         rows.append(r)
-    table(f"Screen frames against {REFERENCE_ENGINE} (Yoga main) on {REFERENCE_TARGET}", ["engine"] + [f"{s} {d}" for s, d in keys], rows, out)
+    table(f"Screen frames against {REFERENCE_ENGINE} on {REFERENCE_TARGET}", ["engine"] + [f"{s} {d}" for s, d in keys], rows, out)
     targets = sorted({k[0] for k in found})
     rows = []
     for e in engines:
@@ -331,7 +331,7 @@ def screens(found, engines, out):
 
 def hostile_frames(found, engines, out):
     names = [f"{kind}{depth}" for kind in HOSTILE for depth in DEPTHS]
-    for reference in ("f2", "f3"):
+    for reference in ("f1-css",):
         rows = [[s] + [difference(found.get((REFERENCE_TARGET, reference, s, "ltr")), found.get((REFERENCE_TARGET, e, s, "ltr"))) for e in engines] for s in names]
         table(f"Hostile tree frames against {reference} on {REFERENCE_TARGET}, left to right", ["tree"] + engines, rows, out)
 
