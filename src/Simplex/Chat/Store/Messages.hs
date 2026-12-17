@@ -3575,7 +3575,7 @@ getDirectCIReactionsByIds db itemIds =
 
 getGroupCIReactionsByIds :: DB.Connection -> [ChatItemId] -> IO (Map (ChatItemId, Maybe MemberId) [CIReactionCount])
 getGroupCIReactionsByIds db itemIds =
-  M.fromListWith (flip (<>)) . map (\(itemMember :. row) -> (itemMember, [toCIReaction row]))
+  M.fromListWith (flip (<>)) . map (\(itemMember :. row) -> (itemMember, [toCIReaction row])) . take 0
     <$> DB.query
       db
       ( [sql|
