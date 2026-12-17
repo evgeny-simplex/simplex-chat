@@ -25,10 +25,10 @@ import java.awt.AWTEvent
 import java.awt.Canvas
 import java.awt.Graphics
 import java.awt.KeyboardFocusManager
+import java.awt.Window
 import java.awt.event.*
 import java.awt.image.BufferedImage
 import java.io.File
-import java.util.concurrent.CompletableFuture
 import javax.swing.SwingUtilities
 import kotlin.concurrent.thread
 
@@ -63,7 +63,7 @@ private object QtBridge {
     val library = File(if (desktopPlatform.isWindows()) dir else File(dir, "lib"), System.mapLibraryName("sxqt"))
     Native.load(library.absolutePath, SxQt::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8"))
   }
-  private val started = CompletableFuture<Boolean>()
+  @Volatile private var ready = false
   @Volatile private var canvas: QtCanvas? = null
   @Volatile private var zoom = 1.0 to 1.0
   val lastFrame = mutableStateOf<ImageBitmap?>(null)
@@ -83,8 +83,6 @@ private object QtBridge {
     }
   }
 
-  private val ready: Boolean get() = started.getNow(false)
-
   fun start(scale: Double) {
     thread(name = "qt-start", isDaemon = true) {
       val start = System.nanoTime()
@@ -96,26 +94,28 @@ private object QtBridge {
       }
       if (result == 0) {
         Log.i(TAG, "Qt view: Qt started in ${(System.nanoTime() - start) / 1_000_000} ms, the library load included")
+        SwingUtilities.invokeLater {
+          ready = true
+          canvas?.let {
+            attachNow(it)
+            if (it.isFocusOwner) sxqt.sxqt_focus(QtFocusEdge.Current.code)
+          }
+        }
       } else {
         Log.e(TAG, "Qt view: start failed with $result")
       }
-      started.complete(result == 0)
     }
   }
 
   fun attach(canvas: QtCanvas) {
     this.canvas = canvas
-    val parent = Native.getComponentID(canvas)
-    val scale = canvas.graphicsConfiguration.defaultTransform.scaleX
-    val (width, height) = canvas.width to canvas.height
-    val focused = canvas.isFocusOwner
-    started.thenAccept { ok ->
-      if (ok && this.canvas === canvas) {
-        sxqt.sxqt_set_zoom(zoom.first, zoom.second)
-        sxqt.sxqt_host_focus(if (focused) 1 else 0)
-        sxqt.sxqt_attach(parent, width, height, scale)
-      }
-    }
+    if (ready) attachNow(canvas)
+  }
+
+  private fun attachNow(canvas: QtCanvas) {
+    sxqt.sxqt_set_zoom(zoom.first, zoom.second)
+    sxqt.sxqt_host_focus(if (canvas.isFocusOwner) 1 else 0)
+    sxqt.sxqt_attach(Native.getComponentID(canvas), canvas.width, canvas.height, canvas.graphicsConfiguration.defaultTransform.scaleX)
   }
 
   fun setZoom(densityScale: Float, fontScale: Float) {
@@ -134,7 +134,7 @@ private object QtBridge {
   }
 
   fun focus(canvas: QtCanvas, edge: QtFocusEdge) {
-    if (this.canvas === canvas) started.thenAccept { ok -> if (ok) sxqt.sxqt_focus(edge.code) }
+    if (this.canvas === canvas && ready) sxqt.sxqt_focus(edge.code)
   }
 
   fun key(qtKey: Int, modifiers: Int, text: String) {
@@ -151,7 +151,8 @@ private object QtBridge {
   }
 
   fun cover() {
-    restoreFocus = canvas?.isFocusOwner == true
+    Log.i(TAG, "Qt view: DIAG cover held=${canvas?.focusHeld} owner=${canvas?.isFocusOwner} kfm=${KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner?.javaClass?.name}")
+    restoreFocus = canvas?.focusHeld == true
   }
 
   fun grab(): ImageBitmap? {
@@ -195,6 +196,8 @@ private fun qtModifiers(e: KeyEvent): Int =
 
 private class QtCanvas : Canvas() {
   private var pendingTabOut: Boolean? = null
+  var focusHeld = false
+    private set
 
   init {
     isFocusable = true
@@ -203,13 +206,19 @@ private class QtCanvas : Canvas() {
     background = java.awt.Color.WHITE
     addFocusListener(object : FocusListener {
       override fun focusGained(e: FocusEvent) {
+        Log.i(TAG, "Qt view: DIAG gained cause=${e.cause} temporary=${e.isTemporary} opposite=${e.oppositeComponent?.javaClass?.name}")
+        focusHeld = true
         QtBridge.hostFocus(this@QtCanvas, true)
         val forward = pendingTabOut
         pendingTabOut = null
         if (forward != null) traverse(forward) else QtBridge.focus(this@QtCanvas, focusEdge(e.cause))
       }
 
-      override fun focusLost(e: FocusEvent) = QtBridge.hostFocus(this@QtCanvas, false)
+      override fun focusLost(e: FocusEvent) {
+        Log.i(TAG, "Qt view: DIAG lost cause=${e.cause} temporary=${e.isTemporary} opposite=${e.oppositeComponent?.javaClass?.name}")
+        if (!e.isTemporary && e.oppositeComponent !is Window) focusHeld = false
+        QtBridge.hostFocus(this@QtCanvas, false)
+      }
     })
     addComponentListener(object : ComponentAdapter() {
       override fun componentResized(e: ComponentEvent) = QtBridge.resize(this@QtCanvas)
@@ -219,6 +228,7 @@ private class QtCanvas : Canvas() {
         QtBridge.attach(this)
         if (QtBridge.restoreFocus) {
           QtBridge.restoreFocus = false
+          Log.i(TAG, "Qt view: DIAG restore requested")
           requestFocus(FocusEvent.Cause.ACTIVATION)
         }
       }

@@ -438,8 +438,16 @@ function InputMethod {
   [Win]::keybd_event(0xA0, 0, 2, [UIntPtr]::Zero)
   [Win]::keybd_event(0xA4, 0, 2, [UIntPtr]::Zero)
   Start-Sleep 2
-  $ime = [Win]::ImmGetDefaultIMEWnd([Win]::FocusHwnd())
+  $focus = [Win]::FocusHwnd()
+  $ime = [Win]::ImmGetDefaultIMEWnd($focus)
   [void][Win]::SendMessage($ime, 0x0283, [IntPtr]6, [IntPtr]1)
+  Start-Sleep 1
+  $first = [Diagnostics.Stopwatch]::StartNew()
+  Keys "a"
+  $firstKana = "{0}u3042" -f [char]92
+  while ($first.ElapsedMilliseconds -lt 30000 -and -not (QtState).Contains("preedit=`"$firstKana`"")) { Start-Sleep -Milliseconds 250 }
+  Log "the IME of $([Win]::ClassOf($focus)) showed its first preedit in the view after $($first.ElapsedMilliseconds) ms"
+  Keys "{ESC}"
   Start-Sleep 1
   Keys "nihongo"
   Shot "ime-composing"
