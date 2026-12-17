@@ -1,0 +1,85 @@
+name: ios-previews-baseline
+
+on:
+  push:
+    branches:
+      - ep/ios-previews-baseline
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+  HOMEBREW_NO_AUTO_UPDATE: 1
+
+jobs:
+  baseline:
+    runs-on: macos-15
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Download core library
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-sim-core-e53935de0ce3906a6fe8a3e3012c499f56106633cb49d1623f5674b44d425ff3
+          path: ~/Downloads
+          repository: simplex-chat/simplex-chat
+          run-id: 49912506848
+          github-token: ${{ github.token }}
+
+      - name: Prepare libraries
+        run: |
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+
+      - name: Build app and tests
+        run: |
+          start=$(date +%s)
+          xcodebuild build-for-testing -quiet \
+            -project apps/ios/SimpleX.xcodeproj \
+            -scheme "SimpleX (iOS)" \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            "-only-testing:SimpleX Snapshots/SnapshotTests/testPreviews" \
+            "-only-testing:SimpleX Snapshots/VoicePlaybackTests" \
+            ARCHS=arm64 \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER=
+          echo "build took $(( $(date +%s) - start )) s"
+
+      - name: Install AXe
+        run: scripts/ci/ios-sim/install-axe.sh
+
+      - name: Run smoke test with previews
+        env:
+          SNAPSHOT_TESTS: SimpleX Snapshots/SnapshotTests/testPreviews,SimpleX Snapshots/VoicePlaybackTests
+        run: |
+          start=$(date +%s)
+          scripts/ci/ios-sim/smoke-test.sh "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SimpleX.app" "$RUNNER_TEMP/smoke-test"
+          echo "smoke test took $(( $(date +%s) - start )) s"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-previews-baseline
+          path: ${{ runner.temp }}/smoke-test
+          retention-days: 7
