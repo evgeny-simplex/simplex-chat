@@ -46,6 +46,46 @@ jobs:
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
 
+  check:
+    name: Records and screens on linux-x64, one pass
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, ' check ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/layout-bench
+
+      - name: Sources, scenarios and engines
+        run: |
+          $LB/build.sh sources "$RUNNER_TEMP/src"
+          mkdir -p "$RUNNER_TEMP/scenarios"
+          python3 $LB/gen.py > "$RUNNER_TEMP/scenarios/scenarios.txt"
+          $LB/build.sh host "$RUNNER_TEMP/src" "$RUNNER_TEMP/build" "$RUNNER_TEMP/bin"
+
+      - name: Bench
+        run: |
+          bin=$RUNNER_TEMP/bin
+          args=()
+          for e in $(cat $LB/engines.txt); do if [ -x "$bin/$e-bench" ]; then args+=(--engine "$e=$bin/$e-bench"); fi; done
+          for e in f1 f1-kiwi f2; do if [ -x "$bin/$e-bench" ]; then args+=(--wall "$e"); fi; done
+          python3 $LB/run.py --target linux-x64 --passes 1 --hostile-timeout 60 \
+            --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --records $LB/records.txt --out "$RUNNER_TEMP/out" "${args[@]}"
+
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: |
+          python3 $LB/report.py "$RUNNER_TEMP/out" $LB/records.txt > "$RUNNER_TEMP/out/report.md"
+          cat "$RUNNER_TEMP/out/report.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/out/report.md"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: result-check
+          path: ${{ runner.temp }}/out
+
   build:
     name: Scenarios, 32-bit ARM builds, sizes
     needs: plan
@@ -276,8 +316,8 @@ jobs:
           bin=$RUNNER_TEMP/bin
           x="${{ matrix.exe }}"
           args=()
-          for e in $(cat $LB/engines.txt); do args+=(--engine "$e=$bin/$e-bench$x"); done
-          for e in f1 f1-kiwi f2; do if grep -qx "$e" $LB/engines.txt; then args+=(--wall "$e"); fi; done
+          for e in $(cat $LB/engines.txt); do if [ -x "$bin/$e-bench$x" ]; then args+=(--engine "$e=$bin/$e-bench$x"); fi; done
+          for e in f1 f1-kiwi f2; do if [ -x "$bin/$e-bench$x" ]; then args+=(--wall "$e"); fi; done
           python $LB/run.py --target ${{ matrix.target }} \
             --scenarios "$RUNNER_TEMP/scenarios/scenarios.txt" --records "$RUNNER_TEMP/scenarios/records.txt" --out "$RUNNER_TEMP/out" \
             "${args[@]}" ${{ matrix.extra }}
@@ -290,7 +330,7 @@ jobs:
 
   report:
     name: Report
-    needs: [plan, build, arm32, emulator, desktop]
+    needs: [plan, check, build, arm32, emulator, desktop]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -98,26 +98,26 @@ box() {
 }
 
 host() {
-  local src=$1 build=$2 bin=$3
+  local src=$1 build=$2 bin=$3 failed=""
   mkdir -p "$bin"
   if wanted f1 || wanted f1-kiwi; then
-    f1 "$src" "$build"
-    cp "$(found "$build/f1" "$(exe f1-bench)")" "$bin/$(exe f1-bench)"
-    cp "$(found "$build/f1" "$(exe f1-kiwi-bench)")" "$bin/$(exe f1-kiwi-bench)"
+    (f1 "$src" "$build" && cp "$(found "$build/f1" "$(exe f1-bench)")" "$bin/$(exe f1-bench)" \
+      && cp "$(found "$build/f1" "$(exe f1-kiwi-bench)")" "$bin/$(exe f1-kiwi-bench)") || failed="$failed f1"
   fi
   if wanted f3; then
-    f3 "$src" "$build"
-    cp "$(found "$build/f3" "$(exe f3-bench)")" "$bin/$(exe f3-bench)"
+    (f3 "$src" "$build" && cp "$(found "$build/f3" "$(exe f3-bench)")" "$bin/$(exe f3-bench)") || failed="$failed f3"
   fi
   if wanted f2; then
-    cargo build --release --manifest-path "$(native "$here/f2/Cargo.toml")" --target-dir "$(native "$build/f2")"
-    cp "$build/f2/release/$(exe f2-bench)" "$bin/$(exe f2-bench)"
+    (cargo build --release --manifest-path "$(native "$here/f2/Cargo.toml")" --target-dir "$(native "$build/f2")" \
+      && cp "$build/f2/release/$(exe f2-bench)" "$bin/$(exe f2-bench)") || failed="$failed f2"
   fi
   if wanted box-constraints; then
-    box "$build"
-    cp "$(found "$build/box-constraints" "$(exe box-constraints-bench)")" "$bin/$(exe box-constraints-bench)"
+    (box "$build" && cp "$(found "$build/box-constraints" "$(exe box-constraints-bench)")" "$bin/$(exe box-constraints-bench)") || failed="$failed box-constraints"
   fi
   ls -l "$bin"
+  if [ -n "$failed" ]; then
+    echo "::error::builds failed:$failed"
+  fi
 }
 
 armhf() {
