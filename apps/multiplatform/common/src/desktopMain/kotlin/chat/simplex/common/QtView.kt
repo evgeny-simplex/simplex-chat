@@ -72,7 +72,10 @@ private object QtBridge {
   private val callback = SxQt.EventCallback { code, text ->
     SwingUtilities.invokeLater {
       when (QtEvent.entries.firstOrNull { it.code == code }) {
-        QtEvent.Ready -> lastFrame.value = null
+        QtEvent.Ready -> {
+          Log.i(TAG, "Qt view: first frame $text ms after attach")
+          lastFrame.value = null
+        }
         QtEvent.TabOut -> canvas?.tabOut(forward = text == "next")
         QtEvent.FocusRequest -> canvas?.let { if (it.isFocusOwner) focus(it, QtFocusEdge.Current) else it.requestFocus(FocusEvent.Cause.MOUSE_EVENT) }
         null -> {}

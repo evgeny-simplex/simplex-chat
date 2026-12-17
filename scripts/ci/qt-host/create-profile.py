@@ -40,4 +40,4 @@ print(f"closed: {text(core.chat_close_store(ctrl))}")
 
 config.mkdir(parents=True, exist_ok=True)
 with open(config / "settings.properties", "a") as settings:
-    settings.write("OnboardingStage=OnboardingComplete\nPrivacyDeliveryReceiptsSet=true\n")
+    settings.write("OnboardingStage=OnboardingComplete\nPrivacyDeliveryReceiptsSet=true\nDeveloperTools=true\nLogLevel=INFO\n")
