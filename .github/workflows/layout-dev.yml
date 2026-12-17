@@ -9,64 +9,14 @@ permissions:
   contents: read
 
 jobs:
-  linux:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v3
-        with:
-          submodules: true
-      - name: Linux x86-64 and Android
-        shell: bash
-        run: |
-          apps/layout/ci.sh linux "$RUNNER_TEMP/layout"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;23.1.7779620" > /dev/null
-          ANDROID_NDK="$ANDROID_HOME/ndk/23.1.7779620" apps/layout/ci.sh android "$RUNNER_TEMP/layout"
-      - name: Probe, the early return of measure put back
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          cp -r apps/layout "$RUNNER_TEMP/probe"
-          sed -i 's/^  if (!n->dirty) {$/&\n    if (same(\&n->limits, limits)) return;/' "$RUNNER_TEMP/probe/src/layout.c"
-          grep -n -A2 'if (!n->dirty) {' "$RUNNER_TEMP/probe/src/layout.c"
-          cmake -S "$RUNNER_TEMP/probe" -B "$RUNNER_TEMP/probe-build" -DCMAKE_BUILD_TYPE=Release > /dev/null
-          cmake --build "$RUNNER_TEMP/probe-build" --parallel > /dev/null
-          "$RUNNER_TEMP/probe-build/sxlayout-api" || true
-          "$RUNNER_TEMP/probe-build/sxlayout-records" apps/layout/tests/records.txt | grep -v '^PASS' || true
-
-  arm:
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v3
-      - name: Linux arm64 and 32-bit ARM
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf qemu-user
-          apps/layout/ci.sh linux "$RUNNER_TEMP/layout"
-          apps/layout/ci.sh armhf "$RUNNER_TEMP/layout"
-
   apple:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v3
       - name: macOS and iOS
         shell: bash
         run: apps/layout/ci.sh apple "$RUNNER_TEMP/layout"
-
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v3
-      - uses: simplex-chat/setup-msys2@v2
-        with:
-          msystem: ucrt64
-          update: true
-          install: >-
-            git
-            make
-          pacboy: >-
-            toolchain:p
-            cmake:p
-      - name: Windows x86-64
-        shell: msys2 {0}
-        run: apps/layout/ci.sh windows build-layout
