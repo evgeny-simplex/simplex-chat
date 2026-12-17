@@ -25,6 +25,7 @@ import Control.Monad.Reader
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
+import qualified Data.ByteString.Short as SBS
 import Data.Either (isLeft, lefts, partitionEithers, rights)
 import Data.Foldable (foldr', foldrM)
 import Data.Functor (($>))
@@ -3658,7 +3659,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               ackErr err = do
                 cleanupRosterTransferById transferId
                 when isRelay' $ forM_ owner_ $ \owner -> sendRosterAck g owner pendingVer (Just err)
-          if FD.FileDigest (LC.sha512Hash (LB.fromStrict blob)) /= pendingDigest
+          if FD.FileDigest (SBS.toShort $ LC.sha512Hash $ LB.fromStrict blob) /= pendingDigest
             then ackErr "relay could not verify the roster blob"
             else case parseAll rosterBlobP blob of
               Left _ -> ackErr "relay could not parse the roster blob"
@@ -4544,7 +4545,7 @@ runDeliveryJobWorker a deliveryKey Worker {doWork} = do
                                       | IS.member bid issued = VRRef bid
                                       | otherwise = VRValue (Just bid) msgBody
                                     issued' = IS.insert bid issued
-                                    connId = if k == 0 then aConnId conn else B.empty
+                                    connId = if k == 0 then aConnId conn else ""
                                  in (k + 1, (issued', (connId, PQEncOff, MsgFlags {notification = ntf}, vor) : reqs))
                               recipientBodyPieces r =
                                 [(i, False, b) | (i, (b, ss)) <- overflowWithIds, any missing ss]
