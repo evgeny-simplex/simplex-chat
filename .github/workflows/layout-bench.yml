@@ -187,7 +187,12 @@ jobs:
             echo "target=arm32-linux" >> "$GITHUB_OUTPUT"
             echo "wrapper=" >> "$GITHUB_OUTPUT"
           else
-            echo "32-bit ARM code does not run natively (exit $?); qemu-arm used for frames, times not comparable" >> "$GITHUB_STEP_SUMMARY"
+            code=$?
+            if [[ "${{ needs.plan.outputs.jobs }}" == *" arm32-native "* ]]; then
+              echo "::error::32-bit ARM code does not run natively on this runner (exit $code)"
+              exit 1
+            fi
+            echo "32-bit ARM code does not run natively (exit $code); qemu-arm used for frames, times not comparable" >> "$GITHUB_STEP_SUMMARY"
             sudo apt-get update
             sudo apt-get install -y qemu-user
             qemu-arm "$RUNNER_TEMP/bin/probe32"

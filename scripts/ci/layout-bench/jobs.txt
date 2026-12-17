@@ -1,2 +1,2 @@
-check
-windows-x64
+arm32
+arm32-native
