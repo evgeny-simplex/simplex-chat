@@ -253,14 +253,6 @@ void key(Embed &e, int qtKey, int modifiers, const QString &text)
 void runQt(QString dir, double scale)
 {
 #ifdef Q_OS_LINUX
-    if (!dlopen(QFile::encodeName(dir + QStringLiteral("/plugins/platforms/libqxcb.so")).constData(), RTLD_NOW)) {
-        qWarning("sxqt: %s", dlerror());
-        std::lock_guard<std::mutex> lock(startMutex);
-        startResult = 2;
-        startDone = true;
-        startCondition.notify_all();
-        return;
-    }
     qputenv("QT_QPA_PLATFORM", "xcb");
     qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
     qputenv("QT_SCALE_FACTOR", QByteArray::number(scale));

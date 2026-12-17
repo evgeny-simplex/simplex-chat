@@ -54,7 +54,7 @@ internal fun startColumnCovered(userPickerState: MutableStateFlow<AnimatedViewSt
   val locked = AppLock.userAuthorized.value != true
   val callInvitation = chatModel.activeCallInvitation.value != null
   val switchingUsers = chatModel.switchingUsersAndHosts.value
-  return userPicker || startModal || fullscreenModal || alert || privacyAlert || menu || locked || callInvitation || switchingUsers
+  return userPicker || startModal || alert || privacyAlert || locked || callInvitation || switchingUsers
 }
 
 @Composable
