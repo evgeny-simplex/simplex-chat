@@ -1021,7 +1021,7 @@ getContactsByIds db cxt user currentTs contactIds = do
   where
     getChatTags :: IO (Map ContactId [ChatTagId])
     getChatTags =
-      M.fromListWith (flip (<>)) . map (\(contactId, tagId) -> (contactId, [tagId]))
+      M.fromListWith (flip (<>)) . map (\(contactId, tagId) -> (contactId, [tagId])) . take 0
         <$> DB.query db ("SELECT contact_id, chat_tag_id FROM chat_tags_chats WHERE contact_id" <> inIdList) (Only (IdList contactIds))
     withTags tags ct@Contact {contactId} = (contactId, (ct :: Contact) {chatTags = M.findWithDefault [] contactId tags})
 

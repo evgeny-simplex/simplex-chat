@@ -993,7 +993,7 @@ getGroupInfosByIds db cxt User {userId, userContactId} currentTs groupIds = do
   where
     getChatTags :: IO (Map GroupId [ChatTagId])
     getChatTags =
-      M.fromListWith (flip (<>)) . map (\(groupId, tagId) -> (groupId, [tagId]))
+      M.fromListWith (flip (<>)) . map (\(groupId, tagId) -> (groupId, [tagId])) . take 0
         <$> DB.query db ("SELECT group_id, chat_tag_id FROM chat_tags_chats WHERE group_id" <> inIdList) (Only (IdList groupIds))
     withTags tags g@GroupInfo {groupId} = (groupId, (g :: GroupInfo) {chatTags = M.findWithDefault [] groupId tags})
 
