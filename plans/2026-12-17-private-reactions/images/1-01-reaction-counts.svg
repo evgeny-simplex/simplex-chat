@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" font-family="-apple-system, Segoe UI, Roboto, sans-serif">
+  <rect width="640" height="300" fill="#ffffff"/>
+  <g>
+    <rect x="16" y="16" width="296" height="268" rx="16" fill="#f2f4f7" stroke="#c9ced6"/>
+    <text x="36" y="46" font-size="15" font-weight="600" fill="#1d2433">Owner</text>
+    <rect x="36" y="62" width="200" height="44" rx="12" fill="#ffffff" stroke="#d5dae1"/>
+    <text x="52" y="90" font-size="15" fill="#1d2433">hi</text>
+    <rect x="36" y="114" width="64" height="28" rx="14" fill="#e3ecff" stroke="#9db7f2"/>
+    <text x="48" y="133" font-size="14" fill="#1d2433">👍 3</text>
+    <rect x="36" y="154" width="220" height="112" rx="10" fill="#ffffff" stroke="#9db7f2"/>
+    <text x="52" y="180" font-size="13" fill="#5b6475">Long press: who reacted</text>
+    <text x="52" y="206" font-size="14" fill="#1d2433">cath</text>
+    <text x="52" y="230" font-size="14" fill="#1d2433">dan</text>
+    <text x="52" y="254" font-size="14" fill="#1d2433">eve</text>
+  </g>
+  <g>
+    <rect x="328" y="16" width="296" height="268" rx="16" fill="#f2f4f7" stroke="#c9ced6"/>
+    <text x="348" y="46" font-size="15" font-weight="600" fill="#1d2433">Subscriber</text>
+    <rect x="348" y="62" width="200" height="44" rx="12" fill="#ffffff" stroke="#d5dae1"/>
+    <text x="364" y="90" font-size="15" fill="#1d2433">hi</text>
+    <rect x="348" y="114" width="64" height="28" rx="14" fill="#e3ecff" stroke="#9db7f2"/>
+    <text x="360" y="133" font-size="14" fill="#1d2433">👍 3</text>
+    <rect x="348" y="154" width="220" height="56" rx="10" fill="#ffffff" stroke="#d5dae1" stroke-dasharray="4 4"/>
+    <text x="364" y="180" font-size="13" fill="#5b6475">Long press: no list</text>
+    <text x="364" y="200" font-size="13" fill="#5b6475">Tap adds or removes 👍</text>
+  </g>
+</svg>
