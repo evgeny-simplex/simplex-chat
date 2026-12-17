@@ -19,7 +19,7 @@ typedef struct {
 
 typedef struct {
   bc_limits limits;
-  float size[2], natural[2];
+  float size[2], natural[2], lo[2], hi[2];
 } bc_kept;
 
 typedef struct {
@@ -180,6 +180,12 @@ static void measure(bc_tree *t, int i, const bc_limits *limits) {
         n->size[BC_Y] = n->kept[k].size[BC_Y];
         n->natural[BC_X] = n->kept[k].natural[BC_X];
         n->natural[BC_Y] = n->kept[k].natural[BC_Y];
+#ifdef BC_FIX_KEPT
+        for (int a = 0; a < 2; a++) {
+          n->lo[a] = n->kept[k].lo[a];
+          n->hi[a] = n->kept[k].hi[a];
+        }
+#endif
         return;
       }
     }
@@ -785,6 +791,12 @@ static void keep(bc_node *n, const bc_limits *limits) {
   k->size[BC_Y] = n->size[BC_Y];
   k->natural[BC_X] = n->natural[BC_X];
   k->natural[BC_Y] = n->natural[BC_Y];
+#ifdef BC_FIX_KEPT
+  for (int a = 0; a < 2; a++) {
+    k->lo[a] = n->lo[a];
+    k->hi[a] = n->hi[a];
+  }
+#endif
   n->ring = (n->ring + 1) % BC_KEPT;
   if (n->nkept < BC_KEPT) n->nkept++;
 }
