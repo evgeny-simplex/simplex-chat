@@ -1499,14 +1499,20 @@ int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uin
 }
 
 typedef struct {
-  uint32_t record;
+  uint32_t order;
+  uint8_t *pixels;
+  size_t row_bytes;
+  uint32_t *duration;
+  int status;
 } Next;
 
 static void next_frame(sandbox *session, void *argument)
 {
   Next *call = argument;
+  const uint32_t record = w2c_image_next(&session->instance);
 
-  call->record = w2c_image_next(&session->instance);
+  host_leave_module(session);
+  call->status = host_read_frame(session, record, call->order, call->pixels, call->row_bytes, call->duration);
 }
 
 static void copy_row(uint8_t *destination, const uint8_t *source, uint32_t width, uint32_t order)
@@ -1547,7 +1553,7 @@ int host_read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_t 
 
 int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t height, uint32_t *duration)
 {
-  Next call = {0};
+  Next call = {order, pixels, row_bytes, duration, 0};
   int status;
 
   *duration = 0;
@@ -1557,7 +1563,7 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t
       row_bytes > SIZE_MAX / session->frame_height || !deadline_ns)
     return stop_frames(session, failure(session, SANDBOX_INVALID_ARGUMENT));
   session->env.deadline_ns = deadline_ns;
-  if ((status = host_guarded(session, next_frame, &call)) != 0 || (status = host_read_frame(session, call.record, order, pixels, row_bytes, duration)) != 0)
+  if ((status = host_guarded(session, next_frame, &call)) != 0 || (status = call.status) != 0)
     return stop_frames(session, status);
   session->frame_read = 1;
   return 0;
