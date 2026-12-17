@@ -5,13 +5,14 @@ import os
 import statistics
 import sys
 
-ENGINES = ["f1", "f1-kiwi", "f2", "f3", "box-constraints"]
+ENGINES = ["f1", "f1-kiwi", "f1-css", "f2", "f3", "box-constraints"]
 TARGETS = ["arm32-linux", "android-emu", "android-emu-slow", "linux-x64", "macos-arm64", "windows-x64"]
 WIDTH = 360
 FRAME_MS = 16.7
 SLOW = "android-emu-slow"
 SLOW_FLOOR_US = 50_000
-HOSTILE = ["deep", "deepbasis", "deepalt", "deepgrid", "deepsolve"]
+HOSTILE = ["deep", "deepgrow", "deepshrink", "deepalt", "deepgrid", "deepsolve"]
+DEPTHS = (50, 100, 200)
 REFERENCE_ENGINE = "f3"
 REFERENCE_TARGET = "linux-x64"
 
@@ -229,7 +230,7 @@ def hostile(entries, engines, out):
             r = [t]
             for e in engines:
                 parts = []
-                for depth in (50, 100):
+                for depth in DEPTHS:
                     s = f"{kind}{depth}"
                     text = cell(entries, "whole", "layout_p50_us", ms, target=t, engine=e, scenario=s, dir="ltr")
                     found = pick(entries, measure="whole", target=t, engine=e, scenario=s)
@@ -238,7 +239,7 @@ def hostile(entries, engines, out):
                     parts.append(text)
                 r.append(" / ".join(parts))
             rows.append(r)
-        table(f"Hostile tree {kind}, 50 / 100 levels: one layout, ms, and node measurements per node", ["target"] + engines, rows, out)
+        table(f"Hostile tree {kind}, {' / '.join(map(str, DEPTHS))} levels: one layout, ms, and node measurements per node", ["target"] + engines, rows, out)
 
 
 def solver(entries, engines, out):
@@ -293,6 +294,15 @@ def sizes(root, out):
     table("Size on armeabi-v7a: stripped shared library with the engine and a small layout, bytes", ["engine", "contents", "build", "library", "added over a C library", "gzip -9", "added, gzip -9"], rows, out)
 
 
+def difference(ref, got):
+    if ref is None or got is None:
+        return "—"
+    if len(ref) != len(got):
+        return "node count differs"
+    diff = sum(1 for a, b in zip(ref, got) if a != b)
+    return "equal" if diff == 0 else f"{diff} of {len(ref)} differ"
+
+
 def screens(found, engines, out):
     keys = sorted({(s, d) for (_, _, s, d) in found if s in ("list40", "chat60", "list785", "chat1000")})
     if not keys:
@@ -301,15 +311,7 @@ def screens(found, engines, out):
     for e in engines:
         r = [e]
         for s, d in keys:
-            ref = found.get((REFERENCE_TARGET, REFERENCE_ENGINE, s, d))
-            got = found.get((REFERENCE_TARGET, e, s, d))
-            if ref is None or got is None:
-                r.append("—")
-            elif len(ref) != len(got):
-                r.append("node count differs")
-            else:
-                diff = sum(1 for a, b in zip(ref, got) if a != b)
-                r.append("equal" if diff == 0 else f"{diff} of {len(ref)} differ")
+            r.append(difference(found.get((REFERENCE_TARGET, REFERENCE_ENGINE, s, d)), found.get((REFERENCE_TARGET, e, s, d))))
         rows.append(r)
     table(f"Screen frames against {REFERENCE_ENGINE} (Yoga main) on {REFERENCE_TARGET}", ["engine"] + [f"{s} {d}" for s, d in keys], rows, out)
     targets = sorted({k[0] for k in found})
@@ -325,6 +327,13 @@ def screens(found, engines, out):
                 r.append("equal" if n == 0 else f"{n} differ")
         rows.append(r)
     table(f"Screen frames on each target against {REFERENCE_TARGET}", ["engine"] + targets, rows, out)
+
+
+def hostile_frames(found, engines, out):
+    names = [f"{kind}{depth}" for kind in HOSTILE for depth in DEPTHS]
+    for reference in ("f2", "f3"):
+        rows = [[s] + [difference(found.get((REFERENCE_TARGET, reference, s, "ltr")), found.get((REFERENCE_TARGET, e, s, "ltr"))) for e in engines] for s in names]
+        table(f"Hostile tree frames against {reference} on {REFERENCE_TARGET}, left to right", ["tree"] + engines, rows, out)
 
 
 def main():
@@ -343,6 +352,7 @@ def main():
     solver(entries, engines, out)
     sizes(root, out)
     screens(found, engines, out)
+    hostile_frames(found, engines, out)
     errors = [e for e in loaded if e["measure"] in ("error", "capture-error", "replay-error")]
     if errors:
         out.append("\n### Errors\n")

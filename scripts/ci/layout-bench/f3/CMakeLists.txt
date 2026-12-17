@@ -21,6 +21,7 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ${LB_IPO})
 
 if(MSVC)
   add_compile_options(/EHsc /GR /utf-8)
+  add_link_options(/STACK:8388608)
 else()
   add_compile_options(-fexceptions ${LB_OPT} -ffunction-sections -fdata-sections)
   if(APPLE)

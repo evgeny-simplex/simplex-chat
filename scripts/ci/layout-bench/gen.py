@@ -16,6 +16,9 @@ IMAGE = 220
 HIKING = {"Alice": 26, "Bob": 20, "Carol": 16, "Dave": 14, "Erin": 12, "Sam": 12}
 OWNER = "Alice"
 PHONE = "Sam"
+DEPTHS = (50, 100, 200)
+FREE = 1000
+CORE = 2 * FREE
 
 
 class Scenario:
@@ -281,45 +284,55 @@ def deep(depth):
     return s
 
 
-def deep_basis(depth):
-    s = Scenario(f"deepbasis{depth}", 4000, "whole", "zero")
-    level = {"dir": "row", "grow": 1, "shrink": 1, "m": 10}
-    root = s.box(-1, dir="row", w=4000)
-    parents = [root]
+def chain(s, parent, direction):
+    link = s.box(parent, dir=direction, grow=1, shrink=1, m=10)
+    s.box(parent, grow=1, shrink=1, minw=20, maxw=20, minh=20, maxh=20, m=10)
+    s.box(parent, w=20, h=20, m=10)
+    return link
+
+
+def deep_rows(kind, depth, free):
+    width = CORE + 100 * depth + free
+    s = Scenario(f"{kind}{depth}", width, "whole", "zero")
+    parent = s.box(-1, dir="row", w=width)
     for _ in range(depth):
-        parent = parents[-1]
-        parents.append(s.box(parent, **level))
-        s.box(parent, **level)
-        s.box(parent, **level)
+        parent = chain(s, parent, "row")
+    s.box(parent, w=CORE, h=20)
     return s
 
 
 def deep_alternating(depth):
-    s = Scenario(f"deepalt{depth}", 4000, "whole", "zero", 4000)
-    root = s.box(-1, dir="row", w=4000, h=4000)
-    parents = [root]
-    for d in range(depth):
-        parent = parents[-1]
-        level = {"dir": "column" if d % 2 == 0 else "row", "grow": 1, "shrink": 1, "m": 10}
-        parents.append(s.box(parent, **level))
-        s.box(parent, **level)
-        s.box(parent, **level)
+    directions = ["column" if d % 2 == 0 else "row" for d in range(depth)]
+    width = height = CORE
+    for direction in reversed(directions[:-1]):
+        if direction == "column":
+            width, height = max(width + 20, 40), height + 100
+        else:
+            width, height = width + 100, max(height + 20, 40)
+    width, height = width + 100 + FREE, max(height + 20, 40) + FREE
+    s = Scenario(f"deepalt{depth}", width, "whole", "zero", height)
+    parent = s.box(-1, dir="row", w=width, h=height)
+    for direction in directions:
+        parent = chain(s, parent, direction)
+    s.box(parent, w=CORE, h=CORE)
     return s
 
 
 def deep_grid(depth):
-    s = Scenario(f"deepgrid{depth}", 4000, "whole", "zero")
-    parent = s.box(-1, w=4000)
+    width = 44 * depth + FREE
+    s = Scenario(f"deepgrid{depth}", width, "whole", "zero")
+    parent = s.box(-1, w=width)
     for _ in range(depth):
-        grid = s.box(parent, grid="max,1fr", gap=4, cell="0.0")
-        s.text(grid, [[5]], lines=1, cell="0.1")
+        grid = s.box(parent, grid="max,1fr", gap=4, cell="0.1")
+        s.text(grid, [[5]], lines=1, cell="0.0")
         parent = grid
     return s
 
 
 def deep_solve(depth):
-    s = Scenario(f"deepsolve{depth}", 8000, "whole", "zero")
-    parent = s.box(-1, solve=1, w=8000)
+    width = 40 * depth + FREE
+    s = Scenario(f"deepsolve{depth}", width, "whole", "zero")
+    parent = s.box(-1, solve=1, w=width)
     for d in range(depth):
         inner = s.box(parent, solve=1) if d + 1 < depth else s.box(parent)
         side = s.box(parent, w=20, h=20)
@@ -333,9 +346,9 @@ def deep_solve(depth):
 
 
 def main():
-    scenarios = [list_rows("list40", 40), list_rows("list785", 785), chat_rows("chat60", 60), chat_rows("chat1000", 1000), deep(50), deep(100)]
-    for depth in (50, 100):
-        scenarios += [deep_basis(depth), deep_alternating(depth), deep_grid(depth), deep_solve(depth)]
+    scenarios = [list_rows("list40", 40), list_rows("list785", 785), chat_rows("chat60", 60), chat_rows("chat1000", 1000)]
+    for depth in DEPTHS:
+        scenarios += [deep(depth), deep_rows("deepgrow", depth, FREE), deep_rows("deepshrink", depth, -FREE), deep_alternating(depth), deep_grid(depth), deep_solve(depth)]
     for s in scenarios:
         sys.stdout.write("\n".join(s.lines + s.relations) + "\n")
 

@@ -79,6 +79,25 @@ expect 2 0 0 240 20
 expect 3 250 0 40 20
 expect 4 0 20 176 36
 expect 5 8 28 160 20
+scenario I2cS 300 record zero max
+-1 box w=300 ai=start
+0 box maxw=240
+1 box solve=1
+2 text t=3 lines=1
+2 text t=5 lines=1
+1 box p=8
+5 text t=20 lines=1
+rel 2 3.l = 0 required
+rel 2 4.t = 3.t required
+rel 2 4.l >= 3.r+10 required
+rel 2 4.r = 2.w required
+expect 0 0 0 300 56
+expect 1 0 0 176 56
+expect 2 0 0 176 20
+expect 3 0 0 24 20
+expect 4 136 0 40 20
+expect 5 0 20 176 36
+expect 6 8 28 160 20
 scenario I4 300 record zero max
 -1 box w=300 grid=max,1fr gap=8
 0 text t=5 lines=1 cell=0.0
@@ -122,6 +141,17 @@ expect 4 0 28 80 20
 expect 5 88 28 48 20
 expect 6 0 56 24 20
 expect 7 88 56 136 20
+scenario GS1 300 record zero max
+-1 box w=300 grid=max gap=8
+0 text t=20 lines=1 cell=0.0
+0 box grid=max,1fr gap=8 cell=1.0
+2 text t=3 lines=1 cell=0.0
+2 text t=4 lines=1 cell=0.1
+expect 0 0 0 300 48
+expect 1 0 0 160 20
+expect 2 0 28 160 20
+expect 3 0 28 24 20
+expect 4 32 28 128 20
 scenario I5a 390 record zero max
 -1 box w=390
 0 box when=aw>375 p=0,20,0,20 ai=start
@@ -717,3 +747,21 @@ expect 6 0 28 64 20
 expect 7 8 28 48 20
 expect 8 72 28 40 20
 expect 9 80 28 24 20
+scenario IRa 300 record zero max
+-1 box w=300
+0 box dir=row jc=between ai=center
+1 text t=12.12.12.12 shrink=1
+1 text t=12.12 shrink=1
+expect 0 0 0 300 80
+expect 1 0 0 300 80
+expect 2 0 0 150 80
+expect 3 150 20 150 40
+scenario IRb 300 record zero max
+-1 box w=300
+0 box dir=row jc=between ai=center
+1 text t=6 shrink=1
+1 text t=12.12.12.12 shrink=1
+expect 0 0 0 300 40
+expect 1 0 0 300 40
+expect 2 0 10 48 20
+expect 3 100 0 200 40

@@ -22,6 +22,7 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ${LB_IPO})
 
 if(MSVC)
   add_compile_options(/EHsc /GR /utf-8)
+  add_link_options(/STACK:8388608)
 else()
   add_compile_options(${LB_OPT} -ffunction-sections -fdata-sections)
   if(APPLE)
@@ -37,6 +38,13 @@ if(NOT MSVC)
   target_link_libraries(f1layout PUBLIC m)
 endif()
 
+add_library(f1layout-css STATIC layout.c)
+target_include_directories(f1layout-css PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(f1layout-css PRIVATE BC_CSS_BASIS)
+if(NOT MSVC)
+  target_link_libraries(f1layout-css PUBLIC m)
+endif()
+
 add_library(f1amoeba STATIC solver-amoeba.c)
 target_include_directories(f1amoeba PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${AMOEBA_DIR})
 
@@ -49,6 +57,10 @@ endif()
 add_executable(f1-bench bench.c)
 target_compile_definitions(f1-bench PRIVATE ENGINE="f1")
 target_link_libraries(f1-bench f1layout f1amoeba)
+
+add_executable(f1-css-bench bench.c)
+target_compile_definitions(f1-css-bench PRIVATE ENGINE="f1-css")
+target_link_libraries(f1-css-bench f1layout-css f1amoeba)
 
 add_executable(f1-kiwi-bench bench.c)
 target_compile_definitions(f1-kiwi-bench PRIVATE ENGINE="f1-kiwi")

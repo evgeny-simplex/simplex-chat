@@ -10,8 +10,8 @@ import sys
 import time
 
 ROWS = ["list40", "chat60", "list785", "chat1000"]
-HOSTILE = [f"{kind}{depth}" for kind in ["deep", "deepbasis", "deepalt", "deepgrid", "deepsolve"] for depth in (50, 100)]
-RECORD_ENGINES = ["f1", "f1-kiwi", "f2", "f3"]
+HOSTILE = [f"{kind}{depth}" for kind in ["deep", "deepgrow", "deepshrink", "deepalt", "deepgrid", "deepsolve"] for depth in (50, 100, 200)]
+RECORD_ENGINES = ["f1", "f1-kiwi", "f1-css", "f2", "f3"]
 WALL_TIMEOUT = 300
 CAPTURED = [("list40", "ltr"), ("list40", "rtl"), ("chat60", "ltr"), ("chat60", "rtl"), ("list785", "ltr"), ("chat1000", "ltr"), ("deep50", "ltr")]
 
@@ -138,7 +138,7 @@ class Runner:
                         if (engine, scenario) in timed_out:
                             self.record({"engine": engine, "scenario": scenario, "dir": direction, "pass": run, "measure": "skipped", "reason": "timed out in an earlier pass"})
                             continue
-                        if not self.bench(engine, path, scenario, direction, run, run == 1 and scenario in ROWS):
+                        if not self.bench(engine, path, scenario, direction, run, run == 1):
                             timed_out.add((engine, scenario))
         if self.args.adb:
             subprocess.run(["adb", "pull", f"{self.args.adb}/frames", self.args.out], check=True)

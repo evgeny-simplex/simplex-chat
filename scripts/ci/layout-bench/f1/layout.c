@@ -304,7 +304,11 @@ static void resolve_flex(bc_tree *t, int i, int m, float rest, const bc_limits *
     hi[j] = resolve(ks->max[m], inner->base[m], INFINITY);
     measured[j] = ks->basis.unit == BC_AUTO;
     if (measured[j]) {
+#ifdef BC_CSS_BASIS
       measure_child(t, k, m, 0, INFINITY, inner);
+#else
+      measure_child(t, k, m, 0, inner->max[m], inner);
+#endif
       base[j] = t->nodes[k].size[m];
     } else {
       base[j] = resolve(ks->basis, inner->base[m], 0);
@@ -986,9 +990,27 @@ static void place_solve(bc_tree *t, int i) {
   }
 }
 
+static bool has_fr(const bc_style *s) {
+  for (int c = 0; c < s->ntracks; c++) {
+    if (s->tracks[c].kind == BC_TRACK_FR) return true;
+  }
+  return false;
+}
+
+static bool needs_final_measure(const bc_node *n, float width, float height) {
+  bool wider = fabsf(width - n->size[BC_X]) >= 0.01f, taller = fabsf(height - n->size[BC_Y]) >= 0.01f;
+  if (n->style.kind == BC_SOLVE) return wider || taller;
+  return n->style.kind == BC_GRID && wider && has_fr(&n->style);
+}
+
 static void place(bc_tree *t, int i, float width, float height) {
   bc_node *n = &t->nodes[i];
-  if (!same(&n->limits, &n->wanted)) compute(t, i, &n->wanted);
+  if (needs_final_measure(n, width, height)) {
+    bc_limits exact = {{width, height}, {width, height}, {n->wanted.base[BC_X], n->wanted.base[BC_Y]}};
+    if (!same(&n->limits, &exact)) compute(t, i, &exact);
+  } else if (!same(&n->limits, &n->wanted)) {
+    compute(t, i, &n->wanted);
+  }
   n = &t->nodes[i];
   if (!n->fresh && n->final[BC_X] == width && n->final[BC_Y] == height) return;
   n->fresh = false;

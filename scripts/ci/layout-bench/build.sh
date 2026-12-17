@@ -100,15 +100,17 @@ box() {
 host() {
   local src=$1 build=$2 bin=$3 failed=""
   mkdir -p "$bin"
-  if wanted f1 || wanted f1-kiwi; then
+  if wanted f1 || wanted f1-kiwi || wanted f1-css; then
     (f1 "$src" "$build" && cp "$(found "$build/f1" "$(exe f1-bench)")" "$bin/$(exe f1-bench)" \
-      && cp "$(found "$build/f1" "$(exe f1-kiwi-bench)")" "$bin/$(exe f1-kiwi-bench)") || failed="$failed f1"
+      && cp "$(found "$build/f1" "$(exe f1-kiwi-bench)")" "$bin/$(exe f1-kiwi-bench)" \
+      && cp "$(found "$build/f1" "$(exe f1-css-bench)")" "$bin/$(exe f1-css-bench)") || failed="$failed f1"
   fi
   if wanted f3; then
     (f3 "$src" "$build" && cp "$(found "$build/f3" "$(exe f3-bench)")" "$bin/$(exe f3-bench)") || failed="$failed f3"
   fi
   if wanted f2; then
-    (cargo build --release --manifest-path "$(native "$here/f2/Cargo.toml")" --target-dir "$(native "$build/f2")" \
+    (RUSTFLAGS="$(windows && echo "-C link-arg=/STACK:8388608")" \
+      cargo build --release --manifest-path "$(native "$here/f2/Cargo.toml")" --target-dir "$(native "$build/f2")" \
       && cp "$build/f2/release/$(exe f2-bench)" "$bin/$(exe f2-bench)") || failed="$failed f2"
   fi
   if wanted box-constraints; then
@@ -130,7 +132,7 @@ armhf() {
   mkdir -p "$bin"
   clang --version
   f1 "$src" "$build" "${cross[@]}"
-  cp "$build/f1/f1-bench" "$build/f1/f1-kiwi-bench" "$bin/"
+  cp "$build/f1/f1-bench" "$build/f1/f1-kiwi-bench" "$build/f1/f1-css-bench" "$bin/"
   if wanted f3; then
     f3 "$src" "$build" "${cross[@]}"
     cp "$build/f3/f3-bench" "$bin/f3-bench"
@@ -161,7 +163,7 @@ android() {
   mkdir -p "$bin"
   cat "$ANDROID_NDK_LATEST_HOME/source.properties"
   android_cmake f1 "$src" "$build"
-  cp "$build/f1/f1-bench" "$build/f1/f1-kiwi-bench" "$bin/"
+  cp "$build/f1/f1-bench" "$build/f1/f1-kiwi-bench" "$build/f1/f1-css-bench" "$bin/"
   if wanted f3; then
     android_cmake f3 "$src" "$build"
     cp "$build/f3/f3-bench" "$bin/f3-bench"
