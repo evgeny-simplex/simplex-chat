@@ -526,6 +526,7 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
     func inPlaceUrl(type: UTType) async throws -> URL {
         let (url, kept) = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<(URL, Bool), Error>) in
             let _ = ip.loadInPlaceFileRepresentation(forTypeIdentifier: type.identifier) { url, bool, error in
+                print("diag inPlaceUrl \(type.identifier): in place \(bool), url \(url?.path ?? "nil"), scoped \(url.map(scopedAccess) ?? false), error \(String(describing: error))")
                 if let url = url {
                     if !bool, let copy = keptCopy(url) {
                         cont.resume(returning: (copy, true))
@@ -540,7 +541,14 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
             }
         }
         if kept { copyDirectories.append(url.deletingLastPathComponent()) }
+        print("diag inPlaceUrl \(type.identifier): kept \(kept), scoped \(scopedAccess(url)), exists \(FileManager.default.fileExists(atPath: url.path)), \(url.path)")
         return url
+    }
+
+    func scopedAccess(_ url: URL) -> Bool {
+        let scoped = url.startAccessingSecurityScopedResource()
+        if scoped { url.stopAccessingSecurityScopedResource() }
+        return scoped
     }
 
     func keptCopy(_ url: URL) -> URL? {

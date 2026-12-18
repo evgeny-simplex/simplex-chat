@@ -3130,6 +3130,39 @@ final class PictureSandboxTests: XCTestCase {
         removeFile(sent.filePath)
     }
 
+    func testSharedPictureOverMemoryLeftRepeated() async throws {
+        for _ in 0..<20 {
+            try await testSharedPictureOverMemoryLeft()
+        }
+    }
+
+    func testSharedCopyLifetimeWithoutCoordinator() async throws {
+        let jpeg = try file("probe.jpg", XCTUnwrap(picture(CGSize(width: 1280, height: 960), .orange).jpegData(compressionQuality: 0.9)))
+        for i in 0..<5 {
+            let provider = try XCTUnwrap(NSItemProvider(contentsOf: jpeg))
+            let (url, inPlace): (URL, Bool) = try await withCheckedThrowingContinuation { cont in
+                _ = provider.loadInPlaceFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, inPlace, error in
+                    if let url {
+                        cont.resume(returning: (url, inPlace))
+                    } else {
+                        cont.resume(throwing: error ?? CocoaError(.fileNoSuchFile))
+                    }
+                }
+            }
+            let start = Date.now
+            var exists: [String] = []
+            for ms in [0, 10, 50, 200, 1000] {
+                let wait = Double(ms) / 1000 - Date.now.timeIntervalSince(start)
+                if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                exists.append("\(ms) ms: \(FileManager.default.fileExists(atPath: url.path))")
+            }
+            let scoped = url.startAccessingSecurityScopedResource()
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            print("diag copy \(i): in place \(inPlace), \(exists.joined(separator: ", ")), scoped \(scoped), \(url.path)")
+            withExtendedLifetime(provider) {}
+        }
+    }
+
     func testSharedScreenshotWithoutAFile() async throws {
         try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)

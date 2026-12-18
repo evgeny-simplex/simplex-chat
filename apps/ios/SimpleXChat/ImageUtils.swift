@@ -687,6 +687,7 @@ public func saveFileFromURL(_ url: URL) -> CryptoFile? {
         }
     } catch {
         logger.error("FileUtils.saveFileFromURL error: \(error.localizedDescription)")
+        print("diag saveFileFromURL error: \(String(describing: error)) from \(url.path) exists \(FileManager.default.fileExists(atPath: url.path))")
         savedFile = nil
     }
     if scoped { url.stopAccessingSecurityScopedResource() }
