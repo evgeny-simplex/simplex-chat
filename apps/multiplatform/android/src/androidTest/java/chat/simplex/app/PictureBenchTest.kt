@@ -4,6 +4,7 @@ import android.app.Instrumentation
 import android.graphics.*
 import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Bundle
+import android.os.Debug
 import android.util.Base64
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -183,6 +184,7 @@ class PictureBenchTest {
     fun step(name: String) = "| $name | $variant | ${residentMB("VmRSS")} | ${residentMB("VmHWM")} |"
     val kept = mutableListOf<Any>()
     val start = residentKBByMapping()
+    val allocatedBefore = Debug.getNativeHeapAllocatedSize() / 1024
     val lines = mutableListOf(step("start"))
     for (picture in pictures()) {
       val preview = previewUri(picture)
@@ -193,9 +195,11 @@ class PictureBenchTest {
       lines += step("${picture.name}: its preview shown")
     }
     val end = residentKBByMapping()
+    val allocatedAfter = Debug.getNativeHeapAllocatedSize() / 1024
     fun row(mapping: String, before: Long, after: Long) = "| $mapping | $variant | $before | $after | ${after - before} |"
     val mappings = (start.keys + end.keys).sortedByDescending { abs((end[it] ?: 0L) - (start[it] ?: 0L)) }.take(MAPPING_ROWS)
-    return lines to mappings.map { row(it, start[it] ?: 0L, end[it] ?: 0L) } + row("all", start.values.sum(), end.values.sum())
+    return lines to mappings.map { row(it, start[it] ?: 0L, end[it] ?: 0L) } + row("all", start.values.sum(), end.values.sum()) +
+      row("native heap allocated, not RSS", allocatedBefore, allocatedAfter)
   }
 
   private fun animationsMemory(count: Int, variant: String): Long {
