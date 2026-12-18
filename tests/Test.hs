@@ -45,6 +45,9 @@ import ChatTests
 import ChatTests.DBUtils
 import Control.Logger.Simple
 import Data.Time.Clock.System
+import IdsCensus (idsCensusRole)
+import System.Environment (lookupEnv)
+import System.Exit (exitSuccess)
 import BadgeTests
 import ImageTests
 import JSONTests
@@ -78,6 +81,7 @@ import WebRTCTests
 
 main :: IO ()
 main = do
+  lookupEnv "IDS_CENSUS" >>= mapM_ (\censusRole -> setLogLevel LogError >> idsCensusRole censusRole >> exitSuccess)
   setLogLevel LogError
 #if !defined(dbPostgres)
   chatQueryStats <- TM.emptyIO

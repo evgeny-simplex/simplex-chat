@@ -1,0 +1,82 @@
+name: ids-census
+
+on:
+  push:
+    branches:
+      - ep/chat-ids-census*
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ids-census-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev libpq-dev libsqlite3-dev jq
+
+      - name: Restore cabal store
+        id: store
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cabal/store
+            dist-newstyle
+          key: ids-census-store-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
+          restore-keys: ids-census-store-
+
+      - name: Build dependencies
+        run: |
+          cp scripts/cabal.project.local.linux cabal.project.local
+          cabal update
+          cabal build --enable-tests --jobs=$(nproc) --only-dependencies simplex-chat-test
+
+      - name: Save cabal store
+        if: steps.store.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cabal/store
+            dist-newstyle
+          key: ids-census-store-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
+
+      - name: Build tests with the optimization of simplex-chat.cabal
+        run: |
+          cabal build --enable-tests --jobs=$(nproc) simplex-chat-test
+          mkdir -p bin results
+          cp "$(cabal list-bin --enable-tests simplex-chat-test | tail -n 1)" bin/simplex-chat-test
+          git log -1 --format='%H %s' | tee results/commit.txt
+          jq -r '."install-plan"[] | select(."pkg-name" | IN("bytestring", "simplexmq", "aeson", "text", "direct-sqlcipher", "sqlcipher-simple", "crypton", "ram")) | "\(."pkg-name") \(."pkg-version")"' dist-newstyle/cache/plan.json | sort -u | tee results/versions.txt
+
+      - name: Census of kept pinned blocks
+        run: |
+          rm -rf tests/tmp
+          mkdir -p tests/tmp
+          IDS_CENSUS=measured CENSUS_CONTACTS=300 CENSUS_GROUPS=60 CENSUS_PORT_BASE=17000 CENSUS_OUT=results CENSUS_LABEL="simplexmq b1b0efd7, -N1 -A4m -kc4k -xn" \
+            timeout 7200 bin/simplex-chat-test +RTS -N1 -A4m -kc4k -xn -T -RTS
+          jq -r '[.state, .rss_kib, .rts.small_blocks, .rts.small_filled, .rts.pinned_large, .rts.live_bytes, .reach.closures, .reach.pinned_arrays, .reach.pinned_bytes, (.counters | tostring)] | @tsv' results/census.jsonl
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ids-census-${{ github.sha }}
+          path: results
+          retention-days: 14
+          if-no-files-found: warn

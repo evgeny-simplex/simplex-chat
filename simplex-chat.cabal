@@ -737,6 +737,7 @@ test-suite simplex-chat-test
       ChatTests.Names
       ChatTests.Profiles
       ChatTests.Utils
+      IdsCensus
       ImageTests
       JSONFixtures
       JSONTests
@@ -889,6 +890,7 @@ test-suite simplex-chat-test
       apps/simplex-store-service/src
       apps/simplex-broadcast-bot/src
       apps/simplex-directory-service/src
+  c-sources: tests/ids_census.c
   default-extensions:
       StrictData
   -- add -fhpc to ghc-options below to run tests with coverage
