@@ -51,6 +51,25 @@ ledger_columns = [
     ("cellsReleased", "live", "live cells after releasing"),
 ]
 
+def nearest_rank(values, p):
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(len(ordered) * p))]
+
+
+print("### time from a row's first render without its picture to the render that shows it\n")
+print("All rounds pooled. master decodes previews and pictures on the main thread during the render, so its rows show them at the first render and are not measured.\n")
+print("| variant | kind | rows | median, ms | p95, ms | max, ms | not shown by the end |")
+print("|---|---|---|---|---|---|---|")
+for (scenario, variant), rs in results.items():
+    for kind in ("preview", "picture"):
+        values = [lag for r in rs for lag in r.get("lags", {}).get(kind, [])]
+        not_shown = sum(r.get("lags", {}).get(kind + "NotShown", 0) for r in rs)
+        if values:
+            print(f"| {variant} | {kind} | {len(values)} | {nearest_rank(values, 0.5):.1f} | {nearest_rank(values, 0.95):.1f} | {max(values):.1f} | {not_shown} |")
+        else:
+            print(f"| {variant} | {kind} | 0 | – | – | – | {not_shown} |")
+print()
+
 print("### ledger\n")
 print("| variant | " + " | ".join(title for _, _, title in ledger_columns) + " |")
 print("|---" * (len(ledger_columns) + 1) + "|")

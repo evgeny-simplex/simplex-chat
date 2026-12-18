@@ -100,6 +100,7 @@ final class PictureMemoryTests: XCTestCase {
             }
         }
         let cpuRefresh = processCPUSeconds()
+        let lags = pictureLags()
         let end = memoryFootprint()
         let ledgerEnd = memoryLedger()
         let cellsEnd = cellCounts(scrollView)
@@ -153,7 +154,8 @@ final class PictureMemoryTests: XCTestCase {
             "ledgerReleased": ledgerReleased,
             "cellsEnd": cellsEnd,
             "cellsAfter": cellsAfter,
-            "cellsReleased": cellsReleased
+            "cellsReleased": cellsReleased,
+            "lags": lags
         ]
         try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: out)
         print("picture memory \(result)")
