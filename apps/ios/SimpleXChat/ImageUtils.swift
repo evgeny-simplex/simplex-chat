@@ -76,8 +76,10 @@ public struct PictureView<Content: View, Placeholder: View>: View {
 
     public var body: some View {
         if let request, let picture = loaded.flatMap({ $0.request == request ? $0.picture : nil }) ?? cachedPicture(request) {
+            let _ = pictureShown(request)
             content(picture)
         } else {
+            let _ = request.map(placeholderShown)
             placeholder()
                 .task(id: request) {
                     if let request, let picture = await loadPicture(request, in: scope) {
@@ -474,6 +476,45 @@ public func pictureLedger() -> [String: Any] {
         "frames": frames.count,
         "frameMB": (Double(frames.values.reduce(0, +)) / 1_048_576 * 10).rounded() / 10,
         "frameSizes": Dictionary(grouping: frames.values, by: { String($0) }).mapValues { $0.count }
+    ]
+}
+
+private var placeholderTimes: [String: (start: CFTimeInterval, preview: Bool)] = [:]
+
+private var previewLags: [Double] = []
+
+private var pictureLags: [Double] = []
+
+private func placeholderShown(_ request: PictureRequest) {
+    let now = CACurrentMediaTime()
+    frameLedgerLock.lock()
+    if placeholderTimes[request.key] == nil {
+        placeholderTimes[request.key] = (now, request.preview)
+    }
+    frameLedgerLock.unlock()
+}
+
+private func pictureShown(_ request: PictureRequest) {
+    let now = CACurrentMediaTime()
+    frameLedgerLock.lock()
+    if let shown = placeholderTimes.removeValue(forKey: request.key) {
+        if shown.preview {
+            previewLags.append((now - shown.start) * 1000)
+        } else {
+            pictureLags.append((now - shown.start) * 1000)
+        }
+    }
+    frameLedgerLock.unlock()
+}
+
+public func pictureLagsMs() -> [String: Any] {
+    frameLedgerLock.lock()
+    defer { frameLedgerLock.unlock() }
+    return [
+        "preview": previewLags,
+        "picture": pictureLags,
+        "previewNotShown": placeholderTimes.values.filter { $0.preview }.count,
+        "pictureNotShown": placeholderTimes.values.filter { !$0.preview }.count
     ]
 }
 
