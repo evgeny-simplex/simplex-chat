@@ -33,20 +33,24 @@ jobs:
         timeout-minutes: 60
         run: |
           scripts/ci/ios-stub-libs.sh
-          xcodebuild build-for-testing -quiet \
-            -project apps/ios/SimpleX.xcodeproj \
-            -scheme "SimpleX Unit Tests" \
-            -configuration Debug \
-            -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            -onlyUsePackageVersionsFromResolvedFile \
-            -skipPackagePluginValidation \
-            -skipMacroValidation \
-            ARCHS=arm64 \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY=- \
-            DEVELOPMENT_TEAM= \
-            PROVISIONING_PROFILE_SPECIFIER=
+          for scheme in "SimpleX Unit Tests" "SimpleX (iOS)"; do
+            echo "$(date +%T) build $scheme"
+            xcodebuild build-for-testing -quiet \
+              -project apps/ios/SimpleX.xcodeproj \
+              -scheme "$scheme" \
+              -configuration Debug \
+              -destination "generic/platform=iOS Simulator" \
+              -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+              -onlyUsePackageVersionsFromResolvedFile \
+              -skipPackagePluginValidation \
+              -skipMacroValidation \
+              ARCHS=arm64 \
+              CODE_SIGN_STYLE=Manual \
+              CODE_SIGN_IDENTITY=- \
+              DEVELOPMENT_TEAM= \
+              PROVISIONING_PROFILE_SPECIFIER=
+          done
+          echo "$(date +%T) built"
 
       - name: Run iOS unit tests
         timeout-minutes: 30
