@@ -662,6 +662,7 @@ frameCases = do
   rec709 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/Rec709-v4.icc"
   pngs <- forM ["basn6a08.png", "basi2c08.png", "basi6a08.png", "basn2c16.png"] \file -> (file,) <$> B.readFile (pngDir </> file)
   webp <- B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
+  animated <- B.readFile "tests/fixtures/webp/animated.webp"
   let baseline = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty $ photo (136, 72)
       cmyk = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 100 mempty $ generateImage (\x y -> PixelCMYK8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) 0 (fromIntegral $ x + y)) 40 30
       jpegBoxes = [("whole", wholeBox), ("half", (68, 36)), ("fit", (100, 100)), ("small", (50, 50))]
@@ -681,6 +682,7 @@ frameCases = do
       <> [("tiff float", rgbFloatTiff True Nothing [0.25, 0.5, 0.125, 0.5, 1, 0, 0, 1], wholeBox)]
       <> [("webp " <> b, webp, box) | (b, box) <- [("whole", wholeBox), ("scaled", (64, 64))]]
       <> [("webp orientation " <> show o, webpWithExif o webp, wholeBox) | o <- [1 .. 8]]
+      <> [("webp first frame in a wide canvas " <> b, webpWithCanvas (4320, 4320) animated, box) | (b, box) <- [("fit", (100, 100)), ("larger", (300, 300))]]
       <> [("gif " <> b, gif, box) | (b, box) <- scaledBoxes]
       <> [("bmp " <> b, BL.toStrict $ encodeBitmap $ photo (37, 70), box) | (b, box) <- scaledBoxes]
       <> [("bmp alpha " <> b, BL.toStrict $ encodeBitmap $ gradient (37, 70), box) | (b, box) <- scaledBoxes]
