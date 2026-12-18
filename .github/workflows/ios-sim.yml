@@ -24,6 +24,7 @@ jobs:
   ios:
     uses: ./.github/workflows/ios.yml
     with:
+      stubs: true
       core: true
       previews: true
       claude: ${{ inputs.claude }}
