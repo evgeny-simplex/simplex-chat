@@ -425,6 +425,10 @@ enum SharedContent {
 }
 
 fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile) async -> Result<SharedContent, ErrorAlert> {
+    var keptCopies: [URL] = []
+    defer {
+        for url in keptCopies { try? FileManager.default.removeItem(at: url) }
+    }
     if let type = firstMatching(of: [.image, .movie, .fileURL, .url, .text]) {
         switch type {
             // Prepare Image message
@@ -503,10 +507,14 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
 
 
     func inPlaceUrl(type: UTType) async throws -> URL {
-        try await withCheckedThrowingContinuation { cont in
+        let (url, kept) = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<(URL, Bool), Error>) in
             let _ = ip.loadInPlaceFileRepresentation(forTypeIdentifier: type.identifier) { url, bool, error in
                 if let url = url {
-                    cont.resume(returning: url)
+                    if !bool, let copy = keptCopy(url) {
+                        cont.resume(returning: (copy, true))
+                    } else {
+                        cont.resume(returning: (url, false))
+                    }
                 } else if let error = error {
                     cont.resume(throwing: error)
                 } else {
@@ -514,6 +522,19 @@ fileprivate func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalPr
                 }
             }
         }
+        if kept { keptCopies.append(url) }
+        return url
+    }
+
+    func keptCopy(_ url: URL) -> URL? {
+        try? FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let copy = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "shared", url.pathExtension, fullPath: true))
+        var kept = false
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: nil) { url in
+            kept = (try? FileManager.default.linkItem(at: url, to: copy)) != nil
+                || (try? FileManager.default.copyItem(at: url, to: copy)) != nil
+        }
+        return kept ? copy : nil
     }
 
     func firstMatching(of types: Array<UTType>) -> UTType? {
