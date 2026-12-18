@@ -1,0 +1,89 @@
+name: encoders-census
+
+on:
+  push:
+    branches:
+      - ep/encoders-census*
+
+permissions:
+  contents: read
+
+concurrency:
+  group: encoders-census-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev libpq-dev libsqlite3-dev jq
+
+      - name: Restore cabal store
+        id: store
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cabal/store
+            dist-newstyle
+          key: encoders-census-store-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
+          restore-keys: encoders-census-store-
+
+      - name: Build dependencies
+        run: |
+          cp scripts/cabal.project.local.linux cabal.project.local
+          cabal update
+          cabal build --enable-tests --jobs=$(nproc) --only-dependencies simplex-chat-test
+
+      - name: Save cabal store
+        if: steps.store.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cabal/store
+            dist-newstyle
+          key: encoders-census-store-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
+
+      - name: Build tests with the optimization of simplex-chat.cabal
+        run: |
+          cabal build --enable-tests --jobs=$(nproc) simplex-chat-test
+          mkdir -p bin results
+          cp "$(cabal list-bin --enable-tests simplex-chat-test | tail -n 1)" bin/simplex-chat-test
+          git log -1 --format='%H %s' | tee results/commit.txt
+          jq -r '."install-plan"[] | select(."pkg-name" | IN("bytestring", "simplexmq", "aeson", "text", "direct-sqlcipher", "sqlcipher-simple", "zstd")) | "\(."pkg-name") \(."pkg-version")"' dist-newstyle/cache/plan.json | sort -u | tee results/versions.txt
+
+      - name: Micro census
+        run: |
+          mkdir -p tests/tmp
+          ENCODERS_CENSUS=micro CENSUS_K=1000 CENSUS_OUT=results/micro.jsonl CENSUS_LABEL="micro -N1 -A2G -I0" \
+            bin/simplex-chat-test +RTS -N1 -A2G -I0 -T -RTS
+          jq -r '.result | [.name, .text_length, .body_length, .result_bytes, .per_iteration.small_arrays, .per_iteration.small_filled, .per_iteration.large_pinned, .per_iteration.large_pinned_filled, .per_iteration.large_arr_words, .per_iteration.large_arr_words_filled, .alloc_bytes, .total.gcs] | @tsv' results/micro.jsonl
+
+      - name: End-to-end census
+        run: |
+          rm -rf tests/tmp
+          mkdir -p tests/tmp
+          ENCODERS_CENSUS=measured CENSUS_N=50 CENSUS_PORT_BASE=17000 CENSUS_OUT=results/windows.jsonl CENSUS_LABEL="measured -N1 -A2G -I0" \
+            timeout 3600 bin/simplex-chat-test +RTS -N1 -A2G -I0 -T -RTS
+          jq -r '.result | [.name, .text_length, .messages, .gcs_in_window, .per_message.small_arrays, .per_message.small_filled, .per_message.small_blocks, .per_message.large_pinned, .per_message.large_pinned_filled, .per_message.large_arr_words, .per_message.large_arr_words_filled, .per_message.large_other_filled, .allocated_bytes_per_message, .seconds] | @tsv' results/windows.jsonl
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: encoders-census-${{ github.sha }}
+          path: results
+          retention-days: 14
+          if-no-files-found: warn
