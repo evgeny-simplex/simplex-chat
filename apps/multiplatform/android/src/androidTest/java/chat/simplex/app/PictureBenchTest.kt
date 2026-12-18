@@ -14,6 +14,7 @@ import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.encryptCryptoFile
 import chat.simplex.common.platform.*
 import chat.simplex.common.views.helpers.chatPictureBox
+import chat.simplex.testjni.Allocator
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -196,10 +197,15 @@ class PictureBenchTest {
     }
     val end = residentKBByMapping()
     val allocatedAfter = Debug.getNativeHeapAllocatedSize() / 1024
-    fun row(mapping: String, before: Long, after: Long) = "| $mapping | $variant | $before | $after | ${after - before} |"
+    val purge = Allocator.purgeAll()
+    val purged = residentKBByMapping()
+    val allocatedPurged = Debug.getNativeHeapAllocatedSize() / 1024
+    fun row(mapping: String, before: Long, after: Long, afterPurge: Long) =
+      "| $mapping | $variant | $before | $after | ${after - before} | $afterPurge | ${afterPurge - before} |"
     val mappings = (start.keys + end.keys).sortedByDescending { abs((end[it] ?: 0L) - (start[it] ?: 0L)) }.take(MAPPING_ROWS)
-    return lines to mappings.map { row(it, start[it] ?: 0L, end[it] ?: 0L) } + row("all", start.values.sum(), end.values.sum()) +
-      row("native heap allocated, not RSS", allocatedBefore, allocatedAfter)
+    return lines to mappings.map { row(it, start[it] ?: 0L, end[it] ?: 0L, purged[it] ?: 0L) } +
+      row("all, M_PURGE_ALL returned $purge", start.values.sum(), end.values.sum(), purged.values.sum()) +
+      row("native heap allocated, not RSS", allocatedBefore, allocatedAfter, allocatedPurged)
   }
 
   private fun animationsMemory(count: Int, variant: String): Long {

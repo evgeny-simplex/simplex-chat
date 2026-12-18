@@ -72,8 +72,8 @@ run() {
     echo
     echo "### RSS by mapping of /proc/self/smaps: the largest changes over the same steps, in another app process per decoder"
     echo
-    echo "| Mapping | Decoder | Start, kB | End, kB | Change, kB |"
-    echo "|---|---|---|---|---|"
+    echo "| Mapping | Decoder | Start, kB | End, kB | Change, kB | After mallopt(M_PURGE_ALL), kB | Change, kB |"
+    echo "|---|---|---|---|---|---|---|"
     for decoder in master core; do
       run -e case memory-mappings -e variant "$decoder"
     done
