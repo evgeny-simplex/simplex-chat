@@ -352,6 +352,18 @@ runMeasured ps = do
   waitCount "sndRcvd" sndRcvd (s0 + nContacts)
   settle 10
   census "K4 sent"
+  addr <- sendCmdResponse sp "/ad"
+  sendCmd sp "/auto_accept on"
+  c0 <- readTVarIO connected
+  forM_ (jsonStringField "connFullLink" addr) $ \link -> forM_ ["bob", "cath", "dan", "eve"] $ \m -> peerCmd peer ("join " <> m <> " " <> B.unpack link)
+  waitCount "contactConnected via address" connected (c0 + 4)
+  j0 <- readTVarIO joined
+  glink <- sendCmdResponse sp "/create link #g1"
+  forM_ (jsonStringField "connFullLink" glink) $ \link -> peerCmd peer ("join bob " <> B.unpack link)
+  waitCount "joinedGroupMember via group link" joined (j0 + 1)
+  forM_ [0 .. min 20 nContacts - 1] $ \k -> sendCmd sp ("/call @" <> contactName "bob" k)
+  settle 10
+  census "K5 address, group link and calls"
   free statsP
   peerCmd peer "quit"
   hClose (peerIn server)

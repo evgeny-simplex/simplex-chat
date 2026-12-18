@@ -357,6 +357,36 @@ static const char *thread_desc(StgTSO *tso)
   return s;
 }
 
+static void walk_large_bitmap(Walk *w, StgClosure **p, StgLargeBitmap *lb, StgWord size, uint32_t l)
+{
+  for (StgWord i = 0; i < size; i++) {
+    StgWord bits = lb->bitmap[i / (8 * sizeof(W_))];
+    if (((bits >> (i % (8 * sizeof(W_)))) & 1) == 0) push(w, p[i], l);
+  }
+}
+
+static void walk_args(Walk *w, StgClosure *fun, StgClosure **payload, StgWord size, uint32_t l)
+{
+  const StgFunInfoTable *fun_info = get_fun_itbl(UNTAG_CLOSURE(fun));
+  StgWord bitmap;
+  switch (fun_info->f.fun_type) {
+  case ARG_GEN:
+    bitmap = BITMAP_BITS(fun_info->f.b.bitmap);
+    break;
+  case ARG_GEN_BIG:
+    walk_large_bitmap(w, payload, GET_FUN_LARGE_BITMAP(fun_info), size, l);
+    return;
+  case ARG_BCO:
+    w->stats[IR_SKIPPED]++;
+    return;
+  default:
+    bitmap = BITMAP_BITS(stg_arg_bitmaps[fun_info->f.fun_type]);
+    break;
+  }
+  for (StgWord i = 0; i < size; i++, bitmap >>= 1)
+    if ((bitmap & 1) == 0) push(w, payload[i], l);
+}
+
 static void walk_stack(Walk *w, StgPtr p, StgPtr end, uint32_t label)
 {
   uint32_t l = label_extend(w, label, 0, STACK_MARK);
@@ -386,16 +416,14 @@ static void walk_stack(Walk *w, StgPtr p, StgPtr end, uint32_t label)
       StgLargeBitmap *lb = GET_LARGE_BITMAP(&info->i);
       StgWord size = lb->size;
       p++;
-      for (StgWord i = 0; i < size; i++) {
-        StgWord bits = lb->bitmap[i / (8 * sizeof(W_))];
-        if (((bits >> (i % (8 * sizeof(W_)))) & 1) == 0) push(w, ((StgClosure **)p)[i], l);
-      }
+      walk_large_bitmap(w, (StgClosure **)p, lb, size, l);
       p += size;
       continue;
     }
     case RET_FUN: {
       StgRetFun *f = (StgRetFun *)p;
       push(w, f->fun, l);
+      walk_args(w, f->fun, f->payload, f->size, l);
       w->stats[IR_PAP_AP]++;
       p = (StgPtr)f->payload + f->size;
       continue;
@@ -497,13 +525,19 @@ static void visit(Walk *w, StgClosure *c, uint32_t label)
     break;
   }
   case PAP: {
+    StgPAP *pap = (StgPAP *)c;
+    uint32_t l = label_extend(w, label, 0, PAP_MARK);
     w->stats[IR_PAP_AP]++;
-    push(w, ((StgPAP *)c)->fun, label_extend(w, label, 0, PAP_MARK));
+    push(w, pap->fun, l);
+    walk_args(w, pap->fun, pap->payload, pap->n_args, l);
     break;
   }
   case AP: {
+    StgAP *ap = (StgAP *)c;
+    uint32_t l = label_extend(w, label, 0, PAP_MARK);
     w->stats[IR_PAP_AP]++;
-    push(w, ((StgAP *)c)->fun, label_extend(w, label, 0, PAP_MARK));
+    push(w, ap->fun, l);
+    walk_args(w, ap->fun, ap->payload, ap->n_args, l);
     break;
   }
   case WEAK:
