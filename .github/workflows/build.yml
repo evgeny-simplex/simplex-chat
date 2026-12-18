@@ -263,7 +263,7 @@ jobs:
             ghc: ${{ needs.variables.outputs.GHC_VER }}
             hash: 'sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5'
             libs: true
-            kotlin: ${{ needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.kotlin == 'true' }}
+            kotlin: false
             packages: ${{ needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.packages == 'true' }}
             scope_tests: ${{ needs.maybe-release.outputs.scopes != '' }}
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'audio' || '' }}
@@ -692,6 +692,37 @@ jobs:
         with:
           name: generated-files-ubuntu-${{ matrix.os }}-ghc${{ matrix.ghc }}${{ matrix.postgres && '-postgres' || '' }}
           path: ${{ runner.temp }}/generated-files.patch
+
+      - name: Cross-version scenarios
+        if: ${{ !cancelled() && steps.build-cli.outcome == 'success' && matrix.postgres != true }}
+        timeout-minutes: 60
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dir="$RUNNER_TEMP/xver"
+          mkdir -p "$dir/bin"
+          docker cp builder:/out/simplex-chat "$dir/bin/simplex-chat-new"
+          gh release download v7.1.10 --repo simplex-chat/simplex-chat --pattern simplex-chat-ubuntu-24_04-x86_64 --dir "$dir/bin"
+          gh release download v7.1.0 --repo simplex-chat/simplexmq --pattern smp-server-ubuntu-24_04-x86-64 --dir "$dir/bin"
+          chmod +x "$dir"/bin/*
+          sha256sum "$dir"/bin/*
+          docker run --rm --network host -v "$dir:/xver" -v "$PWD/scripts/ci:/ci:ro" ubuntu:24.04 bash -euc '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libgmp10 libffi8 libssl3t64 zlib1g libnuma1 python3-venv > /dev/null
+            python3 -m venv /venv
+            /venv/bin/pip install -q websockets==12.0
+            /xver/bin/simplex-chat-ubuntu-24_04-x86_64 --version
+            /xver/bin/simplex-chat-new --version
+            /venv/bin/python -I /ci/pq-cross-version.py /xver/bin/simplex-chat-ubuntu-24_04-x86_64 /xver/bin/simplex-chat-new /xver/bin/smp-server-ubuntu-24_04-x86-64 /xver/run'
+
+      - name: Upload cross-version logs
+        if: ${{ !cancelled() && steps.build-cli.outcome == 'success' && matrix.postgres != true }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pq-cross-version-logs
+          path: ${{ runner.temp }}/xver/run
+          retention-days: 14
 
       # Compiling the desktop and Android targets of :common in parallel exceeds the 2 GB Kotlin daemon heap.
       # cmakeBuildAndCopy links the JNI library against libsimplex, which this job does not build.
