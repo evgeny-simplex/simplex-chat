@@ -104,6 +104,10 @@ on:
         description: Commit of simplex-chat/simplex-chat whose iOS core the harness mac9142 links, in place of CORE_9142
         type: string
         default: ""
+      small_core_run:
+        description: Run of simplex-chat/simplex-chat whose artifact ios-core-nix the harness macsmall links, measured as small-core with NSE_RTS_MASTER
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -117,6 +121,7 @@ env:
   CORE_KC: ${{ inputs.core_ref || '24639f6bd33667cf4b6c2817c54b430ba1a241ef' }}
   KC_GHC: 24639f6bd33667cf4b6c2817c54b430ba1a241ef
   NSE_RTS_KC: "-A256k -H512k -F0.5 -Fd0.3 -c --keep-cafs"
+  NSE_RTS_MASTER: "-A256k -kc4k -H512k -F0.5 -Fd0.3 -c"
   CACHES: |
     substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
     trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
@@ -861,6 +866,17 @@ jobs:
           run-id: ${{ needs.find.outputs.runkc || github.run_id }}
           github-token: ${{ github.token }}
 
+      - name: Download small core
+        if: inputs.small_core_run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-core-nix
+          path: ${{ runner.temp }}/cores/small
+          repository: simplex-chat/simplex-chat
+          run-id: ${{ inputs.small_core_run }}
+          github-token: ${{ github.token }}
+
       - name: Build macOS harnesses
         env:
           HARNESS_FFI: ${{ inputs.harness_ffi }}
@@ -868,6 +884,9 @@ jobs:
         run: |
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac963"
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc9142/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac9142"
+          if [ -f "$RUNNER_TEMP/cores/small/pkg-ios-aarch64-swift-json.zip" ]; then
+            scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/small/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/macsmall"
+          fi
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackc0"
           HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c" scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc9142/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac9142nse"
           export HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c" NSE_RTS="$NSE_RTS_KC"
@@ -885,6 +904,8 @@ jobs:
           ROUNDS: ${{ matrix.rounds }}
         run: |
           IFS=';' read -r -a labels <<< "$LABELS"
+          if [ -f "$RUNNER_TEMP/apps/macsmall/nse-harness" ]; then labels+=("small-core=macsmall@$NSE_RTS_MASTER"); fi
+          echo "labels: ${labels[*]}"
           scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" "$ROUNDS" "${labels[@]}"
 
       - name: Upload results
