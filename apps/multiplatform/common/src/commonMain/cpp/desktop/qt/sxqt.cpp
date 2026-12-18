@@ -195,7 +195,7 @@ void detach(Embed &e)
     if (!e.host)
         return;
     e.view->hide();
-    e.view->setParent(&e.parking);
+    e.view->setParent(nullptr);
     delete e.host;
     e.host = nullptr;
 }
@@ -315,12 +315,6 @@ void runQt(QString dir, double scale)
             e.framed = true;
             emitEvent(EventReady, QByteArray::number(e.sinceAttach.elapsed()));
         }
-    });
-    QObject::connect(&view, &QQuickWindow::sceneGraphError, &view, [&e](QQuickWindow::SceneGraphError, const QString &message) {
-        qWarning("sxqt: %s", qPrintable(message));
-        e.failed = true;
-        QMetaObject::invokeMethod(e.view, [&e] { detach(e); }, Qt::QueuedConnection);
-        emitEvent(EventFailed, message.toUtf8());
     });
     {
         std::lock_guard<std::mutex> lock(startMutex);
