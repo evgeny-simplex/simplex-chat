@@ -269,11 +269,12 @@ public final class PictureFrames {
         let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
         let duration = chatImageNextFrame(handle, pixels, Int32(rowBytes), Int32(height), 1)
         guard duration >= 0,
-              let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, _ in data.deallocate() })
+              let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, _ in frameReleased(data); data.deallocate() })
         else {
             pixels.deallocate()
             return nil
         }
+        frameAllocated(pixels, size)
         let alpha: CGImageAlphaInfo = hasAlpha ? .premultipliedFirst : .noneSkipFirst
         return CGImage(
             width: width,
@@ -371,6 +372,33 @@ public func clearRefusedPictures() {
 private let MAX_PICTURE_SIDE: Int32 = 4320
 
 private let FRAME_ROW_ALIGNMENT = 64
+
+private let frameLedgerLock = NSLock()
+
+private var liveFrames: [Int: Int] = [:]
+
+private func frameAllocated(_ pixels: UnsafeMutablePointer<UInt8>, _ size: Int) {
+    frameLedgerLock.lock()
+    liveFrames[Int(bitPattern: pixels)] = size
+    frameLedgerLock.unlock()
+}
+
+private func frameReleased(_ pixels: UnsafeRawPointer) {
+    frameLedgerLock.lock()
+    liveFrames[Int(bitPattern: pixels)] = nil
+    frameLedgerLock.unlock()
+}
+
+public func pictureLedger() -> [String: Any] {
+    frameLedgerLock.lock()
+    let frames = liveFrames
+    frameLedgerLock.unlock()
+    return [
+        "frames": frames.count,
+        "frameMB": (Double(frames.values.reduce(0, +)) / 1_048_576 * 10).rounded() / 10,
+        "frameSizes": Dictionary(grouping: frames.values, by: { String($0) }).mapValues { $0.count }
+    ]
+}
 
 private func pictureBox(_ box: CGSize?) -> (Int32, Int32) {
     guard let box else { return (MAX_PICTURE_SIDE, MAX_PICTURE_SIDE) }
