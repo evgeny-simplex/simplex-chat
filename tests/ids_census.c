@@ -195,11 +195,14 @@ typedef struct {
   size_t tcap, tn;
   FILE *arrays;
   uint64_t *stats;
+  StgClosure *self_tso;
 } Walk;
 
 static const char FUN_MARK[] = "<fun>";
 static const char THUNK_MARK[] = "<thunk>";
 static const char PAP_MARK[] = "<pap>";
+static const char STACK_MARK[] = "<stack>";
+static const char THREAD_MARK[] = "<thread>";
 
 static void *xmap(size_t n)
 {
@@ -297,7 +300,7 @@ static size_t label_hash(uint32_t parent, uint32_t field, const char *desc)
 static uint32_t label_extend(Walk *w, uint32_t parent, uint32_t field, const char *desc)
 {
   if (w->labels[parent].depth >= 16) return parent;
-  if ((desc == FUN_MARK || desc == THUNK_MARK || desc == PAP_MARK) && w->labels[parent].desc == desc) return parent;
+  if ((desc == FUN_MARK || desc == THUNK_MARK || desc == PAP_MARK || desc == STACK_MARK) && w->labels[parent].desc == desc) return parent;
   if ((w->nlabels + 1) * 2 > w->ltcap) {
     size_t ncap = w->ltcap * 2;
     uint32_t *nt = xmap(ncap * sizeof(uint32_t));
@@ -338,6 +341,70 @@ static void push(Walk *w, StgClosure *p, uint32_t label)
     w->qcap *= 2;
   }
   w->queue[w->tail++] = (Entry){p, label};
+}
+
+static const char *thread_desc(StgTSO *tso)
+{
+  if (tso->label == NULL) return THREAD_MARK;
+  StgArrBytes *a = tso->label;
+  char *s = malloc(a->bytes + 10);
+  memcpy(s, "<thread:", 8);
+  memcpy(s + 8, a->payload, a->bytes);
+  s[8 + a->bytes] = '>';
+  s[9 + a->bytes] = 0;
+  for (StgWord i = 8; i < 8 + a->bytes; i++)
+    if (s[i] == '\t' || s[i] == '\n') s[i] = ' ';
+  return s;
+}
+
+static void walk_stack(Walk *w, StgPtr p, StgPtr end, uint32_t label)
+{
+  uint32_t l = label_extend(w, label, 0, STACK_MARK);
+  while (p < end) {
+    const StgRetInfoTable *info = get_ret_itbl((StgClosure *)p);
+    switch (info->i.type) {
+    case UPDATE_FRAME:
+      push(w, ((StgUpdateFrame *)p)->updatee, l);
+      p += sizeofW(StgUpdateFrame);
+      continue;
+    case CATCH_STM_FRAME:
+    case CATCH_RETRY_FRAME:
+    case ATOMICALLY_FRAME:
+    case UNDERFLOW_FRAME:
+    case STOP_FRAME:
+    case CATCH_FRAME:
+    case RET_SMALL:
+    case ANN_FRAME: {
+      StgWord bitmap = BITMAP_BITS(info->i.layout.bitmap);
+      StgWord size = BITMAP_SIZE(info->i.layout.bitmap);
+      p++;
+      for (StgWord i = 0; i < size; i++, p++, bitmap >>= 1)
+        if ((bitmap & 1) == 0) push(w, *(StgClosure **)p, l);
+      continue;
+    }
+    case RET_BIG: {
+      StgLargeBitmap *lb = GET_LARGE_BITMAP(&info->i);
+      StgWord size = lb->size;
+      p++;
+      for (StgWord i = 0; i < size; i++) {
+        StgWord bits = lb->bitmap[i / (8 * sizeof(W_))];
+        if (((bits >> (i % (8 * sizeof(W_)))) & 1) == 0) push(w, ((StgClosure **)p)[i], l);
+      }
+      p += size;
+      continue;
+    }
+    case RET_FUN: {
+      StgRetFun *f = (StgRetFun *)p;
+      push(w, f->fun, l);
+      w->stats[IR_PAP_AP]++;
+      p = (StgPtr)f->payload + f->size;
+      continue;
+    }
+    default:
+      w->stats[IR_SKIPPED]++;
+      return;
+    }
+  }
 }
 
 static void visit(Walk *w, StgClosure *c, uint32_t label)
@@ -442,22 +509,38 @@ static void visit(Walk *w, StgClosure *c, uint32_t label)
   case WEAK:
     w->stats[IR_WEAK]++;
     break;
-  case TSO:
-  case STACK:
+  case TSO: {
+    StgTSO *tso = (StgTSO *)c;
     w->stats[IR_TSO_STACK]++;
+    if (c != w->self_tso) push(w, (StgClosure *)tso->stackobj, label_extend(w, label, 0, thread_desc(tso)));
     break;
+  }
+  case STACK: {
+    StgStack *s = (StgStack *)c;
+    walk_stack(w, s->sp, s->stack + s->stack_size, label);
+    break;
+  }
   default:
     w->stats[IR_SKIPPED]++;
     break;
   }
 }
 
-HsInt ids_reach(HsStablePtr root, const char *labels_path, const char *arrays_path, uint64_t *stats)
+static void drain(Walk *w)
+{
+  while (w->head < w->tail) {
+    Entry e = w->queue[w->head++];
+    visit(w, e.c, e.label);
+  }
+}
+
+HsInt ids_reach(HsStablePtr root, HsStablePtr threads, HsStablePtr self, const char *labels_path, const char *arrays_path, uint64_t *stats)
 {
   for (int i = 0; i < IR_STATS_COUNT; i++) stats[i] = 0;
   Walk w;
   memset(&w, 0, sizeof(w));
   w.stats = stats;
+  w.self_tso = UNTAG_CLOSURE(UNTAG_CLOSURE((StgClosure *)deRefStablePtr((StgStablePtr)self))->payload[0]);
   w.visited = (AddrSet){xmap((1 << 22) * sizeof(uintptr_t)), 1 << 22, 0};
   w.qcap = 1 << 20;
   w.queue = xmap(w.qcap * sizeof(Entry));
@@ -472,10 +555,9 @@ HsInt ids_reach(HsStablePtr root, const char *labels_path, const char *arrays_pa
   w.nlabels = 1;
   w.arrays = fopen(arrays_path, "w");
   push(&w, (StgClosure *)deRefStablePtr((StgStablePtr)root), 0);
-  while (w.head < w.tail) {
-    Entry e = w.queue[w.head++];
-    visit(&w, e.c, e.label);
-  }
+  drain(&w);
+  push(&w, (StgClosure *)deRefStablePtr((StgStablePtr)threads), 0);
+  drain(&w);
   fclose(w.arrays);
   FILE *lf = fopen(labels_path, "w");
   for (size_t id = 0; id < w.nlabels; id++)

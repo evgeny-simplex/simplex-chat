@@ -10,7 +10,7 @@ module IdsCensus (idsCensusRole) where
 import ChatClient (TestCC (termQ), createDatabase, createTestChat, insertUser, smpServerCfg, testCfg, testCoreOpts, testOpts, testPortsCfg, withSmpServer')
 import ChatTests.DBUtils (TestParams (TestParams))
 import ChatTests.Utils (aliceProfile, bobProfile, cathProfile, danProfile, eveProfile, send)
-import Control.Concurrent (MVar, forkIO, newMVar, threadDelay, withMVar)
+import Control.Concurrent (MVar, forkIO, myThreadId, newMVar, threadDelay, withMVar)
 import Control.Concurrent.STM
 import Control.Exception (evaluate)
 import Control.Monad
@@ -22,12 +22,17 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.ByteString.Unsafe (unsafePackCString)
 import Data.Char (isAlphaNum, toLower)
 import Data.Maybe (fromMaybe, listToMaybe)
+import Data.String (fromString)
+import qualified Data.Text as T
+import qualified Data.Text.IO as T
 import Data.Time.Clock (diffUTCTime, getCurrentTime)
+import Database.SQLite.Simple (Only (..))
 import Data.Word (Word64)
 import Foreign.C.String (CString, newCString, withCString)
 import Foreign.Marshal.Alloc (free, mallocBytes)
 import Foreign.Ptr (Ptr)
-import Foreign.StablePtr (StablePtr, newStablePtr)
+import Foreign.StablePtr (StablePtr, freeStablePtr, newStablePtr)
+import GHC.Conc.Sync (ThreadId, listThreads)
 import Foreign.Storable (peekElemOff)
 import Simplex.Chat (newChatController)
 import Simplex.Chat.Controller (ChatController, ChatDatabase (..))
@@ -37,6 +42,7 @@ import Simplex.Chat.Options.DB (ChatDbOpts (trackQueries))
 import Simplex.Chat.Store (withTransaction)
 import Simplex.Chat.Store.Profiles (createUserRecordAt)
 import Simplex.Chat.Types (AgentUserId (..))
+import Simplex.Messaging.Agent.Store.Common (DBStore)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Server.Env.STM (ServerConfig (msgQueueQuota), defaultMsgQueueQuota)
 import qualified Simplex.Messaging.TMap as TM
@@ -52,7 +58,7 @@ foreign import ccall unsafe "ids_last_gc_major" c_lastGcMajor :: IO Int
 
 foreign import ccall unsafe "ids_block_census" c_blockCensus :: CString -> Ptr Word64 -> IO Int
 
-foreign import ccall unsafe "ids_reach" c_reach :: StablePtr ChatController -> CString -> CString -> Ptr Word64 -> IO Int
+foreign import ccall unsafe "ids_reach" c_reach :: StablePtr ChatController -> StablePtr [ThreadId] -> StablePtr ThreadId -> CString -> CString -> Ptr Word64 -> IO Int
 
 blockStatNames :: [J.Key]
 blockStatNames =
@@ -231,6 +237,15 @@ residentKiB = do
 readStats :: Ptr Word64 -> Int -> IO [Word64]
 readStats p n = mapM (peekElemOff p) [0 .. n - 1]
 
+dumpChatIds :: DBStore -> FilePath -> IO ()
+dumpChatIds st path = do
+  cols <- withTransaction st $ \conn -> DB.query_ conn "SELECT m.name, p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' AND p.type = 'BLOB'" :: IO [(T.Text, T.Text)]
+  rows <- forM cols $ \(tbl, col) -> do
+    let q = "SELECT hex(\"" <> T.unpack col <> "\") FROM \"" <> T.unpack tbl <> "\" WHERE \"" <> T.unpack col <> "\" IS NOT NULL AND length(\"" <> T.unpack col <> "\") <= 64"
+    hexes <- withTransaction st $ \conn -> DB.query_ conn (fromString q) :: IO [Only T.Text]
+    pure [T.concat [tbl, ".", col, "\t", h] | Only h <- hexes]
+  T.writeFile path . T.unlines $ concat rows
+
 runMeasured :: TestParams -> IO ()
 runMeasured ps = do
   nContacts <- maybe 300 read <$> lookupEnv "CENSUS_CONTACTS"
@@ -269,8 +284,17 @@ runMeasured ps = do
         blockStats <- readStats statsP n
         reachStats <-
           if walk
-            then withCString (outDir </> slug <> ".labels.tsv") $ \labelsPath -> withCString (outDir </> slug <> ".arrays.tsv") $ \arraysPath ->
-              c_reach sp labelsPath arraysPath statsP >>= readStats statsP
+            then do
+              threads <- listThreads
+              _ <- evaluate (length threads)
+              tsp <- newStablePtr threads
+              ssp <- newStablePtr =<< myThreadId
+              rs <- withCString (outDir </> slug <> ".labels.tsv") $ \labelsPath -> withCString (outDir </> slug <> ".arrays.tsv") $ \arraysPath ->
+                c_reach sp tsp ssp labelsPath arraysPath statsP >>= readStats statsP
+              freeStablePtr tsp
+              freeStablePtr ssp
+              dumpChatIds chatStore (outDir </> slug <> ".dbids.tsv")
+              pure rs
             else pure []
         counts <- mapM readTVarIO [connected, joined, rcvMsgs, sndSent, sndRcvd, errors]
         now <- getCurrentTime
