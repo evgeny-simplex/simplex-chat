@@ -2883,6 +2883,35 @@ final class PictureSandboxTests: XCTestCase {
         removeFile(sent.filePath)
     }
 
+    func testSharedImageItemArchive() async throws {
+        let rendered = picture(CGSize(width: 640, height: 480), .orange)
+        let png = try XCTUnwrap(rendered.pngData())
+        let fromData = try XCTUnwrap(UIImage(data: png))
+        for (name, image) in [("rendered", rendered), ("from PNG data of \(png.count) bytes, first 16 \(diagHex(png))", fromData)] {
+            let provider = NSItemProvider(item: image, typeIdentifier: UTType.image.identifier)
+            let data: Data? = await withCheckedContinuation { cont in
+                let _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in cont.resume(returning: data) }
+            }
+            let archive = try XCTUnwrap(data)
+            let plist = try PropertyListSerialization.propertyList(from: archive, format: nil)
+            print("diag archive of the \(name) image: \(archive.count) bytes, root \(diagDescribe(plist, 0))")
+        }
+    }
+
+    private func diagHex(_ data: Data) -> String {
+        data.prefix(16).map { String(format: "%02x", $0) }.joined(separator: " ")
+    }
+
+    private func diagDescribe(_ value: Any, _ depth: Int) -> String {
+        switch value {
+        case let data as Data: "data \(data.count) bytes [\(diagHex(data))]"
+        case let string as String: "\"\(string)\""
+        case let array as [Any]: depth > 3 ? "array of \(array.count)" : "[" + array.enumerated().map { "\($0.offset): \(diagDescribe($0.element, depth + 1))" }.joined(separator: ", ") + "]"
+        case let dictionary as [String: Any]: depth > 3 ? "dictionary of \(dictionary.count)" : "{" + dictionary.keys.sorted().map { "\($0): \(diagDescribe(dictionary[$0]!, depth + 1))" }.joined(separator: ", ") + "}"
+        default: "\(type(of: value)) \(value)"
+        }
+    }
+
     func testSharedPictureOverMemoryLeftRepeated() async throws {
         try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
