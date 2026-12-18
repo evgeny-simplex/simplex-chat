@@ -68,19 +68,21 @@ class BackgroundDecodeTest {
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
     val composition = Thread.currentThread()
     val sized = Collections.synchronizedList(mutableListOf<String>())
+    val previewDecode = CountDownLatch(1)
     val pictureDecode = CountDownLatch(1)
     val blurRadius = appPrefs.privacyMediaBlurRadius.get()
     val size = chatImageSize
     val pictures = FakePictures()
     try {
       appPrefs.privacyMediaBlurRadius.set(0)
-      val decodes = recordDecodes(path, pictureDecode)
+      val decodes = recordDecodes(mapOf(preview to previewDecode, path to pictureDecode))
       chatImageSize = { source ->
         sized += source
         IntSize(40, 30)
       }
       row(preview, file).use { scene ->
         assertEquals("neither", scene.shown())
+        previewDecode.countDown()
         until { cachedBase64Bitmap(preview) != null }
         awaitDecodes(listOf(PictureDecoder.previews))
         assertEquals("red", scene.shown())
@@ -97,6 +99,7 @@ class BackgroundDecodeTest {
       assertTrue(decodes.isNotEmpty())
       assertTrue(decodes.none { it == composition }, "decoded on the composition's thread")
     } finally {
+      previewDecode.countDown()
       pictureDecode.countDown()
       chatImageSize = size
       pictures.close()
@@ -120,7 +123,7 @@ class BackgroundDecodeTest {
     try {
       runBlocking { getLoadedImage(file, IntSize(40, 30)) }
       picture.writeBytes(png(java.awt.Color.BLUE))
-      val decodes = recordDecodes(path, fullDecode)
+      val decodes = recordDecodes(mapOf(path to fullDecode))
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
       val gallery = object : ImageGalleryProvider {
         override val initialIndex = 0
@@ -158,7 +161,7 @@ class BackgroundDecodeTest {
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
     val pictures = FakePictures()
     try {
-      val decodes = recordDecodes(preview, CountDownLatch(0))
+      val decodes = recordDecodes(emptyMap())
       val reported = CompletableDeferred<Thread>()
       val (shown, ui) = runBlocking(Dispatchers.Main) {
         cachedPreviewOrDecode(preview) { reported.complete(Thread.currentThread()) } to Thread.currentThread()
@@ -179,7 +182,7 @@ class BackgroundDecodeTest {
     val file = File(wallpapersDir, "test-wallpaper-${UUID.randomUUID()}.png").apply { parentFile.mkdirs(); writeBytes(png(java.awt.Color.RED)) }
     val pictures = FakePictures()
     try {
-      val decodes = recordDecodes(file.absolutePath, CountDownLatch(0))
+      val decodes = recordDecodes(emptyMap())
       val (image, ui) = runBlocking(Dispatchers.Main) { WallpaperType.Image(file.name, null, null).loadImage() to Thread.currentThread() }
       assertEquals(40 to 30, image?.let { it.width to it.height })
       assertTrue(decodes.isNotEmpty())
@@ -226,13 +229,13 @@ class BackgroundDecodeTest {
     until { synchronized(PictureDecoder) { PictureDecoder.previews.requests.isEmpty() && PictureDecoder.pictures.requests.isEmpty() } }
   }
 
-  private fun recordDecodes(gated: String, gate: CountDownLatch): List<Thread> {
+  private fun recordDecodes(gates: Map<String, CountDownLatch>): List<Thread> {
     val decodes = Collections.synchronizedList(mutableListOf<Thread>())
     val open = chatImageOpen
     val nextFrame = chatImageNextFrame
     chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
       decodes += Thread.currentThread()
-      if (source == gated) gate.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
+      gates[source]?.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
       open(source, key, nonce, picked, maxWidth, maxHeight, info)
     }
     chatImageNextFrame = { image, frame ->
