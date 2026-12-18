@@ -166,3 +166,17 @@ private class UnitApplier : AbstractApplier<Unit>(Unit) {
 
 fun residentMB(field: String): Long =
   File("/proc/self/status").readLines().first { it.startsWith("$field:") }.split(Regex("\\s+"))[1].toLong() / 1024
+
+fun residentKBByMapping(): Map<String, Long> {
+  val address = Regex("[0-9a-f]+-[0-9a-f]+")
+  val resident = HashMap<String, Long>()
+  var mapping = ""
+  File("/proc/self/smaps").forEachLine { line ->
+    val fields = line.split(Regex("\\s+"), limit = 6)
+    when {
+      address.matches(fields[0]) -> mapping = fields.getOrNull(5)?.takeIf { it.isNotEmpty() } ?: "[anon]"
+      fields[0] == "Rss:" -> resident.merge(mapping, fields[1].toLong(), Long::plus)
+    }
+  }
+  return resident
+}

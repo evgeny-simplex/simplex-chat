@@ -69,6 +69,14 @@ run() {
     for decoder in master core; do
       run -e case memory-steps -e variant "$decoder"
     done
+    echo
+    echo "### RSS by mapping of /proc/self/smaps: the largest changes over the same steps, in another app process per decoder"
+    echo
+    echo "| Mapping | Decoder | Start, kB | End, kB | Change, kB |"
+    echo "|---|---|---|---|---|"
+    for decoder in master core; do
+      run -e case memory-mappings -e variant "$decoder"
+    done
   fi
 } > "$report"
 

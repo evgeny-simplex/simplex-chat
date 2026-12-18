@@ -22,6 +22,7 @@ import java.nio.ByteBuffer
 import kotlin.random.Random
 
 private const val CONTROLLER_WAIT_NANOS = 60_000_000_000L
+private const val MAPPING_ROWS = 12
 
 @RunWith(AndroidJUnit4::class)
 class PictureBenchTest {
@@ -40,7 +41,8 @@ class PictureBenchTest {
       case == "header" -> headerRows()
       case == "wait" -> waitRows()
       case == "memory" -> listOf("| shown pictures | $variant | ${displayMemory(variant)} |")
-      case == "memory-steps" -> displayMemorySteps(variant)
+      case == "memory-steps" -> displayMemorySteps(variant).first
+      case == "memory-mappings" -> displayMemorySteps(variant).second
       animations != null -> listOf("| $animations animations | $variant | ${animationsMemory(animations, variant)} |")
       else -> error("unknown case $case")
     }
@@ -176,9 +178,10 @@ class PictureBenchTest {
     return residentMB("VmHWM")
   }
 
-  private fun displayMemorySteps(variant: String): List<String> {
+  private fun displayMemorySteps(variant: String): Pair<List<String>, List<String>> {
     fun step(name: String) = "| $name | $variant | ${residentMB("VmRSS")} | ${residentMB("VmHWM")} |"
     val kept = mutableListOf<Any>()
+    val start = residentKBByMapping()
     val lines = mutableListOf(step("start"))
     for (picture in pictures()) {
       val preview = previewUri(picture)
@@ -188,7 +191,10 @@ class PictureBenchTest {
       kept += if (variant == "master") masterPreview(preview) else coreDecode(preview, pictureBox)
       lines += step("${picture.name}: its preview shown")
     }
-    return lines
+    val end = residentKBByMapping()
+    fun row(mapping: String, before: Long, after: Long) = "| $mapping | $variant | $before | $after | ${after - before} |"
+    val mappings = (start.keys + end.keys).sortedByDescending { (end[it] ?: 0L) - (start[it] ?: 0L) }.take(MAPPING_ROWS)
+    return lines to mappings.map { row(it, start[it] ?: 0L, end[it] ?: 0L) } + row("all", start.values.sum(), end.values.sum())
   }
 
   private fun animationsMemory(count: Int, variant: String): Long {
