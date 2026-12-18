@@ -95,6 +95,7 @@ struct ChatView: View {
     @State private var showCommandsMenu = false
     @State private var supportChatMemberInfoLinkActive = false
     @State private var scrollView: EndlessScrollView<MergedItem> = EndlessScrollView(frame: .zero)
+    @State private var pictureScopes = PictureScopes()
 
     @AppStorage(DEFAULT_TOOLBAR_MATERIAL) private var toolbarMaterial = ToolbarMaterial.defaultMaterial
     @AppStorage(DEFAULT_DEVELOPER_TOOLS) private var developerTools = false
@@ -240,6 +241,7 @@ struct ChatView: View {
         .background(theme.colors.background)
         .navigationBarTitleDisplayMode(.inline)
         .environmentObject(theme)
+        .environment(\.pictureScope, pictureScopes.scope(for: chat.id))
         .confirmationDialog(selectedChatItems?.count == 1 ? "Delete message?" : "Delete \((selectedChatItems?.count ?? 0)) messages?", isPresented: $showDeleteSelectedMessages, titleVisibility: .visible) {
             Button("Delete for me", role: .destructive) {
                 if let selected = selectedChatItems {
@@ -973,6 +975,7 @@ struct ChatView: View {
                 .environmentObject(ChatModel.shared)
                 .environmentObject(theme) // crashes without this line when scrolling to the first unread in EndlessScrollVIew
                 .environment(\.chatLayout, chatLayout)
+                .environment(\.pictureScope, pictureScopes.scope(for: chat.id))
                 .id(ci.id) // Required to trigger `onAppear` on iOS15
             }
             .onAppear {
@@ -1738,6 +1741,7 @@ struct ChatView: View {
         @EnvironmentObject var theme: AppTheme
         @Environment(\.chatLayout) private var chatLayout
         @Environment(\.dynamicTypeSize) private var userFont
+        @Environment(\.pictureScope) private var pictureScope
         @AppStorage(DEFAULT_PROFILE_IMAGE_CORNER_RADIUS) private var profileRadius = defaultProfileImageCorner
         @Binding @ObservedObject var chat: Chat
         @ObservedObject var dummyModel: ChatItemDummyModel = .shared
@@ -2647,7 +2651,7 @@ struct ChatView: View {
             Button {
                 Task {
                     var shareItems: [Any] = [ci.content.text]
-                    if case .image = ci.content.msgContent, let request = pictureRequest(ci.file), let picture = await loadPicture(request) {
+                    if case .image = ci.content.msgContent, let request = pictureRequest(ci.file), let picture = await loadPicture(request, in: pictureScope) {
                         shareItems.append(picture.image)
                     }
                     showShareSheet(items: shareItems)
@@ -2666,7 +2670,7 @@ struct ChatView: View {
                     if case let .image(text, _) = ci.content.msgContent,
                        text == "",
                        let request = pictureRequest(ci.file),
-                       let picture = await loadPicture(request) {
+                       let picture = await loadPicture(request, in: pictureScope) {
                         UIPasteboard.general.image = picture.image
                     } else {
                         UIPasteboard.general.string = ci.content.text
@@ -2680,7 +2684,7 @@ struct ChatView: View {
         func saveButton(picture: CIFile?, file: CryptoFile) -> Button<some View> {
             Button {
                 Task {
-                    if let request = pictureRequest(picture), let still = await loadPicture(request), still.frameCount <= 1 {
+                    if let request = pictureRequest(picture), let still = await loadPicture(request, in: pictureScope), still.frameCount <= 1 {
                         savePictureToPhotos(file)
                     } else {
                         saveCryptoFile(file)
