@@ -271,7 +271,7 @@ jsonStringField key s = case B.breakSubstring ("\"" <> key <> "\":\"") s of
 runMeasured :: TestParams -> IO ()
 runMeasured ps = do
   n <- maybe 50 read <$> lookupEnv "CENSUS_N"
-  _server <- spawnRole "server"
+  server <- spawnRole "server"
   peer <- spawnRole "peer"
   let opts = testOpts {coreOptions = testCoreOpts {dbOptions = (dbOptions testCoreOpts) {trackQueries = DB.TQSlow 5000}, tbqSize = 1024}, markRead = False}
   Right db@ChatDatabase {chatStore, agentStore} <- createDatabase ps (coreOptions opts) "alice"
@@ -336,3 +336,4 @@ runMeasured ps = do
     window "chat send, with the receipt" len n $ sendTexts n len
     window "chat receive, with the receipt sent" len n $ receiveTexts n len
   hPutStrLn (peerIn peer) "quit"
+  hClose (peerIn server)
