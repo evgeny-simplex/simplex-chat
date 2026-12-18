@@ -721,7 +721,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: pq-cross-version-logs
-          path: ${{ runner.temp }}/xver/run
+          path: |
+            ${{ runner.temp }}/xver/run/*.log
+            ${{ runner.temp }}/xver/run/*.jsonl
           retention-days: 14
 
       # Compiling the desktop and Android targets of :common in parallel exceeds the 2 GB Kotlin daemon heap.
