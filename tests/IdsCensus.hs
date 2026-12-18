@@ -269,8 +269,8 @@ runMeasured ps = do
         blockStats <- readStats statsP n
         reachStats <-
           if walk
-            then withCString (outDir </> slug <> ".labels.tsv") $ \lp -> withCString (outDir </> slug <> ".arrays.tsv") $ \ap ->
-              c_reach sp lp ap statsP >>= readStats statsP
+            then withCString (outDir </> slug <> ".labels.tsv") $ \labelsPath -> withCString (outDir </> slug <> ".arrays.tsv") $ \arraysPath ->
+              c_reach sp labelsPath arraysPath statsP >>= readStats statsP
             else pure []
         counts <- mapM readTVarIO [connected, joined, rcvMsgs, sndSent, sndRcvd, errors]
         now <- getCurrentTime
