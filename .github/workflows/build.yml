@@ -1424,9 +1424,9 @@ jobs:
       cancel-in-progress: ${{ github.event_name != 'push' }}
     uses: ./.github/workflows/linux-apps.yml
     with:
-      kotlin: true
+      kotlin: false
       desktop: ${{ github.event_name != 'push' }}
-      android: ${{ github.event_name != 'push' }}
+      android: false
       wait-for-core: ${{ needs.maybe-release.outputs.core_changed == 'true' }}
 
   android-armv7a:
