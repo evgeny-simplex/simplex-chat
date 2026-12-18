@@ -100,6 +100,10 @@ on:
         description: SQLite page cache of each database, KiB, in the keep-cafs macOS harness mackcq
         type: string
         default: "256"
+      core_9142:
+        description: Commit of simplex-chat/simplex-chat whose iOS core the harness mac9142 links, in place of CORE_9142
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -109,7 +113,7 @@ env:
   CORE_963: 01a92ed5845169d7eaf354b6b5b19078152b5366
   CORE_914: e79a4ef37f5d1c0beed94e2966d5c93091baec30
   CORE_9142_RUN: "47657098157"
-  CORE_9142: abb31835cdebac5f86da106b6ed83de1d56be0e1
+  CORE_9142: ${{ inputs.core_9142 || 'abb31835cdebac5f86da106b6ed83de1d56be0e1' }}
   CORE_KC: ${{ inputs.core_ref || '24639f6bd33667cf4b6c2817c54b430ba1a241ef' }}
   KC_GHC: 24639f6bd33667cf4b6c2817c54b430ba1a241ef
   NSE_RTS_KC: "-A256k -H512k -F0.5 -Fd0.3 -c --keep-cafs"
