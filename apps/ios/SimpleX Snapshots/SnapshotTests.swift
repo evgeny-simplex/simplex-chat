@@ -2883,6 +2883,19 @@ final class PictureSandboxTests: XCTestCase {
         removeFile(sent.filePath)
     }
 
+    func testSharedPictureOverMemoryLeftRepeated() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        for i in 0..<5 {
+            let jpeg = try file("shared-\(i).jpg", XCTUnwrap(picture(CGSize(width: 1280, height: 960), .orange).jpegData(compressionQuality: 0.9)))
+            let provider = try XCTUnwrap(NSItemProvider(contentsOf: jpeg))
+            var offered: CryptoFile?
+            let refused = await getSharedContent(provider, User.sampleData.profile, shareMemoryMB: 17) { offered = $0 }
+            print("diag repeat \(i): \(provider.registeredTypeIdentifiers) \(refused) offered \(offered?.filePath ?? "nil")")
+            if let offered { removeFile(offered.filePath) }
+        }
+    }
+
     func testSharedPictureOverTheFileSizeLimit() async throws {
         try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
         let large = FileManager.default.temporaryDirectory.appendingPathComponent("large-\(UUID().uuidString).gif")

@@ -454,6 +454,7 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
                     } else { .failure(ErrorAlert("Error preparing file")) }
                 case .tooLarge:
                     if let alert = largeFileAlert(url) { return .failure(alert) }
+                    print("diag tooLarge: url \(url.path), temporary \(temporary != nil), exists \(FileManager.default.fileExists(atPath: url.path))")
                     guard let cryptoFile = saveFileFromURL(url) else { return .failure(ErrorAlert("Error preparing file")) }
                     await tooLarge(cryptoFile)
                     return .failure(ErrorAlert(title: "Picture is too large", message: "It is too large to prepare here. You can send it as a picture from SimpleX."))
@@ -517,6 +518,7 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
     func inPlaceUrl(type: UTType) async throws -> URL {
         try await withCheckedThrowingContinuation { cont in
             let _ = ip.loadInPlaceFileRepresentation(forTypeIdentifier: type.identifier) { url, bool, error in
+                print("diag inPlaceUrl \(type.identifier): in place \(bool), url \(url?.path ?? "nil"), error \(String(describing: error))")
                 if let url = url {
                     cont.resume(returning: url)
                 } else if let error = error {
