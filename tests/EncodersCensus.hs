@@ -10,7 +10,7 @@
 
 module EncodersCensus (encodersCensusRole) where
 
-import ChatClient (createDatabase, createTestChat, insertUser, testCfg, testCoreOpts, testOpts, testPortsCfg, withSmpServer)
+import ChatClient (TestCC (termQ), createDatabase, createTestChat, insertUser, smpServerCfg, testCfg, testCoreOpts, testOpts, testPortsCfg, withSmpServer')
 import ChatTests.DBUtils (TestParams (TestParams))
 import ChatTests.Utils (aliceProfile, bobProfile, send)
 import Control.Concurrent (MVar, forkIO, newMVar, threadDelay, withMVar)
@@ -46,6 +46,7 @@ import Simplex.Chat.Store (withTransaction)
 import Simplex.Chat.Store.Profiles (createUserRecordAt)
 import Simplex.Chat.Types (AgentUserId (..), SharedMsgId (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Server.Env.STM (ServerConfig (msgQueueQuota), defaultMsgQueueQuota)
 import qualified Simplex.Messaging.TMap as TM
 import System.Directory (createDirectoryIfMissing)
 import System.Environment (getEnvironment, getExecutablePath, lookupEnv)
@@ -172,13 +173,14 @@ runMicro = do
 
 runServer :: TestParams -> IO ()
 runServer ps =
-  withSmpServer ps $ do
+  withSmpServer' (smpServerCfg ps) {msgQueueQuota = defaultMsgQueueQuota} $ do
     putStrLn "ready"
     void $ evaluate . length =<< getContents
 
 runPeer :: TestParams -> IO ()
 runPeer ps = do
   bob <- createTestChat ps testCfg testOpts "bob" False bobProfile
+  _ <- forkIO . forever $ atomically (readTQueue $ termQ bob) >>= hPutStrLn stderr . ("bob> " <>) . take 160
   putStrLn "ready"
   let loop = do
         eof <- isEOF
@@ -234,13 +236,13 @@ classify Counters {connected, rcvNew, sndSent, sndRcvd} s
   | "\"type\":\"chatItemsStatusesUpdated\"" `B.isInfixOf` s = do
       add sndSent $ countOcc "\"type\":\"sndSent\"" s
       add sndRcvd $ countOcc "\"type\":\"sndRcvd\"" s
-  | otherwise = pure ()
+  | otherwise = B.hPutStrLn stderr $ "alice> " <> B.take 200 s
   where
     add v n = when (n > 0) $ atomically $ modifyTVar' v (+ n)
 
 waitCount :: String -> TVar Int -> Int -> IO ()
 waitCount what v n =
-  timeout 600000000 (atomically $ readTVar v >>= \x -> unless (x >= n) retry) >>= \case
+  timeout 180000000 (atomically $ readTVar v >>= \x -> unless (x >= n) retry) >>= \case
     Just () -> pure ()
     Nothing -> readTVarIO v >>= \x -> hPutStrLn stderr ("timeout: " <> what <> " " <> show x <> " of " <> show n)
 
@@ -279,7 +281,11 @@ runMeasured ps = do
   let (cfg, opts') = testPortsCfg ps testCfg opts
   Right cc <- newChatController db (Just user) cfg opts' False
   sp <- newStablePtr cc
-  cs@Counters {connected, rcvNew, sndRcvd} <- Counters <$> newTVarIO 0 <*> newTVarIO 0 <*> newTVarIO 0 <*> newTVarIO 0
+  cs@Counters {connected, rcvNew, sndSent, sndRcvd} <- Counters <$> newTVarIO 0 <*> newTVarIO 0 <*> newTVarIO 0 <*> newTVarIO 0
+  _ <- forkIO . forever $ do
+    threadDelay 30000000
+    counts <- mapM readTVarIO [connected, rcvNew, sndSent, sndRcvd]
+    hPutStrLn stderr $ "counters connected, rcvNew, sndSent, sndRcvd: " <> show counts
   _ <- forkIO . forever $ do
     p <- cChatRecvMsgWait sp 1000000
     s <- unsafePackCString p
