@@ -1,0 +1,94 @@
+name: r8-repro-verify
+
+on:
+  push:
+    branches:
+      - ep/r8-repro-verify
+
+permissions:
+  contents: read
+
+env:
+  TAG: r8-repro-1
+  ORG: evgeny-simplex
+  KEY: "77:AC:8F:EE:E3:E8:69:18:AB:7E:5D:BA:07:0C:2A:4D:44:59:97:93:2F:94:0B:B7:37:20:E0:B2:0B:7A:69:A9"
+  SCRIPT_REF: aac7135954c7aefe51076fec001be4e010cc8461
+
+jobs:
+  reproduce:
+    name: ARCHES=${{ matrix.arches }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        arches: [default, aarch64, armv7a]
+    steps:
+      - name: Checkout the reproduce script
+        uses: actions/checkout@v6
+        with:
+          repository: simplex-chat/simplex-chat
+          ref: ${{ env.SCRIPT_REF }}
+          sparse-checkout: scripts
+          path: repo
+          persist-credentials: false
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          uname -a
+          nproc
+          free -h
+          df -h /
+          sysctl kernel.pid_max
+          git -C repo rev-parse HEAD HEAD:scripts/simplex-chat-reproduce-builds-android.sh
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Run the reproduce script
+        shell: bash
+        working-directory: repo
+        env:
+          ARCH_SET: ${{ matrix.arches }}
+        run: |
+          nix_caches() {
+            until docker exec sx-builder-android true 2>/dev/null; do sleep 1; done
+            docker exec -i sx-builder-android sh -c 'mkdir -p "$HOME/.config/nix" && cat > "$HOME/.config/nix/nix.conf" && printf "Nix user config in the container:\n" && cat "$HOME/.config/nix/nix.conf"' << 'EOF'
+          extra-substituters = https://cache.zw3rk.com https://cache.iog.io
+          extra-trusted-public-keys = loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+          EOF
+          }
+          nix_caches &
+          watcher=$!
+          trap 'kill "$watcher" 2>/dev/null || :' EXIT
+          if [ "$ARCH_SET" != default ]; then export ARCHES="$ARCH_SET"; fi
+          printf '\n' | ./scripts/simplex-chat-reproduce-builds-android.sh "$TAG" "$ORG" "$KEY" 2>&1 | tee "$RUNNER_TEMP/reproduce.log"
+          grep -F "$TAG is reproducible." "$RUNNER_TEMP/reproduce.log"
+
+      - name: APKs
+        if: always()
+        run: |
+          ls -la "repo/$TAG-simplex-chat/android"
+          sha256sum "repo/$TAG-simplex-chat/android"/*
+
+      - name: Nix substituters
+        if: always()
+        run: |
+          grep -E "derivations will be built|paths will be fetched" "$RUNNER_TEMP/reproduce.log" || :
+          grep -oE "copying path '[^']*' from '[^']*'" "$RUNNER_TEMP/reproduce.log" | grep -oE "from '[^']*'" | sort | uniq -c || :
+
+      - name: Upload the APKs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: apks-${{ matrix.arches }}
+          path: repo/${{ env.TAG }}-simplex-chat/android
+          compression-level: 0
+          retention-days: 7
+
+      - name: Disk
+        if: always()
+        run: df -h /
