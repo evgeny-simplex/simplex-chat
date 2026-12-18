@@ -25,7 +25,7 @@ WORKDIR /names/webapp
 COPY apps/simplex-domains/webapp/package.json apps/simplex-domains/webapp/package-lock.json ./
 RUN npm ci
 COPY apps/simplex-domains /names
-RUN npm run build
+RUN npm run build -- --mode devchain
 
 # The webapps service: copies the badges build into the folder Caddy serves, mounted at /out.
 FROM ubuntu:${UBUNTU} AS webapps

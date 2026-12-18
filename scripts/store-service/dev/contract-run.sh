@@ -38,7 +38,7 @@ COMMUNITY_TEXT="bakers and bakeries in Portugal"
 
 STATE="reads the mock's memory at /control/state or /control/mode"
 MODE="switches the mock to codes only at /control/mode; the service reads codes_only from its ini at start"
-SEARCH="injects a fault with /control/search: a chain down, a rate limit, a provider's refusal, an unsent transaction, an unread chain, a slow write or link read, or refused links"
+SEARCH="injects a fault with /control/search: a chain down, a rate limit, a provider's refusal, an unsent transaction, an unread chain, a slow write or link read, refused links, or another wallet's address"
 FAIL="fails an order's next commit or register with /control/fail, which only the mock does"
 RELAYED="expects the name policy's nonce unspent after /control/stale: the mock clears the reveal before the terms acceptance is relayed, while the service relays it before its register reverts on the spent sponsor nonce"
 COMMUNITY="lists a community name with what it is for at /control/community; the service reads that text from its ini at start"
@@ -111,7 +111,7 @@ EXCLUDED=(
   "an order signs the terms of its name's kind: the other kind or other terms is terms_changed with the terms and community now, a malformed one bad_request" "$LIMIT"
   "a selection signs the new name's terms: a community name needs the community terms, which are stored; the same body again is a repeat, also after the terms changed" "$COMMUNITY"
   "a code order meets changed terms before the code's state" "$CODE_STATE"
-  "a committed community name's view asks for the owner's acceptance of the community terms on chain; its reveal without one, or with one for another nonce, terms, kind or policy, is bad_request, and with it the register records it" "$COMMUNITY"
+  "a committed community name's view asks for the owner's acceptance of the community terms on chain; its reveal without one, or with one for another nonce, terms or kind, is bad_request, and with it the register records it" "$COMMUNITY"
   "a plain name's committed view asks for the owner's acceptance of the general terms; its reveal without one or with the other kind is bad_request, and with it the register records it" "$RELAYED"
   "a Bitcoin order pays in two parts, registers on chain, takes its links on Edit links, and the code owns it" "$EDITS"
   "a purchase walks the steps a buyer expects, and the links set before paying are on chain" "$PROFILES"
@@ -154,6 +154,8 @@ EXCLUDED=(
   "when the sale opens, the countdown leaves the home, and the headline and the search stay in place" "$SALE"
   "before the presale a search is by code only, and a testing link opens the sale for its tester at its time" "$SALE"
   "the home is the countdown before the presale, and the search from it" "$SALE"
+  "an open Bitcoin invoice paying to another wallet is drawn without its payment details, which could not be checked" "$SEARCH"
+  "an open Monero invoice paying to another wallet is drawn without its payment details, which could not be checked" "$SEARCH"
 )
 
 RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/names-contract-run.XXXXXX")"
@@ -220,7 +222,7 @@ start_terms() {
 }
 
 build_site() {
-  (cd "$WEBAPP_DIR" && npx vite build --outDir "$RUN_DIR/names" --emptyOutDir --logLevel warn) > "$RUN_DIR/build.log" 2>&1
+  (cd "$WEBAPP_DIR" && npx vite build --mode devchain --outDir "$RUN_DIR/names" --emptyOutDir --logLevel warn) > "$RUN_DIR/build.log" 2>&1
 }
 
 deployed() {

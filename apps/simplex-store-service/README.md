@@ -783,7 +783,10 @@ the defaults of `badges_static_dir` and `names_static_dir` for `serve_webapp = o
 image sets both. The `webapps` image includes the badges build alone, for Caddy, as GitHub Pages
 serves the names site. The image's names build comes from the `apps/simplex-domains` submodule, the
 simplex.domains repository, while simplex.domains is built from that repository's master by its own
-workflow. The names site is configured beside the badges site in `[listener]`. Fetch the submodule
+workflow. The image's names build is for the dev chain (`--mode devchain`): it holds the page's
+`LOCAL` values, the local chain's contracts and the dev payee keys, and frames the card page from
+`http://127.0.0.1:5180`, its dev server, which the image does not include, so its card form does not
+load; simplex.domains holds `MAINNET`. The names site is configured beside the badges site in `[listener]`. Fetch the submodule
 before building the image:
 
 ```
@@ -2231,7 +2234,7 @@ of the service's tests in place of the payment providers. CI runs it in the `nam
    that watch the wait need, into the webapp's `dev/local-chain-0.json`, which the cases read, stops
    when `EXCLUDED` names a title that `playwright test --list` does not list, and starts the
    webapp's `dev/serve-terms.ts` on 8098, which serves the texts of the terms' links that the deploy sets;
-2. builds the names site (`vite build`) into the run's folder;
+2. builds the names site (`vite build --mode devchain`, which holds the page's `LOCAL` values) into the run's folder;
 3. writes an ini for that deployment with `[names]`, `[chain]` with 1 confirmation, and no `[btcpay]`
    or `[stripe]`, with the one community name `bakers`, which the webapp's community cases search for,
    serving the names site all in one on `SERVICE_PORT` and the badges site, from an empty folder, on
@@ -2240,7 +2243,7 @@ of the service's tests in place of the payment providers. CI runs it in the `nam
    `[issuer] dev_keys`. That secret is public: never use it outside this script;
 4. starts the service from the test suite, `simplex-chat-test -m "/Names page against the store service/"`
    (tests/Bots/StoreService/NamesPageService.hs): the service as `Main` runs it from that ini, with the
-   fake BTCPay and the fake Stripe in place of `[btcpay]` and `[stripe]` and of `[names_btcpay]` and `[names_stripe]`, its webhooks posted to `/webhooks/names/`, and an SMP server where nothing
+   fake BTCPay and the fake Stripe in place of `[btcpay]` and `[stripe]` and of `[names_btcpay]` and `[names_stripe]`, the fake BTCPay paying to the dev keys of `tests/fixtures/store-service/rest-api/deployment.json`, which the page's `LOCAL` holds, its webhooks posted to `/webhooks/names/`, and an SMP server where nothing
    listens, so the cases' links read as unread and no case reaches a real server; and the controls the
    service's process alone can serve, on `RUNNER_PORT`;
 5. starts the mock on 8099, where the webapp's dev server sends `/api` and `/control`;
@@ -2249,7 +2252,7 @@ of the service's tests in place of the payment providers. CI runs it in the `nam
    `BASE_URL` at the names site, as the webapp's own CI runs them against `vite preview`.
 
 The mock passes `/api/` to the service with the case's `X-Forwarded-For`, and `/api/config` without
-the Stripe keys, the badges site's and `names.stripePublishableKey`, so the dev server shows its stand-in card form. Its controls:
+the Stripe keys, the badges site's and `names.stripePublishableKey`; the card page's dev server, which has no Stripe key, shows its stand-in card form. Its controls:
 
 | Request | Against the service |
 |---|---|
