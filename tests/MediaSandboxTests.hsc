@@ -22,6 +22,8 @@ import Control.Monad.IO.Class (liftIO)
 import Data.Bits (complement, shiftR)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Base64 as B64
+import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Unsafe as BU
 import Data.Either (isLeft, isRight)
@@ -35,6 +37,7 @@ import Foreign (Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, nullPt
 import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
+import qualified Simplex.Messaging.Crypto as C
 import System.Directory (listDirectory)
 import System.Environment (getEnvironment, getExecutablePath)
 import System.Exit (ExitCode (..), die, exitSuccess)
@@ -88,6 +91,7 @@ mediaSandboxTests = do
     it "should write PNG stills of the benchmark's row lengths and fixtures, scaled within 1080 x 1920 and 4320 x 4320, as that average" testScaledBenchFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
+    it "prints the digests of the frames of each path and orientation" testFrameDigests
   describe "prepare" $ do
     it "should prepare pictures fitted within a box, oriented and cropped to a square" testPrepareFitted
     it "should read pictures through a reader as from bytes" testReaderSameAsBytes
@@ -644,6 +648,52 @@ testOrientedFrames = do
       (False, True) -> PixelRGB8 0 255 0
       (True, False) -> PixelRGB8 0 0 255
       (False, False) -> PixelRGB8 255 255 255
+
+testFrameDigests :: IO ()
+testFrameDigests = do
+  cases <- frameCases
+  forM_ cases \(name, input, box) -> do
+    digests <- forM [PremultipliedRGBA, PremultipliedBGRA] (frameDigest input box)
+    putStrLn $ "frame digest: (" <> show name <> ", " <> show (unwords digests) <> "),"
+
+frameCases :: IO [(String, ByteString, (Int, Int))]
+frameCases = do
+  jpeg <- encodeRGB 90 Nothing $ photo (136, 72)
+  rec709 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/Rec709-v4.icc"
+  pngs <- forM ["basn6a08.png", "basi2c08.png", "basi6a08.png", "basn2c16.png"] \file -> (file,) <$> B.readFile (pngDir </> file)
+  webp <- B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
+  let baseline = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty $ photo (136, 72)
+      cmyk = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 100 mempty $ generateImage (\x y -> PixelCMYK8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) 0 (fromIntegral $ x + y)) 40 30
+      jpegBoxes = [("whole", wholeBox), ("half", (68, 36)), ("fit", (100, 100)), ("small", (50, 50))]
+      scaledBoxes = [("whole", wholeBox), ("scaled", (16, 16))]
+      gif = BL.toStrict $ encodeGifImage (generateImage (\x y -> fromIntegral (x * 3 + y * 5)) 37 70 :: Image Pixel8)
+  pure $
+    [("jpeg " <> b, jpeg, box) | (b, box) <- jpegBoxes]
+      <> [("baseline " <> b, baseline, box) | (b, box) <- jpegBoxes]
+      <> [("jpeg orientation " <> show o <> " " <> b, jpegWithExif o jpeg, box) | o <- [1 .. 8], (b, box) <- [("whole", wholeBox), ("fit", (100, 100))]]
+      <> [("jpeg rec709 " <> b, jpegWithIcc rec709 jpeg, box) | (b, box) <- jpegBoxes]
+      <> [("cmyk " <> b, cmyk, box) | (b, box) <- [("whole", wholeBox), ("fit", (30, 30))]]
+      <> [("png gradient " <> b, BL.toStrict $ encodePng $ gradient (37, 70), box) | (b, box) <- scaledBoxes]
+      <> [("png photo " <> b, BL.toStrict $ encodePng $ photo (37, 70), box) | (b, box) <- scaledBoxes]
+      <> [(file <> " " <> b, png, box) | (file, png) <- pngs, (b, box) <- scaledBoxes]
+      <> [("tiff " <> b, BL.toStrict $ encodeTiff $ photo (37, 70), box) | (b, box) <- scaledBoxes]
+      <> [("tiff orientation " <> show o <> " " <> b, greyTiff o (37, 70), box) | o <- [1 .. 8], (b, box) <- scaledBoxes]
+      <> [("tiff float", rgbFloatTiff True Nothing [0.25, 0.5, 0.125, 0.5, 1, 0, 0, 1], wholeBox)]
+      <> [("webp " <> b, webp, box) | (b, box) <- [("whole", wholeBox), ("scaled", (64, 64))]]
+      <> [("webp orientation " <> show o, webpWithExif o webp, wholeBox) | o <- [1 .. 8]]
+      <> [("gif " <> b, gif, box) | (b, box) <- scaledBoxes]
+      <> [("bmp " <> b, BL.toStrict $ encodeBitmap $ photo (37, 70), box) | (b, box) <- scaledBoxes]
+      <> [("bmp alpha " <> b, BL.toStrict $ encodeBitmap $ gradient (37, 70), box) | (b, box) <- scaledBoxes]
+
+frameDigest :: ByteString -> (Int, Int) -> PixelFormat -> IO String
+frameDigest input box pixelFormat =
+  open defaultLimits (InputBytes input) box >>= \case
+    Left e -> pure $ "open:" <> show e
+    Right (_, frames) -> do
+      let size@(w, h) = framesSize frames
+      frame <- readFrame frames pixelFormat size
+      closeFrames frames
+      pure $ show w <> "x" <> show h <> ":" <> either (const "failed") (BC.unpack . B.take 16 . B64.encode . C.sha256Hash . B.pack . V.toList . fst) frame
 
 testPrepareFitted :: IO ()
 testPrepareFitted = do
