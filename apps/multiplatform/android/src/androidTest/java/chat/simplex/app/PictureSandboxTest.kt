@@ -32,9 +32,15 @@ import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.chatImageSize
 import chat.simplex.common.platform.chatPrepareImage
 import chat.simplex.common.platform.getAppFilePath
+import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
+import chat.simplex.common.views.chat.item.ImageFullScreenView
+import chat.simplex.common.views.chat.item.ImageGalleryProvider
+import chat.simplex.common.views.helpers.clearImageCaches
+import chat.simplex.common.views.helpers.getLoadedImage
 import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -228,7 +234,6 @@ class PictureSandboxTest {
     val path = getAppFilePath(name)
     val picture = File(path).also { it.parentFile?.mkdirs(); it.writeBytes(solid(android.graphics.Color.BLUE)) }
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
-    val decodes = Collections.synchronizedList(mutableListOf<Thread>())
     val pictureDecode = CountDownLatch(1)
     val open = chatImageOpen
     val nextFrame = chatImageNextFrame
@@ -236,23 +241,15 @@ class PictureSandboxTest {
     val blurRadius = appPrefs.privacyMediaBlurRadius.get()
     try {
       appPrefs.privacyMediaBlurRadius.set(0)
-      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
-        decodes += Thread.currentThread()
-        if (source == path) pictureDecode.await(DECODE_WAIT_MILLIS, TimeUnit.MILLISECONDS)
-        open(source, key, nonce, picked, maxWidth, maxHeight, info)
-      }
-      chatImageNextFrame = { image, frame ->
-        decodes += Thread.currentThread()
-        nextFrame(image, frame)
-      }
+      val decodes = recordDecodes(path, pictureDecode)
       chatImageSize = { IntSize(40, 30) }
       ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
         scenario.onActivity {
           it.setContent { CIImageView(preview, file, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {}) }
         }
-        compose.waitUntil(DECODE_WAIT_MILLIS) { shown() == "preview" }
+        compose.waitUntil(DECODE_WAIT_MILLIS) { shown { _, _ -> 20 to 20 } == "red" }
         pictureDecode.countDown()
-        compose.waitUntil(DECODE_WAIT_MILLIS) { shown() == "picture" }
+        compose.waitUntil(DECODE_WAIT_MILLIS) { shown { _, _ -> 20 to 20 } == "blue" }
       }
       assertTrue(decodes.isNotEmpty())
       assertTrue("decoded on the main thread", decodes.none { it == Looper.getMainLooper().thread })
@@ -266,15 +263,72 @@ class PictureSandboxTest {
     }
   }
 
-  private fun shown(): String {
-    val pixel = try {
-      compose.onRoot().captureToImage().toPixelMap()[20, 20]
+  @Test
+  fun theFullScreenShowsTheChatsPictureThenItsOwnDecodedOffTheMainThread() {
+    val name = "full-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile?.mkdirs(); it.writeBytes(solid(android.graphics.Color.RED)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val preview = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.GREEN), Base64.NO_WRAP)
+    val fullDecode = CountDownLatch(1)
+    val open = chatImageOpen
+    val nextFrame = chatImageNextFrame
+    try {
+      runBlocking { getLoadedImage(file, IntSize(40, 30)) }
+      picture.writeBytes(solid(android.graphics.Color.BLUE))
+      val decodes = recordDecodes(path, fullDecode)
+      val gallery = object : ImageGalleryProvider {
+        override val initialIndex = 0
+        override val totalMediaSize = mutableStateOf(1)
+        override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), file, preview) else null
+        override fun currentPageChanged(index: Int) {}
+        override fun scrollToStart() {}
+        override fun onDismiss(index: Int) {}
+      }
+      ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+        scenario.onActivity { it.setContent { ImageFullScreenView({ gallery }) {} } }
+        compose.waitUntil(DECODE_WAIT_MILLIS) { shown { width, height -> width / 2 to height / 2 } == "red" }
+        fullDecode.countDown()
+        compose.waitUntil(DECODE_WAIT_MILLIS) { shown { width, height -> width / 2 to height / 2 } == "blue" }
+      }
+      assertTrue(decodes.isNotEmpty())
+      assertTrue("decoded on the main thread", decodes.none { it == Looper.getMainLooper().thread })
+    } finally {
+      fullDecode.countDown()
+      chatImageOpen = open
+      chatImageNextFrame = nextFrame
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  private fun recordDecodes(gated: String, gate: CountDownLatch): List<Thread> {
+    val decodes = Collections.synchronizedList(mutableListOf<Thread>())
+    val open = chatImageOpen
+    val nextFrame = chatImageNextFrame
+    chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+      decodes += Thread.currentThread()
+      if (source == gated) gate.await(DECODE_WAIT_MILLIS, TimeUnit.MILLISECONDS)
+      open(source, key, nonce, picked, maxWidth, maxHeight, info)
+    }
+    chatImageNextFrame = { image, frame ->
+      decodes += Thread.currentThread()
+      nextFrame(image, frame)
+    }
+    return decodes
+  }
+
+  private fun shown(at: (width: Int, height: Int) -> Pair<Int, Int>): String {
+    val pixels = try {
+      compose.onRoot().captureToImage().toPixelMap()
     } catch (e: AssertionError) {
       return "no window"
     }
+    val (x, y) = at(pixels.width, pixels.height)
+    val pixel = pixels[x, y]
     return when {
-      pixel.red > 0.8f && pixel.green < 0.2f && pixel.blue < 0.2f -> "preview"
-      pixel.blue > 0.8f && pixel.red < 0.2f && pixel.green < 0.2f -> "picture"
+      pixel.red > 0.8f && pixel.green < 0.2f && pixel.blue < 0.2f -> "red"
+      pixel.blue > 0.8f && pixel.red < 0.2f && pixel.green < 0.2f -> "blue"
       else -> "neither"
     }
   }

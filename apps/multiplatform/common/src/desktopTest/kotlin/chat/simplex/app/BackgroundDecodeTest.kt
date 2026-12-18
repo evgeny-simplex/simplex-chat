@@ -9,23 +9,31 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
+import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.platform.*
+import chat.simplex.common.simplexWindowState
+import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
+import chat.simplex.common.views.chat.item.ImageFullScreenView
+import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.helpers.cachedLoadedImage
 import chat.simplex.common.views.helpers.clearImageCaches
+import chat.simplex.common.views.helpers.getLoadedImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.swing.Swing
 import org.jetbrains.skia.Bitmap
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -54,7 +62,6 @@ class BackgroundDecodeTest {
     val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE)) }
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
     val composition = Thread.currentThread()
-    val decodes = Collections.synchronizedList(mutableListOf<Thread>())
     val sized = Collections.synchronizedList(mutableListOf<String>())
     val pictureDecode = CountDownLatch(1)
     val blurRadius = appPrefs.privacyMediaBlurRadius.get()
@@ -62,17 +69,7 @@ class BackgroundDecodeTest {
     val pictures = FakePictures()
     try {
       appPrefs.privacyMediaBlurRadius.set(0)
-      val open = chatImageOpen
-      val nextFrame = chatImageNextFrame
-      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
-        decodes += Thread.currentThread()
-        if (source == path) pictureDecode.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
-        open(source, key, nonce, picked, maxWidth, maxHeight, info)
-      }
-      chatImageNextFrame = { image, frame ->
-        decodes += Thread.currentThread()
-        nextFrame(image, frame)
-      }
+      val decodes = recordDecodes(path, pictureDecode)
       chatImageSize = { source ->
         sized += source
         IntSize(40, 30)
@@ -81,23 +78,70 @@ class BackgroundDecodeTest {
         assertEquals("neither", scene.shown())
         until { cachedBase64Bitmap(preview) != null }
         awaitDecodes(listOf(PictureDecoder.previews))
-        assertEquals("preview", scene.shown())
+        assertEquals("red", scene.shown())
         pictureDecode.countDown()
         until { cachedLoadedImage(file) != null }
         awaitDecodes()
-        assertEquals("picture", scene.shown())
+        assertEquals("blue", scene.shown())
       }
       val opened = pictures.opened.toList()
-      row(preview, file).use { scene -> assertEquals("picture", scene.shown()) }
+      row(preview, file).use { scene -> assertEquals("blue", scene.shown()) }
       assertEquals(opened, pictures.opened.toList())
       assertEquals(listOf(preview, path).sorted(), opened.sorted())
       assertEquals(listOf(preview), sized)
       assertTrue(decodes.isNotEmpty())
       assertTrue(decodes.none { it == composition }, "decoded on the composition's thread")
     } finally {
+      pictureDecode.countDown()
       chatImageSize = size
       pictures.close()
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
+  fun theFullScreenShowsTheChatsPictureThenItsOwnDecodedOutsideTheComposition() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN))
+    val name = "picture-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.RED)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val fullDecode = CountDownLatch(1)
+    val windowState = simplexWindowState.windowState
+    val pictures = FakePictures()
+    try {
+      runBlocking { getLoadedImage(file, IntSize(40, 30)) }
+      picture.writeBytes(png(java.awt.Color.BLUE))
+      val decodes = recordDecodes(path, fullDecode)
+      simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
+      val gallery = object : ImageGalleryProvider {
+        override val initialIndex = 0
+        override val totalMediaSize = mutableStateOf(1)
+        override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), file, preview) else null
+        override fun currentPageChanged(index: Int) {}
+        override fun scrollToStart() {}
+        override fun onDismiss(index: Int) {}
+      }
+      runBlocking(Dispatchers.Swing) {
+        val composition = Thread.currentThread()
+        ImageComposeScene(400, 300, Density(1f), coroutineContext = Dispatchers.Unconfined) {
+          ImageFullScreenView({ gallery }) {}
+        }.use { scene ->
+          assertEquals("red", scene.shown(200, 150))
+          until { decodes.isNotEmpty() }
+          fullDecode.countDown()
+          awaitDecodes()
+          assertEquals("blue", scene.shown(200, 150))
+        }
+        assertTrue(decodes.none { it == composition }, "decoded on the composition's thread")
+      }
+    } finally {
+      fullDecode.countDown()
+      simplexWindowState.windowState = windowState
+      pictures.close()
       clearImageCaches()
       picture.delete()
     }
@@ -138,6 +182,22 @@ class BackgroundDecodeTest {
     until { synchronized(PictureDecoder) { PictureDecoder.previews.requests.isEmpty() && PictureDecoder.pictures.requests.isEmpty() } }
   }
 
+  private fun recordDecodes(gated: String, gate: CountDownLatch): List<Thread> {
+    val decodes = Collections.synchronizedList(mutableListOf<Thread>())
+    val open = chatImageOpen
+    val nextFrame = chatImageNextFrame
+    chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+      decodes += Thread.currentThread()
+      if (source == gated) gate.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
+      open(source, key, nonce, picked, maxWidth, maxHeight, info)
+    }
+    chatImageNextFrame = { image, frame ->
+      decodes += Thread.currentThread()
+      nextFrame(image, frame)
+    }
+    return decodes
+  }
+
   private fun row(preview: String, file: CIFile): ImageComposeScene =
     ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
       Box(Modifier.width(402.dp).background(Color.White)) {
@@ -145,12 +205,12 @@ class BackgroundDecodeTest {
       }
     }
 
-  private fun ImageComposeScene.shown(): String {
+  private fun ImageComposeScene.shown(x: Int = 20, y: Int = 20): String {
     Snapshot.sendApplyNotifications()
-    val pixel = Color(Bitmap.makeFromImage(render(0)).getColor(20, 20))
+    val pixel = Color(Bitmap.makeFromImage(render(0)).getColor(x, y))
     return when {
-      pixel.red > 0.8f && pixel.green < 0.2f && pixel.blue < 0.2f -> "preview"
-      pixel.blue > 0.8f && pixel.red < 0.2f && pixel.green < 0.2f -> "picture"
+      pixel.red > 0.8f && pixel.green < 0.2f && pixel.blue < 0.2f -> "red"
+      pixel.blue > 0.8f && pixel.red < 0.2f && pixel.green < 0.2f -> "blue"
       else -> "neither"
     }
   }
