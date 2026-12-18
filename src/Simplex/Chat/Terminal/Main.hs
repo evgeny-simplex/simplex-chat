@@ -80,3 +80,4 @@ welcome ChatConfig {presetServers = PresetServers {netCfg}} ChatOpts {coreOption
         (fromMaybe (smpProxyFallback netCfg) smpProxyFallback_),
       "type \"/help\" or \"/h\" for usage info"
     ]
+
