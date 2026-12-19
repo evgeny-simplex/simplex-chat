@@ -41,8 +41,9 @@ final class Stats {
     final String name;
     final Series firstWriteToTake = new Series(), applyTree = new Series(), layout = new Series(), queue = new Series();
     final Series main = new Series(), takeToApplied = new Series(), records = new Series(), bytes = new Series(), measures = new Series();
-    final Series frameTotal = new Series(), frameUi = new Series();
-    int over16, overBudget, overDouble, droppedReported;
+    final Series mainOps = new Series(), mainBinds = new Series(), mainMoves = new Series(), mainVisible = new Series();
+    final Series frameTotal = new Series(), frameUi = new Series(), frameGpu = new Series();
+    int over16, overBudget, overDouble, droppedReported, withDeadline, overDeadline, overDoubleDeadline;
 
     Phase(String name) {
       this.name = name;
@@ -56,26 +57,36 @@ final class Stats {
     budgetNs = ns;
   }
 
-  synchronized void block(LayoutSide.Batch b, long mainStart, long mainEnd) {
+  synchronized void block(LayoutSide.Batch b, long mainStart, long ops, long binds, long moves, long mainEnd) {
     Phase p = current;
     if (b.opened != 0) p.firstWriteToTake.add(b.take - b.opened);
     p.applyTree.add(b.applied - b.take);
     p.layout.add(b.laidOut - b.applied);
     p.queue.add(mainStart - b.posted);
     p.main.add(mainEnd - mainStart);
+    p.mainOps.add(ops - mainStart);
+    p.mainBinds.add(binds - ops);
+    p.mainMoves.add(moves - binds);
+    p.mainVisible.add(mainEnd - moves);
     p.takeToApplied.add(mainEnd - b.take);
     p.records.add(b.records);
     p.bytes.add(b.bytes);
     p.measures.add(b.measures);
   }
 
-  synchronized void frame(long total, long ui, int dropped) {
+  synchronized void frame(long total, long ui, long deadline, long gpu, int dropped) {
     Phase p = current;
     p.frameTotal.add(total);
     p.frameUi.add(ui);
     if (total > 16_700_000) p.over16++;
     if (total > budgetNs) p.overBudget++;
     if (total > 2 * budgetNs) p.overDouble++;
+    if (deadline > 0) {
+      p.withDeadline++;
+      if (total > deadline) p.overDeadline++;
+      if (total > 2 * deadline) p.overDoubleDeadline++;
+    }
+    if (gpu >= 0) p.frameGpu.add(gpu);
     p.droppedReported += dropped;
   }
 
@@ -93,10 +104,12 @@ final class Stats {
     Log.i("sxv", "phase " + n + " layout: " + p.layout.ms());
     Log.i("sxv", "phase " + n + " main queue: " + p.queue.ms());
     Log.i("sxv", "phase " + n + " main thread: " + p.main.ms());
+    Log.i("sxv", "phase " + n + " main thread parts: ops " + p.mainOps.ms() + "; row binds " + p.mainBinds.ms() + "; moves " + p.mainMoves.ms() + "; visible rows " + p.mainVisible.ms());
     Log.i("sxv", "phase " + n + " records per block: " + p.records.plain() + "; bytes per block: " + p.bytes.plain() + "; texts measured per block: " + p.measures.plain());
     int frames = p.frameTotal.count();
     Log.i("sxv", "phase " + n + " frames: " + frames + ", over 16.7 ms " + p.over16 + ", over budget " + p.overBudget + ", over twice the budget " + p.overDouble + ", dropped reports " + p.droppedReported);
     Log.i("sxv", "phase " + n + " frame total: " + p.frameTotal.ms());
     Log.i("sxv", "phase " + n + " frame ui thread: " + p.frameUi.ms());
+    Log.i("sxv", "phase " + n + " frame deadline: frames with a deadline " + p.withDeadline + ", over the deadline " + p.overDeadline + ", over twice the deadline " + p.overDoubleDeadline + "; gpu " + p.frameGpu.ms());
   }
 }

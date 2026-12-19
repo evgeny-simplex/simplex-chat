@@ -60,6 +60,12 @@ low=$((height * 4 / 5))
 high=$((height / 4))
 log "screen ${width}x${height}, flings between y $low and $high"
 
+gfx() {
+  adb shell dumpsys gfxinfo "$pkg" | tr -d '\r' > "$1/gfx-$2.txt"
+  adb shell dumpsys gfxinfo "$pkg" reset > /dev/null
+  log "$2 gfxinfo: $(grep -E '^(Total frames rendered|Janky frames|Janky frames \(legacy\)|50th percentile|90th percentile|99th percentile|Number Frame deadline missed|Number Slow UI thread):' "$1/gfx-$2.txt" | tr -s ' ' | tr '\n' ';')"
+}
+
 pass() {
   local name=$1 record=$2 dir=$out/$1 rec= target
   mkdir -p "$dir"
@@ -73,6 +79,7 @@ pass() {
   fi
   adb shell am start -W -n "$pkg/.MainActivity" | tr -d '\r' > "$dir/am.txt"
   sleep 4
+  gfx "$dir" open
   cmd fling
   for _ in 1 2 3 4 5 6; do
     adb shell input swipe "$x" "$low" "$x" "$high" 60
@@ -83,10 +90,13 @@ pass() {
     sleep 1.5
   done
   sleep 1
+  gfx "$dir" fling
   cmd burst
   sleep 4
+  gfx "$dir" burst
   cmd churn
   sleep 7
+  gfx "$dir" churn
   cmd top
   sleep 2
   target=$(adb logcat -d -s sxv:I | tr -d '\r' | grep -o 'tap target [0-9]* [0-9]*' | tail -n 1)

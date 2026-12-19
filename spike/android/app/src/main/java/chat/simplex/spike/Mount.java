@@ -183,12 +183,14 @@ final class Mount {
         tapAnswered |= id == tapRow && tapNs != 0;
       }
     }
+    long ops = System.nanoTime();
     for (int row : touched) {
       RowView v = attached.get(row);
       if (v != null && live(row)) bind(v, row);
     }
     touched.clear();
     touchedSet.clear();
+    long binds = System.nanoTime();
     for (int k = 0; k < moved; k++) {
       RowView v = attached.get(movedIds[k]);
       if (v == null) continue;
@@ -197,10 +199,11 @@ final class Mount {
       v.animate().translationY(0).setDuration(MOVE_MS).setInterpolator(decelerate).start();
     }
     moved = 0;
+    long moves = System.nanoTime();
     updateContentHeight();
     updateVisible();
     long end = System.nanoTime();
-    stats.block(b, start, end);
+    stats.block(b, start, ops, binds, moves, end);
     if (tapAnswered) {
       Log.i("sxv", String.format("tap to applied: %.2f ms", (end - tapNs) / 1e6));
       tapNs = 0;

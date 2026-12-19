@@ -96,7 +96,8 @@ public final class MainActivity extends Activity {
   private void frame(android.view.Window window, FrameMetrics m, int dropped) {
     long total = m.getMetric(FrameMetrics.TOTAL_DURATION);
     long ui = m.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) + m.getMetric(FrameMetrics.ANIMATION_DURATION) + m.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) + m.getMetric(FrameMetrics.DRAW_DURATION);
-    stats.frame(total, ui, dropped);
+    boolean deadlines = Build.VERSION.SDK_INT >= 31;
+    stats.frame(total, ui, deadlines ? m.getMetric(FrameMetrics.DEADLINE) : -1, deadlines ? m.getMetric(FrameMetrics.GPU_DURATION) : -1, dropped);
     long vsync = m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP);
     if (!openLogged && firstAppliedNs != 0 && vsync >= firstAppliedNs) {
       openLogged = true;

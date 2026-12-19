@@ -42,7 +42,7 @@ spec_arn=$(upload "$spec" APPIUM_PYTHON_TEST_SPEC)
 run_arn=$(df schedule-run --project-arn "$project" --app-arn "$app_arn" --name "$name" \
   --device-selection-configuration "{\"filters\":[{\"attribute\":\"ARN\",\"operator\":\"IN\",\"values\":[\"$device\"]}],\"maxDevices\":1}" \
   --test "{\"type\":\"APPIUM_PYTHON\",\"testPackageArn\":\"$package_arn\",\"testSpecArn\":\"$spec_arn\"}" \
-  --execution-configuration '{"jobTimeoutMinutes":30,"videoCapture":true}' | jq -r '.run.arn')
+  --execution-configuration '{"jobTimeoutMinutes":30,"videoCapture":false}' | jq -r '.run.arn')
 echo "run $run_arn"
 until df get-run --arn "$run_arn" | jq -e '.run.status == "COMPLETED"' > /dev/null; do
   sleep 30
