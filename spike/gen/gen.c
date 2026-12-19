@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "gen.h"
 
 #include <pthread.h>

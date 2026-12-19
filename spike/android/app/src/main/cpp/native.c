@@ -148,7 +148,7 @@ static void text_style(JNIEnv *env, uint32_t id) {
   layout_check(sxl_text_changed(tree, id));
 }
 
-static void apply_style(JNIEnv *env, uint32_t id, const sxv_style *s) {
+static void apply_style(JNIEnv *env, uint32_t id, const sxv_style_rec *s) {
   SxlValue v = {s->unit == SXV_U_PERCENT ? SXL_PERCENT : s->unit == SXV_U_AUTO ? SXL_AUTO : SXL_POINTS, s->value};
   SxlEdge edge = (SxlEdge)s->edge;
   switch (s->prop) {
@@ -210,7 +210,7 @@ static jbyteArray bytes_of(JNIEnv *env, const char *p, uint32_t len) {
   return a;
 }
 
-static void apply_text(JNIEnv *env, const sxv_block *b, uint32_t id, const sxv_text *t) {
+static void apply_text(JNIEnv *env, const sxv_block *b, uint32_t id, const sxv_text_rec *t) {
   jbyteArray text = bytes_of(env, sxv_pool(b, t->off), t->len);
   jintArray runs = (*env)->NewIntArray(env, (jsize)(t->runCount * 4));
   const sxv_run *r = (const sxv_run *)sxv_pool(b, t->runsOff);
@@ -234,7 +234,7 @@ static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
     if (r->op != SXV_NODE_NEW && !live(id)) continue;
     switch (r->op) {
       case SXV_NODE_NEW: {
-        const sxv_new *n = (const sxv_new *)r;
+        const sxv_new_rec *n = (const sxv_new_rec *)r;
         ensure(id);
         node *x = &nodes[id];
         free(x->kids);
@@ -253,7 +253,7 @@ static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
         break;
       }
       case SXV_NODE_MOVE: {
-        const sxv_move *m = (const sxv_move *)r;
+        const sxv_move_rec *m = (const sxv_move_rec *)r;
         node *x = &nodes[id];
         if (live(x->parent)) kid_remove(x->parent, id);
         x->parent = m->parent;
@@ -270,14 +270,14 @@ static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
         kill_node(env, id);
         push(OP_DROP);
         push((int32_t)id);
-        push(((const sxv_drop *)r)->animation);
+        push(((const sxv_drop_rec *)r)->animation);
         break;
       }
       case SXV_STYLE:
-        apply_style(env, id, (const sxv_style *)r);
+        apply_style(env, id, (const sxv_style_rec *)r);
         break;
       case SXV_PAINT: {
-        const sxv_paint *p = (const sxv_paint *)r;
+        const sxv_paint_rec *p = (const sxv_paint_rec *)r;
         push(OP_PAINT);
         push((int32_t)id);
         push(p->background);
@@ -285,10 +285,10 @@ static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
         break;
       }
       case SXV_TEXT:
-        apply_text(env, b, id, (const sxv_text *)r);
+        apply_text(env, b, id, (const sxv_text_rec *)r);
         break;
       case SXV_A11Y: {
-        const sxv_a11y *a = (const sxv_a11y *)r;
+        const sxv_a11y_rec *a = (const sxv_a11y_rec *)r;
         jbyteArray label = bytes_of(env, sxv_pool(b, a->labelOff), a->labelLen);
         (*env)->CallVoidMethod(env, side, mSetLabel, (jint)id, label);
         java_check(env);
@@ -300,7 +300,7 @@ static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
         break;
       }
       case SXV_INPUT: {
-        const sxv_input *in = (const sxv_input *)r;
+        const sxv_input_rec *in = (const sxv_input_rec *)r;
         push(OP_INPUT);
         push((int32_t)id);
         push((int32_t)in->tap);
@@ -308,7 +308,7 @@ static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
         break;
       }
       case SXV_LIST: {
-        const sxv_list *l = (const sxv_list *)r;
+        const sxv_list_rec *l = (const sxv_list_rec *)r;
         push(OP_LIST);
         push((int32_t)id);
         push((int32_t)l->count);

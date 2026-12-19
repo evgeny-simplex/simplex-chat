@@ -9,8 +9,31 @@ permissions:
   contents: read
 
 jobs:
+  sxv:
+    name: sxv tests on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: sxv tests
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -pthread spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/sxv-test"
+          "$RUNNER_TEMP/sxv-test"
+
+      - name: sxv tests with AddressSanitizer and UndefinedBehaviorSanitizer
+        run: |
+          gcc -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/sxv-test-asan"
+          "$RUNNER_TEMP/sxv-test-asan"
+
+      - name: sxv tests with ThreadSanitizer
+        run: |
+          gcc -std=c11 -O1 -g -fsanitize=thread -pthread spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/sxv-test-tsan"
+          setarch "$(uname -m)" -R "$RUNNER_TEMP/sxv-test-tsan"
+
   build:
-    name: sxv tests, APK, Device Farm package
+    name: APK, Device Farm package
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -20,18 +43,9 @@ jobs:
       - name: Kiwi of the layout library
         run: git submodule update --init --depth 1 apps/layout/kiwi
 
-      - name: sxv tests on Linux
-        run: |
-          mkdir -p "$RUNNER_TEMP/tests"
-          gcc -std=c11 -O2 -Wall -Wextra -pthread spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/sxv-test"
-          "$RUNNER_TEMP/sxv-test"
-          gcc -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/sxv-test-asan"
-          "$RUNNER_TEMP/sxv-test-asan"
-          gcc -std=c11 -O1 -g -fsanitize=thread -pthread spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/sxv-test-tsan"
-          setarch "$(uname -m)" -R "$RUNNER_TEMP/sxv-test-tsan"
-
       - name: sxv tests built with the NDK
         run: |
+          mkdir -p "$RUNNER_TEMP/tests"
           bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for t in armv7a-linux-androideabi29:armeabi-v7a aarch64-linux-android29:arm64-v8a x86_64-linux-android29:x86_64; do
             "$bin/clang" --target="${t%%:*}" -std=c11 -O2 -Wall -Wextra -static spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/tests/sxv-test-${t#*:}"

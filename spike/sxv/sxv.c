@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "sxv.h"
 
 #include <errno.h>
@@ -219,7 +221,7 @@ static uint32_t off_of(channel *c, const sxv_rec *r) {
 
 static uint16_t prop_of(const sxv_rec *r) {
   if (r->op != SXV_STYLE) return 0;
-  const sxv_style *s = (const sxv_style *)r;
+  const sxv_style_rec *s = (const sxv_style_rec *)r;
   return (uint16_t)(s->prop | s->edge << 8);
 }
 
@@ -259,7 +261,7 @@ static void void_from(channel *c, uint32_t node, uint32_t from) {
   uint32_t end = (uint32_t)sizeof(sxv_block) + c->pending->used;
   for (uint32_t off = from; off < end;) {
     sxv_rec *r = rec_at(c, off);
-    if (r->op == SXV_NODE_NEW && r->node != node && ((sxv_new *)r)->parent == node) {
+    if (r->op == SXV_NODE_NEW && r->node != node && ((sxv_new_rec *)r)->parent == node) {
       void_from(c, r->node, off);
     } else if (r->op != SXV_NOP && r->node == node) {
       index_del(c, key_of(node, r->op, prop_of(r)));
@@ -297,7 +299,7 @@ void sxv_end(uint32_t id) {
 int sxv_node_new(uint32_t id, uint32_t node, uint16_t kind, uint32_t parent, uint64_t key, uint16_t animation) {
   channel *c = writer(id);
   if (c == NULL || index_find(c, key_of(node, SXV_NODE_NEW, 0)) != NULL) return -1;
-  sxv_new *r = (sxv_new *)append(c, SXV_NODE_NEW, sizeof(sxv_new), node);
+  sxv_new_rec *r = (sxv_new_rec *)append(c, SXV_NODE_NEW, sizeof(sxv_new_rec), node);
   if (r == NULL || index_put(c, key_of(node, SXV_NODE_NEW, 0), off_of(c, &r->h)) != 0) return -1;
   r->kind = kind;
   r->animation = animation;
@@ -310,11 +312,11 @@ int sxv_node_move(uint32_t id, uint32_t node, uint32_t parent, uint64_t key, uin
   channel *c = writer(id);
   if (c == NULL) return -1;
   slot *s = index_find(c, key_of(node, SXV_NODE_NEW, 0));
-  if (s != NULL && ((sxv_new *)rec_at(c, s->off))->parent == parent) {
-    ((sxv_new *)rec_at(c, s->off))->key = key;
+  if (s != NULL && ((sxv_new_rec *)rec_at(c, s->off))->parent == parent) {
+    ((sxv_new_rec *)rec_at(c, s->off))->key = key;
     return 0;
   }
-  sxv_move *m = (sxv_move *)upsert(c, SXV_NODE_MOVE, 0, sizeof(sxv_move), node);
+  sxv_move_rec *m = (sxv_move_rec *)upsert(c, SXV_NODE_MOVE, 0, sizeof(sxv_move_rec), node);
   if (m == NULL) return -1;
   m->parent = parent;
   m->animation = animation;
@@ -332,7 +334,7 @@ int sxv_node_drop(uint32_t id, uint32_t node, uint16_t animation) {
   }
   if (index_find(c, key_of(node, SXV_NODE_DROP, 0)) != NULL) return -1;
   void_from(c, node, (uint32_t)sizeof(sxv_block));
-  sxv_drop *d = (sxv_drop *)append(c, SXV_NODE_DROP, sizeof(sxv_drop), node);
+  sxv_drop_rec *d = (sxv_drop_rec *)append(c, SXV_NODE_DROP, sizeof(sxv_drop_rec), node);
   if (d == NULL || index_put(c, key_of(node, SXV_NODE_DROP, 0), off_of(c, &d->h)) != 0) return -1;
   d->animation = animation;
   return 0;
@@ -341,7 +343,7 @@ int sxv_node_drop(uint32_t id, uint32_t node, uint16_t animation) {
 int sxv_style(uint32_t id, uint32_t node, uint16_t prop, uint8_t edge, uint8_t unit, float value) {
   channel *c = writer(id);
   if (c == NULL) return -1;
-  sxv_style *r = (sxv_style *)upsert(c, SXV_STYLE, (uint16_t)(prop | edge << 8), sizeof(sxv_style), node);
+  sxv_style_rec *r = (sxv_style_rec *)upsert(c, SXV_STYLE, (uint16_t)(prop | edge << 8), sizeof(sxv_style_rec), node);
   if (r == NULL) return -1;
   r->prop = prop;
   r->edge = edge;
@@ -353,7 +355,7 @@ int sxv_style(uint32_t id, uint32_t node, uint16_t prop, uint8_t edge, uint8_t u
 int sxv_paint(uint32_t id, uint32_t node, uint16_t background, uint16_t tint, float radius, float opacity) {
   channel *c = writer(id);
   if (c == NULL) return -1;
-  sxv_paint *r = (sxv_paint *)upsert(c, SXV_PAINT, 0, sizeof(sxv_paint), node);
+  sxv_paint_rec *r = (sxv_paint_rec *)upsert(c, SXV_PAINT, 0, sizeof(sxv_paint_rec), node);
   if (r == NULL) return -1;
   r->background = background;
   r->tint = tint;
@@ -366,7 +368,7 @@ int sxv_text(uint32_t id, uint32_t node, const char *utf8, uint32_t len, const s
   channel *c = writer(id);
   uint32_t off, runsOff;
   if (c == NULL || pool_put(c, utf8, len, 1, &off) != 0 || pool_put(c, runs, runCount * (uint32_t)sizeof(sxv_run), 4, &runsOff) != 0) return -1;
-  sxv_text *r = (sxv_text *)upsert(c, SXV_TEXT, 0, sizeof(sxv_text), node);
+  sxv_text_rec *r = (sxv_text_rec *)upsert(c, SXV_TEXT, 0, sizeof(sxv_text_rec), node);
   if (r == NULL) return -1;
   r->off = off;
   r->len = len;
@@ -379,7 +381,7 @@ int sxv_a11y(uint32_t id, uint32_t node, uint16_t role, uint16_t actions, const 
   channel *c = writer(id);
   uint32_t off;
   if (c == NULL || pool_put(c, label, len, 1, &off) != 0) return -1;
-  sxv_a11y *r = (sxv_a11y *)upsert(c, SXV_A11Y, 0, sizeof(sxv_a11y), node);
+  sxv_a11y_rec *r = (sxv_a11y_rec *)upsert(c, SXV_A11Y, 0, sizeof(sxv_a11y_rec), node);
   if (r == NULL) return -1;
   r->role = role;
   r->actions = actions;
@@ -391,7 +393,7 @@ int sxv_a11y(uint32_t id, uint32_t node, uint16_t role, uint16_t actions, const 
 int sxv_input(uint32_t id, uint32_t node, uint32_t tap, uint32_t longPress) {
   channel *c = writer(id);
   if (c == NULL) return -1;
-  sxv_input *r = (sxv_input *)upsert(c, SXV_INPUT, 0, sizeof(sxv_input), node);
+  sxv_input_rec *r = (sxv_input_rec *)upsert(c, SXV_INPUT, 0, sizeof(sxv_input_rec), node);
   if (r == NULL) return -1;
   r->tap = tap;
   r->longPress = longPress;
@@ -401,7 +403,7 @@ int sxv_input(uint32_t id, uint32_t node, uint32_t tap, uint32_t longPress) {
 int sxv_list(uint32_t id, uint32_t node, uint32_t count, uint32_t from, uint32_t to) {
   channel *c = writer(id);
   if (c == NULL) return -1;
-  sxv_list *r = (sxv_list *)upsert(c, SXV_LIST, 0, sizeof(sxv_list), node);
+  sxv_list_rec *r = (sxv_list_rec *)upsert(c, SXV_LIST, 0, sizeof(sxv_list_rec), node);
   if (r == NULL) return -1;
   r->count = count;
   r->from = from;

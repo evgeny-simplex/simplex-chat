@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,8 +56,8 @@ static void test_records(void) {
   const sxv_rec *r = sxv_first(b);
   CHECK(r->op == SXV_NODE_NEW && r->node == 10);
   r = sxv_next(b, r);
-  CHECK(r->op == SXV_NODE_NEW && r->node == 11 && ((const sxv_new *)r)->parent == 10 && ((const sxv_new *)r)->key == 7);
-  const sxv_text *t = (const sxv_text *)c.last[SXV_TEXT];
+  CHECK(r->op == SXV_NODE_NEW && r->node == 11 && ((const sxv_new_rec *)r)->parent == 10 && ((const sxv_new_rec *)r)->key == 7);
+  const sxv_text_rec *t = (const sxv_text_rec *)c.last[SXV_TEXT];
   CHECK(t->len == 11 && memcmp(sxv_pool(b, t->off), "Hello world", 11) == 0);
   CHECK(t->runCount == 1 && ((const sxv_run *)sxv_pool(b, t->runsOff))->style == SXV_RUN_BOLD);
   sxv_return(b);
@@ -83,11 +85,11 @@ static void test_merge(void) {
   census c = count(b);
   CHECK(c.count == 5);
   CHECK(c.byOp[SXV_STYLE] == 3 && c.byOp[SXV_TEXT] == 1 && c.byOp[SXV_NODE_MOVE] == 1);
-  const sxv_text *t = (const sxv_text *)c.last[SXV_TEXT];
+  const sxv_text_rec *t = (const sxv_text_rec *)c.last[SXV_TEXT];
   CHECK(t->len == 2 && memcmp(sxv_pool(b, t->off), "bb", 2) == 0);
-  CHECK(((const sxv_move *)c.last[SXV_NODE_MOVE])->key == 3);
+  CHECK(((const sxv_move_rec *)c.last[SXV_NODE_MOVE])->key == 3);
   const sxv_rec *r = sxv_first(b);
-  CHECK(r->op == SXV_STYLE && ((const sxv_style *)r)->value == 20);
+  CHECK(r->op == SXV_STYLE && ((const sxv_style_rec *)r)->value == 20);
   CHECK(b->seq == 2);
   sxv_return(b);
 
@@ -97,7 +99,7 @@ static void test_merge(void) {
   sxv_end(2);
   b = sxv_take(2);
   c = count(b);
-  CHECK(c.count == 1 && c.byOp[SXV_NODE_NEW] == 1 && ((const sxv_new *)c.last[SXV_NODE_NEW])->key == 2);
+  CHECK(c.count == 1 && c.byOp[SXV_NODE_NEW] == 1 && ((const sxv_new_rec *)c.last[SXV_NODE_NEW])->key == 2);
   CHECK(b->seq == 3);
   sxv_return(b);
   sxv_close(2);
@@ -138,7 +140,7 @@ static void test_drop(void) {
   b = sxv_take(3);
   c = count(b);
   CHECK(c.count == 3 && c.byOp[SXV_NODE_DROP] == 1 && c.byOp[SXV_NODE_NEW] == 1 && c.byOp[SXV_TEXT] == 1);
-  CHECK(((const sxv_drop *)c.last[SXV_NODE_DROP])->animation == SXV_ANIM_DEFAULT);
+  CHECK(((const sxv_drop_rec *)c.last[SXV_NODE_DROP])->animation == SXV_ANIM_DEFAULT);
   const sxv_rec *r = sxv_first(b);
   while (r->op == SXV_NOP) r = sxv_next(b, r);
   CHECK(r->op == SXV_NODE_DROP);
@@ -178,8 +180,8 @@ static void test_swap(void) {
   for (const sxv_rec *r = sxv_first(b); r != NULL; r = sxv_next(b, r)) {
     uint32_t i = r->node - 100;
     snprintf(text, sizeof text, "text of node %u, long enough to fill the pool %0200u", i, i);
-    if (r->op == SXV_TEXT) good += memcmp(sxv_pool(b, ((const sxv_text *)r)->off), text, strlen(text)) == 0;
-    if (r->op == SXV_STYLE) good += ((const sxv_style *)r)->value == (float)i;
+    if (r->op == SXV_TEXT) good += memcmp(sxv_pool(b, ((const sxv_text_rec *)r)->off), text, strlen(text)) == 0;
+    if (r->op == SXV_STYLE) good += ((const sxv_style_rec *)r)->value == (float)i;
   }
   CHECK(good == 4000);
   sxv_return(b);
@@ -229,9 +231,9 @@ static void test_threads(void) {
     float width = -1, height = -2;
     uint32_t text = 0;
     for (const sxv_rec *r = sxv_first(b); r != NULL; r = sxv_next(b, r)) {
-      if (r->op == SXV_STYLE && r->node == 1) width = ((const sxv_style *)r)->value;
-      if (r->op == SXV_STYLE && r->node == 3) height = ((const sxv_style *)r)->value;
-      if (r->op == SXV_TEXT) memcpy(&text, sxv_pool(b, ((const sxv_text *)r)->off), sizeof text);
+      if (r->op == SXV_STYLE && r->node == 1) width = ((const sxv_style_rec *)r)->value;
+      if (r->op == SXV_STYLE && r->node == 3) height = ((const sxv_style_rec *)r)->value;
+      if (r->op == SXV_TEXT) memcpy(&text, sxv_pool(b, ((const sxv_text_rec *)r)->off), sizeof text);
     }
     if (width != height || (float)text != width) torn++;
     if (text <= last) backwards++;

@@ -85,7 +85,7 @@ typedef struct {
   uint16_t animation;
   uint32_t parent;
   uint64_t key;
-} sxv_new;
+} sxv_new_rec;
 
 typedef struct {
   sxv_rec h;
@@ -93,14 +93,14 @@ typedef struct {
   uint16_t animation;
   uint16_t pad;
   uint64_t key;
-} sxv_move;
+} sxv_move_rec;
 
 typedef struct {
   sxv_rec h;
   uint16_t animation;
   uint16_t pad;
   uint32_t pad2;
-} sxv_drop;
+} sxv_drop_rec;
 
 typedef struct {
   sxv_rec h;
@@ -108,7 +108,7 @@ typedef struct {
   uint8_t edge;
   uint8_t unit;
   float value;
-} sxv_style;
+} sxv_style_rec;
 
 typedef struct {
   sxv_rec h;
@@ -117,7 +117,7 @@ typedef struct {
   float radius;
   float opacity;
   uint32_t pad;
-} sxv_paint;
+} sxv_paint_rec;
 
 typedef struct {
   sxv_rec h;
@@ -125,7 +125,7 @@ typedef struct {
   uint32_t len;
   uint32_t runCount;
   uint32_t runsOff;
-} sxv_text;
+} sxv_text_rec;
 
 typedef struct {
   uint32_t start;
@@ -141,13 +141,13 @@ typedef struct {
   uint32_t labelOff;
   uint32_t labelLen;
   uint32_t pad;
-} sxv_a11y;
+} sxv_a11y_rec;
 
 typedef struct {
   sxv_rec h;
   uint32_t tap;
   uint32_t longPress;
-} sxv_input;
+} sxv_input_rec;
 
 typedef struct {
   sxv_rec h;
@@ -155,7 +155,7 @@ typedef struct {
   uint32_t from;
   uint32_t to;
   uint32_t pad;
-} sxv_list;
+} sxv_list_rec;
 
 typedef struct {
   sxv_rec h;
