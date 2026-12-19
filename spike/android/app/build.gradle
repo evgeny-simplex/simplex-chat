@@ -2,10 +2,15 @@ plugins {
   id 'com.android.application'
 }
 
+def ndkDir = System.getenv('ANDROID_NDK_LATEST_HOME')
+def ndkProps = new Properties()
+file("$ndkDir/source.properties").withInputStream { ndkProps.load(it) }
+
 android {
   namespace 'chat.simplex.spike'
   compileSdk 35
-  ndkPath System.getenv('ANDROID_NDK_LATEST_HOME')
+  ndkPath ndkDir
+  ndkVersion ndkProps.getProperty('Pkg.Revision')
 
   defaultConfig {
     applicationId 'chat.simplex.spike'
