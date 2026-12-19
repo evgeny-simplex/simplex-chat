@@ -187,7 +187,7 @@ edgeInputs cwebp dir img =
   [ ("JPEG baseline", \p -> LB.writeFile p $ encodeJpegAtQuality 92 $ convertImage img),
     ("JPEG progressive", \p -> B.writeFile p =<< encodeRGB 90 Nothing img),
     ("PNG", \p -> LB.writeFile p $ encodePng img),
-    ("WebP lossy", webp ["-q", "90"]),
+    ("WebP lossy", webp ["-q", "90", "-segments", "1", "-partition_limit", "100"]),
     ("WebP lossless", webp ["-lossless"]),
     ("GIF", \p -> LB.writeFile p $ encodeGifImage $ pixelMap (\(PixelRGB8 _ g _) -> g) img),
     ("TIFF Deflate", \p -> LB.writeFile p $ deflateTiff img)
