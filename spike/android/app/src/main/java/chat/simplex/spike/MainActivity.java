@@ -25,7 +25,7 @@ public final class MainActivity extends Activity {
   private long createdNs;
   private volatile long firstAppliedNs;
   private volatile boolean openLogged;
-  private boolean started, snap;
+  private boolean started;
   private ScrollView scroll;
   private Mount mount;
   private Typography type;
@@ -52,11 +52,10 @@ public final class MainActivity extends Activity {
     scroll.addView(host, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
     setContentView(scroll);
     mount = new Mount(this, scroll, host, stats, type, density);
-    snap = getIntent().getBooleanExtra("snap", false);
     pinRate();
     float rate = getWindowManager().getDefaultDisplay().getRefreshRate();
     stats.budget((long) (1e9 / rate));
-    Log.i("stream", "display refresh rate " + rate + " Hz, density " + density + ", ABI " + Build.SUPPORTED_ABIS[0] + ", " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", snap " + snap);
+    Log.i("stream", "display refresh rate " + rate + " Hz, density " + density + ", ABI " + Build.SUPPORTED_ABIS[0] + ", " + Build.MODEL + ", Android " + Build.VERSION.RELEASE);
     frames = new HandlerThread("frames");
     frames.start();
     getWindow().addOnFrameMetricsAvailableListener(this::frame, new Handler(frames.getLooper()));
@@ -108,7 +107,7 @@ public final class MainActivity extends Activity {
       } catch (RuntimeException e) {
         Log.i("stream", "layout thread priority unchanged: " + e);
       }
-      Native.layoutLoop(side, density, widthDp, snap);
+      Native.layoutLoop(side, density, widthDp);
     }, "stream-layout");
     t.start();
     Log.i("stream", "layout thread started, width " + widthDp + " dp");
