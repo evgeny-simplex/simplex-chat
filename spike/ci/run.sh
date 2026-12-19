@@ -73,7 +73,7 @@ pass() {
   sleep 1
   adb logcat -c
   if [ "$record" = yes ]; then
-    adb shell screenrecord --bit-rate 6000000 --time-limit 120 "/sdcard/sxv-$name.mp4" &
+    adb shell screenrecord --size "$((width / 2))x$((height / 2))" --bit-rate 2000000 --time-limit 120 "/sdcard/sxv-$name.mp4" &
     rec=$!
     sleep 1
   fi
