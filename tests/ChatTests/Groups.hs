@@ -8979,6 +8979,8 @@ testGroupHistoryLongMemberIdSkipped =
           alice <## "#team: bob left the group (signed)",
           cath <## "#team: bob left the group (signed)"
         ]
+      pendingTasks <- withCCTransaction alice (\db -> DB.query_ db "SELECT count(1) FROM delivery_tasks WHERE task_status = 'new'") :: IO [[Int]]
+      putStrLn $ "DEBUG-8621 new delivery tasks after bob left: " <> show pendingTasks
       withCCTransaction alice (\db -> DB.query_ db "SELECT count(1) FROM delivery_tasks WHERE task_status = 'new'") `shouldEventuallyReturn` [[0 :: Int]]
       setMemberIdTooLong alice "bob"
 
