@@ -33,7 +33,8 @@ static int32_t *ops;
 static uint32_t nops, capOps;
 static SxlTree *tree;
 static float widthDp, pixelDp;
-static uint64_t framesEmitted, framesWithinPixel;
+static uint64_t framesEmitted, framesWithinPixel, changeKinds[6], childResizeOnePx;
+static float maxChildResizePx;
 static jobject side;
 static jfloatArray outArr;
 static jmethodID mTextStyle, mSetText, mMeasure, mSetLabel, mForget, mPublish;
@@ -356,6 +357,20 @@ static void layout_emit(void) {
       framesWithinPixel++;
       continue;
     }
+    if (x->shown) {
+      bool moved = f.x != x->x || f.y != x->y, resized = f.width != x->w || f.height != x->h;
+      int k = x->parent == GEN_ROOT ? 0 : 3;
+      if (moved && resized) {
+        changeKinds[k + 2]++;
+      } else if (resized) {
+        changeKinds[k + 1]++;
+      } else {
+        changeKinds[k]++;
+      }
+      float d = fmaxf(fabsf(f.width - x->w), fabsf(f.height - x->h)) / pixelDp;
+      if (k == 3 && resized && d > maxChildResizePx) maxChildResizePx = d;
+      if (k == 3 && resized && d <= 1.01f) childResizeOnePx++;
+    }
     x->shown = true;
     x->x = f.x;
     x->y = f.y;
@@ -453,5 +468,9 @@ JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_report(JNIEnv *env, jclass
   snprintf(line, sizeof line, "layout errors %u, java errors %u", layoutErrors, javaErrors);
   log_line(line);
   snprintf(line, sizeof line, "frames listed as changed by the engine: emitted %llu, within a quarter pixel of the emitted frame %llu", (unsigned long long)framesEmitted, (unsigned long long)framesWithinPixel);
+  log_line(line);
+  snprintf(line, sizeof line, "changed frames: rows moved %llu, rows resized %llu, rows moved and resized %llu; descendants moved %llu, resized %llu, moved and resized %llu; descendant resizes of at most one pixel %llu, largest %.2f px",
+           (unsigned long long)changeKinds[0], (unsigned long long)changeKinds[1], (unsigned long long)changeKinds[2], (unsigned long long)changeKinds[3],
+           (unsigned long long)changeKinds[4], (unsigned long long)changeKinds[5], (unsigned long long)childResizeOnePx, (double)maxChildResizePx);
   log_line(line);
 }
