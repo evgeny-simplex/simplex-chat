@@ -15,8 +15,9 @@
 enum { OP_CREATE = 1, OP_DROP, OP_MOVE, OP_FRAME, OP_CHILDREN, OP_PAINT, OP_A11Y, OP_INPUT, OP_LIST };
 
 typedef struct {
-  bool live, dirty;
+  bool live, dirty, shown;
   uint8_t kind;
+  float x, y, w, h;
   uint32_t parent;
   uint64_t key;
   uint32_t *kids;
@@ -31,7 +32,8 @@ static uint32_t ndirty, capDirty;
 static int32_t *ops;
 static uint32_t nops, capOps;
 static SxlTree *tree;
-static float widthDp;
+static float widthDp, pixelDp;
+static uint64_t framesEmitted, framesWithinPixel;
 static jobject side;
 static jfloatArray outArr;
 static jmethodID mTextStyle, mSetText, mMeasure, mSetLabel, mForget, mPublish;
@@ -348,6 +350,18 @@ static void layout_emit(void) {
   for (int32_t i = 0; i < n; i++) {
     SxlFrame f;
     if (sxl_frame(tree, changed[i], &f) != SXL_OK) continue;
+    node *x = &nodes[changed[i]];
+    float eps = pixelDp / 4;
+    if (x->shown && fabsf(f.x - x->x) < eps && fabsf(f.y - x->y) < eps && fabsf(f.width - x->w) < eps && fabsf(f.height - x->h) < eps) {
+      framesWithinPixel++;
+      continue;
+    }
+    x->shown = true;
+    x->x = f.x;
+    x->y = f.y;
+    x->w = f.width;
+    x->h = f.height;
+    framesEmitted++;
     push(OP_FRAME);
     push((int32_t)changed[i]);
     push(bits(f.x));
@@ -382,6 +396,7 @@ JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jc
   mPublish = (*env)->GetMethodID(env, c, "publish", "([IJJJIIIJI)V");
   outArr = (*env)->NewGlobalRef(env, (*env)->GetObjectField(env, side, (*env)->GetFieldID(env, c, "out", "[F")));
   widthDp = width;
+  pixelDp = 1 / density;
   tree = sxl_tree_new(measure, env, density);
   if (sxv_open(STREAM, 64 * 1024) != 0 || gen_start(STREAM, log_line) != 0) {
     log_line("error: the stream or the generator did not start");
@@ -436,5 +451,7 @@ JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_report(JNIEnv *env, jclass
   for (int i = 1; i < SXV_OPS && n < (int)sizeof line; i++) n += snprintf(line + n, sizeof line - (size_t)n, " %s=%u", names[i], opCounts[i]);
   log_line(line);
   snprintf(line, sizeof line, "layout errors %u, java errors %u", layoutErrors, javaErrors);
+  log_line(line);
+  snprintf(line, sizeof line, "frames listed as changed by the engine: emitted %llu, within a quarter pixel of the emitted frame %llu", (unsigned long long)framesEmitted, (unsigned long long)framesWithinPixel);
   log_line(line);
 }
