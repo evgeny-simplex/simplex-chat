@@ -290,7 +290,7 @@ cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
       | "data:image/" `B.isPrefixOf` source = case B.breakSubstring ";base64," source of
           (_, encoded) | not (B.null encoded) -> either (pure . Left . FRefused) (opener othersLimits . InputBytes) $ B64.decode $ B.drop 8 encoded
           _ -> pure $ Left $ FRefused "invalid data URI"
-      | cKey == nullPtr && cNonce == nullPtr = readFilePath cSource $ opener limits
+      | cKey == nullPtr && cNonce == nullPtr = opener limits . InputFile =<< peekCString cSource
       | cKey == nullPtr || cNonce == nullPtr = pure $ Left $ FRefused "invalid file key"
       | otherwise = openEncrypted opener =<< peekCString cSource
     openEncrypted opener path = do
@@ -314,7 +314,11 @@ cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
 cChatImageNextFrame :: Ptr () -> Ptr Word8 -> CInt -> CInt -> CInt -> IO CInt
 cChatImageNextFrame image pixels rowBytes height bgra = do
   frames <- deRefStablePtr $ castPtrToStablePtr image
-  either (const (-1)) fromIntegral <$> nextFrame frames (if bgra /= 0 then PremultipliedBGRA else PremultipliedRGBA) pixels (fromIntegral rowBytes) (fromIntegral height)
+  either failureCode fromIntegral <$> nextFrame frames (if bgra /= 0 then PremultipliedBGRA else PremultipliedRGBA) pixels (fromIntegral rowBytes) (fromIntegral height)
+  where
+    failureCode = \case
+      FTransient _ -> -2
+      _ -> -1
 
 cChatImageClose :: Ptr () -> IO ()
 cChatImageClose image = do
