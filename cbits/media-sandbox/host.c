@@ -19,6 +19,8 @@
 #endif
 #ifdef __ANDROID__
 #include <linux/sched.h>
+#include <sys/resource.h>
+#include <sys/system_properties.h>
 #endif
 #ifdef __APPLE__
 #include <sys/event.h>
@@ -1171,13 +1173,31 @@ static void clamp_utilization(uint32_t minimum)
 
   syscall(__NR_sched_setattr, 0, &attributes, 0);
 }
+
+enum { DISPLAY_SCHED_DEFAULT, DISPLAY_SCHED_OFF, DISPLAY_SCHED_NICE10 };
+
+static int display_scheduling(const sandbox *session)
+{
+  char value[PROP_VALUE_MAX] = "";
+
+  if (session->call != CALL_DISPLAY || __system_property_get("debug.simplex.display_sched", value) <= 0)
+    return DISPLAY_SCHED_DEFAULT;
+  return !strcmp(value, "off") ? DISPLAY_SCHED_OFF : !strcmp(value, "nice10") ? DISPLAY_SCHED_NICE10 : DISPLAY_SCHED_DEFAULT;
+}
 #endif
 
 static void serve(worker *w)
 {
+#ifdef __ANDROID__
+  int scheduling, previous_nice;
+#endif
+
   set_worker(w);
 #if defined(__linux__)
   w->tid = (pid_t)syscall(SYS_gettid);
+#endif
+#ifdef __ANDROID__
+  pthread_setname_np(pthread_self(), "picture-host");
 #endif
   lock_worker(w);
   for (;;) {
@@ -1188,9 +1208,17 @@ static void serve(worker *w)
     pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0);
 #endif
 #ifdef __ANDROID__
-    clamp_utilization(w->session->call == CALL_DISPLAY && !w->session->frame_read ? MAX_UTILIZATION : 0);
+    scheduling = display_scheduling(w->session);
+    clamp_utilization(w->session->call == CALL_DISPLAY && !w->session->frame_read && scheduling != DISPLAY_SCHED_OFF ? MAX_UTILIZATION : 0);
+    previous_nice = getpriority(PRIO_PROCESS, 0);
+    if (scheduling == DISPLAY_SCHED_NICE10)
+      setpriority(PRIO_PROCESS, 0, 10);
 #endif
     w->status = execute(w);
+#ifdef __ANDROID__
+    if (scheduling == DISPLAY_SCHED_NICE10)
+      setpriority(PRIO_PROCESS, 0, previous_nice);
+#endif
     w->session = NULL;
     lock_worker(w);
     w->running = 0;
