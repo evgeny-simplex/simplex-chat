@@ -15,9 +15,9 @@ env:
 
 jobs:
   more-options:
-    name: ModerationTests more options, 40 iterations
+    name: ModerationTests more options, 200 iterations under load
     runs-on: macos-26
-    timeout-minutes: 150
+    timeout-minutes: 270
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -55,12 +55,19 @@ jobs:
             DEVELOPMENT_TEAM= \
             PROVISIONING_PROFILE_SPECIFIER=
 
-      - name: Run the two tests until failure, at most 40 iterations
-        timeout-minutes: 60
+      - name: Run the two tests 200 iterations, with 3 busy loops
+        timeout-minutes: 180
         shell: bash
         run: |
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
           udid=$(xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
+          busy=()
+          for _ in 1 2 3; do
+            yes > /dev/null &
+            busy+=($!)
+          done
+          trap 'kill "${busy[@]}" 2> /dev/null || true' EXIT
+          echo "busy loops: ${busy[*]}"
           xcodebuild test-without-building \
             -project apps/ios/SimpleX.xcodeproj \
             -scheme "SimpleX Unit Tests" \
@@ -75,8 +82,7 @@ jobs:
             -collect-test-diagnostics never \
             -only-testing:"SimpleX Unit Tests/ModerationTests/testCustomerRowMoreOptions" \
             -only-testing:"SimpleX Unit Tests/ModerationTests/testContactRowMoreOptions" \
-            -test-iterations 40 \
-            -run-tests-until-failure \
+            -test-iterations 200 \
             ARCHS=arm64 \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY=- \
