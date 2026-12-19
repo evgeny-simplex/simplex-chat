@@ -30,7 +30,7 @@ final class Mount {
   private int cap = 1 << 15;
   private boolean[] live = new boolean[cap];
   private boolean[] textKind = new boolean[cap];
-  private int[] parent = new int[cap], rowOf = new int[cap], paint = new int[cap], actions = new int[cap], tapAction = new int[cap];
+  private int[] parent = new int[cap], rowOf = new int[cap], paint = new int[cap], actions = new int[cap], tapAction = new int[cap], py = new int[cap], ph = new int[cap];
   private float[] fx = new float[cap], fy = new float[cap], fw = new float[cap], fh = new float[cap], radius = new float[cap];
   private int[][] kids = new int[cap][];
   private LayoutSide.TextOut[] text = new LayoutSide.TextOut[cap];
@@ -44,8 +44,8 @@ final class Mount {
   private final ArrayList<Integer> touched = new ArrayList<>();
   private final HashSet<Integer> touchedSet = new HashSet<>();
   private int[] movedIds = new int[64];
-  private float[] movedFrom = new float[64];
-  private int moved;
+  private int[] movedFrom = new int[64];
+  private int moved, rowsPx, rowsMoved, rowsMovedResized;
   private final int[] scratch = new int[64];
   private final boolean[] scratchText = new boolean[64];
   private boolean framePosted, firstApplied;
@@ -88,6 +88,8 @@ final class Mount {
     paint = Arrays.copyOf(paint, n);
     actions = Arrays.copyOf(actions, n);
     tapAction = Arrays.copyOf(tapAction, n);
+    py = Arrays.copyOf(py, n);
+    ph = Arrays.copyOf(ph, n);
     fx = Arrays.copyOf(fx, n);
     fy = Arrays.copyOf(fy, n);
     fw = Arrays.copyOf(fw, n);
@@ -189,6 +191,7 @@ final class Mount {
         tapAnswered |= id == tapRow && tapNs != 0;
       }
     }
+    placeRows();
     long ops = System.nanoTime();
     for (int row : touched) {
       RowView v = attached.get(row);
@@ -209,7 +212,7 @@ final class Mount {
         v.setTranslationY(0);
         continue;
       }
-      v.setTranslationY(v.getTranslationY() + (movedFrom[k] - fy[movedIds[k]]) * density);
+      v.setTranslationY(v.getTranslationY() + movedFrom[k] - py[movedIds[k]]);
       v.animate().translationY(0).setDuration(MOVE_MS).setInterpolator(decelerate).start();
     }
     moved = 0;
@@ -240,6 +243,7 @@ final class Mount {
     actions[id] = 0;
     tapAction[id] = 0;
     fx[id] = fy[id] = fw[id] = fh[id] = radius[id] = 0;
+    py[id] = ph[id] = 0;
     text[id] = null;
     label[id] = null;
     if (parentId == Native.ROOT) {
@@ -281,14 +285,6 @@ final class Mount {
     if (!live(id) && id != Native.ROOT) return;
     if (id != Native.ROOT && rowOf[id] == id) {
       if (fw[id] != w || fh[id] != h) touch(id);
-      if (fy[id] != y && attached.get(id) != null) {
-        if (moved == movedIds.length) {
-          movedIds = Arrays.copyOf(movedIds, moved * 2);
-          movedFrom = Arrays.copyOf(movedFrom, moved * 2);
-        }
-        movedIds[moved] = id;
-        movedFrom[moved++] = fy[id];
-      }
     } else if (id != Native.ROOT) {
       touch(rowOf[id]);
     }
@@ -296,6 +292,42 @@ final class Mount {
     fy[id] = y;
     fw[id] = w;
     fh[id] = h;
+  }
+
+  private void placeRows() {
+    int y = 0;
+    for (int row : rowOrder) {
+      int h = grid(fh[row] * density, true, false);
+      if (ph[row] != 0 && py[row] != y) {
+        rowsMoved++;
+        if (ph[row] != h) rowsMovedResized++;
+        if (attached.get(row) != null) {
+          if (moved == movedIds.length) {
+            movedIds = Arrays.copyOf(movedIds, moved * 2);
+            movedFrom = Arrays.copyOf(movedFrom, moved * 2);
+          }
+          movedIds[moved] = row;
+          movedFrom[moved++] = py[row];
+        }
+      }
+      py[row] = y;
+      ph[row] = h;
+      y += h;
+    }
+    rowsPx = y;
+  }
+
+  private static int grid(double value, boolean up, boolean down) {
+    double whole = Math.floor(value), fraction = value - whole;
+    if (fraction < 0.0001) return (int) whole;
+    if (fraction > 0.9999 || up) return (int) whole + 1;
+    if (down) return (int) whole;
+    return (int) whole + (fraction - 0.5 > -0.0001 ? 1 : 0);
+  }
+
+  private static int size(double start, double size, boolean text) {
+    if (text && Math.abs(Math.rint(size) - size) < 0.0001) return (int) Math.rint(size);
+    return grid(start + size, text, false) - grid(start, false, text);
   }
 
   private int collect(int id, int n) {
@@ -353,10 +385,11 @@ final class Mount {
         ax += fx[k];
         ay += fy[k];
       }
-      v.lx[j] = Math.round(ax * density);
-      v.ly[j] = Math.round(ay * density);
-      v.lr[j] = Math.round((ax + fw[id]) * density);
-      v.lb[j] = Math.round((ay + fh[id]) * density);
+      double x = ax * density, y = ay * density;
+      v.lx[j] = grid(x, false, textKind[id]);
+      v.ly[j] = grid(y, false, textKind[id]);
+      v.lr[j] = v.lx[j] + size(x, fw[id] * density, textKind[id]);
+      v.lb[j] = v.ly[j] + size(y, fh[id] * density, textKind[id]);
       View c = v.getChildAt(j);
       if (textKind[id]) {
         LayoutSide.TextOut t = text[id];
@@ -380,7 +413,7 @@ final class Mount {
   }
 
   private void place(RowView v, int row) {
-    int top = Math.round(fy[row] * density), h = Math.round(fh[row] * density), w = host.getWidth();
+    int top = py[row], h = ph[row], w = host.getWidth();
     v.ypx = top;
     v.hpx = h;
     v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
@@ -415,19 +448,19 @@ final class Mount {
     int n = rowOrder.length;
     float rows = fh[Native.ROOT];
     float average = n > 0 ? rows / n : 80;
-    int h = Math.round((rows + Math.max(0, count - n) * average) * density);
+    int h = rowsPx + Math.round(Math.max(0, count - n) * average * density);
     if (h != host.contentHeight) {
       host.contentHeight = h;
       host.requestLayout();
     }
   }
 
-  private int firstEndingAfter(float y) {
+  private int firstEndingAfter(int y) {
     int lo = 0, hi = rowOrder.length;
     while (lo < hi) {
       int mid = (lo + hi) >>> 1;
       int r = rowOrder[mid];
-      if (fy[r] + fh[r] < y) {
+      if (py[r] + ph[r] < y) {
         lo = mid + 1;
       } else {
         hi = mid;
@@ -440,10 +473,10 @@ final class Mount {
     int height = scroll.getHeight();
     if (height == 0) return;
     int top = scroll.getScrollY();
-    float from = (top - height) / density, to = (top + 2f * height) / density;
+    int from = top - height, to = top + 2 * height;
     for (int k = attached.size() - 1; k >= 0; k--) {
       int row = attached.keyAt(k);
-      if (!live(row) || fy[row] + fh[row] < from || fy[row] > to) {
+      if (!live(row) || py[row] + ph[row] < from || py[row] > to) {
         RowView v = attached.valueAt(k);
         attached.removeAt(k);
         detach(v);
@@ -451,11 +484,11 @@ final class Mount {
     }
     for (int i = firstEndingAfter(from); i < rowOrder.length; i++) {
       int row = rowOrder[i];
-      if (fy[row] > to) break;
+      if (py[row] > to) break;
       if (live(row) && attached.get(row) == null) attach(row, animateIn.contains(row));
     }
     animateIn.clear();
-    int bottom = firstEndingAfter((top + height) / density);
+    int bottom = firstEndingAfter(top + height);
     int wanted = Math.min(count, rowOrder.length + 40);
     if (rowOrder.length < count && bottom > rowOrder.length - 20 && requestedTo < wanted) {
       requestedTo = wanted;
@@ -464,7 +497,7 @@ final class Mount {
   }
 
   void report() {
-    Log.i("stream", "mount: rows " + rowOrder.length + " of " + count + ", attached " + attached.size() + ", row views created " + created + ", recycled " + recycled + ", views in the list " + viewCount());
+    Log.i("stream", "mount: rows " + rowOrder.length + " of " + count + ", attached " + attached.size() + ", row views created " + created + ", recycled " + recycled + ", views in the list " + viewCount() + "; rows moved in pixels " + rowsMoved + ", of them with a changed pixel height " + rowsMovedResized);
     if (rowOrder.length == 0) return;
     RowView v = attached.get(rowOrder[0]);
     if (v == null) return;

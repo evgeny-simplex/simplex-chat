@@ -161,12 +161,12 @@ pass() {
 }
 
 pass warm no false
-pass before-1 no false
-pass after-1 no true
-pass before-2 no false
-pass after-2 no true
-pass before-3 no false
-pass after-3 no true
+pass mount-1 no false
+pass engine-1 no true
+pass mount-2 no false
+pass engine-2 no true
+pass mount-3 no false
+pass engine-3 no true
 restore system peak_refresh_rate "$peak"
 restore system min_refresh_rate "$min"
 restore secure refresh_rate_mode "$mode"

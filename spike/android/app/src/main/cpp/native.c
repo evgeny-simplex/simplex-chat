@@ -11,6 +11,7 @@
 #include "stream.h"
 
 #define STREAM 1
+#define POINT_SCALE_UNROUNDED 0x1p32f
 
 enum { OP_CREATE = 1, OP_DROP, OP_MOVE, OP_FRAME, OP_CHILDREN, OP_PAINT, OP_A11Y, OP_INPUT, OP_LIST };
 
@@ -418,8 +419,8 @@ JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jc
   widthDp = width;
   pixelDp = 1 / density;
   snapItems = snap;
-  log_line(snap ? "list items snapped to whole pixels: on" : "list items snapped to whole pixels: off");
-  tree = sxl_tree_new(measure, env, density);
+  log_line(snap ? "pixels: list items snapped to whole pixels by the engine" : "pixels: engine frames unrounded, rows snapped to whole pixels by the mount");
+  tree = sxl_tree_new(measure, env, snap ? density : POINT_SCALE_UNROUNDED);
   if (simplex_stream_open(STREAM, 64 * 1024) != 0 || gen_start(STREAM, log_line) != 0) {
     log_line("error: the stream or the generator did not start");
     return;
