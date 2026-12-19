@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 import SwiftUI
 import UIKit
 @testable import SimpleX
@@ -17,6 +18,13 @@ final class ModerationTests: RecordedAPITestCase {
         if text.hasPrefix("0 ") { Self.runs[test, default: 0] += 1 }
         print("STEP \(test) iteration \(Self.runs[test, default: 0]) \(Date().timeIntervalSince1970) \(text)")
         fflush(stdout)
+    }
+
+    private func alertChanges() -> AnyCancellable {
+        AlertManager.shared.$presentAlert.sink { value in
+            print("ALERT \(Date().timeIntervalSince1970) \(value)")
+            fflush(stdout)
+        }
     }
 
     @MainActor
@@ -898,6 +906,8 @@ final class ModerationTests: RecordedAPITestCase {
         let (_, contact) = try openContact("/_get chat @3 count=0")
         let chat = openChat(Chat(chatInfo: .direct(contact: contact), chatItems: [ChatItem.getSample(1, .directRcv, .now, "hello")]))
         let t = "contact"
+        let alerts = alertChanges()
+        defer { alerts.cancel() }
         step(t, "0 before hosting")
         try await hosting(chatRow(chat)) {
             step(t, "1 before swipe More")
@@ -991,6 +1001,8 @@ final class ModerationTests: RecordedAPITestCase {
         let (groupInfo, _) = try openGroup()
         let chat = Chat(chatInfo: .group(groupInfo: groupInfo, groupChatScope: nil), chatItems: [ChatItem.getSample(1, .directRcv, .now, "hello")], chatStats: ChatStats(reportsCount: 1))
         let t = "customer"
+        let alerts = alertChanges()
+        defer { alerts.cancel() }
         step(t, "0 before hosting")
         try await hosting(chatRow(chat)) {
             for option in ["Leave", "Archive reports"] {

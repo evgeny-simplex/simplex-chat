@@ -430,9 +430,22 @@ private struct RecordedResponseError: Error {
 
 @MainActor
 func waitFor(_ condition: @escaping () -> Bool) async throws {
-    for _ in 0..<600 {
-        if condition() { return }
-        try await Task.sleep(nanoseconds: 50_000_000)
+    for poll in 0..<600 {
+        if condition() {
+            print("WAITFOR \(Date().timeIntervalSince1970) returned at poll \(poll), presentAlert \(AlertManager.shared.presentAlert), cancelled \(Task.isCancelled)")
+            fflush(stdout)
+            return
+        }
+        do {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        } catch {
+            print("WAITFOR \(Date().timeIntervalSince1970) sleep threw at poll \(poll), presentAlert \(AlertManager.shared.presentAlert), cancelled \(Task.isCancelled), error \(type(of: error)) \(String(reflecting: error))")
+            fflush(stdout)
+            throw error
+        }
     }
-    throw XCTestError(.timeoutWhileWaiting)
+    let error = XCTestError(.timeoutWhileWaiting)
+    print("WAITFOR \(Date().timeIntervalSince1970) timed out at poll 600, presentAlert \(AlertManager.shared.presentAlert), cancelled \(Task.isCancelled), throwing \(type(of: error)) \(String(reflecting: error))")
+    fflush(stdout)
+    throw error
 }
