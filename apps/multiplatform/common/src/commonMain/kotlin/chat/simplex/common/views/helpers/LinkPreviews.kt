@@ -8,6 +8,7 @@ import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -226,10 +227,12 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
     .mediaWidth(fixedMediaWidth(tall), tall)
   ) {
     val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
+    val probe = LocalPictureProbe.current
     Image(
       remember(preview, shownSize) { if (preview != null && preview !== errorPicture) BitmapPainter(preview) else SizedPainter(shownSize, preview) },
       stringResource(MR.strings.image_descr_link_preview),
       modifier = Modifier
+        .drawBehind { if (preview != null) probe("link") }
         .fillMaxWidth()
         .desktopModifyBlurredState(blurred, showMenu)
         .privacyBlur(true, image, blurred, chatViewScrollState.collectAsState(), onLongClick = onLongClick),

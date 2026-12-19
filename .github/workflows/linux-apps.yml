@@ -535,10 +535,23 @@ jobs:
           adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
           grep -q "^OK (" "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
 
-      - name: Run Android picture benchmark
+      - name: Download master's scroll benchmark apps
         if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' && inputs.bench }}
-        timeout-minutes: 30
-        run: scripts/ci/android/picture-bench.sh "$RUNNER_TEMP/android-smoke-test/picture-bench.md"
+        timeout-minutes: 120
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          query='[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty'
+          until run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=android-scroll-master&per_page=100" --jq "$query") && [ -n "$run" ]; do
+            sleep 60
+          done
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n android-scroll-master -D "$RUNNER_TEMP/master-apk"
+          ls -la "$RUNNER_TEMP/master-apk"
+
+      - name: Run Android scroll benchmark
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' && inputs.bench }}
+        timeout-minutes: 90
+        run: scripts/ci/android/scroll-bench.sh "$RUNNER_TEMP/android-smoke-test/scroll-bench.md" "$RUNNER_TEMP/apk/$APK" "$RUNNER_TEMP/apk/picture-sandbox-tests.apk" "$RUNNER_TEMP/master-apk/$APK" "$RUNNER_TEMP/master-apk/scroll-bench-tests.apk"
 
       - name: Run Android picture benchmark of core variants
         id: variants
