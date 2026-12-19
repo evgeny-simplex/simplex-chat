@@ -62,7 +62,7 @@ static chat chats[CAPACITY];
 static int nchats, order[CAPACITY], norder, sentCount, clockMinutes;
 static uint64_t stamp;
 static uint32_t S, rng = 12345;
-static gen_log logLine;
+static simplex_gen_log logLine;
 static atomic_int running;
 static pthread_t thread;
 static timing tOpen = {"open"}, tRange = {"range"}, tBurst = {"burst"}, tChurn = {"churn"}, tEvent = {"event"};
@@ -453,14 +453,14 @@ static void *run(void *arg) {
   return NULL;
 }
 
-int gen_start(uint32_t stream, gen_log log) {
+int simplex_gen_start(uint32_t stream, simplex_gen_log log) {
   S = stream;
   logLine = log;
   atomic_store(&running, 1);
   return pthread_create(&thread, NULL, run, NULL);
 }
 
-void gen_stop(void) {
+void simplex_gen_stop(void) {
   atomic_store(&running, 0);
   pthread_join(thread, NULL);
 }

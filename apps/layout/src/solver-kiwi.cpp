@@ -5,15 +5,15 @@
 
 #include "solver.h"
 
-struct sv_solver {
+struct simplex_solver {
   kiwi::Solver solver;
   std::vector<kiwi::Variable> vars;
   int used;
 };
 
-extern "C" sv_solver *sv_new(int capacity) {
+extern "C" simplex_solver *simplex_solver_new(int capacity) {
   try {
-    sv_solver *s = new sv_solver();
+    simplex_solver *s = new simplex_solver();
     s->vars.resize(static_cast<size_t>(capacity));
     s->used = 0;
     return s;
@@ -22,15 +22,15 @@ extern "C" sv_solver *sv_new(int capacity) {
   }
 }
 
-extern "C" void sv_free(sv_solver *s) {
+extern "C" void simplex_solver_free(simplex_solver *s) {
   delete s;
 }
 
-extern "C" int sv_var(sv_solver *s) {
+extern "C" int simplex_solver_var(simplex_solver *s) {
   return s->used < static_cast<int>(s->vars.size()) ? s->used++ : -1;
 }
 
-extern "C" int sv_add(sv_solver *s, int count, const int *vars, const double *coefs, double constant, int op, double strength) {
+extern "C" int simplex_solver_add(simplex_solver *s, int count, const int *vars, const double *coefs, double constant, int op, double strength) {
   try {
     std::vector<kiwi::Term> terms;
     terms.reserve(static_cast<size_t>(count));
@@ -44,27 +44,27 @@ extern "C" int sv_add(sv_solver *s, int count, const int *vars, const double *co
   }
 }
 
-extern "C" void sv_edit(sv_solver *s, int var, double strength) {
+extern "C" void simplex_solver_edit(simplex_solver *s, int var, double strength) {
   try {
     s->solver.addEditVariable(s->vars[static_cast<size_t>(var)], strength);
   } catch (...) {
   }
 }
 
-extern "C" void sv_suggest(sv_solver *s, int var, double value) {
+extern "C" void simplex_solver_suggest(simplex_solver *s, int var, double value) {
   try {
     s->solver.suggestValue(s->vars[static_cast<size_t>(var)], value);
   } catch (...) {
   }
 }
 
-extern "C" void sv_update(sv_solver *s) {
+extern "C" void simplex_solver_update(simplex_solver *s) {
   try {
     s->solver.updateVariables();
   } catch (...) {
   }
 }
 
-extern "C" double sv_value(const sv_solver *s, int var) {
+extern "C" double simplex_solver_value(const simplex_solver *s, int var) {
   return s->vars[static_cast<size_t>(var)].value();
 }

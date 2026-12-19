@@ -7,7 +7,7 @@
 #include <string.h>
 
 #include "gen.h"
-#include "sxlayout.h"
+#include "simplex_layout.h"
 #include "stream.h"
 
 #define STREAM 1
@@ -32,7 +32,7 @@ static uint32_t *dirty;
 static uint32_t ndirty, capDirty;
 static int32_t *ops;
 static uint32_t nops, capOps;
-static SxlTree *tree;
+static SimplexLayoutTree *tree;
 static float widthDp, pixelDp;
 static uint64_t framesEmitted, framesWithinPixel, changeKinds[6], childResizeOnePx;
 static float maxChildResizePx;
@@ -82,8 +82,8 @@ static void java_check(JNIEnv *env) {
   }
 }
 
-static void layout_check(SxlResult r) {
-  if (r != SXL_OK) layoutErrors++;
+static void layout_check(SimplexLayoutResult r) {
+  if (r != SIMPLEX_LAYOUT_OK) layoutErrors++;
 }
 
 static void mark_dirty(uint32_t id) {
@@ -149,51 +149,51 @@ static void kill_node(JNIEnv *env, uint32_t id) {
 static void text_style(JNIEnv *env, uint32_t id) {
   (*env)->CallVoidMethod(env, side, mTextStyle, (jint)id, (jint)nodes[id].role, (jint)nodes[id].maxLines);
   java_check(env);
-  layout_check(sxl_text_changed(tree, id));
+  layout_check(simplex_layout_text_changed(tree, id));
 }
 
 static void apply_style(JNIEnv *env, uint32_t id, const simplex_stream_style_rec *s) {
-  SxlValue v = {s->unit == SIMPLEX_STREAM_U_PERCENT ? SXL_PERCENT : s->unit == SIMPLEX_STREAM_U_AUTO ? SXL_AUTO : SXL_POINTS, s->value};
-  SxlEdge edge = (SxlEdge)s->edge;
+  SimplexLayoutValue v = {s->unit == SIMPLEX_STREAM_U_PERCENT ? SIMPLEX_LAYOUT_PERCENT : s->unit == SIMPLEX_STREAM_U_AUTO ? SIMPLEX_LAYOUT_AUTO : SIMPLEX_LAYOUT_POINTS, s->value};
+  SimplexLayoutEdge edge = (SimplexLayoutEdge)s->edge;
   switch (s->prop) {
     case SIMPLEX_STREAM_S_DIRECTION:
-      layout_check(sxl_style_enum(tree, id, SXL_S_FLEX_DIRECTION, (int32_t)s->value));
+      layout_check(simplex_layout_style_enum(tree, id, SIMPLEX_LAYOUT_S_FLEX_DIRECTION, (int32_t)s->value));
       break;
     case SIMPLEX_STREAM_S_JUSTIFY:
-      layout_check(sxl_style_enum(tree, id, SXL_S_JUSTIFY, (int32_t)s->value));
+      layout_check(simplex_layout_style_enum(tree, id, SIMPLEX_LAYOUT_S_JUSTIFY, (int32_t)s->value));
       break;
     case SIMPLEX_STREAM_S_ALIGN_ITEMS:
-      layout_check(sxl_style_enum(tree, id, SXL_S_ALIGN_ITEMS, (int32_t)s->value));
+      layout_check(simplex_layout_style_enum(tree, id, SIMPLEX_LAYOUT_S_ALIGN_ITEMS, (int32_t)s->value));
       break;
     case SIMPLEX_STREAM_S_ALIGN_SELF:
-      layout_check(sxl_style_enum(tree, id, SXL_S_ALIGN_SELF, (int32_t)s->value));
+      layout_check(simplex_layout_style_enum(tree, id, SIMPLEX_LAYOUT_S_ALIGN_SELF, (int32_t)s->value));
       break;
     case SIMPLEX_STREAM_S_GROW:
-      layout_check(sxl_style_float(tree, id, SXL_S_GROW, s->value));
+      layout_check(simplex_layout_style_float(tree, id, SIMPLEX_LAYOUT_S_GROW, s->value));
       break;
     case SIMPLEX_STREAM_S_SHRINK:
-      layout_check(sxl_style_float(tree, id, SXL_S_SHRINK, s->value));
+      layout_check(simplex_layout_style_float(tree, id, SIMPLEX_LAYOUT_S_SHRINK, s->value));
       break;
     case SIMPLEX_STREAM_S_WIDTH:
-      layout_check(sxl_style_value(tree, id, SXL_S_WIDTH, SXL_EDGE_ALL, v));
+      layout_check(simplex_layout_style_value(tree, id, SIMPLEX_LAYOUT_S_WIDTH, SIMPLEX_LAYOUT_EDGE_ALL, v));
       break;
     case SIMPLEX_STREAM_S_HEIGHT:
-      layout_check(sxl_style_value(tree, id, SXL_S_HEIGHT, SXL_EDGE_ALL, v));
+      layout_check(simplex_layout_style_value(tree, id, SIMPLEX_LAYOUT_S_HEIGHT, SIMPLEX_LAYOUT_EDGE_ALL, v));
       break;
     case SIMPLEX_STREAM_S_MIN_WIDTH:
-      layout_check(sxl_style_value(tree, id, SXL_S_MIN_WIDTH, SXL_EDGE_ALL, v));
+      layout_check(simplex_layout_style_value(tree, id, SIMPLEX_LAYOUT_S_MIN_WIDTH, SIMPLEX_LAYOUT_EDGE_ALL, v));
       break;
     case SIMPLEX_STREAM_S_MIN_HEIGHT:
-      layout_check(sxl_style_value(tree, id, SXL_S_MIN_HEIGHT, SXL_EDGE_ALL, v));
+      layout_check(simplex_layout_style_value(tree, id, SIMPLEX_LAYOUT_S_MIN_HEIGHT, SIMPLEX_LAYOUT_EDGE_ALL, v));
       break;
     case SIMPLEX_STREAM_S_MARGIN:
-      layout_check(sxl_style_value(tree, id, SXL_S_MARGIN, edge, v));
+      layout_check(simplex_layout_style_value(tree, id, SIMPLEX_LAYOUT_S_MARGIN, edge, v));
       break;
     case SIMPLEX_STREAM_S_PADDING:
-      layout_check(sxl_style_value(tree, id, SXL_S_PADDING, edge, v));
+      layout_check(simplex_layout_style_value(tree, id, SIMPLEX_LAYOUT_S_PADDING, edge, v));
       break;
     case SIMPLEX_STREAM_S_GAP:
-      layout_check(sxl_style_value(tree, id, SXL_S_GAP, SXL_EDGE_ALL, v));
+      layout_check(simplex_layout_style_value(tree, id, SIMPLEX_LAYOUT_S_GAP, SIMPLEX_LAYOUT_EDGE_ALL, v));
       break;
     case SIMPLEX_STREAM_S_TEXT_ROLE:
       nodes[id].role = (int32_t)s->value;
@@ -226,7 +226,7 @@ static void apply_text(JNIEnv *env, const simplex_stream_block *b, uint32_t id, 
   java_check(env);
   (*env)->DeleteLocalRef(env, text);
   (*env)->DeleteLocalRef(env, runs);
-  layout_check(sxl_text_changed(tree, id));
+  layout_check(simplex_layout_text_changed(tree, id));
 }
 
 static void apply_block(JNIEnv *env, const simplex_stream_block *b, uint32_t *records) {
@@ -247,7 +247,7 @@ static void apply_block(JNIEnv *env, const simplex_stream_block *b, uint32_t *re
         x->kind = (uint8_t)n->kind;
         x->parent = n->parent;
         x->key = n->key;
-        layout_check(n->kind == SIMPLEX_STREAM_KIND_TEXT ? sxl_text(tree, id, id) : sxl_box(tree, id));
+        layout_check(n->kind == SIMPLEX_STREAM_KIND_TEXT ? simplex_layout_text(tree, id, id) : simplex_layout_box(tree, id));
         if (live(n->parent)) kid_add(n->parent, id);
         push(OP_CREATE);
         push((int32_t)id);
@@ -270,7 +270,7 @@ static void apply_block(JNIEnv *env, const simplex_stream_block *b, uint32_t *re
       }
       case SIMPLEX_STREAM_NODE_DROP: {
         if (live(nodes[id].parent)) kid_remove(nodes[id].parent, id);
-        layout_check(sxl_remove(tree, id));
+        layout_check(simplex_layout_remove(tree, id));
         kill_node(env, id);
         push(OP_DROP);
         push((int32_t)id);
@@ -329,7 +329,7 @@ static void flush_children(void) {
     node *x = &nodes[dirty[i]];
     x->dirty = false;
     if (!x->live) continue;
-    layout_check(sxl_set_children(tree, dirty[i], x->kids, (int32_t)x->nkids));
+    layout_check(simplex_layout_set_children(tree, dirty[i], x->kids, (int32_t)x->nkids));
     push(OP_CHILDREN);
     push((int32_t)dirty[i]);
     push((int32_t)x->nkids);
@@ -339,19 +339,19 @@ static void flush_children(void) {
 }
 
 static void layout_emit(void) {
-  static SxlNode *changed;
+  static SimplexLayoutNode *changed;
   static int32_t capChanged;
   if (!live(GEN_ROOT)) return;
-  layout_check(sxl_layout(tree, GEN_ROOT, widthDp, INFINITY, SXL_LTR));
-  int32_t n = sxl_changed(tree, NULL, 0);
+  layout_check(simplex_layout_layout(tree, GEN_ROOT, widthDp, INFINITY, SIMPLEX_LAYOUT_LTR));
+  int32_t n = simplex_layout_changed(tree, NULL, 0);
   if (n > capChanged) {
     capChanged = n * 2;
     changed = realloc(changed, (size_t)capChanged * sizeof *changed);
   }
-  n = sxl_changed(tree, changed, capChanged);
+  n = simplex_layout_changed(tree, changed, capChanged);
   for (int32_t i = 0; i < n; i++) {
-    SxlFrame f;
-    if (sxl_frame(tree, changed[i], &f) != SXL_OK) continue;
+    SimplexLayoutFrame f;
+    if (simplex_layout_frame(tree, changed[i], &f) != SIMPLEX_LAYOUT_OK) continue;
     node *x = &nodes[changed[i]];
     float eps = pixelDp / 4;
     if (x->shown && fabsf(f.x - x->x) < eps && fabsf(f.y - x->y) < eps && fabsf(f.width - x->w) < eps && fabsf(f.height - x->h) < eps) {
@@ -387,7 +387,7 @@ static void layout_emit(void) {
   }
 }
 
-static SxlTextMetrics measure(void *ctx, int64_t textId, float maxWidth, SxlWidthMode mode, float scale, SxlDirection direction) {
+static SimplexLayoutTextMetrics measure(void *ctx, int64_t textId, float maxWidth, SimplexLayoutWidthMode mode, float scale, SimplexLayoutDirection direction) {
   (void)scale;
   (void)direction;
   JNIEnv *env = ctx;
@@ -396,7 +396,7 @@ static SxlTextMetrics measure(void *ctx, int64_t textId, float maxWidth, SxlWidt
   java_check(env);
   jfloat o[7];
   (*env)->GetFloatArrayRegion(env, outArr, 0, 7, o);
-  SxlTextMetrics m = {o[0], o[1], o[2], o[3], o[4], o[5], (int32_t)o[6], SXL_LTR};
+  SimplexLayoutTextMetrics m = {o[0], o[1], o[2], o[3], o[4], o[5], (int32_t)o[6], SIMPLEX_LAYOUT_LTR};
   return m;
 }
 
@@ -413,8 +413,8 @@ JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jc
   outArr = (*env)->NewGlobalRef(env, (*env)->GetObjectField(env, side, (*env)->GetFieldID(env, c, "out", "[F")));
   widthDp = width;
   pixelDp = 1 / density;
-  tree = sxl_tree_new(measure, env, POINT_SCALE_UNROUNDED);
-  if (simplex_stream_open(STREAM, 64 * 1024) != 0 || gen_start(STREAM, log_line) != 0) {
+  tree = simplex_layout_tree_new(measure, env, POINT_SCALE_UNROUNDED);
+  if (simplex_stream_open(STREAM, 64 * 1024) != 0 || simplex_gen_start(STREAM, log_line) != 0) {
     log_line("error: the stream or the generator did not start");
     return;
   }
@@ -442,7 +442,7 @@ JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jc
     java_check(env);
     (*env)->DeleteLocalRef(env, arr);
   }
-  gen_stop();
+  simplex_gen_stop();
 }
 
 JNIEXPORT jint JNICALL Java_chat_simplex_spike_Native_event(JNIEnv *env, jclass cls, jint op, jint node, jint a, jint b) {

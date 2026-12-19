@@ -37,9 +37,9 @@ typedef struct {
 typedef struct {
   int parent, first, last, next;
   bool text, has_self;
-  bc_align items, self;
-  bc_style style;
-  bc_track *tracks;
+  simplex_box_align items, self;
+  simplex_box_style style;
+  simplex_box_track *tracks;
   char *refs;
 } Spec;
 
@@ -160,13 +160,13 @@ static Lines lay(const Text *t, bool bounded, float max_width, float scale) {
   return l;
 }
 
-static bc_metrics measure_node(void *context, float width, bc_mode mode, float scale) {
+static simplex_box_metrics measure_node(void *context, float width, simplex_box_mode mode, float scale) {
   const Text *t = context;
-  bool bounded = mode != BC_UNBOUNDED;
+  bool bounded = mode != SIMPLEX_BOX_UNBOUNDED;
   Lines l = lay(t, bounded, width, scale);
   float max_content = bounded ? lay(t, false, width, scale).longest : l.longest;
-  bc_metrics m;
-  m.width = mode == BC_UNBOUNDED ? max_content : mode == BC_EXACTLY ? width : fminf(max_content, width);
+  simplex_box_metrics m;
+  m.width = mode == SIMPLEX_BOX_UNBOUNDED ? max_content : mode == SIMPLEX_BOX_EXACTLY ? width : fminf(max_content, width);
   m.height = l.count * LINE_HEIGHT * scale;
   m.first_baseline = BASELINE * scale;
   m.last_baseline = BASELINE * scale + LINE_HEIGHT * scale * (float)(l.count > 0 ? l.count - 1 : 0);
@@ -177,7 +177,7 @@ static bc_metrics measure_node(void *context, float width, bc_mode mode, float s
   return m;
 }
 
-static bc_frame range_of(void *context, float width, float scale, int from, int to) {
+static simplex_box_frame range_of(void *context, float width, float scale, int from, int to) {
   const Text *t = context;
   float cw = CHAR_WIDTH * scale, lh = LINE_HEIGHT * scale;
   bool bounded = isfinite(width);
@@ -206,7 +206,7 @@ static bc_frame range_of(void *context, float width, float scale, int from, int 
     }
     line++;
   }
-  bc_frame f = {start * cw, start_line * lh, (end - start) * cw, lh};
+  simplex_box_frame f = {start * cw, start_line * lh, (end - start) * cw, lh};
   return f;
 }
 
@@ -244,27 +244,27 @@ static char *field_of(char **cursor, char separator) {
   return start;
 }
 
-static bc_length length(const char *v) {
-  bc_length l = {BC_POINTS, 0, 0};
+static simplex_box_length length(const char *v) {
+  simplex_box_length l = {SIMPLEX_BOX_POINTS, 0, 0};
   if (strcmp(v, "auto") == 0) {
-    l.unit = BC_AUTO;
+    l.unit = SIMPLEX_BOX_AUTO;
     return l;
   }
   if (strcmp(v, "fit") == 0) {
-    l.unit = BC_FIT;
+    l.unit = SIMPLEX_BOX_FIT;
     return l;
   }
   char *end;
   l.value = strtof(v, &end);
   if (*end == '%') {
-    l.unit = BC_PERCENT;
+    l.unit = SIMPLEX_BOX_PERCENT;
     l.offset = end[1] != '\0' ? strtof(end + 1, NULL) : 0;
   }
   return l;
 }
 
-static void edges(const char *v, bc_length out[4]) {
-  static const int order[4] = {BC_TOP, BC_END, BC_BOTTOM, BC_START};
+static void edges(const char *v, simplex_box_length out[4]) {
+  static const int order[4] = {SIMPLEX_BOX_TOP, SIMPLEX_BOX_END, SIMPLEX_BOX_BOTTOM, SIMPLEX_BOX_START};
   char parts[4][16];
   if (sscanf(v, "%15[^,],%15[^,],%15[^,],%15s", parts[0], parts[1], parts[2], parts[3]) != 4) {
     snprintf(parts[0], sizeof parts[0], "%s", v);
@@ -274,23 +274,23 @@ static void edges(const char *v, bc_length out[4]) {
 }
 
 static void lengths(const char *v, float out[4]) {
-  bc_length parsed[4];
+  simplex_box_length parsed[4];
   edges(v, parsed);
   for (int k = 0; k < 4; k++) out[k] = parsed[k].value;
 }
 
-static bc_align align(const char *v) {
-  if (strcmp(v, "start") == 0) return BC_ALIGN_START;
-  if (strcmp(v, "center") == 0) return BC_ALIGN_CENTER;
-  if (strcmp(v, "end") == 0) return BC_ALIGN_END;
-  return BC_STRETCH;
+static simplex_box_align align(const char *v) {
+  if (strcmp(v, "start") == 0) return SIMPLEX_BOX_ALIGN_START;
+  if (strcmp(v, "center") == 0) return SIMPLEX_BOX_ALIGN_CENTER;
+  if (strcmp(v, "end") == 0) return SIMPLEX_BOX_ALIGN_END;
+  return SIMPLEX_BOX_STRETCH;
 }
 
-static bc_pack pack(const char *v) {
-  if (strcmp(v, "center") == 0) return BC_PACK_CENTER;
-  if (strcmp(v, "end") == 0) return BC_PACK_END;
-  if (strcmp(v, "between") == 0) return BC_PACK_BETWEEN;
-  return BC_PACK_START;
+static simplex_box_pack pack(const char *v) {
+  if (strcmp(v, "center") == 0) return SIMPLEX_BOX_PACK_CENTER;
+  if (strcmp(v, "end") == 0) return SIMPLEX_BOX_PACK_END;
+  if (strcmp(v, "between") == 0) return SIMPLEX_BOX_PACK_BETWEEN;
+  return SIMPLEX_BOX_PACK_START;
 }
 
 static void parse_text(Text *t, const char *value) {
@@ -320,19 +320,19 @@ static void parse_text(Text *t, const char *value) {
   }
 }
 
-static bc_track *tracks(const char *v, int *count) {
+static simplex_box_track *tracks(const char *v, int *count) {
   int n = 1;
   for (const char *c = v; *c; c++) n += *c == ',';
-  bc_track *out = calloc((size_t)n, sizeof *out);
+  simplex_box_track *out = calloc((size_t)n, sizeof *out);
   if (out == NULL) fail("out of memory", "");
   const char *c = v;
   for (int k = 0; k < n; k++) {
     if (strncmp(c, "max", 3) == 0) {
-      out[k].kind = BC_TRACK_MAX;
+      out[k].kind = SIMPLEX_BOX_TRACK_MAX;
     } else {
       char *end;
       out[k].value = strtof(c, &end);
-      out[k].kind = strncmp(end, "fr", 2) == 0 ? BC_TRACK_FR : BC_TRACK_POINTS;
+      out[k].kind = strncmp(end, "fr", 2) == 0 ? SIMPLEX_BOX_TRACK_FR : SIMPLEX_BOX_TRACK_POINTS;
     }
     const char *comma = strchr(c, ',');
     c = comma != NULL ? comma + 1 : c + strlen(c);
@@ -341,32 +341,32 @@ static bc_track *tracks(const char *v, int *count) {
   return out;
 }
 
-static bc_op op_at(const char *v, int *width) {
+static simplex_box_op op_at(const char *v, int *width) {
   *width = 2;
-  if (strncmp(v, "<=", 2) == 0) return BC_LE;
-  if (strncmp(v, ">=", 2) == 0) return BC_GE;
+  if (strncmp(v, "<=", 2) == 0) return SIMPLEX_BOX_LE;
+  if (strncmp(v, ">=", 2) == 0) return SIMPLEX_BOX_GE;
   *width = 1;
-  if (*v == '<') return BC_LT;
-  if (*v == '>') return BC_GT;
-  return BC_EQ;
+  if (*v == '<') return SIMPLEX_BOX_LT;
+  if (*v == '>') return SIMPLEX_BOX_GT;
+  return SIMPLEX_BOX_EQ;
 }
 
-static bc_operand side_operand(const char *v, float *value, float *factor) {
+static simplex_box_operand side_operand(const char *v, float *value, float *factor) {
   *factor = 1;
   *value = 0;
   if (strncmp(v, "aw", 2) == 0 || strncmp(v, "ah", 2) == 0) {
     if (v[2] == '*') *factor = strtof(v + 3, NULL);
-    return v[1] == 'w' ? BC_AVAILABLE_WIDTH : BC_AVAILABLE_HEIGHT;
+    return v[1] == 'w' ? SIMPLEX_BOX_AVAILABLE_WIDTH : SIMPLEX_BOX_AVAILABLE_HEIGHT;
   }
   *value = strtof(v, NULL);
-  return BC_CONSTANT;
+  return SIMPLEX_BOX_CONSTANT;
 }
 
-static bc_cond condition(const char *v) {
-  bc_cond c;
+static simplex_box_cond condition(const char *v) {
+  simplex_box_cond c;
   memset(&c, 0, sizeof c);
   if (strncmp(v, "mark:", 5) == 0 || strncmp(v, "!mark:", 6) == 0) {
-    c.kind = BC_COND_MARK;
+    c.kind = SIMPLEX_BOX_COND_MARK;
     c.negate = v[0] == '!';
     c.subject = atoi(strchr(v, ':') + 1);
     return c;
@@ -377,32 +377,32 @@ static bc_cond condition(const char *v) {
   c.op = op_at(o, &width);
   float unused;
   if (strncmp(v, "sb", 2) == 0) {
-    c.kind = BC_COND_ENV;
+    c.kind = SIMPLEX_BOX_COND_ENV;
     c.subject = 0;
   } else {
-    c.kind = BC_COND_SIZE;
+    c.kind = SIMPLEX_BOX_COND_SIZE;
     c.left = side_operand(v, &unused, &unused);
   }
   c.right = side_operand(o + width, &c.value, &c.factor);
   return c;
 }
 
-static bc_prop prop_named(const char *v) {
+static simplex_box_prop prop_named(const char *v) {
   static const char *const names[] = {"w", "h", "minw", "maxw", "minh", "maxh", "x", "y", "r", "b", "cx", "cy", "bl"};
   for (int k = 0; k < 13; k++) {
-    if (strcmp(v, names[k]) == 0) return (bc_prop)k;
+    if (strcmp(v, names[k]) == 0) return (simplex_box_prop)k;
   }
   fail("bad property name ", v);
-  return BC_P_W;
+  return SIMPLEX_BOX_P_W;
 }
 
-static bc_var var_named(const char *v) {
+static simplex_box_var var_named(const char *v) {
   static const char *const names[] = {"l", "t", "r", "b", "w", "h", "cx", "cy"};
   for (int k = 0; k < 8; k++) {
-    if (strcmp(v, names[k]) == 0) return (bc_var)k;
+    if (strcmp(v, names[k]) == 0) return (simplex_box_var)k;
   }
   fail("bad variable name ", v);
-  return BC_V_L;
+  return SIMPLEX_BOX_V_L;
 }
 
 static bool has_letter(const char *v) {
@@ -432,7 +432,7 @@ static void split_term(char *term, float *coef, char **operand) {
   }
 }
 
-static int ref_terms(char *expr, bc_term *terms, float *offset) {
+static int ref_terms(char *expr, simplex_box_term *terms, float *offset) {
   int count = 0;
   *offset = 0;
   for (char *term; (term = field_of(&expr, '+')) != NULL;) {
@@ -447,7 +447,7 @@ static int ref_terms(char *expr, bc_term *terms, float *offset) {
     char *dot = strchr(operand, '.');
     if (dot == NULL) fail("bad operand ", operand);
     *dot = '\0';
-    terms[count].node = operand[0] == 'p' ? BC_PARENT : atoi(operand);
+    terms[count].node = operand[0] == 'p' ? SIMPLEX_BOX_PARENT : atoi(operand);
     terms[count].prop = prop_named(dot + 1);
     terms[count].factor = coef;
     count++;
@@ -455,16 +455,16 @@ static int ref_terms(char *expr, bc_term *terms, float *offset) {
   return count;
 }
 
-static void add_refs(bc_tree *tree, const Scenario *sc, int i) {
+static void add_refs(simplex_box_tree *tree, const Scenario *sc, int i) {
   char *all = copy(sc->nodes[i].refs), *cursor = all;
   for (char *one; (one = field_of(&cursor, ';')) != NULL;) {
     char *colon = strchr(one, ':');
     if (colon == NULL) fail("bad reference ", one);
     *colon = '\0';
-    bc_term terms[4];
+    simplex_box_term terms[4];
     float offset;
     int count = ref_terms(colon + 1, terms, &offset);
-    if (bc_ref(tree, i, prop_named(one), terms, count, offset) != BC_OK) fail("reference refused in ", sc->name);
+    if (simplex_box_ref(tree, i, prop_named(one), terms, count, offset) != SIMPLEX_BOX_OK) fail("reference refused in ", sc->name);
   }
   free(all);
 }
@@ -484,7 +484,7 @@ static int free_index(FreeNames *names, const char *name) {
   return names->count++;
 }
 
-static int rel_side(char *expr, double sign, bc_sterm *terms, int count, double *constant, FreeNames *names) {
+static int rel_side(char *expr, double sign, simplex_box_sterm *terms, int count, double *constant, FreeNames *names) {
   for (char *term; (term = field_of(&expr, '+')) != NULL;) {
     float coef;
     char *operand;
@@ -494,10 +494,10 @@ static int rel_side(char *expr, double sign, bc_sterm *terms, int count, double 
       continue;
     }
     if (count == 8) fail("too many solver terms ", term);
-    bc_sterm *s = &terms[count++];
+    simplex_box_sterm *s = &terms[count++];
     s->coef = sign * coef;
     if (operand[0] == '$') {
-      s->var = BC_V_FREE;
+      s->var = SIMPLEX_BOX_V_FREE;
       s->free = free_index(names, operand + 1);
       s->node = -1;
       continue;
@@ -513,13 +513,13 @@ static int rel_side(char *expr, double sign, bc_sterm *terms, int count, double 
 }
 
 static double strength_named(const char *v) {
-  if (strcmp(v, "required") == 0) return SV_REQUIRED;
-  if (strcmp(v, "strong") == 0) return SV_STRONG;
-  if (strcmp(v, "medium") == 0) return SV_MEDIUM;
-  return SV_WEAK;
+  if (strcmp(v, "required") == 0) return SIMPLEX_SOLVER_REQUIRED;
+  if (strcmp(v, "strong") == 0) return SIMPLEX_SOLVER_STRONG;
+  if (strcmp(v, "medium") == 0) return SIMPLEX_SOLVER_MEDIUM;
+  return SIMPLEX_SOLVER_WEAK;
 }
 
-static void add_relations(bc_tree *tree, const Scenario *sc) {
+static void add_relations(simplex_box_tree *tree, const Scenario *sc) {
   if (sc->nrels == 0) return;
   FreeNames *names = malloc((size_t)sc->nrels * sizeof *names);
   if (names == NULL) fail("out of memory", "");
@@ -540,15 +540,15 @@ static void add_relations(bc_tree *tree, const Scenario *sc) {
       names_of->container = container;
       names_of->count = 0;
     }
-    bc_sterm terms[8];
+    simplex_box_sterm terms[8];
     double constant = 0;
     int count = rel_side(fields[0], 1, terms, 0, &constant, names_of);
     count = rel_side(fields[2], -1, terms, count, &constant, names_of);
     int op = strcmp(fields[1], "<=") == 0 ? -1 : strcmp(fields[1], ">=") == 0 ? 1 : 0;
-    bc_relation(tree, container, terms, count, constant, op, strength_named(fields[3]));
+    simplex_box_relation(tree, container, terms, count, constant, op, strength_named(fields[3]));
     free(line);
   }
-  for (int k = 0; k < containers; k++) bc_free_vars(tree, names[k].container, names[k].count);
+  for (int k = 0; k < containers; k++) simplex_box_free_vars(tree, names[k].container, names[k].count);
   free(names);
 }
 
@@ -563,27 +563,27 @@ static void add_node(Scenario *sc, char *line) {
   Spec *spec = &sc->nodes[index];
   memset(spec, 0, sizeof *spec);
   spec->first = spec->last = spec->next = -1;
-  spec->style = bc_default_style();
+  spec->style = simplex_box_default_style();
   char *cursor = line, *field = field_of(&cursor, ' ');
   spec->parent = atoi(field);
   spec->text = strcmp(field_of(&cursor, ' '), "text") == 0;
-  bc_style *s = &spec->style;
+  simplex_box_style *s = &spec->style;
   Text text;
   memset(&text, 0, sizeof text);
   while ((field = field_of(&cursor, ' ')) != NULL) {
     char *value = strchr(field, '=');
     if (value == NULL) fail("bad property ", field);
     *value++ = '\0';
-    if (strcmp(field, "dir") == 0) s->direction = strcmp(value, "row") == 0 ? BC_ROW : BC_COLUMN;
+    if (strcmp(field, "dir") == 0) s->direction = strcmp(value, "row") == 0 ? SIMPLEX_BOX_ROW : SIMPLEX_BOX_COLUMN;
     else if (strcmp(field, "grow") == 0) s->grow = strtof(value, NULL);
     else if (strcmp(field, "shrink") == 0) s->shrink = strtof(value, NULL);
     else if (strcmp(field, "basis") == 0) s->basis = length(value);
-    else if (strcmp(field, "w") == 0) s->size[BC_X] = length(value);
-    else if (strcmp(field, "h") == 0) s->size[BC_Y] = length(value);
-    else if (strcmp(field, "minw") == 0) s->min[BC_X] = length(value);
-    else if (strcmp(field, "minh") == 0) s->min[BC_Y] = length(value);
-    else if (strcmp(field, "maxw") == 0) s->max[BC_X] = length(value);
-    else if (strcmp(field, "maxh") == 0) s->max[BC_Y] = length(value);
+    else if (strcmp(field, "w") == 0) s->size[SIMPLEX_BOX_X] = length(value);
+    else if (strcmp(field, "h") == 0) s->size[SIMPLEX_BOX_Y] = length(value);
+    else if (strcmp(field, "minw") == 0) s->min[SIMPLEX_BOX_X] = length(value);
+    else if (strcmp(field, "minh") == 0) s->min[SIMPLEX_BOX_Y] = length(value);
+    else if (strcmp(field, "maxw") == 0) s->max[SIMPLEX_BOX_X] = length(value);
+    else if (strcmp(field, "maxh") == 0) s->max[SIMPLEX_BOX_Y] = length(value);
     else if (strcmp(field, "ai") == 0) spec->items = align(value);
     else if (strcmp(field, "as") == 0) {
       spec->has_self = true;
@@ -600,23 +600,23 @@ static void add_node(Scenario *sc, char *line) {
     else if (strcmp(field, "lines") == 0) text.max_lines = atoi(value);
     else if (strcmp(field, "wrap") == 0) s->wrap = true;
     else if (strcmp(field, "grid") == 0) {
-      s->kind = BC_GRID;
+      s->kind = SIMPLEX_BOX_GRID;
       spec->tracks = tracks(value, &s->ntracks);
       s->tracks = spec->tracks;
     } else if (strcmp(field, "cell") == 0) {
       if (sscanf(value, "%d.%d", &s->row, &s->column) != 2) fail("bad cell ", value);
-    } else if (strcmp(field, "alt") == 0) s->kind = BC_ALT;
-    else if (strcmp(field, "solve") == 0) s->kind = BC_SOLVE;
+    } else if (strcmp(field, "alt") == 0) s->kind = SIMPLEX_BOX_ALT;
+    else if (strcmp(field, "solve") == 0) s->kind = SIMPLEX_BOX_SOLVE;
     else if (strcmp(field, "fit") == 0) s->fit = strtof(value, NULL);
     else if (strcmp(field, "trail") == 0) s->trail = atoi(value);
     else if (strcmp(field, "tgap") == 0) s->trail_gap = strtof(value, NULL);
-    else if (strcmp(field, "trule") == 0) s->trail_rule = strcmp(value, "rtl") == 0 ? BC_TRAIL_BELOW_IF_RTL : BC_TRAIL_BELOW_IF_DIRECTIONS_DIFFER;
+    else if (strcmp(field, "trule") == 0) s->trail_rule = strcmp(value, "rtl") == 0 ? SIMPLEX_BOX_TRAIL_BELOW_IF_RTL : SIMPLEX_BOX_TRAIL_BELOW_IF_DIRECTIONS_DIFFER;
     else if (strcmp(field, "tdir") == 0) text.rtl = strcmp(value, "rtl") == 0;
     else if (strcmp(field, "ref") == 0) spec->refs = copy(value);
     else if (strcmp(field, "when") == 0) s->when = condition(value);
     else if (strcmp(field, "anchor") == 0) s->anchor = atoi(value);
     else if (strcmp(field, "ax") == 0) s->anchor_x = align(value);
-    else if (strcmp(field, "ay") == 0) s->anchor_y = strcmp(value, "below") == 0 ? BC_BELOW : strcmp(value, "auto") == 0 ? BC_EITHER : BC_ABOVE;
+    else if (strcmp(field, "ay") == 0) s->anchor_y = strcmp(value, "below") == 0 ? SIMPLEX_BOX_BELOW : strcmp(value, "auto") == 0 ? SIMPLEX_BOX_EITHER : SIMPLEX_BOX_ABOVE;
     else if (strcmp(field, "range") == 0) {
       if (sscanf(value, "%d-%d", &s->range_from, &s->range_to) != 2) fail("bad range ", value);
     } else if (strcmp(field, "clamp") == 0) s->clamp = true;
@@ -655,7 +655,7 @@ static void begin(Scenario *sc, const char *line) {
 static void resolve_alignment(Scenario *sc) {
   for (int i = 0; i < sc->count; i++) {
     Spec *spec = &sc->nodes[i];
-    spec->style.align = spec->has_self ? spec->self : spec->parent >= 0 ? sc->nodes[spec->parent].items : BC_STRETCH;
+    spec->style.align = spec->has_self ? spec->self : spec->parent >= 0 ? sc->nodes[spec->parent].items : SIMPLEX_BOX_STRETCH;
   }
 }
 
@@ -696,20 +696,20 @@ static int load(char *data, Scenario **out) {
   return count;
 }
 
-static bc_style mode_style(bc_style s, Mode mode) {
+static simplex_box_style mode_style(simplex_box_style s, Mode mode) {
   s.longest = mode == MODE_FIT;
-  if (mode == MODE_FIT && s.basis.unit == BC_AUTO) s.basis.unit = BC_FIT;
-  if (mode == MODE_CSS && s.basis.unit == BC_FIT) s.basis.unit = BC_AUTO;
+  if (mode == MODE_FIT && s.basis.unit == SIMPLEX_BOX_AUTO) s.basis.unit = SIMPLEX_BOX_FIT;
+  if (mode == MODE_CSS && s.basis.unit == SIMPLEX_BOX_FIT) s.basis.unit = SIMPLEX_BOX_AUTO;
   return s;
 }
 
-static bc_tree *build(Scenario *sc, Mode mode) {
-  bc_tree *tree = bc_new(measure_node, range_of, sc->count);
+static simplex_box_tree *build(Scenario *sc, Mode mode) {
+  simplex_box_tree *tree = simplex_box_new(measure_node, range_of, sc->count);
   if (tree == NULL) fail("out of memory", "");
-  bc_set_env(tree, 0, sc->env[0]);
+  simplex_box_set_env(tree, 0, sc->env[0]);
   for (int i = 0; i < sc->count; i++) {
-    bc_style style = sc->nodes[i].text ? mode_style(sc->nodes[i].style, mode) : sc->nodes[i].style;
-    if (bc_add(tree, sc->nodes[i].parent, &style, sc->nodes[i].text ? &sc->texts[i] : NULL) != i) fail("nodes must be listed in depth-first order in ", sc->name);
+    simplex_box_style style = sc->nodes[i].text ? mode_style(sc->nodes[i].style, mode) : sc->nodes[i].style;
+    if (simplex_box_add(tree, sc->nodes[i].parent, &style, sc->nodes[i].text ? &sc->texts[i] : NULL) != i) fail("nodes must be listed in depth-first order in ", sc->name);
   }
   for (int i = 0; i < sc->count; i++) {
     if (sc->nodes[i].refs != NULL) add_refs(tree, sc, i);
@@ -718,11 +718,11 @@ static bc_tree *build(Scenario *sc, Mode mode) {
   return tree;
 }
 
-static void frames(const Scenario *sc, const bc_tree *tree, Frame *out) {
+static void frames(const Scenario *sc, const simplex_box_tree *tree, Frame *out) {
   float *ax = malloc((size_t)sc->count * sizeof *ax), *ay = malloc((size_t)sc->count * sizeof *ay);
   if (ax == NULL || ay == NULL) fail("out of memory", "");
   for (int i = 0; i < sc->count; i++) {
-    bc_frame f = bc_frame_of(tree, i);
+    simplex_box_frame f = simplex_box_frame_of(tree, i);
     float x = f.x, y = f.y;
     int parent = sc->nodes[i].parent;
     if (parent >= 0) {
@@ -735,7 +735,7 @@ static void frames(const Scenario *sc, const bc_tree *tree, Frame *out) {
     out[i].y = lroundf(y);
     out[i].w = lroundf(f.width);
     out[i].h = lroundf(f.height);
-    out[i].hidden = bc_hidden(tree, i);
+    out[i].hidden = simplex_box_hidden(tree, i);
   }
   free(ax);
   free(ay);
@@ -774,8 +774,8 @@ static bool expected(const Scenario *sc, Mode mode, bool rtl, int node, Expect *
 }
 
 static void check_record(Scenario *sc, Mode mode, bool rtl) {
-  bc_tree *tree = build(sc, mode);
-  bc_result result = bc_layout(tree, 0, sc->width, sc->height, rtl);
+  simplex_box_tree *tree = build(sc, mode);
+  simplex_box_result result = simplex_box_layout(tree, 0, sc->width, sc->height, rtl);
   Frame *got = malloc((size_t)sc->count * sizeof *got);
   if (got == NULL) fail("out of memory", "");
   frames(sc, tree, got);
@@ -793,9 +793,9 @@ static void check_record(Scenario *sc, Mode mode, bool rtl) {
       used += (size_t)snprintf(detail + used, sizeof detail - used, "; node %d expected %s%ld %ld %ld %ld got %s%ld %ld %ld %ld", i, e.hidden ? "hidden " : "", e.x, e.y, e.w, e.h, g->hidden ? "hidden " : "", g->x, g->y, g->w, g->h);
     }
   }
-  check(result == BC_OK && bad == 0, "record %s %s %s%s%s", sc->name, MODES[mode], rtl ? "rtl" : "ltr", result != BC_OK ? "; layout refused" : "", detail);
+  check(result == SIMPLEX_BOX_OK && bad == 0, "record %s %s %s%s%s", sc->name, MODES[mode], rtl ? "rtl" : "ltr", result != SIMPLEX_BOX_OK ? "; layout refused" : "", detail);
   free(got);
-  bc_free(tree);
+  simplex_box_free(tree);
 }
 
 static int compare_doubles(const void *a, const void *b) {
@@ -940,11 +940,11 @@ static void hostile(Scenario *sc, Mode mode, double frame_ms, uint64_t expected_
   double times[RUNS], spent = 0;
   int n = 0;
   uint64_t hash = 0;
-  bc_result result = BC_OK;
+  simplex_box_result result = SIMPLEX_BOX_OK;
   while (n == 0 || (spent < RUN_US && n < RUNS)) {
-    bc_tree *tree = build(sc, mode);
+    simplex_box_tree *tree = build(sc, mode);
     double t0 = now_us();
-    result = bc_layout(tree, 0, sc->width, sc->height, false);
+    result = simplex_box_layout(tree, 0, sc->width, sc->height, false);
     times[n] = now_us() - t0;
     spent += times[n];
     if (n == 0) {
@@ -954,15 +954,15 @@ static void hostile(Scenario *sc, Mode mode, double frame_ms, uint64_t expected_
       hash = hash_frames(got, sc->count);
       free(got);
     }
-    bc_free(tree);
+    simplex_box_free(tree);
     n++;
   }
   qsort(times, (size_t)n, sizeof *times, compare_doubles);
   double median = times[n / 2] / 1000;
   if (frame_ms > 0) {
-    check(result == BC_OK && median <= frame_ms, "hostile %s %s layout %.3f ms, median of %d, within %.1f ms", sc->name, MODES[mode], median, n, frame_ms);
+    check(result == SIMPLEX_BOX_OK && median <= frame_ms, "hostile %s %s layout %.3f ms, median of %d, within %.1f ms", sc->name, MODES[mode], median, n, frame_ms);
   } else {
-    check(result == BC_OK, "hostile %s %s layout %.3f ms, median of %d", sc->name, MODES[mode], median, n);
+    check(result == SIMPLEX_BOX_OK, "hostile %s %s layout %.3f ms, median of %d", sc->name, MODES[mode], median, n);
   }
   check(hash == expected_hash, "hostile %s %s frames %016llx, expected %016llx", sc->name, MODES[mode], (unsigned long long)hash, (unsigned long long)expected_hash);
 }
@@ -1029,14 +1029,14 @@ static void wall(void) {
   enum { LEVELS = 9, STATIONS = 40 };
   double gap = 0.03, sum = 0, t0 = now_us();
   int refused = 0;
-  sv_solver *s = sv_new(LEVELS * STATIONS);
+  simplex_solver *s = simplex_solver_new(LEVELS * STATIONS);
   if (s == NULL) fail("out of memory", "");
   int line[LEVELS][STATIONS];
   double drawn[LEVELS][STATIONS];
   bool held[LEVELS][STATIONS];
   for (int l = 0; l < LEVELS; l++) {
     for (int k = 0; k < STATIONS; k++) {
-      line[l][k] = sv_var(s);
+      line[l][k] = simplex_solver_var(s);
       drawn[l][k] = 0.004 * l + 0.002 * sin(1.7 * l + 0.9 * k);
       held[l][k] = false;
     }
@@ -1047,11 +1047,11 @@ static void wall(void) {
       int v = line[l][k];
       if (!held[l][k]) {
         held[l][k] = true;
-        sv_add(s, 1, &v, &one, 0, 0, SV_WEAK);
+        simplex_solver_add(s, 1, &v, &one, 0, 0, SIMPLEX_SOLVER_WEAK);
       }
-      refused += sv_add(s, 1, &v, &one, 0, 1, SV_REQUIRED) != 0;
+      refused += simplex_solver_add(s, 1, &v, &one, 0, 1, SIMPLEX_SOLVER_REQUIRED) != 0;
       if (l == 0) {
-        refused += sv_add(s, 1, &v, &one, drawn[0][k] - gap, 1, SV_STRONG) != 0;
+        refused += simplex_solver_add(s, 1, &v, &one, drawn[0][k] - gap, 1, SIMPLEX_SOLVER_STRONG) != 0;
         continue;
       }
       bool odd = l % 2 == 1;
@@ -1063,36 +1063,36 @@ static void wall(void) {
           if (!held[pair][j + q]) {
             held[pair][j + q] = true;
             int hv = line[pair][j + q];
-            sv_add(s, 1, &hv, &one, 0, 0, SV_WEAK);
+            simplex_solver_add(s, 1, &hv, &one, 0, 0, SIMPLEX_SOLVER_WEAK);
           }
         }
         int vars[3] = {line[single][k], line[pair][j], line[pair][j + 1]};
         double sign = side == 0 ? 1 : -1;
         double coefs[3] = {sign, -0.5 * sign, -0.5 * sign};
         double constant = sign * (drawn[single][k] - 0.5 * (drawn[pair][j] + drawn[pair][j + 1])) - gap;
-        refused += sv_add(s, 3, vars, coefs, constant, 1, SV_STRONG) != 0;
+        refused += simplex_solver_add(s, 3, vars, coefs, constant, 1, SIMPLEX_SOLVER_STRONG) != 0;
       }
     }
   }
-  sv_update(s);
+  simplex_solver_update(s);
   for (int l = 0; l < LEVELS; l++) {
-    for (int k = 0; k < STATIONS; k++) sum += sv_value(s, line[l][k]);
+    for (int k = 0; k < STATIONS; k++) sum += simplex_solver_value(s, line[l][k]);
   }
-  sv_free(s);
+  simplex_solver_free(s);
   double ms = (now_us() - t0) / 1000;
   check(fabs(sum - 48.236825794) < 0.0001 && refused == 0, "Kiwi's wall: sum %.6f, 48.236826 expected; %d refused; %.2f ms", sum, refused, ms);
 }
 
 static void solver_errors(void) {
-  sv_solver *s = sv_new(1);
+  simplex_solver *s = simplex_solver_new(1);
   if (s == NULL) fail("out of memory", "");
-  int v = sv_var(s);
+  int v = simplex_solver_var(s);
   double one = 1;
-  int first = sv_add(s, 1, &v, &one, -10, 0, SV_REQUIRED);
-  int conflict = sv_add(s, 1, &v, &one, -20, 0, SV_REQUIRED);
-  sv_update(s);
-  double value = sv_value(s, v);
-  sv_free(s);
+  int first = simplex_solver_add(s, 1, &v, &one, -10, 0, SIMPLEX_SOLVER_REQUIRED);
+  int conflict = simplex_solver_add(s, 1, &v, &one, -20, 0, SIMPLEX_SOLVER_REQUIRED);
+  simplex_solver_update(s);
+  double value = simplex_solver_value(s, v);
+  simplex_solver_free(s);
   check(first == 0 && conflict == -1 && value == 10, "an unsatisfiable constraint refused at the C boundary, the solver kept: %d %d %g", first, conflict, value);
 }
 

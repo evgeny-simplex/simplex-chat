@@ -193,14 +193,14 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   | build-ios | macos-latest | `apple` | macOS arm64 and x86_64; iOS arm64 for devices and the simulator | macOS of the runner's architecture |
   | build-windows | windows-latest, MSYS2 UCRT64 | `windows` | Windows x86-64 | Windows x86-64 |
 
-  - `sxlayout-api`: the C API of include/sxlayout.h: both text width modes, right to left, a changed text measured alone
+  - `simplex_layout-api`: the C API of include/simplex_layout.h: both text width modes, right to left, a changed text measured alone
     and the changed frames listed, the trailer after the last line, references, a reference set again,
     the errors returned at the boundary, caller ids, rounding to the pixels of a point scale.
-  - `sxlayout-records`: the layout records of tests/records.txt in both text width modes and both directions;
+  - `simplex_layout-records`: the layout records of tests/records.txt in both text width modes and both directions;
     nested trees of 50, 100 and 200 levels in both text width modes, each laid out to its frames of tests/records.c,
     and within 16.7 ms when the ARM programs run natively;
     Kiwi's degenerate system of 360 variables solved to the sum of Kiwi's test; a constraint refused by Kiwi.
-  - `sxlayout-conform`: Chrome's layouts of tests/css/fixtures.txt, Taffy's fixtures in the library's styles.
+  - `simplex_layout-conform`: Chrome's layouts of tests/css/fixtures.txt, Taffy's fixtures in the library's styles.
   - build-ios and build-windows run for this scope in the reduced build too; build-windows runs its core steps only
     for a core change.
 - Local, with CMake 3.18 or newer and C11 and C++11 compilers: `apps/layout/ci.sh linux`.

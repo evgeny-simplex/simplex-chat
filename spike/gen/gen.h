@@ -1,5 +1,5 @@
-#ifndef GEN_H
-#define GEN_H
+#ifndef SIMPLEX_GEN_H
+#define SIMPLEX_GEN_H
 
 #include <stdint.h>
 
@@ -16,9 +16,9 @@ enum { GEN_TEXT_TITLE, GEN_TEXT_BODY, GEN_TEXT_CAPTION, GEN_TEXT_BADGE };
 
 enum { GEN_PAINT_NONE, GEN_PAINT_SURFACE, GEN_PAINT_ACCENT, GEN_PAINT_AVATAR = 10 };
 
-typedef void (*gen_log)(const char *line);
+typedef void (*simplex_gen_log)(const char *line);
 
-int gen_start(uint32_t stream, gen_log log);
-void gen_stop(void);
+int simplex_gen_start(uint32_t stream, simplex_gen_log log);
+void simplex_gen_stop(void);
 
 #endif

@@ -19,9 +19,9 @@ build() {
 run_tests() {
   local dir=$1 frame_ms=$2 failed=0
   shift 2
-  "$@" "$dir/sxlayout-api" || failed=1
-  "$@" "$dir/sxlayout-records" "$here/tests/records.txt" $frame_ms || failed=1
-  "$@" "$dir/sxlayout-conform" "$here/tests/css/fixtures.txt" || failed=1
+  "$@" "$dir/simplex_layout-api" || failed=1
+  "$@" "$dir/simplex_layout-records" "$here/tests/records.txt" $frame_ms || failed=1
+  "$@" "$dir/simplex_layout-conform" "$here/tests/css/fixtures.txt" || failed=1
   return $failed
 }
 
@@ -38,7 +38,7 @@ case "$mode" in
   linux)
     build "$out/linux-$(uname -m)"
     run_tests "$out/linux-$(uname -m)" "$([ "$(uname -m)" = aarch64 ] && echo 16.7)"
-    size "linux-$(uname -m)" "$out/linux-$(uname -m)/libsxlayout.so" strip
+    size "linux-$(uname -m)" "$out/linux-$(uname -m)/libsimplex_layout.so" strip
     ;;
   armhf)
     build "$out/linux-armhf" -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=armv7l \
@@ -46,20 +46,20 @@ case "$mode" in
       -DCMAKE_C_FLAGS="-march=armv7-a -mthumb -mfpu=neon" -DCMAKE_CXX_FLAGS="-march=armv7-a -mthumb -mfpu=neon" \
       -DCMAKE_EXE_LINKER_FLAGS=-static
     lscpu | grep -i -E '^(model name|vendor id)'
-    if "$out/linux-armhf/sxlayout-api" > /dev/null 2>&1 || [ $? -ne 126 ]; then
+    if "$out/linux-armhf/simplex_layout-api" > /dev/null 2>&1 || [ $? -ne 126 ]; then
       echo "32-bit ARM code runs natively"
       run_tests "$out/linux-armhf" 16.7
     else
       echo "32-bit ARM code does not run natively on this runner: qemu-arm, without the frame time bound"
       run_tests "$out/linux-armhf" "" qemu-arm
     fi
-    size linux-armhf "$out/linux-armhf/libsxlayout.so" arm-linux-gnueabihf-strip
+    size linux-armhf "$out/linux-armhf/libsimplex_layout.so" arm-linux-gnueabihf-strip
     ;;
   android)
     for abi in armeabi-v7a arm64-v8a; do
       build "$out/android-$abi" -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
         -DANDROID_ABI=$abi -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static
-      size "android-$abi" "$out/android-$abi/libsxlayout.so" "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+      size "android-$abi" "$out/android-$abi/libsimplex_layout.so" "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
     done
     ;;
   apple)
@@ -68,18 +68,18 @@ case "$mode" in
       if [ "$arch" = "$(uname -m)" ]; then
         run_tests "$out/macos-$arch" ""
       fi
-      size "macos-$arch" "$out/macos-$arch/libsxlayout.dylib" strip -x
+      size "macos-$arch" "$out/macos-$arch/libsimplex_layout.dylib" strip -x
     done
     for sdk in iphoneos iphonesimulator; do
       build "$out/ios-$sdk" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$sdk -DCMAKE_OSX_ARCHITECTURES=arm64 \
-        -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DSXL_TESTS=OFF
-      size "ios-$sdk-arm64" "$out/ios-$sdk/libsxlayout.dylib" strip -x
+        -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DSIMPLEX_LAYOUT_TESTS=OFF
+      size "ios-$sdk-arm64" "$out/ios-$sdk/libsimplex_layout.dylib" strip -x
     done
     ;;
   windows)
     build "$out/windows-x86_64" -G "MSYS Makefiles"
     run_tests "$out/windows-x86_64" ""
-    size windows-x86_64 "$out/windows-x86_64/libsxlayout.dll" strip
+    size windows-x86_64 "$out/windows-x86_64/libsimplex_layout.dll" strip
     ;;
   *)
     echo "usage: $0 linux|armhf|android|apple|windows [build directory]" >&2

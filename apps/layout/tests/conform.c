@@ -17,9 +17,9 @@ typedef struct {
 typedef struct {
   int parent;
   bool text;
-  bc_style style;
+  simplex_box_style style;
   Text content;
-  bc_track *tracks;
+  simplex_box_track *tracks;
   float expected[4];
 } Spec;
 
@@ -28,7 +28,7 @@ static void fail(const char *message, const char *detail) {
   exit(2);
 }
 
-static bc_metrics measure_ahem(void *context, float width, bc_mode mode, float scale) {
+static simplex_box_metrics measure_ahem(void *context, float width, simplex_box_mode mode, float scale) {
   const Text *t = context;
   (void)scale;
   float min_content = 0, max_content = 0;
@@ -36,7 +36,7 @@ static bc_metrics measure_ahem(void *context, float width, bc_mode mode, float s
     min_content = fmaxf(min_content, t->segments[k] * AHEM);
     max_content += t->segments[k] * AHEM;
   }
-  float w = mode == BC_UNBOUNDED ? max_content : mode == BC_AT_MOST ? fmaxf(min_content, fminf(width, max_content)) : width;
+  float w = mode == SIMPLEX_BOX_UNBOUNDED ? max_content : mode == SIMPLEX_BOX_AT_MOST ? fmaxf(min_content, fminf(width, max_content)) : width;
   int capacity = (int)floorf(w / AHEM + 0.001f), lines = 1, current = 0;
   float longest = 0;
   for (int k = 0; k < t->count; k++) {
@@ -50,7 +50,7 @@ static bc_metrics measure_ahem(void *context, float width, bc_mode mode, float s
     }
   }
   longest = fmaxf(longest, current * AHEM);
-  bc_metrics m;
+  simplex_box_metrics m;
   m.width = w;
   m.height = lines * AHEM;
   m.first_baseline = ASCENT;
@@ -62,26 +62,26 @@ static bc_metrics measure_ahem(void *context, float width, bc_mode mode, float s
   return m;
 }
 
-static bc_frame no_range(void *context, float width, float scale, int from, int to) {
+static simplex_box_frame no_range(void *context, float width, float scale, int from, int to) {
   (void)context;
   (void)width;
   (void)scale;
   (void)from;
   (void)to;
-  bc_frame none = {0, 0, 0, 0};
+  simplex_box_frame none = {0, 0, 0, 0};
   return none;
 }
 
-static bc_length length(const char *v) {
-  bc_length l = {BC_POINTS, 0, 0};
+static simplex_box_length length(const char *v) {
+  simplex_box_length l = {SIMPLEX_BOX_POINTS, 0, 0};
   if (strcmp(v, "auto") == 0) {
-    l.unit = BC_AUTO;
+    l.unit = SIMPLEX_BOX_AUTO;
     return l;
   }
   char *end;
   l.value = strtof(v, &end);
   if (*end == '%') {
-    l.unit = BC_PERCENT;
+    l.unit = SIMPLEX_BOX_PERCENT;
     l.offset = end[1] == '+' ? strtof(end + 2, NULL) : 0;
   }
   return l;
@@ -91,24 +91,24 @@ static void four(const char *v, float out[4]) {
   if (sscanf(v, "%f,%f,%f,%f", &out[0], &out[1], &out[2], &out[3]) != 4) fail("bad edges ", v);
 }
 
-static void four_lengths(const char *v, bc_length out[4]) {
+static void four_lengths(const char *v, simplex_box_length out[4]) {
   char parts[4][32];
   if (sscanf(v, "%31[^,],%31[^,],%31[^,],%31s", parts[0], parts[1], parts[2], parts[3]) != 4) fail("bad insets ", v);
   for (int k = 0; k < 4; k++) out[k] = length(parts[k]);
 }
 
-static bc_align align_named(const char *v) {
-  if (strcmp(v, "start") == 0) return BC_ALIGN_START;
-  if (strcmp(v, "center") == 0) return BC_ALIGN_CENTER;
-  if (strcmp(v, "end") == 0) return BC_ALIGN_END;
-  return BC_STRETCH;
+static simplex_box_align align_named(const char *v) {
+  if (strcmp(v, "start") == 0) return SIMPLEX_BOX_ALIGN_START;
+  if (strcmp(v, "center") == 0) return SIMPLEX_BOX_ALIGN_CENTER;
+  if (strcmp(v, "end") == 0) return SIMPLEX_BOX_ALIGN_END;
+  return SIMPLEX_BOX_STRETCH;
 }
 
-static bc_pack pack_named(const char *v) {
-  if (strcmp(v, "center") == 0) return BC_PACK_CENTER;
-  if (strcmp(v, "end") == 0) return BC_PACK_END;
-  if (strcmp(v, "between") == 0) return BC_PACK_BETWEEN;
-  return BC_PACK_START;
+static simplex_box_pack pack_named(const char *v) {
+  if (strcmp(v, "center") == 0) return SIMPLEX_BOX_PACK_CENTER;
+  if (strcmp(v, "end") == 0) return SIMPLEX_BOX_PACK_END;
+  if (strcmp(v, "between") == 0) return SIMPLEX_BOX_PACK_BETWEEN;
+  return SIMPLEX_BOX_PACK_START;
 }
 
 static void parse_text(Text *t, const char *v) {
@@ -124,14 +124,14 @@ static void parse_text(Text *t, const char *v) {
   }
 }
 
-static bc_track *parse_tracks(const char *v, int *count) {
+static simplex_box_track *parse_tracks(const char *v, int *count) {
   int n = 1;
   for (const char *c = v; *c; c++) n += *c == ',';
-  bc_track *out = calloc((size_t)n, sizeof *out);
+  simplex_box_track *out = calloc((size_t)n, sizeof *out);
   if (out == NULL) fail("out of memory", "");
   const char *c = v;
   for (int k = 0; k < n; k++) {
-    out[k].kind = *c == 'm' ? BC_TRACK_MAX : *c == 'f' ? BC_TRACK_FR : BC_TRACK_POINTS;
+    out[k].kind = *c == 'm' ? SIMPLEX_BOX_TRACK_MAX : *c == 'f' ? SIMPLEX_BOX_TRACK_FR : SIMPLEX_BOX_TRACK_POINTS;
     out[k].value = *c == 'm' ? 0 : strtof(c + 1, NULL);
     const char *comma = strchr(c, ',');
     c = comma != NULL ? comma + 1 : c + strlen(c);
@@ -156,12 +156,12 @@ static char *next_field(char **cursor) {
 
 static void parse_node(Spec *spec, char *line) {
   memset(spec, 0, sizeof *spec);
-  spec->style = bc_default_style();
-  spec->style.direction = BC_ROW;
+  spec->style = simplex_box_default_style();
+  spec->style.direction = SIMPLEX_BOX_ROW;
   char *cursor = line + 2, *field = next_field(&cursor);
   if (field == NULL) fail("bad node ", line);
   spec->parent = atoi(field);
-  bc_style *s = &spec->style;
+  simplex_box_style *s = &spec->style;
   while ((field = next_field(&cursor)) != NULL) {
     char *value = strchr(field, '=');
     if (value != NULL) *value++ = '\0';
@@ -169,22 +169,22 @@ static void parse_node(Spec *spec, char *line) {
       spec->text = true;
       parse_text(&spec->content, value);
     } else if (strcmp(field, "grid") == 0) {
-      s->kind = BC_GRID;
+      s->kind = SIMPLEX_BOX_GRID;
       spec->tracks = parse_tracks(value, &s->ntracks);
       s->tracks = spec->tracks;
     } else if (strcmp(field, "cell") == 0) {
       if (sscanf(value, "%d.%d", &s->row, &s->column) != 2) fail("bad cell ", value);
-    } else if (strcmp(field, "dir") == 0) s->direction = strcmp(value, "row") == 0 ? BC_ROW : BC_COLUMN;
+    } else if (strcmp(field, "dir") == 0) s->direction = strcmp(value, "row") == 0 ? SIMPLEX_BOX_ROW : SIMPLEX_BOX_COLUMN;
     else if (strcmp(field, "wrap") == 0) s->wrap = true;
     else if (strcmp(field, "grow") == 0) s->grow = strtof(value, NULL);
     else if (strcmp(field, "shrink") == 0) s->shrink = strtof(value, NULL);
     else if (strcmp(field, "basis") == 0) s->basis = length(value);
-    else if (strcmp(field, "w") == 0) s->size[BC_X] = length(value);
-    else if (strcmp(field, "h") == 0) s->size[BC_Y] = length(value);
-    else if (strcmp(field, "minw") == 0) s->min[BC_X] = length(value);
-    else if (strcmp(field, "minh") == 0) s->min[BC_Y] = length(value);
-    else if (strcmp(field, "maxw") == 0) s->max[BC_X] = length(value);
-    else if (strcmp(field, "maxh") == 0) s->max[BC_Y] = length(value);
+    else if (strcmp(field, "w") == 0) s->size[SIMPLEX_BOX_X] = length(value);
+    else if (strcmp(field, "h") == 0) s->size[SIMPLEX_BOX_Y] = length(value);
+    else if (strcmp(field, "minw") == 0) s->min[SIMPLEX_BOX_X] = length(value);
+    else if (strcmp(field, "minh") == 0) s->min[SIMPLEX_BOX_Y] = length(value);
+    else if (strcmp(field, "maxw") == 0) s->max[SIMPLEX_BOX_X] = length(value);
+    else if (strcmp(field, "maxh") == 0) s->max[SIMPLEX_BOX_Y] = length(value);
     else if (strcmp(field, "m") == 0) four(value, s->margin);
     else if (strcmp(field, "p") == 0) four(value, s->padding);
     else if (strcmp(field, "ins") == 0) four_lengths(value, s->inset);
@@ -194,33 +194,33 @@ static void parse_node(Spec *spec, char *line) {
     else if (strcmp(field, "al") == 0) s->align = align_named(value);
     else if (strcmp(field, "jc") == 0) s->pack = pack_named(value);
     else if (strcmp(field, "hide") == 0) {
-      s->when.kind = BC_COND_SIZE;
-      s->when.left = BC_AVAILABLE_WIDTH;
-      s->when.op = BC_LT;
-      s->when.right = BC_CONSTANT;
+      s->when.kind = SIMPLEX_BOX_COND_SIZE;
+      s->when.left = SIMPLEX_BOX_AVAILABLE_WIDTH;
+      s->when.op = SIMPLEX_BOX_LT;
+      s->when.right = SIMPLEX_BOX_CONSTANT;
       s->when.value = -1;
     } else fail("unknown property ", field);
   }
 }
 
 static bool run(const char *id, float vw, float vh, bool rtl, bool rounding, Spec *specs, int count) {
-  bc_tree *tree = bc_new(measure_ahem, no_range, count + 1);
+  simplex_box_tree *tree = simplex_box_new(measure_ahem, no_range, count + 1);
   int *ids = malloc((size_t)count * sizeof *ids);
   if (tree == NULL || ids == NULL) fail("out of memory", "");
-  bc_style outer = bc_default_style();
-  outer.direction = BC_COLUMN;
-  int root = bc_add(tree, -1, &outer, NULL);
+  simplex_box_style outer = simplex_box_default_style();
+  outer.direction = SIMPLEX_BOX_COLUMN;
+  int root = simplex_box_add(tree, -1, &outer, NULL);
   for (int i = 0; i < count; i++) {
     int parent = specs[i].parent < 0 ? root : ids[specs[i].parent];
-    ids[i] = bc_add(tree, parent, &specs[i].style, specs[i].text ? &specs[i].content : NULL);
+    ids[i] = simplex_box_add(tree, parent, &specs[i].style, specs[i].text ? &specs[i].content : NULL);
   }
-  bc_result result = bc_layout(tree, root, vw, vh, rtl);
+  simplex_box_result result = simplex_box_layout(tree, root, vw, vh, rtl);
   float tolerance = rounding ? 0.1f : 1.0f;
   int bad = 0;
   for (int i = 0; i < count; i++) {
     float got[4] = {0, 0, 0, 0};
-    if (!bc_hidden(tree, ids[i])) {
-      bc_frame f = bc_frame_of(tree, ids[i]);
+    if (!simplex_box_hidden(tree, ids[i])) {
+      simplex_box_frame f = simplex_box_frame_of(tree, ids[i]);
       got[0] = f.x;
       got[1] = f.y;
       got[2] = f.width;
@@ -233,10 +233,10 @@ static bool run(const char *id, float vw, float vh, bool rtl, bool rounding, Spe
     printf("FAIL %s node %d expected %g %g %g %g got %g %g %g %g\n", id, i, e[0], e[1], e[2], e[3], got[0], got[1], got[2], got[3]);
     bad++;
   }
-  if (result != BC_OK) printf("FAIL %s layout refused\n", id);
-  bc_free(tree);
+  if (result != SIMPLEX_BOX_OK) printf("FAIL %s layout refused\n", id);
+  simplex_box_free(tree);
   free(ids);
-  return bad == 0 && result == BC_OK;
+  return bad == 0 && result == SIMPLEX_BOX_OK;
 }
 
 static char *read_file(const char *path) {
