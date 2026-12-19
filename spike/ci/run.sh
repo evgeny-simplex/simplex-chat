@@ -123,7 +123,7 @@ pass() {
   fi
   log "$name: memory $(grep -E 'TOTAL PSS|TOTAL:' "$dir/meminfo.txt" | head -n 1 | tr -s ' ')"
   grep -E 'open:|phase |tap to applied|a11y first row|records applied|errors|memory:|mount:|gen |accessibility action|FATAL|AndroidRuntime' "$dir/sxv.txt" | sed 's/^.* sxv *: //' | tee -a "$out/run.log"
-  grep -E 'FATAL EXCEPTION|AndroidRuntime' "$dir/logcat.txt" | head -n 20 | tee -a "$out/run.log"
+  grep -E -A 12 'FATAL EXCEPTION' "$dir/logcat.txt" | tee -a "$out/run.log"
 }
 
 pass measure no

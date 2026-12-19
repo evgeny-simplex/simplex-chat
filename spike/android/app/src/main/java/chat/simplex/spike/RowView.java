@@ -11,7 +11,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
 
 final class RowView extends ViewGroup {
-  static final int[] ACTION_IDS = {View.generateViewId(), View.generateViewId(), View.generateViewId()};
+  static final int[] ACTION_IDS = {0x7f0a0001, 0x7f0a0002, 0x7f0a0003};
   static final String[] ACTION_NAMES = {"Pin", "Mark read", "Delete"};
 
   final long shape;
