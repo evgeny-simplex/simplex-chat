@@ -38,10 +38,11 @@ done
   echo "## Scrolling a chat of 200 rows: the branch against master, in one emulator"
   echo
   echo "Down and back up, 3 rounds at 1500 dp/s, twice per app, alternating."
-  echo "A time is from the row's first composition to the end of the frame that draws it."
+  echo "A time ends at the end of the frame that first draws the image,"
+  echo "and starts at the row's first composition, or at the end of the frame that first draws the row."
   echo
-  echo "| Shown | App | Appearances | Median, ms | p95, ms | Max, ms | Never shown |"
-  echo "|---|---|---|---|---|---|---|"
+  echo "| Shown | App | Appearances | From composition: median, ms | p95, ms | Max, ms | On screen | From on screen: median, ms | p95, ms | Max, ms | Never shown on screen |"
+  echo "|---|---|---|---|---|---|---|---|---|---|---|"
   sed -n 's/^ROWS //p' "$lines"
   echo
   echo "| App | Frames | Seconds | Median frame, ms | p95 frame, ms | Max frame, ms | Median step, ms | p95 step, ms | Max step, ms | Janky frames | Metrics dropped | Peak RSS, MB | RSS at end, MB |"

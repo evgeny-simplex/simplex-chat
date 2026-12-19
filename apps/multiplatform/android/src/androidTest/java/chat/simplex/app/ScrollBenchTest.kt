@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
@@ -121,8 +122,10 @@ class ScrollBenchTest {
               items(rows.size, key = { it }, contentType = { rows[it].kind }) { index ->
                 val row = rows[index]
                 val appearance = remember { Appearance(index, row.kind).also { appearances += it } }
-                val probe = remember { { shown: String -> appearance.drawn(shown) } }
-                CompositionLocalProvider(LocalPictureProbe provides probe) { RowView(row) }
+                val probe = remember { { shown: String -> appearance.draw(shown) } }
+                CompositionLocalProvider(LocalPictureProbe provides probe) {
+                  Box(Modifier.drawBehind { appearance.draw("row") }) { RowView(row) }
+                }
               }
             }
             LaunchedEffect(Unit) {
@@ -149,18 +152,20 @@ class ScrollBenchTest {
         }
         check(scrolled.await(SCROLL_WAIT_MINUTES, TimeUnit.MINUTES)) { "the scroll ends within $SCROLL_WAIT_MINUTES min" }
         Thread.sleep(500)
-        frames.stop()
+        scenario.onActivity { frames.stop() }
       }
     } finally {
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
     }
     val shownAt = { time: Long -> frames.endOfFrameAt(time) ?: time }
-    fun ms(from: Long, to: Long) = (shownAt(to) - from) / 1e6
     val firsts = appearances.groupBy { it.row }.mapValues { (_, list) -> list.minBy { it.composed } }.values.toSet()
     fun rowLine(shown: String, select: (Appearance) -> Boolean, time: (Appearance) -> Long?): String {
       val chosen = appearances.filter(select)
-      val times = chosen.mapNotNull { a -> time(a)?.let { ms(a.composed, it) } }.sorted()
-      return "ROWS | $shown | $variant | ${chosen.size} | ${percentile(times, 50)} | ${percentile(times, 95)} | ${times.lastOrNull()?.let { "%.1f".format(it) } ?: "-"} | ${chosen.size - times.size} |"
+      val fromComposition = chosen.mapNotNull { a -> time(a)?.let { (shownAt(it) - a.composed) / 1e6 } }.sorted()
+      val fromScreen = chosen.mapNotNull { a -> a.drawn["row"]?.let { row -> time(a)?.let { (shownAt(it) - shownAt(row)) / 1e6 } } }.sorted()
+      val onScreen = chosen.count { it.drawn["row"] != null }
+      return "ROWS | $shown | $variant | ${chosen.size} | ${percentile(fromComposition, 50)} | ${percentile(fromComposition, 95)} | ${maximum(fromComposition)} | " +
+        "$onScreen | ${percentile(fromScreen, 50)} | ${percentile(fromScreen, 95)} | ${maximum(fromScreen)} | ${onScreen - fromScreen.size} |"
     }
     val pictureRow = { a: Appearance -> a.kind != "link preview" }
     val anyImage = { a: Appearance -> listOfNotNull(a.drawn["preview"], a.drawn["picture"]).minOrNull() }
@@ -176,16 +181,18 @@ class ScrollBenchTest {
       rowLine("picture row: its picture", pictureRow) { it.drawn["picture"] },
       rowLine("picture row, first appearance: its preview or picture", { pictureRow(it) && it in firsts }, anyImage),
       rowLine("picture row, first appearance: its picture", { pictureRow(it) && it in firsts }) { it.drawn["picture"] },
-      "FRAMES | $variant | ${inWindow.size} | ${"%.1f".format((end - start) / 1e9)} | ${percentile(durations, 50)} | ${percentile(durations, 95)} | ${durations.lastOrNull()?.let { "%.1f".format(it) } ?: "-"} | " +
-        "${percentile(steps, 50)} | ${percentile(steps, 95)} | ${steps.lastOrNull()?.let { "%.1f".format(it) } ?: "-"} | $janky | ${frames.dropped} | ${statusMB("VmHWM")} | ${statusMB("VmRSS")} |",
+      "FRAMES | $variant | ${inWindow.size} | ${"%.1f".format((end - start) / 1e9)} | ${percentile(durations, 50)} | ${percentile(durations, 95)} | ${maximum(durations)} | " +
+        "${percentile(steps, 50)} | ${percentile(steps, 95)} | ${maximum(steps)} | $janky | ${frames.dropped} | ${statusMB("VmHWM")} | ${statusMB("VmRSS")} |",
     )
   }
+
+  private fun maximum(sorted: List<Double>): String = sorted.lastOrNull()?.let { "%.1f".format(it) } ?: "-"
 
   private class Appearance(val row: Int, val kind: String) {
     val composed = System.nanoTime()
     val drawn = HashMap<String, Long>()
 
-    fun drawn(shown: String) {
+    fun draw(shown: String) {
       if (shown !in drawn) drawn[shown] = System.nanoTime()
     }
   }
