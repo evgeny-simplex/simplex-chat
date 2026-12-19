@@ -9,28 +9,28 @@ permissions:
   contents: read
 
 jobs:
-  sxv:
-    name: sxv tests on Linux
+  stream:
+    name: stream tests on Linux
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      - name: sxv tests
+      - name: stream tests
         run: |
-          gcc -std=c11 -O2 -Wall -Wextra -pthread spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/sxv-test"
-          "$RUNNER_TEMP/sxv-test"
+          gcc -std=c11 -O2 -Wall -Wextra -pthread spike/stream/stream.c spike/stream/test.c -o "$RUNNER_TEMP/stream-test"
+          "$RUNNER_TEMP/stream-test"
 
-      - name: sxv tests with AddressSanitizer and UndefinedBehaviorSanitizer
+      - name: stream tests with AddressSanitizer and UndefinedBehaviorSanitizer
         run: |
-          gcc -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/sxv-test-asan"
-          "$RUNNER_TEMP/sxv-test-asan"
+          gcc -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread spike/stream/stream.c spike/stream/test.c -o "$RUNNER_TEMP/stream-test-asan"
+          "$RUNNER_TEMP/stream-test-asan"
 
-      - name: sxv tests with ThreadSanitizer
+      - name: stream tests with ThreadSanitizer
         run: |
-          gcc -std=c11 -O1 -g -fsanitize=thread -pthread spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/sxv-test-tsan"
-          setarch "$(uname -m)" -R "$RUNNER_TEMP/sxv-test-tsan"
+          gcc -std=c11 -O1 -g -fsanitize=thread -pthread spike/stream/stream.c spike/stream/test.c -o "$RUNNER_TEMP/stream-test-tsan"
+          setarch "$(uname -m)" -R "$RUNNER_TEMP/stream-test-tsan"
 
   build:
     name: APK, Device Farm package
@@ -43,12 +43,12 @@ jobs:
       - name: Kiwi of the layout library
         run: git submodule update --init --depth 1 apps/layout/kiwi
 
-      - name: sxv tests built with the NDK
+      - name: stream tests built with the NDK
         run: |
           mkdir -p "$RUNNER_TEMP/tests"
           bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           for t in armv7a-linux-androideabi29:armeabi-v7a aarch64-linux-android29:arm64-v8a x86_64-linux-android29:x86_64; do
-            "$bin/clang" --target="${t%%:*}" -std=c11 -O2 -Wall -Wextra -static spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/tests/sxv-test-${t#*:}"
+            "$bin/clang" --target="${t%%:*}" -std=c11 -O2 -Wall -Wextra -static spike/stream/stream.c spike/stream/test.c -o "$RUNNER_TEMP/tests/stream-test-${t#*:}"
           done
           ls -la "$RUNNER_TEMP/tests"
 
@@ -63,14 +63,14 @@ jobs:
         run: |
           bash ./gradlew --no-daemon assembleRelease
           mkdir -p "$RUNNER_TEMP/out"
-          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/sxv-spike.apk"
-          unzip -l "$RUNNER_TEMP/out/sxv-spike.apk" | grep -E 'lib/|classes'
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/stream-spike.apk"
+          unzip -l "$RUNNER_TEMP/out/stream-spike.apk" | grep -E 'lib/|classes'
 
       - name: Device Farm test package
         run: |
           pkg=$(mktemp -d)
           mkdir -p "$pkg/tests" "$pkg/wheelhouse"
-          cp spike/ci/run.sh spike/ci/test_run.py "$RUNNER_TEMP"/tests/sxv-test-* "$pkg/tests/"
+          cp spike/ci/run.sh spike/ci/test_run.py "$RUNNER_TEMP"/tests/stream-test-* "$pkg/tests/"
           echo "six==1.16.0" > "$pkg/requirements.txt"
           pip download --quiet --no-deps --only-binary :all: -d "$pkg/wheelhouse" six==1.16.0
           (cd "$pkg" && zip -q -r -X "$RUNNER_TEMP/out/devicefarm-tests.zip" tests requirements.txt wheelhouse)
@@ -81,7 +81,7 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
-          name: sxv-spike
+          name: stream-spike
           path: ${{ runner.temp }}/out
           retention-days: 7
           if-no-files-found: error
@@ -98,7 +98,7 @@ jobs:
       - name: Download
         uses: actions/download-artifact@v8
         with:
-          name: sxv-spike
+          name: stream-spike
           path: ${{ runner.temp }}/in
 
       - name: Install tools
@@ -113,12 +113,12 @@ jobs:
         run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/emu"
 
       - name: Scenario
-        run: bash spike/ci/run.sh "$RUNNER_TEMP/in/sxv-spike.apk" "$RUNNER_TEMP/result" "$RUNNER_TEMP/in/tests"
+        run: bash spike/ci/run.sh "$RUNNER_TEMP/in/stream-spike.apk" "$RUNNER_TEMP/result" "$RUNNER_TEMP/in/tests"
 
       - name: Upload result
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: sxv-spike-emulator
+          name: stream-spike-emulator
           path: ${{ runner.temp }}/result
           retention-days: 7

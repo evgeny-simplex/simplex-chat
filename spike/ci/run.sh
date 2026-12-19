@@ -52,12 +52,12 @@ log "refresh settings pinned: peak_refresh_rate $(setting system peak_refresh_ra
 
 if [ -n "$tests" ]; then
   for abi in $(prop ro.product.cpu.abilist | tr ',' ' '); do
-    if [ -f "$tests/sxv-test-$abi" ]; then
-      adb push "$tests/sxv-test-$abi" /data/local/tmp/sxv-test > /dev/null
-      adb shell chmod 755 /data/local/tmp/sxv-test
-      adb shell /data/local/tmp/sxv-test > "$out/sxv-test-$abi.txt" 2>&1
-      log "sxv tests, $abi: $(tr -d '\r' < "$out/sxv-test-$abi.txt" | tail -n 2 | tr '\n' ' ')"
-      adb shell rm -f /data/local/tmp/sxv-test
+    if [ -f "$tests/stream-test-$abi" ]; then
+      adb push "$tests/stream-test-$abi" /data/local/tmp/stream-test > /dev/null
+      adb shell chmod 755 /data/local/tmp/stream-test
+      adb shell /data/local/tmp/stream-test > "$out/stream-test-$abi.txt" 2>&1
+      log "stream tests, $abi: $(tr -d '\r' < "$out/stream-test-$abi.txt" | tail -n 2 | tr '\n' ' ')"
+      adb shell rm -f /data/local/tmp/stream-test
     fi
   done
 fi
@@ -96,7 +96,7 @@ pass() {
   sleep 1
   adb logcat -c
   if [ "$record" = yes ]; then
-    adb shell screenrecord --size "$((width / 2))x$((height / 2))" --bit-rate 2000000 --time-limit 120 "/sdcard/sxv-$name.mp4" &
+    adb shell screenrecord --size "$((width / 2))x$((height / 2))" --bit-rate 2000000 --time-limit 120 "/sdcard/stream-$name.mp4" &
     rec=$!
     sleep 1
   fi
@@ -122,7 +122,7 @@ pass() {
   gfx "$dir" churn
   cmd top
   sleep 2
-  target=$(adb logcat -d -s sxv:I | tr -d '\r' | grep -o 'tap target [0-9]* [0-9]*' | tail -n 1)
+  target=$(adb logcat -d -s stream:I | tr -d '\r' | grep -o 'tap target [0-9]* [0-9]*' | tail -n 1)
   if [ -n "$target" ]; then
     adb shell input tap $(echo "$target" | cut -d ' ' -f 3,4)
     log "tapped at $(echo "$target" | cut -d ' ' -f 3,4)"
@@ -134,28 +134,28 @@ pass() {
   sleep 2
   cmd idle
   sleep 2
-  adb shell uiautomator dump --compressed /sdcard/sxv-ui-compressed.xml > /dev/null 2>&1
-  adb pull /sdcard/sxv-ui-compressed.xml "$dir/ui-compressed.xml" > /dev/null 2>&1
-  adb shell uiautomator dump /sdcard/sxv-ui.xml > /dev/null 2>&1
-  adb pull /sdcard/sxv-ui.xml "$dir/ui.xml" > /dev/null 2>&1
-  adb shell rm -f /sdcard/sxv-ui-compressed.xml /sdcard/sxv-ui.xml
+  adb shell uiautomator dump --compressed /sdcard/stream-ui-compressed.xml > /dev/null 2>&1
+  adb pull /sdcard/stream-ui-compressed.xml "$dir/ui-compressed.xml" > /dev/null 2>&1
+  adb shell uiautomator dump /sdcard/stream-ui.xml > /dev/null 2>&1
+  adb pull /sdcard/stream-ui.xml "$dir/ui.xml" > /dev/null 2>&1
+  adb shell rm -f /sdcard/stream-ui-compressed.xml /sdcard/stream-ui.xml
   log "uiautomator: $(grep -o '<node ' "$dir/ui-compressed.xml" 2> /dev/null | wc -l) nodes compressed, $(grep -o '<node ' "$dir/ui.xml" 2> /dev/null | wc -l) nodes full, $(grep -o 'class="android.widget.Button"' "$dir/ui-compressed.xml" 2> /dev/null | wc -l) row nodes"
   adb exec-out screencap -p > "$dir/screen.png"
   cmd report
   sleep 2
   adb shell dumpsys meminfo "$pkg" | tr -d '\r' > "$dir/meminfo.txt"
   adb shell dumpsys gfxinfo "$pkg" | tr -d '\r' > "$dir/gfxinfo.txt"
-  adb logcat -d -s sxv:I | tr -d '\r' > "$dir/sxv.txt"
+  adb logcat -d -s stream:I | tr -d '\r' > "$dir/stream.txt"
   adb logcat -d -v threadtime | tr -d '\r' > "$dir/logcat.txt"
   if [ -n "$rec" ]; then
     adb shell pkill -INT screenrecord
     wait "$rec"
     sleep 2
-    adb pull "/sdcard/sxv-$name.mp4" "$dir/" > /dev/null 2>&1 || log "error: no recording"
-    adb shell rm -f "/sdcard/sxv-$name.mp4"
+    adb pull "/sdcard/stream-$name.mp4" "$dir/" > /dev/null 2>&1 || log "error: no recording"
+    adb shell rm -f "/sdcard/stream-$name.mp4"
   fi
   log "$name: memory $(grep -E 'TOTAL PSS|TOTAL:' "$dir/meminfo.txt" | head -n 1 | tr -s ' ')"
-  grep -E 'open:|phase |tap to applied|a11y first row|records applied|errors|memory:|mount:|gen |accessibility action|changed frames|snapped|display|FATAL|AndroidRuntime' "$dir/sxv.txt" | sed 's/^.* sxv *: //' | tee -a "$out/run.log"
+  grep -E 'open:|phase |tap to applied|a11y first row|records applied|errors|memory:|mount:|gen |accessibility action|changed frames|snapped|display|FATAL|AndroidRuntime' "$dir/stream.txt" | sed 's/^.* stream *: //' | tee -a "$out/run.log"
   log "$name: queueBuffer fps lines $(grep -c 'queueBuffer: fps' "$dir/logcat.txt")"
   grep -E -A 12 'FATAL EXCEPTION' "$dir/logcat.txt" | tee -a "$out/run.log"
 }

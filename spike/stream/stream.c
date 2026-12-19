@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
-#include "sxv.h"
+#include "stream.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -21,8 +21,8 @@ typedef struct {
 
 typedef struct {
   atomic_int state;
-  sxv_block *pending;
-  _Atomic(sxv_block *) spare;
+  simplex_stream_block *pending;
+  _Atomic(simplex_stream_block *) spare;
   uint32_t seq;
   bool merging;
   bool wasEmpty;
@@ -36,7 +36,7 @@ typedef struct {
   channel down, up;
 } stream;
 
-static stream streams[SXV_STREAMS];
+static stream streams[SIMPLEX_STREAM_STREAMS];
 static pthread_mutex_t wake_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake;
 static pthread_once_t wake_once = PTHREAD_ONCE_INIT;
@@ -49,7 +49,7 @@ static void init_wake(void) {
   pthread_condattr_destroy(&a);
 }
 
-uint64_t sxv_now(void) {
+uint64_t simplex_stream_now(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
@@ -67,18 +67,18 @@ static void release(channel *c) {
   atomic_store_explicit(&c->state, FREE, memory_order_release);
 }
 
-static sxv_block *block_new(uint32_t id, uint16_t flags, uint32_t capacity) {
+static simplex_stream_block *block_new(uint32_t id, uint16_t flags, uint32_t capacity) {
   uint32_t records = (capacity / 2 + 7) & ~7u, pool = capacity / 2;
   if (records < 64) records = 64;
   if (pool < 64) pool = 64;
-  uint32_t total = (uint32_t)sizeof(sxv_block) + records + pool;
-  sxv_block *b = calloc(1, total);
+  uint32_t total = (uint32_t)sizeof(simplex_stream_block) + records + pool;
+  simplex_stream_block *b = calloc(1, total);
   if (b == NULL) return NULL;
-  b->magic = SXV_MAGIC;
-  b->version = SXV_VERSION;
+  b->magic = SIMPLEX_STREAM_MAGIC;
+  b->version = SIMPLEX_STREAM_VERSION;
   b->flags = flags;
   b->stream = id;
-  b->poolOff = (uint32_t)sizeof(sxv_block) + records;
+  b->poolOff = (uint32_t)sizeof(simplex_stream_block) + records;
   b->capacity = total;
   return b;
 }
@@ -87,7 +87,7 @@ static int channel_open(channel *c, uint32_t id, uint16_t flags, uint32_t capaci
   memset(c, 0, sizeof *c);
   atomic_init(&c->state, FREE);
   c->pending = block_new(id, flags, capacity);
-  sxv_block *spare = block_new(id, flags, capacity);
+  simplex_stream_block *spare = block_new(id, flags, capacity);
   atomic_init(&c->spare, spare);
   c->merging = merging;
   c->gen = 1;
@@ -101,12 +101,12 @@ static void channel_close(channel *c) {
   memset(c, 0, sizeof *c);
 }
 
-int sxv_open(uint32_t id, uint32_t capacity) {
+int simplex_stream_open(uint32_t id, uint32_t capacity) {
   pthread_once(&wake_once, init_wake);
-  if (id >= SXV_STREAMS || streams[id].open) return -1;
+  if (id >= SIMPLEX_STREAM_STREAMS || streams[id].open) return -1;
   stream *st = &streams[id];
   atomic_init(&st->ready, 0);
-  if (channel_open(&st->down, id, 0, capacity, true) != 0 || channel_open(&st->up, id, SXV_F_EVENTS, 1024, false) != 0) {
+  if (channel_open(&st->down, id, 0, capacity, true) != 0 || channel_open(&st->up, id, SIMPLEX_STREAM_F_EVENTS, 1024, false) != 0) {
     channel_close(&st->down);
     channel_close(&st->up);
     return -1;
@@ -115,8 +115,8 @@ int sxv_open(uint32_t id, uint32_t capacity) {
   return 0;
 }
 
-void sxv_close(uint32_t id) {
-  if (id >= SXV_STREAMS || !streams[id].open) return;
+void simplex_stream_close(uint32_t id) {
+  if (id >= SIMPLEX_STREAM_STREAMS || !streams[id].open) return;
   channel_close(&streams[id].down);
   channel_close(&streams[id].up);
   streams[id].open = false;
@@ -194,14 +194,14 @@ static void index_reset(channel *c) {
 }
 
 static int grow(channel *c, uint32_t records, uint32_t pool) {
-  sxv_block *b = c->pending;
-  uint32_t head = (uint32_t)sizeof(sxv_block);
+  simplex_stream_block *b = c->pending;
+  uint32_t head = (uint32_t)sizeof(simplex_stream_block);
   uint32_t oldRecords = b->poolOff - head, oldPool = b->capacity - b->poolOff;
   uint32_t newRecords = oldRecords, newPool = oldPool;
   while (newRecords < records) newRecords *= 2;
   while (newPool < pool) newPool *= 2;
   if (newRecords == oldRecords && newPool == oldPool) return 0;
-  sxv_block *n = realloc(b, (size_t)head + newRecords + newPool);
+  simplex_stream_block *n = realloc(b, (size_t)head + newRecords + newPool);
   if (n == NULL) return -1;
   uint32_t poolOff = head + newRecords;
   if (poolOff != n->poolOff) memmove((uint8_t *)n + poolOff, (uint8_t *)n + n->poolOff, n->poolUsed);
@@ -211,71 +211,71 @@ static int grow(channel *c, uint32_t records, uint32_t pool) {
   return 0;
 }
 
-static sxv_rec *rec_at(channel *c, uint32_t off) {
-  return (sxv_rec *)((uint8_t *)c->pending + off);
+static simplex_stream_rec *rec_at(channel *c, uint32_t off) {
+  return (simplex_stream_rec *)((uint8_t *)c->pending + off);
 }
 
-static uint32_t off_of(channel *c, const sxv_rec *r) {
+static uint32_t off_of(channel *c, const simplex_stream_rec *r) {
   return (uint32_t)((const uint8_t *)r - (const uint8_t *)c->pending);
 }
 
-static uint16_t prop_of(const sxv_rec *r) {
-  if (r->op != SXV_STYLE) return 0;
-  const sxv_style_rec *s = (const sxv_style_rec *)r;
+static uint16_t prop_of(const simplex_stream_rec *r) {
+  if (r->op != SIMPLEX_STREAM_STYLE) return 0;
+  const simplex_stream_style_rec *s = (const simplex_stream_style_rec *)r;
   return (uint16_t)(s->prop | s->edge << 8);
 }
 
-static sxv_rec *append(channel *c, uint16_t op, uint16_t size, uint32_t node) {
+static simplex_stream_rec *append(channel *c, uint16_t op, uint16_t size, uint32_t node) {
   if (grow(c, c->pending->used + size, c->pending->poolUsed) != 0) return NULL;
-  sxv_block *b = c->pending;
-  sxv_rec *r = (sxv_rec *)((uint8_t *)b + sizeof(sxv_block) + b->used);
+  simplex_stream_block *b = c->pending;
+  simplex_stream_rec *r = (simplex_stream_rec *)((uint8_t *)b + sizeof(simplex_stream_block) + b->used);
   memset(r, 0, size);
   r->op = op;
   r->size = size;
   r->node = node;
   b->used += size;
-  if (b->opened == 0) b->opened = sxv_now();
+  if (b->opened == 0) b->opened = simplex_stream_now();
   return r;
 }
 
 static int pool_put(channel *c, const void *data, uint32_t len, uint32_t align, uint32_t *off) {
   uint32_t at = (c->pending->poolUsed + align - 1) & ~(align - 1);
   if (grow(c, c->pending->used, at + len) != 0) return -1;
-  sxv_block *b = c->pending;
+  simplex_stream_block *b = c->pending;
   if (len > 0) memcpy((uint8_t *)b + b->poolOff + at, data, len);
   b->poolUsed = at + len;
   *off = at;
   return 0;
 }
 
-static sxv_rec *upsert(channel *c, uint16_t op, uint16_t prop, uint16_t size, uint32_t node) {
+static simplex_stream_rec *upsert(channel *c, uint16_t op, uint16_t prop, uint16_t size, uint32_t node) {
   uint64_t key = key_of(node, op, prop);
   slot *s = index_find(c, key);
   if (s != NULL) return rec_at(c, s->off);
-  sxv_rec *r = append(c, op, size, node);
+  simplex_stream_rec *r = append(c, op, size, node);
   if (r == NULL || index_put(c, key, off_of(c, r)) != 0) return NULL;
   return r;
 }
 
 static void void_from(channel *c, uint32_t node, uint32_t from) {
-  uint32_t end = (uint32_t)sizeof(sxv_block) + c->pending->used;
+  uint32_t end = (uint32_t)sizeof(simplex_stream_block) + c->pending->used;
   for (uint32_t off = from; off < end;) {
-    sxv_rec *r = rec_at(c, off);
-    if (r->op == SXV_NODE_NEW && r->node != node && ((sxv_new_rec *)r)->parent == node) {
+    simplex_stream_rec *r = rec_at(c, off);
+    if (r->op == SIMPLEX_STREAM_NODE_NEW && r->node != node && ((simplex_stream_new_rec *)r)->parent == node) {
       void_from(c, r->node, off);
-    } else if (r->op != SXV_NOP && r->node == node) {
+    } else if (r->op != SIMPLEX_STREAM_NOP && r->node == node) {
       index_del(c, key_of(node, r->op, prop_of(r)));
-      r->op = SXV_NOP;
+      r->op = SIMPLEX_STREAM_NOP;
     }
     off += r->size;
   }
 }
 
 static channel *writer(uint32_t id) {
-  return id < SXV_STREAMS && streams[id].open ? &streams[id].down : NULL;
+  return id < SIMPLEX_STREAM_STREAMS && streams[id].open ? &streams[id].down : NULL;
 }
 
-int sxv_begin(uint32_t id) {
+int simplex_stream_begin(uint32_t id) {
   channel *c = writer(id);
   if (c == NULL) return -1;
   acquire(c);
@@ -283,7 +283,7 @@ int sxv_begin(uint32_t id) {
   return 0;
 }
 
-void sxv_end(uint32_t id) {
+void simplex_stream_end(uint32_t id) {
   channel *c = writer(id);
   if (c == NULL) return;
   bool signal = c->wasEmpty && c->pending->used > 0;
@@ -296,11 +296,11 @@ void sxv_end(uint32_t id) {
   }
 }
 
-int sxv_node_new(uint32_t id, uint32_t node, uint16_t kind, uint32_t parent, uint64_t key, uint16_t animation) {
+int simplex_stream_node_new(uint32_t id, uint32_t node, uint16_t kind, uint32_t parent, uint64_t key, uint16_t animation) {
   channel *c = writer(id);
-  if (c == NULL || index_find(c, key_of(node, SXV_NODE_NEW, 0)) != NULL) return -1;
-  sxv_new_rec *r = (sxv_new_rec *)append(c, SXV_NODE_NEW, sizeof(sxv_new_rec), node);
-  if (r == NULL || index_put(c, key_of(node, SXV_NODE_NEW, 0), off_of(c, &r->h)) != 0) return -1;
+  if (c == NULL || index_find(c, key_of(node, SIMPLEX_STREAM_NODE_NEW, 0)) != NULL) return -1;
+  simplex_stream_new_rec *r = (simplex_stream_new_rec *)append(c, SIMPLEX_STREAM_NODE_NEW, sizeof(simplex_stream_new_rec), node);
+  if (r == NULL || index_put(c, key_of(node, SIMPLEX_STREAM_NODE_NEW, 0), off_of(c, &r->h)) != 0) return -1;
   r->kind = kind;
   r->animation = animation;
   r->parent = parent;
@@ -308,28 +308,28 @@ int sxv_node_new(uint32_t id, uint32_t node, uint16_t kind, uint32_t parent, uin
   return 0;
 }
 
-int sxv_node_move(uint32_t id, uint32_t node, uint32_t parent, uint64_t key, uint16_t animation) {
+int simplex_stream_node_move(uint32_t id, uint32_t node, uint32_t parent, uint64_t key, uint16_t animation) {
   channel *c = writer(id);
   if (c == NULL) return -1;
-  uint64_t moveKey = key_of(node, SXV_NODE_MOVE, 0);
+  uint64_t moveKey = key_of(node, SIMPLEX_STREAM_NODE_MOVE, 0);
   slot *s = index_find(c, moveKey);
   if (s != NULL) {
-    sxv_move_rec *was = (sxv_move_rec *)rec_at(c, s->off);
+    simplex_stream_move_rec *was = (simplex_stream_move_rec *)rec_at(c, s->off);
     if (was->parent == parent) {
       was->animation = animation;
       was->key = key;
       return 0;
     }
     index_del(c, moveKey);
-    was->h.op = SXV_NOP;
+    was->h.op = SIMPLEX_STREAM_NOP;
   } else {
-    s = index_find(c, key_of(node, SXV_NODE_NEW, 0));
-    if (s != NULL && ((sxv_new_rec *)rec_at(c, s->off))->parent == parent) {
-      ((sxv_new_rec *)rec_at(c, s->off))->key = key;
+    s = index_find(c, key_of(node, SIMPLEX_STREAM_NODE_NEW, 0));
+    if (s != NULL && ((simplex_stream_new_rec *)rec_at(c, s->off))->parent == parent) {
+      ((simplex_stream_new_rec *)rec_at(c, s->off))->key = key;
       return 0;
     }
   }
-  sxv_move_rec *m = (sxv_move_rec *)append(c, SXV_NODE_MOVE, sizeof(sxv_move_rec), node);
+  simplex_stream_move_rec *m = (simplex_stream_move_rec *)append(c, SIMPLEX_STREAM_NODE_MOVE, sizeof(simplex_stream_move_rec), node);
   if (m == NULL || index_put(c, moveKey, off_of(c, &m->h)) != 0) return -1;
   m->parent = parent;
   m->animation = animation;
@@ -337,26 +337,26 @@ int sxv_node_move(uint32_t id, uint32_t node, uint32_t parent, uint64_t key, uin
   return 0;
 }
 
-int sxv_node_drop(uint32_t id, uint32_t node, uint16_t animation) {
+int simplex_stream_node_drop(uint32_t id, uint32_t node, uint16_t animation) {
   channel *c = writer(id);
   if (c == NULL) return -1;
-  slot *s = index_find(c, key_of(node, SXV_NODE_NEW, 0));
+  slot *s = index_find(c, key_of(node, SIMPLEX_STREAM_NODE_NEW, 0));
   if (s != NULL) {
     void_from(c, node, s->off);
     return 0;
   }
-  if (index_find(c, key_of(node, SXV_NODE_DROP, 0)) != NULL) return -1;
-  void_from(c, node, (uint32_t)sizeof(sxv_block));
-  sxv_drop_rec *d = (sxv_drop_rec *)append(c, SXV_NODE_DROP, sizeof(sxv_drop_rec), node);
-  if (d == NULL || index_put(c, key_of(node, SXV_NODE_DROP, 0), off_of(c, &d->h)) != 0) return -1;
+  if (index_find(c, key_of(node, SIMPLEX_STREAM_NODE_DROP, 0)) != NULL) return -1;
+  void_from(c, node, (uint32_t)sizeof(simplex_stream_block));
+  simplex_stream_drop_rec *d = (simplex_stream_drop_rec *)append(c, SIMPLEX_STREAM_NODE_DROP, sizeof(simplex_stream_drop_rec), node);
+  if (d == NULL || index_put(c, key_of(node, SIMPLEX_STREAM_NODE_DROP, 0), off_of(c, &d->h)) != 0) return -1;
   d->animation = animation;
   return 0;
 }
 
-int sxv_style(uint32_t id, uint32_t node, uint16_t prop, uint8_t edge, uint8_t unit, float value) {
+int simplex_stream_style(uint32_t id, uint32_t node, uint16_t prop, uint8_t edge, uint8_t unit, float value) {
   channel *c = writer(id);
   if (c == NULL) return -1;
-  sxv_style_rec *r = (sxv_style_rec *)upsert(c, SXV_STYLE, (uint16_t)(prop | edge << 8), sizeof(sxv_style_rec), node);
+  simplex_stream_style_rec *r = (simplex_stream_style_rec *)upsert(c, SIMPLEX_STREAM_STYLE, (uint16_t)(prop | edge << 8), sizeof(simplex_stream_style_rec), node);
   if (r == NULL) return -1;
   r->prop = prop;
   r->edge = edge;
@@ -365,10 +365,10 @@ int sxv_style(uint32_t id, uint32_t node, uint16_t prop, uint8_t edge, uint8_t u
   return 0;
 }
 
-int sxv_paint(uint32_t id, uint32_t node, uint16_t background, uint16_t tint, float radius, float opacity) {
+int simplex_stream_paint(uint32_t id, uint32_t node, uint16_t background, uint16_t tint, float radius, float opacity) {
   channel *c = writer(id);
   if (c == NULL) return -1;
-  sxv_paint_rec *r = (sxv_paint_rec *)upsert(c, SXV_PAINT, 0, sizeof(sxv_paint_rec), node);
+  simplex_stream_paint_rec *r = (simplex_stream_paint_rec *)upsert(c, SIMPLEX_STREAM_PAINT, 0, sizeof(simplex_stream_paint_rec), node);
   if (r == NULL) return -1;
   r->background = background;
   r->tint = tint;
@@ -377,11 +377,11 @@ int sxv_paint(uint32_t id, uint32_t node, uint16_t background, uint16_t tint, fl
   return 0;
 }
 
-int sxv_text(uint32_t id, uint32_t node, const char *utf8, uint32_t len, const sxv_run *runs, uint32_t runCount) {
+int simplex_stream_text(uint32_t id, uint32_t node, const char *utf8, uint32_t len, const simplex_stream_run *runs, uint32_t runCount) {
   channel *c = writer(id);
   uint32_t off, runsOff;
-  if (c == NULL || pool_put(c, utf8, len, 1, &off) != 0 || pool_put(c, runs, runCount * (uint32_t)sizeof(sxv_run), 4, &runsOff) != 0) return -1;
-  sxv_text_rec *r = (sxv_text_rec *)upsert(c, SXV_TEXT, 0, sizeof(sxv_text_rec), node);
+  if (c == NULL || pool_put(c, utf8, len, 1, &off) != 0 || pool_put(c, runs, runCount * (uint32_t)sizeof(simplex_stream_run), 4, &runsOff) != 0) return -1;
+  simplex_stream_text_rec *r = (simplex_stream_text_rec *)upsert(c, SIMPLEX_STREAM_TEXT, 0, sizeof(simplex_stream_text_rec), node);
   if (r == NULL) return -1;
   r->off = off;
   r->len = len;
@@ -390,11 +390,11 @@ int sxv_text(uint32_t id, uint32_t node, const char *utf8, uint32_t len, const s
   return 0;
 }
 
-int sxv_a11y(uint32_t id, uint32_t node, uint16_t role, uint16_t actions, const char *label, uint32_t len) {
+int simplex_stream_a11y(uint32_t id, uint32_t node, uint16_t role, uint16_t actions, const char *label, uint32_t len) {
   channel *c = writer(id);
   uint32_t off;
   if (c == NULL || pool_put(c, label, len, 1, &off) != 0) return -1;
-  sxv_a11y_rec *r = (sxv_a11y_rec *)upsert(c, SXV_A11Y, 0, sizeof(sxv_a11y_rec), node);
+  simplex_stream_a11y_rec *r = (simplex_stream_a11y_rec *)upsert(c, SIMPLEX_STREAM_A11Y, 0, sizeof(simplex_stream_a11y_rec), node);
   if (r == NULL) return -1;
   r->role = role;
   r->actions = actions;
@@ -403,20 +403,20 @@ int sxv_a11y(uint32_t id, uint32_t node, uint16_t role, uint16_t actions, const 
   return 0;
 }
 
-int sxv_input(uint32_t id, uint32_t node, uint32_t tap, uint32_t longPress) {
+int simplex_stream_input(uint32_t id, uint32_t node, uint32_t tap, uint32_t longPress) {
   channel *c = writer(id);
   if (c == NULL) return -1;
-  sxv_input_rec *r = (sxv_input_rec *)upsert(c, SXV_INPUT, 0, sizeof(sxv_input_rec), node);
+  simplex_stream_input_rec *r = (simplex_stream_input_rec *)upsert(c, SIMPLEX_STREAM_INPUT, 0, sizeof(simplex_stream_input_rec), node);
   if (r == NULL) return -1;
   r->tap = tap;
   r->longPress = longPress;
   return 0;
 }
 
-int sxv_list(uint32_t id, uint32_t node, uint32_t count, uint32_t from, uint32_t to) {
+int simplex_stream_list(uint32_t id, uint32_t node, uint32_t count, uint32_t from, uint32_t to) {
   channel *c = writer(id);
   if (c == NULL) return -1;
-  sxv_list_rec *r = (sxv_list_rec *)upsert(c, SXV_LIST, 0, sizeof(sxv_list_rec), node);
+  simplex_stream_list_rec *r = (simplex_stream_list_rec *)upsert(c, SIMPLEX_STREAM_LIST, 0, sizeof(simplex_stream_list_rec), node);
   if (r == NULL) return -1;
   r->count = count;
   r->from = from;
@@ -424,9 +424,9 @@ int sxv_list(uint32_t id, uint32_t node, uint32_t count, uint32_t from, uint32_t
   return 0;
 }
 
-static sxv_block *take(stream *st, channel *c) {
+static simplex_stream_block *take(stream *st, channel *c) {
   acquire(c);
-  sxv_block *b = c->pending, *spare = atomic_load(&c->spare);
+  simplex_stream_block *b = c->pending, *spare = atomic_load(&c->spare);
   if (b->used == 0 || spare == NULL) {
     release(c);
     return NULL;
@@ -440,25 +440,25 @@ static sxv_block *take(stream *st, channel *c) {
   return b;
 }
 
-sxv_block *sxv_take(uint32_t id) {
-  return id < SXV_STREAMS && streams[id].open ? take(&streams[id], &streams[id].down) : NULL;
+simplex_stream_block *simplex_stream_take(uint32_t id) {
+  return id < SIMPLEX_STREAM_STREAMS && streams[id].open ? take(&streams[id], &streams[id].down) : NULL;
 }
 
-sxv_block *sxv_take_events(uint32_t id) {
-  return id < SXV_STREAMS && streams[id].open ? take(&streams[id], &streams[id].up) : NULL;
+simplex_stream_block *simplex_stream_take_events(uint32_t id) {
+  return id < SIMPLEX_STREAM_STREAMS && streams[id].open ? take(&streams[id], &streams[id].up) : NULL;
 }
 
-void sxv_return(sxv_block *b) {
-  if (b == NULL || b->stream >= SXV_STREAMS) return;
+void simplex_stream_return(simplex_stream_block *b) {
+  if (b == NULL || b->stream >= SIMPLEX_STREAM_STREAMS) return;
   stream *st = &streams[b->stream];
-  channel *c = b->flags & SXV_F_EVENTS ? &st->up : &st->down;
+  channel *c = b->flags & SIMPLEX_STREAM_F_EVENTS ? &st->up : &st->down;
   b->used = 0;
   b->poolUsed = 0;
   b->opened = 0;
   atomic_store(&c->spare, b);
 }
 
-int sxv_wait(const uint32_t *ids, uint32_t n, int64_t timeoutNs) {
+int simplex_stream_wait(const uint32_t *ids, uint32_t n, int64_t timeoutNs) {
   pthread_once(&wake_once, init_wake);
   struct timespec deadline;
   clock_gettime(CLOCK_MONOTONIC, &deadline);
@@ -471,19 +471,19 @@ int sxv_wait(const uint32_t *ids, uint32_t n, int64_t timeoutNs) {
   int ready = 0;
   pthread_mutex_lock(&wake_lock);
   for (;;) {
-    for (uint32_t i = 0; i < n && !ready; i++) ready = ids[i] < SXV_STREAMS && atomic_load(&streams[ids[i]].ready);
+    for (uint32_t i = 0; i < n && !ready; i++) ready = ids[i] < SIMPLEX_STREAM_STREAMS && atomic_load(&streams[ids[i]].ready);
     if (ready || pthread_cond_timedwait(&wake, &wake_lock, &deadline) == ETIMEDOUT) break;
   }
   pthread_mutex_unlock(&wake_lock);
   return ready;
 }
 
-int sxv_event(uint32_t id, const void *rec, uint32_t size) {
-  if (id >= SXV_STREAMS || !streams[id].open || size < sizeof(sxv_rec) || size % 8 != 0 || size > 0xffff) return -1;
+int simplex_stream_event(uint32_t id, const void *rec, uint32_t size) {
+  if (id >= SIMPLEX_STREAM_STREAMS || !streams[id].open || size < sizeof(simplex_stream_rec) || size % 8 != 0 || size > 0xffff) return -1;
   channel *c = &streams[id].up;
-  const sxv_rec *e = rec;
+  const simplex_stream_rec *e = rec;
   acquire(c);
-  sxv_rec *r = append(c, e->op, (uint16_t)size, e->node);
+  simplex_stream_rec *r = append(c, e->op, (uint16_t)size, e->node);
   if (r != NULL) {
     memcpy(r, rec, size);
     r->size = (uint16_t)size;
@@ -492,15 +492,15 @@ int sxv_event(uint32_t id, const void *rec, uint32_t size) {
   return r != NULL ? 0 : -1;
 }
 
-const sxv_rec *sxv_first(const sxv_block *b) {
-  return b->used > 0 ? (const sxv_rec *)((const uint8_t *)b + sizeof(sxv_block)) : NULL;
+const simplex_stream_rec *simplex_stream_first(const simplex_stream_block *b) {
+  return b->used > 0 ? (const simplex_stream_rec *)((const uint8_t *)b + sizeof(simplex_stream_block)) : NULL;
 }
 
-const sxv_rec *sxv_next(const sxv_block *b, const sxv_rec *r) {
+const simplex_stream_rec *simplex_stream_next(const simplex_stream_block *b, const simplex_stream_rec *r) {
   uint32_t off = (uint32_t)((const uint8_t *)r - (const uint8_t *)b) + r->size;
-  return off < sizeof(sxv_block) + b->used ? (const sxv_rec *)((const uint8_t *)b + off) : NULL;
+  return off < sizeof(simplex_stream_block) + b->used ? (const simplex_stream_rec *)((const uint8_t *)b + off) : NULL;
 }
 
-const char *sxv_pool(const sxv_block *b, uint32_t off) {
+const char *simplex_stream_pool(const simplex_stream_block *b, uint32_t off) {
   return (const char *)b + b->poolOff + off;
 }

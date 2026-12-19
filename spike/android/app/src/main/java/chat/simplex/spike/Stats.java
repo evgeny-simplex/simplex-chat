@@ -111,22 +111,22 @@ final class Stats {
 
   private void log(Phase p) {
     String n = p.name;
-    Log.i("sxv", "phase " + n + ": blocks " + p.main.count() + ", budget " + String.format(Locale.ROOT, "%.2f", budgetNs / 1e6) + " ms");
-    Log.i("sxv", "phase " + n + " first write to take: " + p.firstWriteToTake.ms());
-    Log.i("sxv", "phase " + n + " take to applied: " + p.takeToApplied.ms());
-    Log.i("sxv", "phase " + n + " apply to tree: " + p.applyTree.ms());
-    Log.i("sxv", "phase " + n + " layout: " + p.layout.ms());
-    Log.i("sxv", "phase " + n + " main queue: " + p.queue.ms());
-    Log.i("sxv", "phase " + n + " main thread: " + p.main.ms());
-    Log.i("sxv", "phase " + n + " main thread parts: ops " + p.mainOps.ms() + "; row binds " + p.mainBinds.ms() + "; moves " + p.mainMoves.ms() + "; visible rows " + p.mainVisible.ms());
-    Log.i("sxv", "phase " + n + " records per block: " + p.records.plain() + "; bytes per block: " + p.bytes.plain() + "; texts measured per block: " + p.measures.plain());
-    Log.i("sxv", "phase " + n + " mount ints per block: " + p.opInts.plain() + "; frames per block: " + p.frameOps.plain() + "; attached rows bound per block: " + p.rowBinds.plain());
+    Log.i("stream", "phase " + n + ": blocks " + p.main.count() + ", budget " + String.format(Locale.ROOT, "%.2f", budgetNs / 1e6) + " ms");
+    Log.i("stream", "phase " + n + " first write to take: " + p.firstWriteToTake.ms());
+    Log.i("stream", "phase " + n + " take to applied: " + p.takeToApplied.ms());
+    Log.i("stream", "phase " + n + " apply to tree: " + p.applyTree.ms());
+    Log.i("stream", "phase " + n + " layout: " + p.layout.ms());
+    Log.i("stream", "phase " + n + " main queue: " + p.queue.ms());
+    Log.i("stream", "phase " + n + " main thread: " + p.main.ms());
+    Log.i("stream", "phase " + n + " main thread parts: ops " + p.mainOps.ms() + "; row binds " + p.mainBinds.ms() + "; moves " + p.mainMoves.ms() + "; visible rows " + p.mainVisible.ms());
+    Log.i("stream", "phase " + n + " records per block: " + p.records.plain() + "; bytes per block: " + p.bytes.plain() + "; texts measured per block: " + p.measures.plain());
+    Log.i("stream", "phase " + n + " mount ints per block: " + p.opInts.plain() + "; frames per block: " + p.frameOps.plain() + "; attached rows bound per block: " + p.rowBinds.plain());
     int frames = p.frameTotal.count();
-    Log.i("sxv", "phase " + n + " frames: " + frames + ", over 16.7 ms " + p.over16 + ", over budget " + p.overBudget + ", over twice the budget " + p.overDouble + ", dropped reports " + p.droppedReported);
-    Log.i("sxv", "phase " + n + " frame total: " + p.frameTotal.ms());
-    Log.i("sxv", "phase " + n + " frame ui thread: " + p.frameUi.ms());
+    Log.i("stream", "phase " + n + " frames: " + frames + ", over 16.7 ms " + p.over16 + ", over budget " + p.overBudget + ", over twice the budget " + p.overDouble + ", dropped reports " + p.droppedReported);
+    Log.i("stream", "phase " + n + " frame total: " + p.frameTotal.ms());
+    Log.i("stream", "phase " + n + " frame ui thread: " + p.frameUi.ms());
     long period = p.vsyncPeriod;
-    if (period != Long.MAX_VALUE) Log.i("sxv", String.format(Locale.ROOT, "phase %s vsync: period %.2f ms (%.1f Hz), frames %d, over one vsync %d", n, period / 1e6, 1e9 / period, frames, p.frameTotal.over(period)));
-    Log.i("sxv", "phase " + n + " frame deadline: frames with a deadline " + p.withDeadline + ", over the deadline " + p.overDeadline + ", over twice the deadline " + p.overDoubleDeadline + "; gpu " + p.frameGpu.ms());
+    if (period != Long.MAX_VALUE) Log.i("stream", String.format(Locale.ROOT, "phase %s vsync: period %.2f ms (%.1f Hz), frames %d, over one vsync %d", n, period / 1e6, 1e9 / period, frames, p.frameTotal.over(period)));
+    Log.i("stream", "phase " + n + " frame deadline: frames with a deadline " + p.withDeadline + ", over the deadline " + p.overDeadline + ", over twice the deadline " + p.overDoubleDeadline + "; gpu " + p.frameGpu.ms());
   }
 }

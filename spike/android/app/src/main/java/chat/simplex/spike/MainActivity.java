@@ -56,7 +56,7 @@ public final class MainActivity extends Activity {
     pinRate();
     float rate = getWindowManager().getDefaultDisplay().getRefreshRate();
     stats.budget((long) (1e9 / rate));
-    Log.i("sxv", "display refresh rate " + rate + " Hz, density " + density + ", ABI " + Build.SUPPORTED_ABIS[0] + ", " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", snap " + snap);
+    Log.i("stream", "display refresh rate " + rate + " Hz, density " + density + ", ABI " + Build.SUPPORTED_ABIS[0] + ", " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", snap " + snap);
     frames = new HandlerThread("frames");
     frames.start();
     getWindow().addOnFrameMetricsAvailableListener(this::frame, new Handler(frames.getLooper()));
@@ -91,12 +91,12 @@ public final class MainActivity extends Activity {
       lp.preferredDisplayModeId = pinned;
       getWindow().setAttributes(lp);
     }
-    Log.i("sxv", "display modes" + modes + "; active " + now.getModeId() + "; preferred mode " + pinned);
+    Log.i("stream", "display modes" + modes + "; active " + now.getModeId() + "; preferred mode " + pinned);
   }
 
   private void logMode(String phase) {
     Display d = getWindowManager().getDefaultDisplay();
-    Log.i("sxv", "display at " + phase + ": mode " + d.getMode().getModeId() + ", " + d.getMode().getRefreshRate() + " Hz, refresh rate " + d.getRefreshRate() + " Hz");
+    Log.i("stream", "display at " + phase + ": mode " + d.getMode().getModeId() + ", " + d.getMode().getRefreshRate() + " Hz, refresh rate " + d.getRefreshRate() + " Hz");
   }
 
   private void startLayout() {
@@ -106,17 +106,17 @@ public final class MainActivity extends Activity {
       try {
         Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY);
       } catch (RuntimeException e) {
-        Log.i("sxv", "layout thread priority unchanged: " + e);
+        Log.i("stream", "layout thread priority unchanged: " + e);
       }
       Native.layoutLoop(side, density, widthDp, snap);
-    }, "sxv-layout");
+    }, "stream-layout");
     t.start();
-    Log.i("sxv", "layout thread started, width " + widthDp + " dp");
+    Log.i("stream", "layout thread started, width " + widthDp + " dp");
   }
 
   void firstApplied(long ns) {
     firstAppliedNs = ns;
-    Log.i("sxv", String.format("open: first block applied %.2f ms after onCreate", (ns - createdNs) / 1e6));
+    Log.i("stream", String.format("open: first block applied %.2f ms after onCreate", (ns - createdNs) / 1e6));
   }
 
   private void frame(android.view.Window window, FrameMetrics m, int dropped) {
@@ -127,14 +127,14 @@ public final class MainActivity extends Activity {
     stats.frame(total, ui, deadlines ? m.getMetric(FrameMetrics.DEADLINE) : -1, deadlines ? m.getMetric(FrameMetrics.GPU_DURATION) : -1, dropped, vsync);
     if (!openLogged && firstAppliedNs != 0 && vsync >= firstAppliedNs) {
       openLogged = true;
-      Log.i("sxv", String.format("open: first frame with rows ended %.2f ms after onCreate", (vsync + total - createdNs) / 1e6));
+      Log.i("stream", String.format("open: first frame with rows ended %.2f ms after onCreate", (vsync + total - createdNs) / 1e6));
     }
   }
 
   private void command(String cmd) {
     if (cmd == null) return;
     logMode(cmd);
-    Log.i("sxv", "command " + cmd);
+    Log.i("stream", "command " + cmd);
     switch (cmd) {
       case "burst":
         stats.phase("burst");
@@ -153,7 +153,7 @@ public final class MainActivity extends Activity {
         stats.phase("a11y");
         RowView v = mount.secondRow();
         boolean done = v != null && v.performAccessibilityAction(RowView.ACTION_IDS[1], null);
-        Log.i("sxv", "accessibility action Mark read on the second row: " + (done ? "performed on row " + v.node : "no row"));
+        Log.i("stream", "accessibility action Mark read on the second row: " + (done ? "performed on row " + v.node : "no row"));
         break;
       }
       case "report":
@@ -163,7 +163,7 @@ public final class MainActivity extends Activity {
         Debug.MemoryInfo mi = new Debug.MemoryInfo();
         Debug.getMemoryInfo(mi);
         Runtime rt = Runtime.getRuntime();
-        Log.i("sxv", "memory: total PSS " + mi.getTotalPss() + " kB, Java heap used " + (rt.totalMemory() - rt.freeMemory()) / 1024 + " kB, native heap allocated " + Debug.getNativeHeapAllocatedSize() / 1024 + " kB");
+        Log.i("stream", "memory: total PSS " + mi.getTotalPss() + " kB, Java heap used " + (rt.totalMemory() - rt.freeMemory()) / 1024 + " kB, native heap allocated " + Debug.getNativeHeapAllocatedSize() / 1024 + " kB");
         break;
       default:
         stats.phase(cmd);
@@ -173,11 +173,11 @@ public final class MainActivity extends Activity {
   private void logTapTarget() {
     RowView v = mount.firstRow();
     if (v == null) {
-      Log.i("sxv", "tap target: none");
+      Log.i("stream", "tap target: none");
       return;
     }
     int[] at = new int[2];
     v.getLocationOnScreen(at);
-    Log.i("sxv", "tap target " + (at[0] + v.getWidth() / 2) + " " + (at[1] + v.getHeight() / 2) + " row " + v.node);
+    Log.i("stream", "tap target " + (at[0] + v.getWidth() / 2) + " " + (at[1] + v.getHeight() / 2) + " row " + v.node);
   }
 }

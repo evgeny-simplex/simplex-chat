@@ -13,5 +13,5 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = 'sxv-spike'
+rootProject.name = 'stream-spike'
 include ':app'

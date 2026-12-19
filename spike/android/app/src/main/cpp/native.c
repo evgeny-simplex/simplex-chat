@@ -8,7 +8,7 @@
 
 #include "gen.h"
 #include "sxlayout.h"
-#include "sxv.h"
+#include "stream.h"
 
 #define STREAM 1
 
@@ -40,11 +40,11 @@ static jobject side;
 static jfloatArray outArr;
 static jmethodID mTextStyle, mSetText, mMeasure, mSetLabel, mForget, mPublish;
 static atomic_int stopping;
-static uint32_t opCounts[SXV_OPS], blocks, measures, layoutErrors, javaErrors;
+static uint32_t opCounts[SIMPLEX_STREAM_OPS], blocks, measures, layoutErrors, javaErrors;
 static uint64_t recordsTotal;
 
 static void log_line(const char *line) {
-  __android_log_write(ANDROID_LOG_INFO, "sxv", line);
+  __android_log_write(ANDROID_LOG_INFO, "stream", line);
 }
 
 static bool live(uint32_t id) {
@@ -136,7 +136,7 @@ static void kid_remove(uint32_t parent, uint32_t id) {
 static void kill_node(JNIEnv *env, uint32_t id) {
   node *x = &nodes[id];
   for (uint32_t i = 0; i < x->nkids; i++) kill_node(env, x->kids[i]);
-  if (x->kind == SXV_KIND_TEXT) {
+  if (x->kind == SIMPLEX_STREAM_KIND_TEXT) {
     (*env)->CallVoidMethod(env, side, mForget, (jint)id);
     java_check(env);
   }
@@ -152,54 +152,54 @@ static void text_style(JNIEnv *env, uint32_t id) {
   layout_check(sxl_text_changed(tree, id));
 }
 
-static void apply_style(JNIEnv *env, uint32_t id, const sxv_style_rec *s) {
-  SxlValue v = {s->unit == SXV_U_PERCENT ? SXL_PERCENT : s->unit == SXV_U_AUTO ? SXL_AUTO : SXL_POINTS, s->value};
+static void apply_style(JNIEnv *env, uint32_t id, const simplex_stream_style_rec *s) {
+  SxlValue v = {s->unit == SIMPLEX_STREAM_U_PERCENT ? SXL_PERCENT : s->unit == SIMPLEX_STREAM_U_AUTO ? SXL_AUTO : SXL_POINTS, s->value};
   SxlEdge edge = (SxlEdge)s->edge;
   switch (s->prop) {
-    case SXV_S_DIRECTION:
+    case SIMPLEX_STREAM_S_DIRECTION:
       layout_check(sxl_style_enum(tree, id, SXL_S_FLEX_DIRECTION, (int32_t)s->value));
       break;
-    case SXV_S_JUSTIFY:
+    case SIMPLEX_STREAM_S_JUSTIFY:
       layout_check(sxl_style_enum(tree, id, SXL_S_JUSTIFY, (int32_t)s->value));
       break;
-    case SXV_S_ALIGN_ITEMS:
+    case SIMPLEX_STREAM_S_ALIGN_ITEMS:
       layout_check(sxl_style_enum(tree, id, SXL_S_ALIGN_ITEMS, (int32_t)s->value));
       break;
-    case SXV_S_ALIGN_SELF:
+    case SIMPLEX_STREAM_S_ALIGN_SELF:
       layout_check(sxl_style_enum(tree, id, SXL_S_ALIGN_SELF, (int32_t)s->value));
       break;
-    case SXV_S_GROW:
+    case SIMPLEX_STREAM_S_GROW:
       layout_check(sxl_style_float(tree, id, SXL_S_GROW, s->value));
       break;
-    case SXV_S_SHRINK:
+    case SIMPLEX_STREAM_S_SHRINK:
       layout_check(sxl_style_float(tree, id, SXL_S_SHRINK, s->value));
       break;
-    case SXV_S_WIDTH:
+    case SIMPLEX_STREAM_S_WIDTH:
       layout_check(sxl_style_value(tree, id, SXL_S_WIDTH, SXL_EDGE_ALL, v));
       break;
-    case SXV_S_HEIGHT:
+    case SIMPLEX_STREAM_S_HEIGHT:
       layout_check(sxl_style_value(tree, id, SXL_S_HEIGHT, SXL_EDGE_ALL, v));
       break;
-    case SXV_S_MIN_WIDTH:
+    case SIMPLEX_STREAM_S_MIN_WIDTH:
       layout_check(sxl_style_value(tree, id, SXL_S_MIN_WIDTH, SXL_EDGE_ALL, v));
       break;
-    case SXV_S_MIN_HEIGHT:
+    case SIMPLEX_STREAM_S_MIN_HEIGHT:
       layout_check(sxl_style_value(tree, id, SXL_S_MIN_HEIGHT, SXL_EDGE_ALL, v));
       break;
-    case SXV_S_MARGIN:
+    case SIMPLEX_STREAM_S_MARGIN:
       layout_check(sxl_style_value(tree, id, SXL_S_MARGIN, edge, v));
       break;
-    case SXV_S_PADDING:
+    case SIMPLEX_STREAM_S_PADDING:
       layout_check(sxl_style_value(tree, id, SXL_S_PADDING, edge, v));
       break;
-    case SXV_S_GAP:
+    case SIMPLEX_STREAM_S_GAP:
       layout_check(sxl_style_value(tree, id, SXL_S_GAP, SXL_EDGE_ALL, v));
       break;
-    case SXV_S_TEXT_ROLE:
+    case SIMPLEX_STREAM_S_TEXT_ROLE:
       nodes[id].role = (int32_t)s->value;
       text_style(env, id);
       break;
-    case SXV_S_MAX_LINES:
+    case SIMPLEX_STREAM_S_MAX_LINES:
       nodes[id].maxLines = (int32_t)s->value;
       text_style(env, id);
       break;
@@ -214,10 +214,10 @@ static jbyteArray bytes_of(JNIEnv *env, const char *p, uint32_t len) {
   return a;
 }
 
-static void apply_text(JNIEnv *env, const sxv_block *b, uint32_t id, const sxv_text_rec *t) {
-  jbyteArray text = bytes_of(env, sxv_pool(b, t->off), t->len);
+static void apply_text(JNIEnv *env, const simplex_stream_block *b, uint32_t id, const simplex_stream_text_rec *t) {
+  jbyteArray text = bytes_of(env, simplex_stream_pool(b, t->off), t->len);
   jintArray runs = (*env)->NewIntArray(env, (jsize)(t->runCount * 4));
-  const sxv_run *r = (const sxv_run *)sxv_pool(b, t->runsOff);
+  const simplex_stream_run *r = (const simplex_stream_run *)simplex_stream_pool(b, t->runsOff);
   for (uint32_t i = 0; i < t->runCount; i++) {
     jint v[4] = {(jint)r[i].start, (jint)r[i].end, r[i].style, r[i].role};
     (*env)->SetIntArrayRegion(env, runs, (jsize)(i * 4), 4, v);
@@ -229,16 +229,16 @@ static void apply_text(JNIEnv *env, const sxv_block *b, uint32_t id, const sxv_t
   layout_check(sxl_text_changed(tree, id));
 }
 
-static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
-  for (const sxv_rec *r = sxv_first(b); r != NULL; r = sxv_next(b, r)) {
-    if (r->op == SXV_NOP) continue;
+static void apply_block(JNIEnv *env, const simplex_stream_block *b, uint32_t *records) {
+  for (const simplex_stream_rec *r = simplex_stream_first(b); r != NULL; r = simplex_stream_next(b, r)) {
+    if (r->op == SIMPLEX_STREAM_NOP) continue;
     (*records)++;
-    if (r->op < SXV_OPS) opCounts[r->op]++;
+    if (r->op < SIMPLEX_STREAM_OPS) opCounts[r->op]++;
     uint32_t id = r->node;
-    if (r->op != SXV_NODE_NEW && !live(id)) continue;
+    if (r->op != SIMPLEX_STREAM_NODE_NEW && !live(id)) continue;
     switch (r->op) {
-      case SXV_NODE_NEW: {
-        const sxv_new_rec *n = (const sxv_new_rec *)r;
+      case SIMPLEX_STREAM_NODE_NEW: {
+        const simplex_stream_new_rec *n = (const simplex_stream_new_rec *)r;
         ensure(id);
         node *x = &nodes[id];
         free(x->kids);
@@ -247,7 +247,7 @@ static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
         x->kind = (uint8_t)n->kind;
         x->parent = n->parent;
         x->key = n->key;
-        layout_check(n->kind == SXV_KIND_TEXT ? sxl_text(tree, id, id) : sxl_box(tree, id));
+        layout_check(n->kind == SIMPLEX_STREAM_KIND_TEXT ? sxl_text(tree, id, id) : sxl_box(tree, id));
         if (live(n->parent)) kid_add(n->parent, id);
         push(OP_CREATE);
         push((int32_t)id);
@@ -256,8 +256,8 @@ static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
         push(n->animation);
         break;
       }
-      case SXV_NODE_MOVE: {
-        const sxv_move_rec *m = (const sxv_move_rec *)r;
+      case SIMPLEX_STREAM_NODE_MOVE: {
+        const simplex_stream_move_rec *m = (const simplex_stream_move_rec *)r;
         node *x = &nodes[id];
         if (live(x->parent)) kid_remove(x->parent, id);
         x->parent = m->parent;
@@ -268,32 +268,32 @@ static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
         push(m->animation);
         break;
       }
-      case SXV_NODE_DROP: {
+      case SIMPLEX_STREAM_NODE_DROP: {
         if (live(nodes[id].parent)) kid_remove(nodes[id].parent, id);
         layout_check(sxl_remove(tree, id));
         kill_node(env, id);
         push(OP_DROP);
         push((int32_t)id);
-        push(((const sxv_drop_rec *)r)->animation);
+        push(((const simplex_stream_drop_rec *)r)->animation);
         break;
       }
-      case SXV_STYLE:
-        apply_style(env, id, (const sxv_style_rec *)r);
+      case SIMPLEX_STREAM_STYLE:
+        apply_style(env, id, (const simplex_stream_style_rec *)r);
         break;
-      case SXV_PAINT: {
-        const sxv_paint_rec *p = (const sxv_paint_rec *)r;
+      case SIMPLEX_STREAM_PAINT: {
+        const simplex_stream_paint_rec *p = (const simplex_stream_paint_rec *)r;
         push(OP_PAINT);
         push((int32_t)id);
         push(p->background);
         push(bits(p->radius));
         break;
       }
-      case SXV_TEXT:
-        apply_text(env, b, id, (const sxv_text_rec *)r);
+      case SIMPLEX_STREAM_TEXT:
+        apply_text(env, b, id, (const simplex_stream_text_rec *)r);
         break;
-      case SXV_A11Y: {
-        const sxv_a11y_rec *a = (const sxv_a11y_rec *)r;
-        jbyteArray label = bytes_of(env, sxv_pool(b, a->labelOff), a->labelLen);
+      case SIMPLEX_STREAM_A11Y: {
+        const simplex_stream_a11y_rec *a = (const simplex_stream_a11y_rec *)r;
+        jbyteArray label = bytes_of(env, simplex_stream_pool(b, a->labelOff), a->labelLen);
         (*env)->CallVoidMethod(env, side, mSetLabel, (jint)id, label);
         java_check(env);
         (*env)->DeleteLocalRef(env, label);
@@ -303,16 +303,16 @@ static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
         push(a->actions);
         break;
       }
-      case SXV_INPUT: {
-        const sxv_input_rec *in = (const sxv_input_rec *)r;
+      case SIMPLEX_STREAM_INPUT: {
+        const simplex_stream_input_rec *in = (const simplex_stream_input_rec *)r;
         push(OP_INPUT);
         push((int32_t)id);
         push((int32_t)in->tap);
         push((int32_t)in->longPress);
         break;
       }
-      case SXV_LIST: {
-        const sxv_list_rec *l = (const sxv_list_rec *)r;
+      case SIMPLEX_STREAM_LIST: {
+        const simplex_stream_list_rec *l = (const simplex_stream_list_rec *)r;
         if (snapItems && !nodes[id].list) {
           nodes[id].list = true;
           layout_check(sxl_style_enum(tree, id, SXL_S_SNAP_ITEMS, 1));
@@ -420,26 +420,26 @@ JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jc
   snapItems = snap;
   log_line(snap ? "list items snapped to whole pixels: on" : "list items snapped to whole pixels: off");
   tree = sxl_tree_new(measure, env, density);
-  if (sxv_open(STREAM, 64 * 1024) != 0 || gen_start(STREAM, log_line) != 0) {
+  if (simplex_stream_open(STREAM, 64 * 1024) != 0 || gen_start(STREAM, log_line) != 0) {
     log_line("error: the stream or the generator did not start");
     return;
   }
   uint32_t s = STREAM;
   while (!atomic_load(&stopping)) {
-    if (!sxv_wait(&s, 1, 100000000)) continue;
-    sxv_block *b = sxv_take(STREAM);
+    if (!simplex_stream_wait(&s, 1, 100000000)) continue;
+    simplex_stream_block *b = simplex_stream_take(STREAM);
     if (b == NULL) continue;
-    uint64_t tTake = sxv_now();
+    uint64_t tTake = simplex_stream_now();
     uint32_t records = 0, bytes = b->used + b->poolUsed, seq = b->seq;
     uint64_t opened = b->opened;
     nops = 0;
     measures = 0;
     apply_block(env, b, &records);
-    sxv_return(b);
+    simplex_stream_return(b);
     flush_children();
-    uint64_t tApplied = sxv_now();
+    uint64_t tApplied = simplex_stream_now();
     layout_emit();
-    uint64_t tLaidOut = sxv_now();
+    uint64_t tLaidOut = simplex_stream_now();
     blocks++;
     recordsTotal += records;
     jintArray arr = (*env)->NewIntArray(env, (jsize)nops);
@@ -454,8 +454,8 @@ JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jc
 JNIEXPORT jint JNICALL Java_chat_simplex_spike_Native_event(JNIEnv *env, jclass cls, jint op, jint node, jint a, jint b) {
   (void)env;
   (void)cls;
-  sxv_ev e = {{(uint16_t)op, (uint16_t)sizeof(sxv_ev), (uint32_t)node}, (uint32_t)a, (uint32_t)b};
-  return sxv_event(STREAM, &e, sizeof(sxv_ev));
+  simplex_stream_ev e = {{(uint16_t)op, (uint16_t)sizeof(simplex_stream_ev), (uint32_t)node}, (uint32_t)a, (uint32_t)b};
+  return simplex_stream_event(STREAM, &e, sizeof(simplex_stream_ev));
 }
 
 JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_stop(JNIEnv *env, jclass cls) {
@@ -467,10 +467,10 @@ JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_stop(JNIEnv *env, jclass c
 JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_report(JNIEnv *env, jclass cls) {
   (void)env;
   (void)cls;
-  static const char *names[SXV_OPS] = {"NOP", "NODE_NEW", "NODE_MOVE", "NODE_DROP", "STYLE", "PAINT", "TEXT", "A11Y", "INPUT", "FIELD", "HINT", "LIST"};
+  static const char *names[SIMPLEX_STREAM_OPS] = {"NOP", "NODE_NEW", "NODE_MOVE", "NODE_DROP", "STYLE", "PAINT", "TEXT", "A11Y", "INPUT", "FIELD", "HINT", "LIST"};
   char line[512];
   int n = snprintf(line, sizeof line, "records applied in %u blocks, %llu records:", blocks, (unsigned long long)recordsTotal);
-  for (int i = 1; i < SXV_OPS && n < (int)sizeof line; i++) n += snprintf(line + n, sizeof line - (size_t)n, " %s=%u", names[i], opCounts[i]);
+  for (int i = 1; i < SIMPLEX_STREAM_OPS && n < (int)sizeof line; i++) n += snprintf(line + n, sizeof line - (size_t)n, " %s=%u", names[i], opCounts[i]);
   log_line(line);
   snprintf(line, sizeof line, "layout errors %u, java errors %u", layoutErrors, javaErrors);
   log_line(line);

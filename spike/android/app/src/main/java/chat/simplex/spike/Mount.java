@@ -220,7 +220,7 @@ final class Mount {
     long end = System.nanoTime();
     stats.block(b, frames, bound, start, ops, binds, moves, end);
     if (tapAnswered) {
-      Log.i("sxv", String.format("tap to applied: %.2f ms", (end - tapNs) / 1e6));
+      Log.i("stream", String.format("tap to applied: %.2f ms", (end - tapNs) / 1e6));
       tapNs = 0;
     }
     if (!firstApplied) {
@@ -329,7 +329,7 @@ final class Mount {
     RowView v = (RowView) view;
     tapNs = System.nanoTime();
     tapRow = v.node;
-    Log.i("sxv", "tap on row " + v.node);
+    Log.i("stream", "tap on row " + v.node);
     Native.event(Native.EV_TAP, v.node, tapAction[v.node], 0);
   }
 
@@ -464,14 +464,14 @@ final class Mount {
   }
 
   void report() {
-    Log.i("sxv", "mount: rows " + rowOrder.length + " of " + count + ", attached " + attached.size() + ", row views created " + created + ", recycled " + recycled + ", views in the list " + viewCount());
+    Log.i("stream", "mount: rows " + rowOrder.length + " of " + count + ", attached " + attached.size() + ", row views created " + created + ", recycled " + recycled + ", views in the list " + viewCount());
     if (rowOrder.length == 0) return;
     RowView v = attached.get(rowOrder[0]);
     if (v == null) return;
     AccessibilityNodeInfo info = v.createAccessibilityNodeInfo();
     StringBuilder actionsText = new StringBuilder();
     for (AccessibilityNodeInfo.AccessibilityAction a : info.getActionList()) actionsText.append(' ').append(a.getId()).append(':').append(a.getLabel());
-    Log.i("sxv", "a11y first row: class " + info.getClassName() + ", description \"" + info.getContentDescription() + "\", clickable " + info.isClickable() + ", focusable " + info.isFocusable() + ", children " + info.getChildCount() + ", actions" + actionsText);
+    Log.i("stream", "a11y first row: class " + info.getClassName() + ", description \"" + info.getContentDescription() + "\", clickable " + info.isClickable() + ", focusable " + info.isFocusable() + ", children " + info.getChildCount() + ", actions" + actionsText);
     info.recycle();
   }
 

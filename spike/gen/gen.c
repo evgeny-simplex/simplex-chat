@@ -9,7 +9,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "sxv.h"
+#include "stream.h"
 
 #define CAPACITY 1200
 #define FIRST_RANGE 40
@@ -84,12 +84,12 @@ static uint32_t next_random(void) {
 }
 
 static void begin(void) {
-  sxv_begin(S);
+  simplex_stream_begin(S);
 }
 
 static void end(timing *t, uint64_t started) {
-  sxv_end(S);
-  uint64_t ns = sxv_now() - started;
+  simplex_stream_end(S);
+  uint64_t ns = simplex_stream_now() - started;
   t->txns++;
   t->total += ns;
   if (ns > t->max) t->max = ns;
@@ -103,19 +103,19 @@ static void report(timing *t) {
 }
 
 static void style(uint32_t node, uint16_t prop, uint8_t edge, uint8_t unit, float value) {
-  sxv_style(S, node, prop, edge, unit, value);
+  simplex_stream_style(S, node, prop, edge, unit, value);
 }
 
 static void enum_style(uint32_t node, uint16_t prop, int value) {
-  style(node, prop, SXV_E_ALL, SXV_U_ENUM, (float)value);
+  style(node, prop, SIMPLEX_STREAM_E_ALL, SIMPLEX_STREAM_U_ENUM, (float)value);
 }
 
 static void points(uint32_t node, uint16_t prop, uint8_t edge, float value) {
-  style(node, prop, edge, SXV_U_POINTS, value);
+  style(node, prop, edge, SIMPLEX_STREAM_U_POINTS, value);
 }
 
-static void put_text(uint32_t node, const char *text, const sxv_run *runs, uint32_t nruns) {
-  sxv_text(S, node, text, (uint32_t)strlen(text), runs, nruns);
+static void put_text(uint32_t node, const char *text, const simplex_stream_run *runs, uint32_t nruns) {
+  simplex_stream_text(S, node, text, (uint32_t)strlen(text), runs, nruns);
 }
 
 static void time_text(const chat *ch, char *out, size_t cap) {
@@ -126,7 +126,7 @@ static void time_text(const chat *ch, char *out, size_t cap) {
   }
 }
 
-static uint32_t preview_text(const chat *ch, char *out, size_t cap, sxv_run *runs) {
+static uint32_t preview_text(const chat *ch, char *out, size_t cap, simplex_stream_run *runs) {
   int c = (int)(ch - chats);
   const char *m = messages[(ch->message + c) % COUNT(messages)];
   uint32_t nruns = 0, start = 0;
@@ -134,11 +134,11 @@ static uint32_t preview_text(const chat *ch, char *out, size_t cap, sxv_run *run
     const char *sender = firsts[(ch->message * 7 + c) % COUNT(firsts)];
     snprintf(out, cap, "%s: %s", sender, m);
     start = (uint32_t)strlen(sender) + 2;
-    runs[nruns++] = (sxv_run){0, start - 1, SXV_RUN_BOLD, 1};
+    runs[nruns++] = (simplex_stream_run){0, start - 1, SIMPLEX_STREAM_RUN_BOLD, 1};
   } else {
     snprintf(out, cap, "%s", m);
   }
-  if (ch->message % 4 == 0) runs[nruns++] = (sxv_run){start, start + (uint32_t)strlen(m), SXV_RUN_ITALIC, 0};
+  if (ch->message % 4 == 0) runs[nruns++] = (simplex_stream_run){start, start + (uint32_t)strlen(m), SIMPLEX_STREAM_RUN_ITALIC, 0};
   return nruns;
 }
 
@@ -150,7 +150,7 @@ static void write_time(const chat *ch) {
 
 static void write_preview(const chat *ch) {
   char p[256];
-  sxv_run runs[2];
+  simplex_stream_run runs[2];
   uint32_t n = preview_text(ch, p, sizeof p, runs);
   put_text(ch->base + PREVIEW, p, runs, n);
 }
@@ -163,83 +163,83 @@ static void write_badge_text(const chat *ch) {
 
 static void write_badge(const chat *ch, uint16_t animation) {
   uint32_t b = ch->base;
-  sxv_node_new(S, b + BADGE, SXV_KIND_BOX, b + BOTTOM, 2, animation);
-  points(b + BADGE, SXV_S_MIN_WIDTH, SXV_E_ALL, 22);
-  points(b + BADGE, SXV_S_HEIGHT, SXV_E_ALL, 22);
-  points(b + BADGE, SXV_S_PADDING, SXV_E_HORIZONTAL, 6);
-  points(b + BADGE, SXV_S_MARGIN, SXV_E_START, 8);
-  points(b + BADGE, SXV_S_MARGIN, SXV_E_TOP, 2);
-  enum_style(b + BADGE, SXV_S_DIRECTION, DIR_ROW);
-  enum_style(b + BADGE, SXV_S_JUSTIFY, JUSTIFY_CENTER);
-  enum_style(b + BADGE, SXV_S_ALIGN_ITEMS, ALIGN_CENTER);
-  sxv_paint(S, b + BADGE, GEN_PAINT_ACCENT, 0, 11, 1);
-  sxv_node_new(S, b + BADGE_TEXT, SXV_KIND_TEXT, b + BADGE, 1, SXV_ANIM_NONE);
-  enum_style(b + BADGE_TEXT, SXV_S_TEXT_ROLE, GEN_TEXT_BADGE);
-  enum_style(b + BADGE_TEXT, SXV_S_MAX_LINES, 1);
+  simplex_stream_node_new(S, b + BADGE, SIMPLEX_STREAM_KIND_BOX, b + BOTTOM, 2, animation);
+  points(b + BADGE, SIMPLEX_STREAM_S_MIN_WIDTH, SIMPLEX_STREAM_E_ALL, 22);
+  points(b + BADGE, SIMPLEX_STREAM_S_HEIGHT, SIMPLEX_STREAM_E_ALL, 22);
+  points(b + BADGE, SIMPLEX_STREAM_S_PADDING, SIMPLEX_STREAM_E_HORIZONTAL, 6);
+  points(b + BADGE, SIMPLEX_STREAM_S_MARGIN, SIMPLEX_STREAM_E_START, 8);
+  points(b + BADGE, SIMPLEX_STREAM_S_MARGIN, SIMPLEX_STREAM_E_TOP, 2);
+  enum_style(b + BADGE, SIMPLEX_STREAM_S_DIRECTION, DIR_ROW);
+  enum_style(b + BADGE, SIMPLEX_STREAM_S_JUSTIFY, JUSTIFY_CENTER);
+  enum_style(b + BADGE, SIMPLEX_STREAM_S_ALIGN_ITEMS, ALIGN_CENTER);
+  simplex_stream_paint(S, b + BADGE, GEN_PAINT_ACCENT, 0, 11, 1);
+  simplex_stream_node_new(S, b + BADGE_TEXT, SIMPLEX_STREAM_KIND_TEXT, b + BADGE, 1, SIMPLEX_STREAM_ANIM_NONE);
+  enum_style(b + BADGE_TEXT, SIMPLEX_STREAM_S_TEXT_ROLE, GEN_TEXT_BADGE);
+  enum_style(b + BADGE_TEXT, SIMPLEX_STREAM_S_MAX_LINES, 1);
   write_badge_text(ch);
 }
 
 static void write_a11y(const chat *ch) {
   char t[16], p[256], label[512];
-  sxv_run runs[2];
+  simplex_stream_run runs[2];
   time_text(ch, t, sizeof t);
   preview_text(ch, p, sizeof p, runs);
   int n = ch->unread > 0 ? snprintf(label, sizeof label, "%s, %d unread, %s, %s", ch->name, ch->unread, t, p) : snprintf(label, sizeof label, "%s, %s, %s", ch->name, t, p);
   if (n >= (int)sizeof label) n = (int)sizeof label - 1;
-  sxv_a11y(S, ch->base + ROW, 1, GEN_A11Y_PIN | GEN_A11Y_READ | GEN_A11Y_DELETE, label, (uint32_t)n);
+  simplex_stream_a11y(S, ch->base + ROW, 1, GEN_A11Y_PIN | GEN_A11Y_READ | GEN_A11Y_DELETE, label, (uint32_t)n);
 }
 
 static void write_row(const chat *ch, uint16_t animation) {
   uint32_t b = ch->base;
   int c = (int)(ch - chats);
-  sxv_node_new(S, b + ROW, SXV_KIND_BOX, GEN_ROOT, ch->key, animation);
-  enum_style(b + ROW, SXV_S_DIRECTION, DIR_ROW);
-  enum_style(b + ROW, SXV_S_ALIGN_ITEMS, ALIGN_CENTER);
-  points(b + ROW, SXV_S_PADDING, SXV_E_HORIZONTAL, 16);
-  points(b + ROW, SXV_S_PADDING, SXV_E_VERTICAL, 10);
-  sxv_input(S, b + ROW, GEN_ACTION_OPEN, GEN_ACTION_MENU);
-  sxv_node_new(S, b + AVATAR, SXV_KIND_BOX, b + ROW, 1, SXV_ANIM_NONE);
-  points(b + AVATAR, SXV_S_WIDTH, SXV_E_ALL, 56);
-  points(b + AVATAR, SXV_S_HEIGHT, SXV_E_ALL, 56);
-  sxv_paint(S, b + AVATAR, (uint16_t)(GEN_PAINT_AVATAR + c % 8), 0, 28, 1);
-  sxv_node_new(S, b + CONTENT, SXV_KIND_BOX, b + ROW, 2, SXV_ANIM_NONE);
-  enum_style(b + CONTENT, SXV_S_DIRECTION, DIR_COLUMN);
-  style(b + CONTENT, SXV_S_GROW, SXV_E_ALL, SXV_U_POINTS, 1);
-  style(b + CONTENT, SXV_S_SHRINK, SXV_E_ALL, SXV_U_POINTS, 1);
-  points(b + CONTENT, SXV_S_MIN_WIDTH, SXV_E_ALL, 0);
-  points(b + CONTENT, SXV_S_MARGIN, SXV_E_START, 12);
-  sxv_node_new(S, b + TOP, SXV_KIND_BOX, b + CONTENT, 1, SXV_ANIM_NONE);
-  enum_style(b + TOP, SXV_S_DIRECTION, DIR_ROW);
-  enum_style(b + TOP, SXV_S_ALIGN_ITEMS, ALIGN_CENTER);
-  sxv_node_new(S, b + NAME, SXV_KIND_TEXT, b + TOP, 1, SXV_ANIM_NONE);
-  enum_style(b + NAME, SXV_S_TEXT_ROLE, GEN_TEXT_TITLE);
-  enum_style(b + NAME, SXV_S_MAX_LINES, 1);
-  style(b + NAME, SXV_S_GROW, SXV_E_ALL, SXV_U_POINTS, 1);
-  style(b + NAME, SXV_S_SHRINK, SXV_E_ALL, SXV_U_POINTS, 1);
-  points(b + NAME, SXV_S_MIN_WIDTH, SXV_E_ALL, 0);
+  simplex_stream_node_new(S, b + ROW, SIMPLEX_STREAM_KIND_BOX, GEN_ROOT, ch->key, animation);
+  enum_style(b + ROW, SIMPLEX_STREAM_S_DIRECTION, DIR_ROW);
+  enum_style(b + ROW, SIMPLEX_STREAM_S_ALIGN_ITEMS, ALIGN_CENTER);
+  points(b + ROW, SIMPLEX_STREAM_S_PADDING, SIMPLEX_STREAM_E_HORIZONTAL, 16);
+  points(b + ROW, SIMPLEX_STREAM_S_PADDING, SIMPLEX_STREAM_E_VERTICAL, 10);
+  simplex_stream_input(S, b + ROW, GEN_ACTION_OPEN, GEN_ACTION_MENU);
+  simplex_stream_node_new(S, b + AVATAR, SIMPLEX_STREAM_KIND_BOX, b + ROW, 1, SIMPLEX_STREAM_ANIM_NONE);
+  points(b + AVATAR, SIMPLEX_STREAM_S_WIDTH, SIMPLEX_STREAM_E_ALL, 56);
+  points(b + AVATAR, SIMPLEX_STREAM_S_HEIGHT, SIMPLEX_STREAM_E_ALL, 56);
+  simplex_stream_paint(S, b + AVATAR, (uint16_t)(GEN_PAINT_AVATAR + c % 8), 0, 28, 1);
+  simplex_stream_node_new(S, b + CONTENT, SIMPLEX_STREAM_KIND_BOX, b + ROW, 2, SIMPLEX_STREAM_ANIM_NONE);
+  enum_style(b + CONTENT, SIMPLEX_STREAM_S_DIRECTION, DIR_COLUMN);
+  style(b + CONTENT, SIMPLEX_STREAM_S_GROW, SIMPLEX_STREAM_E_ALL, SIMPLEX_STREAM_U_POINTS, 1);
+  style(b + CONTENT, SIMPLEX_STREAM_S_SHRINK, SIMPLEX_STREAM_E_ALL, SIMPLEX_STREAM_U_POINTS, 1);
+  points(b + CONTENT, SIMPLEX_STREAM_S_MIN_WIDTH, SIMPLEX_STREAM_E_ALL, 0);
+  points(b + CONTENT, SIMPLEX_STREAM_S_MARGIN, SIMPLEX_STREAM_E_START, 12);
+  simplex_stream_node_new(S, b + TOP, SIMPLEX_STREAM_KIND_BOX, b + CONTENT, 1, SIMPLEX_STREAM_ANIM_NONE);
+  enum_style(b + TOP, SIMPLEX_STREAM_S_DIRECTION, DIR_ROW);
+  enum_style(b + TOP, SIMPLEX_STREAM_S_ALIGN_ITEMS, ALIGN_CENTER);
+  simplex_stream_node_new(S, b + NAME, SIMPLEX_STREAM_KIND_TEXT, b + TOP, 1, SIMPLEX_STREAM_ANIM_NONE);
+  enum_style(b + NAME, SIMPLEX_STREAM_S_TEXT_ROLE, GEN_TEXT_TITLE);
+  enum_style(b + NAME, SIMPLEX_STREAM_S_MAX_LINES, 1);
+  style(b + NAME, SIMPLEX_STREAM_S_GROW, SIMPLEX_STREAM_E_ALL, SIMPLEX_STREAM_U_POINTS, 1);
+  style(b + NAME, SIMPLEX_STREAM_S_SHRINK, SIMPLEX_STREAM_E_ALL, SIMPLEX_STREAM_U_POINTS, 1);
+  points(b + NAME, SIMPLEX_STREAM_S_MIN_WIDTH, SIMPLEX_STREAM_E_ALL, 0);
   put_text(b + NAME, ch->name, NULL, 0);
-  sxv_node_new(S, b + TIME, SXV_KIND_TEXT, b + TOP, 2, SXV_ANIM_NONE);
-  enum_style(b + TIME, SXV_S_TEXT_ROLE, GEN_TEXT_CAPTION);
-  enum_style(b + TIME, SXV_S_MAX_LINES, 1);
-  points(b + TIME, SXV_S_MARGIN, SXV_E_START, 8);
+  simplex_stream_node_new(S, b + TIME, SIMPLEX_STREAM_KIND_TEXT, b + TOP, 2, SIMPLEX_STREAM_ANIM_NONE);
+  enum_style(b + TIME, SIMPLEX_STREAM_S_TEXT_ROLE, GEN_TEXT_CAPTION);
+  enum_style(b + TIME, SIMPLEX_STREAM_S_MAX_LINES, 1);
+  points(b + TIME, SIMPLEX_STREAM_S_MARGIN, SIMPLEX_STREAM_E_START, 8);
   write_time(ch);
-  sxv_node_new(S, b + BOTTOM, SXV_KIND_BOX, b + CONTENT, 2, SXV_ANIM_NONE);
-  enum_style(b + BOTTOM, SXV_S_DIRECTION, DIR_ROW);
-  enum_style(b + BOTTOM, SXV_S_ALIGN_ITEMS, ALIGN_START);
-  points(b + BOTTOM, SXV_S_MARGIN, SXV_E_TOP, 2);
-  sxv_node_new(S, b + PREVIEW, SXV_KIND_TEXT, b + BOTTOM, 1, SXV_ANIM_NONE);
-  enum_style(b + PREVIEW, SXV_S_TEXT_ROLE, GEN_TEXT_BODY);
-  enum_style(b + PREVIEW, SXV_S_MAX_LINES, 2);
-  style(b + PREVIEW, SXV_S_GROW, SXV_E_ALL, SXV_U_POINTS, 1);
-  style(b + PREVIEW, SXV_S_SHRINK, SXV_E_ALL, SXV_U_POINTS, 1);
-  points(b + PREVIEW, SXV_S_MIN_WIDTH, SXV_E_ALL, 0);
+  simplex_stream_node_new(S, b + BOTTOM, SIMPLEX_STREAM_KIND_BOX, b + CONTENT, 2, SIMPLEX_STREAM_ANIM_NONE);
+  enum_style(b + BOTTOM, SIMPLEX_STREAM_S_DIRECTION, DIR_ROW);
+  enum_style(b + BOTTOM, SIMPLEX_STREAM_S_ALIGN_ITEMS, ALIGN_START);
+  points(b + BOTTOM, SIMPLEX_STREAM_S_MARGIN, SIMPLEX_STREAM_E_TOP, 2);
+  simplex_stream_node_new(S, b + PREVIEW, SIMPLEX_STREAM_KIND_TEXT, b + BOTTOM, 1, SIMPLEX_STREAM_ANIM_NONE);
+  enum_style(b + PREVIEW, SIMPLEX_STREAM_S_TEXT_ROLE, GEN_TEXT_BODY);
+  enum_style(b + PREVIEW, SIMPLEX_STREAM_S_MAX_LINES, 2);
+  style(b + PREVIEW, SIMPLEX_STREAM_S_GROW, SIMPLEX_STREAM_E_ALL, SIMPLEX_STREAM_U_POINTS, 1);
+  style(b + PREVIEW, SIMPLEX_STREAM_S_SHRINK, SIMPLEX_STREAM_E_ALL, SIMPLEX_STREAM_U_POINTS, 1);
+  points(b + PREVIEW, SIMPLEX_STREAM_S_MIN_WIDTH, SIMPLEX_STREAM_E_ALL, 0);
   write_preview(ch);
-  if (ch->unread > 0) write_badge(ch, SXV_ANIM_NONE);
+  if (ch->unread > 0) write_badge(ch, SIMPLEX_STREAM_ANIM_NONE);
   write_a11y(ch);
 }
 
 static void write_list(void) {
-  sxv_list(S, GEN_ROOT, (uint32_t)norder, 0, (uint32_t)sentCount);
+  simplex_stream_list(S, GEN_ROOT, (uint32_t)norder, 0, (uint32_t)sentCount);
 }
 
 static int position(int c) {
@@ -280,13 +280,13 @@ static void open_list(void) {
   }
   nchats = norder = GEN_CHATS;
   clockMinutes = 24 * 60;
-  uint64_t t = sxv_now();
+  uint64_t t = simplex_stream_now();
   begin();
-  sxv_node_new(S, GEN_ROOT, SXV_KIND_BOX, 0, 0, SXV_ANIM_NONE);
-  enum_style(GEN_ROOT, SXV_S_DIRECTION, DIR_COLUMN);
+  simplex_stream_node_new(S, GEN_ROOT, SIMPLEX_STREAM_KIND_BOX, 0, 0, SIMPLEX_STREAM_ANIM_NONE);
+  enum_style(GEN_ROOT, SIMPLEX_STREAM_S_DIRECTION, DIR_COLUMN);
   for (sentCount = 0; sentCount < FIRST_RANGE; sentCount++) {
     chats[order[sentCount]].sent = 1;
-    write_row(&chats[order[sentCount]], SXV_ANIM_NONE);
+    write_row(&chats[order[sentCount]], SIMPLEX_STREAM_ANIM_NONE);
   }
   write_list();
   end(&tOpen, t);
@@ -295,12 +295,12 @@ static void open_list(void) {
 
 static void grow_range(uint32_t to) {
   if ((int)to <= sentCount) return;
-  uint64_t t = sxv_now();
+  uint64_t t = simplex_stream_now();
   int from = sentCount;
   begin();
   for (; sentCount < (int)to && sentCount < norder; sentCount++) {
     chats[order[sentCount]].sent = 1;
-    write_row(&chats[order[sentCount]], SXV_ANIM_NONE);
+    write_row(&chats[order[sentCount]], SIMPLEX_STREAM_ANIM_NONE);
   }
   write_list();
   end(&tRange, t);
@@ -309,7 +309,7 @@ static void grow_range(uint32_t to) {
 
 static void new_message(int c, timing *tm) {
   chat *ch = &chats[c];
-  uint64_t t = sxv_now();
+  uint64_t t = simplex_stream_now();
   ch->message++;
   ch->unread++;
   ch->minutes = ++clockMinutes;
@@ -317,11 +317,11 @@ static void new_message(int c, timing *tm) {
   to_front(c);
   begin();
   if (ch->sent) {
-    sxv_node_move(S, ch->base + ROW, GEN_ROOT, ch->key, SXV_ANIM_DEFAULT);
+    simplex_stream_node_move(S, ch->base + ROW, GEN_ROOT, ch->key, SIMPLEX_STREAM_ANIM_DEFAULT);
     write_time(ch);
     write_preview(ch);
     if (ch->unread == 1) {
-      write_badge(ch, SXV_ANIM_DEFAULT);
+      write_badge(ch, SIMPLEX_STREAM_ANIM_DEFAULT);
     } else {
       write_badge_text(ch);
     }
@@ -329,7 +329,7 @@ static void new_message(int c, timing *tm) {
   } else {
     ch->sent = 1;
     sentCount++;
-    write_row(ch, SXV_ANIM_DEFAULT);
+    write_row(ch, SIMPLEX_STREAM_ANIM_DEFAULT);
     write_list();
   }
   end(tm, t);
@@ -338,10 +338,10 @@ static void new_message(int c, timing *tm) {
 static void mark_read(int c) {
   chat *ch = &chats[c];
   if (!ch->alive || !ch->sent || ch->unread == 0) return;
-  uint64_t t = sxv_now();
+  uint64_t t = simplex_stream_now();
   ch->unread = 0;
   begin();
-  sxv_node_drop(S, ch->base + BADGE, SXV_ANIM_DEFAULT);
+  simplex_stream_node_drop(S, ch->base + BADGE, SIMPLEX_STREAM_ANIM_DEFAULT);
   write_a11y(ch);
   end(&tEvent, t);
 }
@@ -350,14 +350,14 @@ static void remove_chat(int c, timing *tm) {
   chat *ch = &chats[c];
   int i = position(c);
   if (i < 0) return;
-  uint64_t t = sxv_now();
+  uint64_t t = simplex_stream_now();
   memmove(order + i, order + i + 1, (size_t)(norder - i - 1) * sizeof order[0]);
   norder--;
   ch->alive = 0;
   begin();
   if (ch->sent) {
     sentCount--;
-    sxv_node_drop(S, ch->base + ROW, SXV_ANIM_DEFAULT);
+    simplex_stream_node_drop(S, ch->base + ROW, SIMPLEX_STREAM_ANIM_DEFAULT);
   }
   write_list();
   end(tm, t);
@@ -372,9 +372,9 @@ static void insert_chat(timing *tm) {
   norder++;
   chats[c].sent = 1;
   sentCount++;
-  uint64_t t = sxv_now();
+  uint64_t t = simplex_stream_now();
   begin();
-  write_row(&chats[c], SXV_ANIM_DEFAULT);
+  write_row(&chats[c], SIMPLEX_STREAM_ANIM_DEFAULT);
   write_list();
   end(tm, t);
 }
@@ -386,26 +386,26 @@ static int chat_of(uint32_t node) {
 }
 
 static void handle_events(int *burst, int *churn) {
-  sxv_block *b = sxv_take_events(S);
+  simplex_stream_block *b = simplex_stream_take_events(S);
   if (b == NULL) return;
-  for (const sxv_rec *r = sxv_first(b); r != NULL; r = sxv_next(b, r)) {
-    const sxv_ev *e = (const sxv_ev *)r;
+  for (const simplex_stream_rec *r = simplex_stream_first(b); r != NULL; r = simplex_stream_next(b, r)) {
+    const simplex_stream_ev *e = (const simplex_stream_ev *)r;
     int c = chat_of(r->node);
     switch (r->op) {
-      case SXV_EV_TAP:
+      case SIMPLEX_STREAM_EV_TAP:
         say("gen tap seen: node %u action %u chat %d", r->node, e->a, c);
         if (c >= 0) mark_read(c);
         break;
-      case SXV_EV_ACTION:
+      case SIMPLEX_STREAM_EV_ACTION:
         say("gen accessibility action seen: node %u action %u chat %d", r->node, e->a, c);
         if (c >= 0 && e->a == GEN_A11Y_READ) mark_read(c);
         if (c >= 0 && e->a == GEN_A11Y_DELETE) remove_chat(c, &tEvent);
         if (c >= 0 && e->a == GEN_A11Y_PIN) new_message(c, &tEvent);
         break;
-      case SXV_EV_RANGE:
+      case SIMPLEX_STREAM_EV_RANGE:
         grow_range(e->b);
         break;
-      case SXV_EV_COMMAND:
+      case SIMPLEX_STREAM_EV_COMMAND:
         if (e->a == GEN_CMD_BURST) *burst = 100;
         if (e->a == GEN_CMD_CHURN) *churn = 40;
         if (e->a == GEN_CMD_STOP) atomic_store(&running, 0);
@@ -413,7 +413,7 @@ static void handle_events(int *burst, int *churn) {
         break;
     }
   }
-  sxv_return(b);
+  simplex_stream_return(b);
 }
 
 static void *run(void *arg) {
