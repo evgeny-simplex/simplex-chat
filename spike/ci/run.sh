@@ -82,11 +82,11 @@ pass() {
   gfx "$dir" open
   cmd fling
   for _ in 1 2 3 4 5 6; do
-    adb shell input swipe "$x" "$low" "$x" "$high" 60
+    adb shell input swipe "$x" "$low" "$x" "$high" 100
     sleep 1.5
   done
   for _ in 1 2 3 4 5 6; do
-    adb shell input swipe "$x" "$high" "$x" "$low" 60
+    adb shell input swipe "$x" "$high" "$x" "$low" 100
     sleep 1.5
   done
   sleep 1
@@ -136,6 +136,9 @@ pass() {
   grep -E -A 12 'FATAL EXCEPTION' "$dir/logcat.txt" | tee -a "$out/run.log"
 }
 
-pass measure no
+pass warm no
+pass measure-1 no
+pass measure-2 no
+pass measure-3 no
 pass record yes
 log done

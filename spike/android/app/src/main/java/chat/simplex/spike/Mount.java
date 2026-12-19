@@ -107,6 +107,7 @@ final class Mount {
   void apply(LayoutSide.Batch b) {
     long start = System.nanoTime();
     int[] o = b.ops;
+    int frames = 0, bound = 0;
     for (int i = 0; i < o.length; ) {
       switch (o[i]) {
         case Native.OP_CREATE:
@@ -123,6 +124,7 @@ final class Mount {
           break;
         case Native.OP_FRAME:
           frame(o[i + 1], Float.intBitsToFloat(o[i + 2]), Float.intBitsToFloat(o[i + 3]), Float.intBitsToFloat(o[i + 4]), Float.intBitsToFloat(o[i + 5]));
+          frames++;
           i += 6;
           break;
         case Native.OP_CHILDREN: {
@@ -186,7 +188,10 @@ final class Mount {
     long ops = System.nanoTime();
     for (int row : touched) {
       RowView v = attached.get(row);
-      if (v != null && live(row)) bind(v, row);
+      if (v != null && live(row)) {
+        bind(v, row);
+        bound++;
+      }
     }
     touched.clear();
     touchedSet.clear();
@@ -203,7 +208,7 @@ final class Mount {
     updateContentHeight();
     updateVisible();
     long end = System.nanoTime();
-    stats.block(b, start, ops, binds, moves, end);
+    stats.block(b, frames, bound, start, ops, binds, moves, end);
     if (tapAnswered) {
       Log.i("sxv", String.format("tap to applied: %.2f ms", (end - tapNs) / 1e6));
       tapNs = 0;

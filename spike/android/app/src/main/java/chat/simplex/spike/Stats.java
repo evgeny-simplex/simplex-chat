@@ -42,6 +42,7 @@ final class Stats {
     final Series firstWriteToTake = new Series(), applyTree = new Series(), layout = new Series(), queue = new Series();
     final Series main = new Series(), takeToApplied = new Series(), records = new Series(), bytes = new Series(), measures = new Series();
     final Series mainOps = new Series(), mainBinds = new Series(), mainMoves = new Series(), mainVisible = new Series();
+    final Series opInts = new Series(), frameOps = new Series(), rowBinds = new Series();
     final Series frameTotal = new Series(), frameUi = new Series(), frameGpu = new Series();
     int over16, overBudget, overDouble, droppedReported, withDeadline, overDeadline, overDoubleDeadline;
 
@@ -57,8 +58,11 @@ final class Stats {
     budgetNs = ns;
   }
 
-  synchronized void block(LayoutSide.Batch b, long mainStart, long ops, long binds, long moves, long mainEnd) {
+  synchronized void block(LayoutSide.Batch b, int frames, int bound, long mainStart, long ops, long binds, long moves, long mainEnd) {
     Phase p = current;
+    p.opInts.add(b.ops.length);
+    p.frameOps.add(frames);
+    p.rowBinds.add(bound);
     if (b.opened != 0) p.firstWriteToTake.add(b.take - b.opened);
     p.applyTree.add(b.applied - b.take);
     p.layout.add(b.laidOut - b.applied);
@@ -106,6 +110,7 @@ final class Stats {
     Log.i("sxv", "phase " + n + " main thread: " + p.main.ms());
     Log.i("sxv", "phase " + n + " main thread parts: ops " + p.mainOps.ms() + "; row binds " + p.mainBinds.ms() + "; moves " + p.mainMoves.ms() + "; visible rows " + p.mainVisible.ms());
     Log.i("sxv", "phase " + n + " records per block: " + p.records.plain() + "; bytes per block: " + p.bytes.plain() + "; texts measured per block: " + p.measures.plain());
+    Log.i("sxv", "phase " + n + " mount ints per block: " + p.opInts.plain() + "; frames per block: " + p.frameOps.plain() + "; attached rows bound per block: " + p.rowBinds.plain());
     int frames = p.frameTotal.count();
     Log.i("sxv", "phase " + n + " frames: " + frames + ", over 16.7 ms " + p.over16 + ", over budget " + p.overBudget + ", over twice the budget " + p.overDouble + ", dropped reports " + p.droppedReported);
     Log.i("sxv", "phase " + n + " frame total: " + p.frameTotal.ms());
