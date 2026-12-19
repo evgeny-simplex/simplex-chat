@@ -10,6 +10,14 @@ final class ModerationTests: RecordedAPITestCase {
     private let showDeleteConversationNotice = showDeleteConversationNoticeDefault.get()
     private let oneHandUI = groupDefaults.bool(forKey: GROUP_DEFAULT_ONE_HAND_UI)
     private static let until = ISO8601DateFormatter().date(from: "2099-01-01T12:00:00Z")!.formatted(date: .abbreviated, time: .shortened)
+    @MainActor private static var runs: [String: Int] = [:]
+
+    @MainActor
+    private func step(_ test: String, _ text: String) {
+        if text.hasPrefix("0 ") { Self.runs[test, default: 0] += 1 }
+        print("STEP \(test) iteration \(Self.runs[test, default: 0]) \(Date().timeIntervalSince1970) \(text)")
+        fflush(stdout)
+    }
 
     @MainActor
     override func tearDown() async throws {
@@ -889,17 +897,30 @@ final class ModerationTests: RecordedAPITestCase {
         try recorded("bans/contact-deletion")
         let (_, contact) = try openContact("/_get chat @3 count=0")
         let chat = openChat(Chat(chatInfo: .direct(contact: contact), chatItems: [ChatItem.getSample(1, .directRcv, .now, "hello")]))
+        let t = "contact"
+        step(t, "0 before hosting")
         try await hosting(chatRow(chat)) {
+            step(t, "1 before swipe More")
             try await swipe("More")
+            step(t, "2 after swipe More, before assertTexts")
             try await assertTexts(["cath", "Clear", "Archive", "Cancel"])
+            step(t, "3 after assertTexts, before press Archive")
             try await press("Archive")
+            step(t, "4 after press Archive, before assertRequested")
             try await assertRequested { $0 == "/_delete @3 archive" }
+            step(t, "5 after assertRequested, before waitFor alert")
             try await waitFor { AlertManager.shared.presentAlert }
+            step(t, "6 after waitFor alert")
             AlertManager.shared.presentAlert = false
+            step(t, "7 before swipe More")
             try await swipe("More")
+            step(t, "8 after swipe More, before press Clear")
             try await press("Clear")
+            step(t, "9 after press Clear, before waitFor alert")
             try await waitFor { AlertManager.shared.presentAlert }
+            step(t, "10 after waitFor alert")
         }
+        step(t, "11 after hosting")
     }
 
     @MainActor
@@ -969,15 +990,23 @@ final class ModerationTests: RecordedAPITestCase {
         try recorded("bans/business")
         let (groupInfo, _) = try openGroup()
         let chat = Chat(chatInfo: .group(groupInfo: groupInfo, groupChatScope: nil), chatItems: [ChatItem.getSample(1, .directRcv, .now, "hello")], chatStats: ChatStats(reportsCount: 1))
+        let t = "customer"
+        step(t, "0 before hosting")
         try await hosting(chatRow(chat)) {
             for option in ["Leave", "Archive reports"] {
                 AlertManager.shared.presentAlert = false
+                step(t, "1 \(option): before swipe More")
                 try await swipe("More")
+                step(t, "2 \(option): after swipe More, before assertTexts")
                 try await assertTexts(["bob", "Clear", "Leave", "Archive reports", "Cancel"])
+                step(t, "3 \(option): after assertTexts, before press")
                 try await press(option)
+                step(t, "4 \(option): after press, before waitFor alert")
                 try await waitFor { AlertManager.shared.presentAlert }
+                step(t, "5 \(option): after waitFor alert")
             }
         }
+        step(t, "6 after hosting")
     }
 
     @MainActor

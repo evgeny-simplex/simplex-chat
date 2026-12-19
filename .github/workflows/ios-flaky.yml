@@ -1,0 +1,128 @@
+name: ios-flaky
+
+on:
+  push:
+    branches:
+      - ep/ios-flaky-moderation
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
+jobs:
+  more-options:
+    name: ModerationTests more options, 40 iterations
+    runs-on: macos-26
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        shell: bash
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Build iOS app and tests
+        timeout-minutes: 60
+        shell: bash
+        run: |
+          scripts/ci/ios-stub-libs.sh
+          xcodebuild build-for-testing -quiet \
+            -project apps/ios/SimpleX.xcodeproj \
+            -scheme "SimpleX Unit Tests" \
+            -configuration Debug \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            ARCHS=arm64 \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER=
+
+      - name: Run the two tests until failure, at most 40 iterations
+        timeout-minutes: 60
+        shell: bash
+        run: |
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-$(xcrun --sdk iphonesimulator --show-sdk-version | tr . -)
+          udid=$(xcrun simctl create ci-iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
+          xcodebuild test-without-building \
+            -project apps/ios/SimpleX.xcodeproj \
+            -scheme "SimpleX Unit Tests" \
+            -configuration Debug \
+            -destination "id=$udid" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            -testLanguage en \
+            -testRegion US \
+            -collect-test-diagnostics never \
+            -only-testing:"SimpleX Unit Tests/ModerationTests/testCustomerRowMoreOptions" \
+            -only-testing:"SimpleX Unit Tests/ModerationTests/testContactRowMoreOptions" \
+            -test-iterations 40 \
+            -run-tests-until-failure \
+            ARCHS=arm64 \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER=
+
+      - name: Print the xcresult
+        if: always()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for r in "$RUNNER_TEMP"/DerivedData/Logs/Test/*.xcresult; do
+            echo "=== $r"
+            echo "--- summary"
+            xcrun xcresulttool get test-results summary --path "$r" || true
+            echo "--- tests"
+            xcrun xcresulttool get test-results tests --path "$r" > "$RUNNER_TEMP/tests.json" || true
+            cat "$RUNNER_TEMP/tests.json"
+            echo "--- details of failed tests"
+            for id in $(jq -r '.. | objects | select(.nodeType? == "Test Case" and .result? == "Failed") | .nodeIdentifier // empty' "$RUNNER_TEMP/tests.json" | sort -u); do
+              echo "test $id"
+              xcrun xcresulttool get test-results test-details --test-id "$id" --path "$r" || true
+              xcrun xcresulttool get test-results activities --test-id "$id" --path "$r" || true
+            done
+            echo "--- failure call stacks"
+            xcrun xcresulttool get object --legacy --format json --path "$r" > "$RUNNER_TEMP/root.json" || true
+            tests_ref=$(jq -r '.actions._values[]?.actionResult.testsRef.id._value // empty' "$RUNNER_TEMP/root.json")
+            for ref in $tests_ref; do
+              xcrun xcresulttool get object --legacy --format json --path "$r" --id "$ref" > "$RUNNER_TEMP/tests-legacy.json" || true
+              for sref in $(jq -r '.. | objects | select(._type._name? == "ActionTestMetadata" and .testStatus._value? == "Failure") | .summaryRef.id._value' "$RUNNER_TEMP/tests-legacy.json"); do
+                xcrun xcresulttool get object --legacy --format json --path "$r" --id "$sref" > "$RUNNER_TEMP/summary-$sref.json" || true
+                jq -r '.. | objects | select(has("sourceCodeContext")) | (.message._value // ""), ((.sourceCodeContext.callStack._values // [])[] | "  \(.symbolInfo.symbolName._value // "?") \(.symbolInfo.location.filePath._value // "") \(.symbolInfo.location.lineNumber._value // "")")' "$RUNNER_TEMP/summary-$sref.json" || true
+              done
+            done
+            echo "--- console log, STEP lines and errors"
+            xcrun xcresulttool get log --type console --path "$r" > "$RUNNER_TEMP/console.txt" 2>&1 || true
+            grep -E "STEP |InvalidTransition|error|Test Case" "$RUNNER_TEMP/console.txt" || true
+          done
+
+      - name: Upload the xcresult
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-flaky-xcresult
+          path: |
+            ${{ runner.temp }}/DerivedData/Logs/Test
+            ${{ runner.temp }}/*.json
+            ${{ runner.temp }}/console.txt
+          retention-days: 14
+          if-no-files-found: warn
