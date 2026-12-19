@@ -8,6 +8,7 @@ import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.painter.Painter
@@ -108,12 +109,14 @@ fun CIImageView(
 
   @Composable
   fun imageView(imageBitmap: ImageBitmap, onClick: () -> Unit) {
+    val probe = LocalPictureProbe.current
     Image(
       imageBitmap,
       contentDescription = stringResource(MR.strings.image_descr),
       // .width(DEFAULT_MAX_IMAGE_WIDTH) is a hack for image to increase IntrinsicSize of FramedItemView
       // if text is short and take all available width if text is long
       modifier = Modifier
+        .drawBehind { if (imageBitmap.width > 1) probe("preview") }
         .mediaContentWidth(fixedMediaWidth(tall = isTallMedia(imageBitmap.width, imageBitmap.height)))
         .combinedClickable(
           onLongClick = { showMenu.value = true },
@@ -131,6 +134,7 @@ fun CIImageView(
     // IllegalStateException: Recording currently in progress - missing #endRecording() call?
     // but can display 5000px image. Using even lower value here just to feel safer.
     // It happens to WebP because it's not compressed while sending since it can be animated.
+    val probe = LocalPictureProbe.current
     if (painter.intrinsicSize != Size.Unspecified && painter.intrinsicSize.width <= 4320 && painter.intrinsicSize.height <= 4320) {
       Image(
         painter,
@@ -138,6 +142,7 @@ fun CIImageView(
         // .width(DEFAULT_MAX_IMAGE_WIDTH) is a hack for image to increase IntrinsicSize of FramedItemView
         // if text is short and take all available width if text is long
         modifier = Modifier
+          .drawBehind { probe("picture") }
           .mediaContentWidth(fixedMediaWidth(tall = isTallMedia(painter.intrinsicSize.width, painter.intrinsicSize.height)))
           .combinedClickable(
             onLongClick = { showMenu.value = true },

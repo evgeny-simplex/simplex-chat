@@ -116,11 +116,12 @@ fun ProfileImage(
         )
       } else {
         val imageBitmap = remember(image) { base64ToBitmap(image) }
+        val probe = LocalPictureProbe.current
         Image(
           bitmap = imageBitmap,
           contentDescription = stringResource(MR.strings.image_descr_profile_image),
           contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize().profileIconShape(size, blurred)
+          modifier = Modifier.drawBehind { probe("avatar") }.fillMaxSize().profileIconShape(size, blurred)
         )
       }
     }

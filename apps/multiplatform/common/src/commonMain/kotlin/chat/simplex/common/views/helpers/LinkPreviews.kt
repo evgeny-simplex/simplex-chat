@@ -8,6 +8,7 @@ import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layoutId
 import dev.icerock.moko.resources.compose.painterResource
@@ -209,10 +210,12 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
     .mediaWidth(fixedMediaWidth(tall), tall)
   ) {
     val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
+    val probe = LocalPictureProbe.current
     Image(
       image,
       stringResource(MR.strings.image_descr_link_preview),
       modifier = Modifier
+        .drawBehind { probe("link") }
         .fillMaxWidth()
         .desktopModifyBlurredState(blurred, showMenu)
         .privacyBlur(true, image, blurred, chatViewScrollState.collectAsState(), onLongClick = onLongClick),
