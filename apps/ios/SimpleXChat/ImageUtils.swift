@@ -84,6 +84,8 @@ public struct PictureView<Content: View, Placeholder: View>: View {
                 .task(id: request) {
                     if let request, let picture = await loadPicture(request, in: scope) {
                         loaded = (request, picture)
+                    } else if let request, Task.isCancelled {
+                        pictureCancelled(request)
                     }
                 }
         }
@@ -247,10 +249,13 @@ private actor PictureDecoder {
     }
 
     private func run(_ key: DecodeKey, _ scope: PictureScope, _ id: Int) async -> LoadedPicture? {
+        let queued = CACurrentMediaTime()
         await slot(preview: key.request.preview)
+        let started = CACurrentMediaTime()
         var picture: LoadedPicture?
         if !Task.isCancelled {
             picture = await Task.detached(priority: .userInitiated) { decodePicture(key.request, scope) }.value
+            decodeTimed(key.request, waitMs: (started - queued) * 1000, decodeMs: (CACurrentMediaTime() - started) * 1000)
         }
         release()
         if decodes[key]?.id == id {
@@ -485,6 +490,37 @@ private var previewLags: [Double] = []
 
 private var pictureLags: [Double] = []
 
+private var pictureCancels: [String: Int] = [:]
+
+private var pictureTimings: [String: (waitMs: Double, decodeMs: Double)] = [:]
+
+private var pictureWaitsMs: [Double] = []
+
+private var pictureDecodesMs: [Double] = []
+
+private var longPictureLags: [[String: Any]] = []
+
+private var shownPictureFiles = Set<String>()
+
+private func pictureFile(_ key: String) -> String {
+    String(key.prefix { $0 != " " }) + " " + String(key.split(separator: " ").last ?? "")
+}
+
+private func pictureCancelled(_ request: PictureRequest) {
+    frameLedgerLock.lock()
+    pictureCancels[request.key, default: 0] += 1
+    frameLedgerLock.unlock()
+}
+
+private func decodeTimed(_ request: PictureRequest, waitMs: Double, decodeMs: Double) {
+    guard !request.preview else { return }
+    frameLedgerLock.lock()
+    pictureTimings[request.key] = (waitMs, decodeMs)
+    pictureWaitsMs.append(waitMs)
+    pictureDecodesMs.append(decodeMs)
+    frameLedgerLock.unlock()
+}
+
 private func placeholderShown(_ request: PictureRequest) {
     let now = CACurrentMediaTime()
     frameLedgerLock.lock()
@@ -497,11 +533,28 @@ private func placeholderShown(_ request: PictureRequest) {
 private func pictureShown(_ request: PictureRequest) {
     let now = CACurrentMediaTime()
     frameLedgerLock.lock()
+    if !request.preview {
+        shownPictureFiles.insert(pictureFile(request.key))
+    }
     if let shown = placeholderTimes.removeValue(forKey: request.key) {
+        let lag = (now - shown.start) * 1000
         if shown.preview {
-            previewLags.append((now - shown.start) * 1000)
+            previewLags.append(lag)
         } else {
-            pictureLags.append((now - shown.start) * 1000)
+            pictureLags.append(lag)
+            if lag > 1000 {
+                let timing = pictureTimings[request.key]
+                longPictureLags.append([
+                    "file": pictureFile(request.key),
+                    "lagMs": lag,
+                    "startS": shown.start,
+                    "shownS": now,
+                    "cancels": pictureCancels[request.key] ?? 0,
+                    "waitMs": timing?.waitMs ?? -1,
+                    "decodeMs": timing?.decodeMs ?? -1
+                ])
+            }
+            pictureCancels[request.key] = nil
         }
     }
     frameLedgerLock.unlock()
@@ -514,7 +567,14 @@ public func pictureLagsMs() -> [String: Any] {
         "preview": previewLags,
         "picture": pictureLags,
         "previewNotShown": placeholderTimes.values.filter { $0.preview }.count,
-        "pictureNotShown": placeholderTimes.values.filter { !$0.preview }.count
+        "pictureNotShown": placeholderTimes.values.filter { !$0.preview }.count,
+        "long": longPictureLags,
+        "notShown": placeholderTimes.filter { !$0.value.preview }.map { key, shown in
+            ["file": pictureFile(key), "startS": shown.start, "cancels": pictureCancels[key] ?? 0] as [String: Any]
+        },
+        "waitMs": pictureWaitsMs,
+        "decodeMs": pictureDecodesMs,
+        "shownFiles": Array(shownPictureFiles)
     ]
 }
 
@@ -544,7 +604,7 @@ private final class CachedPicture {
 
 private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
     let cache = NSCache<NSString, CachedPicture>()
-    cache.totalCostLimit = 128 << 20
+    cache.totalCostLimit = (Int(ProcessInfo.processInfo.environment["PICTURE_CACHE"] ?? "") ?? 128) << 20
     return cache
 }()
 

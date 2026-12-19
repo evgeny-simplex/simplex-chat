@@ -60,7 +60,8 @@ done
 
 # name, app, test, PICTURE_CACHE (MiB or weak), PICTURE_VARIANT, memory graph in round 1
 variants='master master testLoadedPictures - - -
-branch-128-rows64-async branch testLoadedPictures - - -'
+branch-128 branch testLoadedPictures - - -
+branch-64 branch testLoadedPictures 64 - -'
 
 memory_graph() {
   local result=$1 test_pid=$2 graph app_pid addresses address

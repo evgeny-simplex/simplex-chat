@@ -2,7 +2,7 @@ name: picture-memory
 
 on:
   push:
-    branches: [ep/ios-picture-memory-async]
+    branches: [ep/ios-picture-memory-ledger]
 
 permissions:
   contents: read
@@ -19,7 +19,7 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
   DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
-  MASTER: abe69fd8d1f67acd0a5f72291834f8b7ea2efa0b
+  MASTER: 78a1f894d1ee3ad74c536f0a00958c52ab515495
   SIM_ARCH: arm64
 
 jobs:

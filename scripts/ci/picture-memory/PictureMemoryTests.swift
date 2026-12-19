@@ -80,15 +80,18 @@ final class PictureMemoryTests: XCTestCase {
         var downSteps: [Double] = []
         var reachedOldest = 0
         var reachedNewest = 0
+        var passEndsS: [Double] = [CACurrentMediaTime()]
         for _ in 0..<2 {
             while scrollView.listState.lastVisibleItemIndex < items.count - 1 && upSteps.count < 4000 {
                 upSteps.append(scrollStep(scrollView, -80))
             }
             if scrollView.listState.lastVisibleItemIndex == items.count - 1 { reachedOldest += 1 }
+            passEndsS.append(CACurrentMediaTime())
             while scrollView.listState.firstVisibleItemIndex > 0 && downSteps.count < 4000 {
                 downSteps.append(scrollStep(scrollView, 80))
             }
             if scrollView.listState.firstVisibleItemIndex == 0 { reachedNewest += 1 }
+            passEndsS.append(CACurrentMediaTime())
         }
         let cpuScroll = processCPUSeconds()
         let scrollPeak = sampler.peak()
@@ -101,6 +104,7 @@ final class PictureMemoryTests: XCTestCase {
         }
         let cpuRefresh = processCPUSeconds()
         let lags = pictureLags()
+        let visibleAtEnd = scrollView.listState.visibleItems.map { $0.item.id }
         let end = memoryFootprint()
         let ledgerEnd = memoryLedger()
         let cellsEnd = cellCounts(scrollView)
@@ -155,7 +159,9 @@ final class PictureMemoryTests: XCTestCase {
             "cellsEnd": cellsEnd,
             "cellsAfter": cellsAfter,
             "cellsReleased": cellsReleased,
-            "lags": lags
+            "lags": lags,
+            "passEndsS": passEndsS,
+            "visibleAtEnd": visibleAtEnd
         ]
         try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: out)
         print("picture memory \(result)")

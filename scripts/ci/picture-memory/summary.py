@@ -70,6 +70,43 @@ for (scenario, variant), rs in results.items():
             print(f"| {variant} | {kind} | 0 | – | – | – | {not_shown} |")
 print()
 
+print("### a picture's wait for one of the two decode slots, and its decode\n")
+print("| variant | decodes | wait median, ms | wait p95, ms | wait max, ms | decode median, ms | decode p95, ms | decode max, ms |")
+print("|---|---|---|---|---|---|---|---|")
+for (scenario, variant), rs in results.items():
+    waits = [w for r in rs for w in r.get("lags", {}).get("waitMs", [])]
+    decodes = [d for r in rs for d in r.get("lags", {}).get("decodeMs", [])]
+    if waits:
+        print(f"| {variant} | {len(waits)} | {nearest_rank(waits, 0.5):.1f} | {nearest_rank(waits, 0.95):.1f} | {max(waits):.1f} | {nearest_rank(decodes, 0.5):.1f} | {nearest_rank(decodes, 0.95):.1f} | {max(decodes):.1f} |")
+print()
+
+print("### pictures shown over 1 s after their placeholder, and pictures not shown by the end\n")
+print("Seconds from the start of the scroll. A row's file is its item id and its decode box; cancels are its decodes cancelled before the picture was shown.\n")
+print("| variant | round | file, box | placeholder, s | shown, s | lag, ms | cancels | wait, ms | decode, ms | visible at the end |")
+print("|---|---|---|---|---|---|---|---|---|---|")
+for (scenario, variant), rs in results.items():
+    for i, r in enumerate(rs, 1):
+        lags = r.get("lags", {})
+        start = r.get("passEndsS", [0])[0]
+        visible = {str(v) for v in r.get("visibleAtEnd", [])}
+        for e in lags.get("long", []):
+            print(f"| {variant} | {i} | {e['file']} | {e['startS'] - start:.2f} | {e['shownS'] - start:.2f} | {e['lagMs']:.0f} | {e['cancels']} | {e['waitMs']:.0f} | {e['decodeMs']:.0f} | {'yes' if e['file'].split()[0] in visible else 'no'} |")
+        for e in lags.get("notShown", []):
+            other = sorted(f.split()[1] for f in lags.get("shownFiles", []) if f.split()[0] == e['file'].split()[0])
+            shown = f"shown in {', '.join(other)}" if other else "–"
+            print(f"| {variant} | {i} | {e['file']} | {e['startS'] - start:.2f} | {shown} | – | {e['cancels']} | – | – | {'yes' if e['file'].split()[0] in visible else 'no'} |")
+print()
+
+print("### ends of the scroll passes, seconds from the start of the scroll, and the items visible at the end\n")
+print("| variant | round | oldest reached, newest reached, oldest reached, newest reached | visible at the end |")
+print("|---|---|---|---|")
+for (scenario, variant), rs in results.items():
+    for i, r in enumerate(rs, 1):
+        ends = r.get("passEndsS", [])
+        if ends:
+            print(f"| {variant} | {i} | " + ", ".join(f"{t - ends[0]:.2f}" for t in ends[1:]) + f" | {', '.join(str(v) for v in r.get('visibleAtEnd', []))} |")
+print()
+
 print("### ledger\n")
 print("| variant | " + " | ".join(title for _, _, title in ledger_columns) + " |")
 print("|---" * (len(ledger_columns) + 1) + "|")
