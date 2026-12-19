@@ -18,7 +18,7 @@ package direct-sqlcipher
 
 export DOCKER_BUILDKIT=1
 
-version=${TAG#v}
+version=${VERSION:-${TAG#v}}
 version=${version%-*}
 
 cleanup() {
@@ -37,7 +37,7 @@ git -C "${tempdir}" clone "${repo}.git" &&\
     git checkout "${TAG}" &&\
     git submodule update --init --recursive
 
-oses="22.04@sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5 24.04@sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237"
+oses="${OSES:-22.04@sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5 24.04@sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237}"
 
 for os_pair in ${oses}; do
     os="${os_pair%@*}"

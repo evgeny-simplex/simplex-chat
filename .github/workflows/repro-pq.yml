@@ -1,0 +1,92 @@
+name: repro-pq
+
+on:
+  push:
+    branches: [ep/simplexmq-libntruprime-repro]
+
+permissions:
+  contents: read
+
+env:
+  TARGET: f98ccd6d4d08df952709ca7752f2c50fac80dca1
+
+jobs:
+  build:
+    name: "run ${{ matrix.run }}, Ubuntu ${{ matrix.os }} build on ${{ matrix.runner }}"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - run: 1
+            runner: ubuntu-22.04
+            os: "22.04"
+            image: "22.04@sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5"
+          - run: 1
+            runner: ubuntu-22.04
+            os: "24.04"
+            image: "24.04@sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237"
+          - run: 2
+            runner: ubuntu-24.04
+            os: "22.04"
+            image: "22.04@sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5"
+          - run: 2
+            runner: ubuntu-24.04
+            os: "24.04"
+            image: "24.04@sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        shell: bash
+        run: ./scripts/ci/linux_util_free_space.sh
+
+      - name: Build from source
+        env:
+          VERSION: "7.2.0.0"
+          OSES: ${{ matrix.image }}
+        run: |
+          ${GITHUB_WORKSPACE}/scripts/simplex-chat-reproduce-builds.sh "$TARGET" evgeny-simplex
+          sha256sum "${GITHUB_WORKSPACE}/${TARGET}-simplex-chat"/from-source/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repro-${{ matrix.os }}-run${{ matrix.run }}
+          path: ${{ github.workspace }}/${{ env.TARGET }}-simplex-chat/from-source
+          retention-days: 14
+
+  compare:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: repro
+
+      - name: Compare the two runs
+        shell: bash
+        run: |
+          bad=0
+          for os in 22.04 24.04; do
+            a="repro/repro-$os-run1"
+            b="repro/repro-$os-run2"
+            for f in "$a"/* "$b"/*; do
+              name=$(basename "$f")
+              [ -f "$a/$name" ] && [ -f "$b/$name" ] || { echo "MISSING $os $name"; bad=1; }
+            done
+            for f in "$a"/*; do
+              name=$(basename "$f")
+              [ -f "$b/$name" ] || continue
+              h1=$(sha256sum "$a/$name" | cut -d' ' -f1)
+              h2=$(sha256sum "$b/$name" | cut -d' ' -f1)
+              if [ "$h1" = "$h2" ]; then
+                echo "SAME $os $name $h1"
+              else
+                echo "DIFFERENT $os $name run1 $h1 run2 $h2"
+                bad=1
+              fi
+            done
+          done
+          exit "$bad"
