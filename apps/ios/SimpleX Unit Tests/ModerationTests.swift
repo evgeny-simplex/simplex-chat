@@ -911,7 +911,7 @@ final class ModerationTests: RecordedAPITestCase {
             step(t, "5 after assertRequested, before waitFor alert")
             try await waitFor { AlertManager.shared.presentAlert }
             step(t, "6 after waitFor alert")
-            AlertManager.shared.presentAlert = false
+            try await dismissAppAlert()
             step(t, "7 before swipe More")
             try await swipe("More")
             step(t, "8 after swipe More, before press Clear")
@@ -1004,6 +1004,8 @@ final class ModerationTests: RecordedAPITestCase {
                 step(t, "4 \(option): after press, before waitFor alert")
                 try await waitFor { AlertManager.shared.presentAlert }
                 step(t, "5 \(option): after waitFor alert")
+                try await dismissAppAlert()
+                step(t, "5a \(option): after dismissAppAlert")
             }
         }
         step(t, "6 after hosting")
@@ -1339,6 +1341,20 @@ final class ModerationTests: RecordedAPITestCase {
         }
         let (action, view) = try XCTUnwrap(found, "no swipe action \(title)", file: file, line: line)
         action.handler(action, view) { _ in }
+    }
+
+    @MainActor
+    private func dismissAppAlert() async throws {
+        try? await waitFor { self.appAlert().map { !$0.isBeingPresented } ?? false }
+        AlertManager.shared.presentAlert = false
+        try await waitFor { self.appAlert() == nil }
+    }
+
+    @MainActor
+    private func appAlert() -> UIAlertController? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            .filter { !$0.isKeyWindow }
+            .compactMap { $0.rootViewController?.presentedViewController as? UIAlertController }.first
     }
 
     @MainActor
