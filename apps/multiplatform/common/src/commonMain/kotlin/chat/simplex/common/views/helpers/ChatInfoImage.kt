@@ -107,11 +107,12 @@ fun ProfileImage(
         )
       }
     } else {
+      val probe = LocalPictureProbe.current
       Image(
         bitmap = imageBitmap,
         contentDescription = stringResource(MR.strings.image_descr_profile_image),
         contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize().profileIconShape(size, blurred)
+        modifier = Modifier.drawBehind { probe("avatar") }.fillMaxSize().profileIconShape(size, blurred)
       )
     }
   }
