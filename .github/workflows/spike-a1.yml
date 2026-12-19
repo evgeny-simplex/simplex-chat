@@ -1,0 +1,110 @@
+name: spike-a1
+
+on:
+  push:
+    branches:
+      - ep/spike-a1-*
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: sxv tests, APK, Device Farm package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Kiwi of the layout library
+        run: git submodule update --init --depth 1 apps/layout/kiwi
+
+      - name: sxv tests on Linux
+        run: |
+          mkdir -p "$RUNNER_TEMP/tests"
+          gcc -std=c11 -O2 -Wall -Wextra -pthread spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/sxv-test"
+          "$RUNNER_TEMP/sxv-test"
+          gcc -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/sxv-test-asan"
+          "$RUNNER_TEMP/sxv-test-asan"
+          gcc -std=c11 -O1 -g -fsanitize=thread -pthread spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/sxv-test-tsan"
+          setarch "$(uname -m)" -R "$RUNNER_TEMP/sxv-test-tsan"
+
+      - name: sxv tests built with the NDK
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for t in armv7a-linux-androideabi29:armeabi-v7a aarch64-linux-android29:arm64-v8a x86_64-linux-android29:x86_64; do
+            "$bin/clang" --target="${t%%:*}" -std=c11 -O2 -Wall -Wextra -static spike/sxv/sxv.c spike/sxv/test.c -o "$RUNNER_TEMP/tests/sxv-test-${t#*:}"
+          done
+          ls -la "$RUNNER_TEMP/tests"
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+
+      - name: Build APK
+        working-directory: spike/android
+        run: |
+          bash ./gradlew --no-daemon assembleRelease
+          mkdir -p "$RUNNER_TEMP/out"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/sxv-spike.apk"
+          unzip -l "$RUNNER_TEMP/out/sxv-spike.apk" | grep -E 'lib/|classes'
+
+      - name: Device Farm test package
+        run: |
+          pkg=$(mktemp -d)
+          mkdir -p "$pkg/tests" "$pkg/wheelhouse"
+          cp spike/ci/run.sh spike/ci/test_run.py "$RUNNER_TEMP"/tests/sxv-test-* "$pkg/tests/"
+          echo "six==1.16.0" > "$pkg/requirements.txt"
+          pip download --quiet --no-deps --only-binary :all: -d "$pkg/wheelhouse" six==1.16.0
+          (cd "$pkg" && zip -q -r -X "$RUNNER_TEMP/out/devicefarm-tests.zip" tests requirements.txt wheelhouse)
+          cp spike/ci/testspec.yml "$RUNNER_TEMP/out/"
+          cp -r "$RUNNER_TEMP/tests" "$RUNNER_TEMP/out/"
+          unzip -l "$RUNNER_TEMP/out/devicefarm-tests.zip"
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: sxv-spike
+          path: ${{ runner.temp }}/out
+          retention-days: 7
+          if-no-files-found: error
+
+  emulator:
+    name: scenario in the emulator
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download
+        uses: actions/download-artifact@v8
+        with:
+          name: sxv-spike
+          path: ${{ runner.temp }}/in
+
+      - name: Install tools
+        run: |
+          sudo apt-get update || true
+          sudo apt-get install -y libpulse0 libegl1
+
+      - name: Install emulator and system image
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" 30
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/emu"
+
+      - name: Scenario
+        run: bash spike/ci/run.sh "$RUNNER_TEMP/in/sxv-spike.apk" "$RUNNER_TEMP/result" "$RUNNER_TEMP/in/tests"
+
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sxv-spike-emulator
+          path: ${{ runner.temp }}/result
+          retention-days: 7

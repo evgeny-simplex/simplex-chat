@@ -1,0 +1,48 @@
+plugins {
+  id 'com.android.application'
+}
+
+android {
+  namespace 'chat.simplex.spike'
+  compileSdk 35
+  ndkPath System.getenv('ANDROID_NDK_LATEST_HOME')
+
+  defaultConfig {
+    applicationId 'chat.simplex.spike'
+    minSdk 29
+    targetSdk 35
+    versionCode 1
+    versionName '1'
+    ndk {
+      abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+    }
+    externalNativeBuild {
+      cmake {
+        arguments '-DANDROID_STL=c++_static'
+      }
+    }
+  }
+
+  buildTypes {
+    release {
+      minifyEnabled false
+      signingConfig signingConfigs.debug
+    }
+  }
+
+  externalNativeBuild {
+    cmake {
+      path 'src/main/cpp/CMakeLists.txt'
+    }
+  }
+
+  lint {
+    checkReleaseBuilds false
+    abortOnError false
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}

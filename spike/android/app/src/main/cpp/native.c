@@ -1,0 +1,440 @@
+#include <android/log.h>
+#include <jni.h>
+#include <math.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "gen.h"
+#include "sxlayout.h"
+#include "sxv.h"
+
+#define STREAM 1
+
+enum { OP_CREATE = 1, OP_DROP, OP_MOVE, OP_FRAME, OP_CHILDREN, OP_PAINT, OP_A11Y, OP_INPUT, OP_LIST };
+
+typedef struct {
+  bool live, dirty;
+  uint8_t kind;
+  uint32_t parent;
+  uint64_t key;
+  uint32_t *kids;
+  uint32_t nkids, capKids;
+  int32_t role, maxLines;
+} node;
+
+static node *nodes;
+static uint32_t nnodes;
+static uint32_t *dirty;
+static uint32_t ndirty, capDirty;
+static int32_t *ops;
+static uint32_t nops, capOps;
+static SxlTree *tree;
+static float widthDp;
+static jobject side;
+static jfloatArray outArr;
+static jmethodID mTextStyle, mSetText, mMeasure, mSetLabel, mForget, mPublish;
+static atomic_int stopping;
+static uint32_t opCounts[SXV_OPS], blocks, measures, layoutErrors, javaErrors;
+static uint64_t recordsTotal;
+
+static void log_line(const char *line) {
+  __android_log_write(ANDROID_LOG_INFO, "sxv", line);
+}
+
+static bool live(uint32_t id) {
+  return id < nnodes && nodes[id].live;
+}
+
+static void ensure(uint32_t id) {
+  if (id < nnodes) return;
+  uint32_t n = nnodes > 0 ? nnodes : 1024;
+  while (n <= id) n *= 2;
+  nodes = realloc(nodes, (size_t)n * sizeof *nodes);
+  memset(nodes + nnodes, 0, (size_t)(n - nnodes) * sizeof *nodes);
+  nnodes = n;
+}
+
+static void push(int32_t v) {
+  if (nops == capOps) {
+    capOps = capOps > 0 ? 2 * capOps : 4096;
+    ops = realloc(ops, (size_t)capOps * sizeof *ops);
+  }
+  ops[nops++] = v;
+}
+
+static int32_t bits(float f) {
+  int32_t i;
+  memcpy(&i, &f, sizeof i);
+  return i;
+}
+
+static void java_check(JNIEnv *env) {
+  if ((*env)->ExceptionCheck(env)) {
+    (*env)->ExceptionDescribe(env);
+    (*env)->ExceptionClear(env);
+    javaErrors++;
+  }
+}
+
+static void layout_check(SxlResult r) {
+  if (r != SXL_OK) layoutErrors++;
+}
+
+static void mark_dirty(uint32_t id) {
+  if (nodes[id].dirty) return;
+  nodes[id].dirty = true;
+  if (ndirty == capDirty) {
+    capDirty = capDirty > 0 ? 2 * capDirty : 256;
+    dirty = realloc(dirty, (size_t)capDirty * sizeof *dirty);
+  }
+  dirty[ndirty++] = id;
+}
+
+static bool before(uint32_t a, uint32_t b) {
+  return nodes[a].key < nodes[b].key || (nodes[a].key == nodes[b].key && a < b);
+}
+
+static void kid_add(uint32_t parent, uint32_t id) {
+  node *p = &nodes[parent];
+  if (p->nkids == p->capKids) {
+    p->capKids = p->capKids > 0 ? 2 * p->capKids : 4;
+    p->kids = realloc(p->kids, (size_t)p->capKids * sizeof *p->kids);
+  }
+  uint32_t lo = 0, hi = p->nkids;
+  while (lo < hi) {
+    uint32_t mid = (lo + hi) / 2;
+    if (before(p->kids[mid], id)) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  memmove(p->kids + lo + 1, p->kids + lo, (size_t)(p->nkids - lo) * sizeof *p->kids);
+  p->kids[lo] = id;
+  p->nkids++;
+  mark_dirty(parent);
+}
+
+static void kid_remove(uint32_t parent, uint32_t id) {
+  node *p = &nodes[parent];
+  for (uint32_t i = 0; i < p->nkids; i++) {
+    if (p->kids[i] == id) {
+      memmove(p->kids + i, p->kids + i + 1, (size_t)(p->nkids - i - 1) * sizeof *p->kids);
+      p->nkids--;
+      mark_dirty(parent);
+      return;
+    }
+  }
+}
+
+static void kill_node(JNIEnv *env, uint32_t id) {
+  node *x = &nodes[id];
+  for (uint32_t i = 0; i < x->nkids; i++) kill_node(env, x->kids[i]);
+  if (x->kind == SXV_KIND_TEXT) {
+    (*env)->CallVoidMethod(env, side, mForget, (jint)id);
+    java_check(env);
+  }
+  free(x->kids);
+  x->kids = NULL;
+  x->nkids = x->capKids = 0;
+  x->live = false;
+}
+
+static void text_style(JNIEnv *env, uint32_t id) {
+  (*env)->CallVoidMethod(env, side, mTextStyle, (jint)id, (jint)nodes[id].role, (jint)nodes[id].maxLines);
+  java_check(env);
+  layout_check(sxl_text_changed(tree, id));
+}
+
+static void apply_style(JNIEnv *env, uint32_t id, const sxv_style *s) {
+  SxlValue v = {s->unit == SXV_U_PERCENT ? SXL_PERCENT : s->unit == SXV_U_AUTO ? SXL_AUTO : SXL_POINTS, s->value};
+  SxlEdge edge = (SxlEdge)s->edge;
+  switch (s->prop) {
+    case SXV_S_DIRECTION:
+      layout_check(sxl_style_enum(tree, id, SXL_S_FLEX_DIRECTION, (int32_t)s->value));
+      break;
+    case SXV_S_JUSTIFY:
+      layout_check(sxl_style_enum(tree, id, SXL_S_JUSTIFY, (int32_t)s->value));
+      break;
+    case SXV_S_ALIGN_ITEMS:
+      layout_check(sxl_style_enum(tree, id, SXL_S_ALIGN_ITEMS, (int32_t)s->value));
+      break;
+    case SXV_S_ALIGN_SELF:
+      layout_check(sxl_style_enum(tree, id, SXL_S_ALIGN_SELF, (int32_t)s->value));
+      break;
+    case SXV_S_GROW:
+      layout_check(sxl_style_float(tree, id, SXL_S_GROW, s->value));
+      break;
+    case SXV_S_SHRINK:
+      layout_check(sxl_style_float(tree, id, SXL_S_SHRINK, s->value));
+      break;
+    case SXV_S_WIDTH:
+      layout_check(sxl_style_value(tree, id, SXL_S_WIDTH, SXL_EDGE_ALL, v));
+      break;
+    case SXV_S_HEIGHT:
+      layout_check(sxl_style_value(tree, id, SXL_S_HEIGHT, SXL_EDGE_ALL, v));
+      break;
+    case SXV_S_MIN_WIDTH:
+      layout_check(sxl_style_value(tree, id, SXL_S_MIN_WIDTH, SXL_EDGE_ALL, v));
+      break;
+    case SXV_S_MIN_HEIGHT:
+      layout_check(sxl_style_value(tree, id, SXL_S_MIN_HEIGHT, SXL_EDGE_ALL, v));
+      break;
+    case SXV_S_MARGIN:
+      layout_check(sxl_style_value(tree, id, SXL_S_MARGIN, edge, v));
+      break;
+    case SXV_S_PADDING:
+      layout_check(sxl_style_value(tree, id, SXL_S_PADDING, edge, v));
+      break;
+    case SXV_S_GAP:
+      layout_check(sxl_style_value(tree, id, SXL_S_GAP, SXL_EDGE_ALL, v));
+      break;
+    case SXV_S_TEXT_ROLE:
+      nodes[id].role = (int32_t)s->value;
+      text_style(env, id);
+      break;
+    case SXV_S_MAX_LINES:
+      nodes[id].maxLines = (int32_t)s->value;
+      text_style(env, id);
+      break;
+    default:
+      layoutErrors++;
+  }
+}
+
+static jbyteArray bytes_of(JNIEnv *env, const char *p, uint32_t len) {
+  jbyteArray a = (*env)->NewByteArray(env, (jsize)len);
+  (*env)->SetByteArrayRegion(env, a, 0, (jsize)len, (const jbyte *)p);
+  return a;
+}
+
+static void apply_text(JNIEnv *env, const sxv_block *b, uint32_t id, const sxv_text *t) {
+  jbyteArray text = bytes_of(env, sxv_pool(b, t->off), t->len);
+  jintArray runs = (*env)->NewIntArray(env, (jsize)(t->runCount * 4));
+  const sxv_run *r = (const sxv_run *)sxv_pool(b, t->runsOff);
+  for (uint32_t i = 0; i < t->runCount; i++) {
+    jint v[4] = {(jint)r[i].start, (jint)r[i].end, r[i].style, r[i].role};
+    (*env)->SetIntArrayRegion(env, runs, (jsize)(i * 4), 4, v);
+  }
+  (*env)->CallVoidMethod(env, side, mSetText, (jint)id, text, runs);
+  java_check(env);
+  (*env)->DeleteLocalRef(env, text);
+  (*env)->DeleteLocalRef(env, runs);
+  layout_check(sxl_text_changed(tree, id));
+}
+
+static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
+  for (const sxv_rec *r = sxv_first(b); r != NULL; r = sxv_next(b, r)) {
+    if (r->op == SXV_NOP) continue;
+    (*records)++;
+    if (r->op < SXV_OPS) opCounts[r->op]++;
+    uint32_t id = r->node;
+    if (r->op != SXV_NODE_NEW && !live(id)) continue;
+    switch (r->op) {
+      case SXV_NODE_NEW: {
+        const sxv_new *n = (const sxv_new *)r;
+        ensure(id);
+        node *x = &nodes[id];
+        free(x->kids);
+        memset(x, 0, sizeof *x);
+        x->live = true;
+        x->kind = (uint8_t)n->kind;
+        x->parent = n->parent;
+        x->key = n->key;
+        layout_check(n->kind == SXV_KIND_TEXT ? sxl_text(tree, id, id) : sxl_box(tree, id));
+        if (live(n->parent)) kid_add(n->parent, id);
+        push(OP_CREATE);
+        push((int32_t)id);
+        push(n->kind);
+        push((int32_t)n->parent);
+        push(n->animation);
+        break;
+      }
+      case SXV_NODE_MOVE: {
+        const sxv_move *m = (const sxv_move *)r;
+        node *x = &nodes[id];
+        if (live(x->parent)) kid_remove(x->parent, id);
+        x->parent = m->parent;
+        x->key = m->key;
+        if (live(m->parent)) kid_add(m->parent, id);
+        push(OP_MOVE);
+        push((int32_t)id);
+        push(m->animation);
+        break;
+      }
+      case SXV_NODE_DROP: {
+        if (live(nodes[id].parent)) kid_remove(nodes[id].parent, id);
+        layout_check(sxl_remove(tree, id));
+        kill_node(env, id);
+        push(OP_DROP);
+        push((int32_t)id);
+        push(((const sxv_drop *)r)->animation);
+        break;
+      }
+      case SXV_STYLE:
+        apply_style(env, id, (const sxv_style *)r);
+        break;
+      case SXV_PAINT: {
+        const sxv_paint *p = (const sxv_paint *)r;
+        push(OP_PAINT);
+        push((int32_t)id);
+        push(p->background);
+        push(bits(p->radius));
+        break;
+      }
+      case SXV_TEXT:
+        apply_text(env, b, id, (const sxv_text *)r);
+        break;
+      case SXV_A11Y: {
+        const sxv_a11y *a = (const sxv_a11y *)r;
+        jbyteArray label = bytes_of(env, sxv_pool(b, a->labelOff), a->labelLen);
+        (*env)->CallVoidMethod(env, side, mSetLabel, (jint)id, label);
+        java_check(env);
+        (*env)->DeleteLocalRef(env, label);
+        push(OP_A11Y);
+        push((int32_t)id);
+        push(a->role);
+        push(a->actions);
+        break;
+      }
+      case SXV_INPUT: {
+        const sxv_input *in = (const sxv_input *)r;
+        push(OP_INPUT);
+        push((int32_t)id);
+        push((int32_t)in->tap);
+        push((int32_t)in->longPress);
+        break;
+      }
+      case SXV_LIST: {
+        const sxv_list *l = (const sxv_list *)r;
+        push(OP_LIST);
+        push((int32_t)id);
+        push((int32_t)l->count);
+        push((int32_t)l->from);
+        push((int32_t)l->to);
+        break;
+      }
+    }
+  }
+}
+
+static void flush_children(void) {
+  for (uint32_t i = 0; i < ndirty; i++) {
+    node *x = &nodes[dirty[i]];
+    x->dirty = false;
+    if (!x->live) continue;
+    layout_check(sxl_set_children(tree, dirty[i], x->kids, (int32_t)x->nkids));
+    push(OP_CHILDREN);
+    push((int32_t)dirty[i]);
+    push((int32_t)x->nkids);
+    for (uint32_t k = 0; k < x->nkids; k++) push((int32_t)x->kids[k]);
+  }
+  ndirty = 0;
+}
+
+static void layout_emit(void) {
+  static SxlNode *changed;
+  static int32_t capChanged;
+  if (!live(GEN_ROOT)) return;
+  layout_check(sxl_layout(tree, GEN_ROOT, widthDp, INFINITY, SXL_LTR));
+  int32_t n = sxl_changed(tree, NULL, 0);
+  if (n > capChanged) {
+    capChanged = n * 2;
+    changed = realloc(changed, (size_t)capChanged * sizeof *changed);
+  }
+  n = sxl_changed(tree, changed, capChanged);
+  for (int32_t i = 0; i < n; i++) {
+    SxlFrame f;
+    if (sxl_frame(tree, changed[i], &f) != SXL_OK) continue;
+    push(OP_FRAME);
+    push((int32_t)changed[i]);
+    push(bits(f.x));
+    push(bits(f.y));
+    push(bits(f.width));
+    push(bits(f.height));
+  }
+}
+
+static SxlTextMetrics measure(void *ctx, int64_t textId, float maxWidth, SxlWidthMode mode, float scale, SxlDirection direction) {
+  (void)scale;
+  (void)direction;
+  JNIEnv *env = ctx;
+  measures++;
+  (*env)->CallVoidMethod(env, side, mMeasure, (jint)textId, (jfloat)(isfinite(maxWidth) ? maxWidth : -1), (jint)mode);
+  java_check(env);
+  jfloat o[7];
+  (*env)->GetFloatArrayRegion(env, outArr, 0, 7, o);
+  SxlTextMetrics m = {o[0], o[1], o[2], o[3], o[4], o[5], (int32_t)o[6], SXL_LTR};
+  return m;
+}
+
+JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jclass cls, jobject sideObj, jfloat density, jfloat width) {
+  (void)cls;
+  side = (*env)->NewGlobalRef(env, sideObj);
+  jclass c = (*env)->GetObjectClass(env, side);
+  mTextStyle = (*env)->GetMethodID(env, c, "textStyle", "(III)V");
+  mSetText = (*env)->GetMethodID(env, c, "setText", "(I[B[I)V");
+  mMeasure = (*env)->GetMethodID(env, c, "measure", "(IFI)V");
+  mSetLabel = (*env)->GetMethodID(env, c, "setLabel", "(I[B)V");
+  mForget = (*env)->GetMethodID(env, c, "forget", "(I)V");
+  mPublish = (*env)->GetMethodID(env, c, "publish", "([IJJJIIIJI)V");
+  outArr = (*env)->NewGlobalRef(env, (*env)->GetObjectField(env, side, (*env)->GetFieldID(env, c, "out", "[F")));
+  widthDp = width;
+  tree = sxl_tree_new(measure, env, density);
+  if (sxv_open(STREAM, 64 * 1024) != 0 || gen_start(STREAM, log_line) != 0) {
+    log_line("error: the stream or the generator did not start");
+    return;
+  }
+  uint32_t s = STREAM;
+  while (!atomic_load(&stopping)) {
+    if (!sxv_wait(&s, 1, 100000000)) continue;
+    sxv_block *b = sxv_take(STREAM);
+    if (b == NULL) continue;
+    uint64_t tTake = sxv_now();
+    uint32_t records = 0, bytes = b->used + b->poolUsed, seq = b->seq;
+    uint64_t opened = b->opened;
+    nops = 0;
+    measures = 0;
+    apply_block(env, b, &records);
+    sxv_return(b);
+    flush_children();
+    uint64_t tApplied = sxv_now();
+    layout_emit();
+    uint64_t tLaidOut = sxv_now();
+    blocks++;
+    recordsTotal += records;
+    jintArray arr = (*env)->NewIntArray(env, (jsize)nops);
+    (*env)->SetIntArrayRegion(env, arr, 0, (jsize)nops, ops);
+    (*env)->CallVoidMethod(env, side, mPublish, arr, (jlong)tTake, (jlong)tApplied, (jlong)tLaidOut, (jint)bytes, (jint)records, (jint)seq, (jlong)opened, (jint)measures);
+    java_check(env);
+    (*env)->DeleteLocalRef(env, arr);
+  }
+  gen_stop();
+}
+
+JNIEXPORT jint JNICALL Java_chat_simplex_spike_Native_event(JNIEnv *env, jclass cls, jint op, jint node, jint a, jint b) {
+  (void)env;
+  (void)cls;
+  sxv_ev e = {{(uint16_t)op, (uint16_t)sizeof(sxv_ev), (uint32_t)node}, (uint32_t)a, (uint32_t)b};
+  return sxv_event(STREAM, &e, sizeof(sxv_ev));
+}
+
+JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_stop(JNIEnv *env, jclass cls) {
+  (void)env;
+  (void)cls;
+  atomic_store(&stopping, 1);
+}
+
+JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_report(JNIEnv *env, jclass cls) {
+  (void)env;
+  (void)cls;
+  static const char *names[SXV_OPS] = {"NOP", "NODE_NEW", "NODE_MOVE", "NODE_DROP", "STYLE", "PAINT", "TEXT", "A11Y", "INPUT", "FIELD", "HINT", "LIST"};
+  char line[512];
+  int n = snprintf(line, sizeof line, "records applied in %u blocks, %llu records:", blocks, (unsigned long long)recordsTotal);
+  for (int i = 1; i < SXV_OPS && n < (int)sizeof line; i++) n += snprintf(line + n, sizeof line - (size_t)n, " %s=%u", names[i], opCounts[i]);
+  log_line(line);
+  snprintf(line, sizeof line, "layout errors %u, java errors %u", layoutErrors, javaErrors);
+  log_line(line);
+}

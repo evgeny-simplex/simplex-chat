@@ -1,0 +1,155 @@
+package chat.simplex.spike;
+
+import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Debug;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.os.Process;
+import android.util.Log;
+import android.view.FrameMetrics;
+import android.view.ViewTreeObserver;
+import android.widget.FrameLayout;
+import android.widget.ScrollView;
+
+public final class MainActivity extends Activity {
+  private final Stats stats = new Stats();
+  private long createdNs;
+  private volatile long firstAppliedNs;
+  private volatile boolean openLogged;
+  private boolean started;
+  private ScrollView scroll;
+  private Mount mount;
+  private Typography type;
+  private float density;
+  private HandlerThread frames;
+
+  private final BroadcastReceiver commands = new BroadcastReceiver() {
+    @Override
+    public void onReceive(Context context, Intent intent) {
+      command(intent.getStringExtra("cmd"));
+    }
+  };
+
+  @Override
+  protected void onCreate(Bundle state) {
+    super.onCreate(state);
+    createdNs = System.nanoTime();
+    stats.phase("open");
+    density = getResources().getDisplayMetrics().density;
+    type = new Typography(getResources().getDisplayMetrics());
+    scroll = new ScrollView(this);
+    scroll.setBackgroundColor(0xffffffff);
+    ListHost host = new ListHost(this);
+    scroll.addView(host, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+    setContentView(scroll);
+    mount = new Mount(this, scroll, host, stats, type, density);
+    float rate = getWindowManager().getDefaultDisplay().getRefreshRate();
+    stats.budget((long) (1e9 / rate));
+    Log.i("sxv", "display refresh rate " + rate + " Hz, density " + density + ", ABI " + Build.SUPPORTED_ABIS[0] + ", " + Build.MODEL + ", Android " + Build.VERSION.RELEASE);
+    frames = new HandlerThread("frames");
+    frames.start();
+    getWindow().addOnFrameMetricsAvailableListener(this::frame, new Handler(frames.getLooper()));
+    IntentFilter filter = new IntentFilter("chat.simplex.spike.CMD");
+    if (Build.VERSION.SDK_INT >= 33) {
+      registerReceiver(commands, filter, Context.RECEIVER_EXPORTED);
+    } else {
+      registerReceiver(commands, filter);
+    }
+    scroll.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+      @Override
+      public void onGlobalLayout() {
+        if (started || scroll.getWidth() == 0) return;
+        started = true;
+        scroll.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+        startLayout();
+      }
+    });
+  }
+
+  private void startLayout() {
+    float widthDp = scroll.getWidth() / density;
+    LayoutSide side = new LayoutSide(density, type, new Handler(Looper.getMainLooper()), mount);
+    Thread t = new Thread(() -> {
+      try {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY);
+      } catch (RuntimeException e) {
+        Log.i("sxv", "layout thread priority unchanged: " + e);
+      }
+      Native.layoutLoop(side, density, widthDp);
+    }, "sxv-layout");
+    t.start();
+    Log.i("sxv", "layout thread started, width " + widthDp + " dp");
+  }
+
+  void firstApplied(long ns) {
+    firstAppliedNs = ns;
+    Log.i("sxv", String.format("open: first block applied %.2f ms after onCreate", (ns - createdNs) / 1e6));
+  }
+
+  private void frame(android.view.Window window, FrameMetrics m, int dropped) {
+    long total = m.getMetric(FrameMetrics.TOTAL_DURATION);
+    long ui = m.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) + m.getMetric(FrameMetrics.ANIMATION_DURATION) + m.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) + m.getMetric(FrameMetrics.DRAW_DURATION);
+    stats.frame(total, ui, dropped);
+    long vsync = m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP);
+    if (!openLogged && firstAppliedNs != 0 && vsync >= firstAppliedNs) {
+      openLogged = true;
+      Log.i("sxv", String.format("open: first frame with rows ended %.2f ms after onCreate", (vsync + total - createdNs) / 1e6));
+    }
+  }
+
+  private void command(String cmd) {
+    if (cmd == null) return;
+    Log.i("sxv", "command " + cmd);
+    switch (cmd) {
+      case "burst":
+        stats.phase("burst");
+        Native.event(Native.EV_COMMAND, 0, Native.CMD_BURST, 0);
+        break;
+      case "churn":
+        stats.phase("churn");
+        Native.event(Native.EV_COMMAND, 0, Native.CMD_CHURN, 0);
+        break;
+      case "top":
+        stats.phase("tap");
+        scroll.scrollTo(0, 0);
+        scroll.postDelayed(this::logTapTarget, 500);
+        break;
+      case "a11y": {
+        stats.phase("a11y");
+        RowView v = mount.secondRow();
+        boolean done = v != null && v.performAccessibilityAction(RowView.ACTION_IDS[1], null);
+        Log.i("sxv", "accessibility action Mark read on the second row: " + (done ? "performed on row " + v.node : "no row"));
+        break;
+      }
+      case "report":
+        stats.phase("end");
+        mount.report();
+        Native.report();
+        Debug.MemoryInfo mi = new Debug.MemoryInfo();
+        Debug.getMemoryInfo(mi);
+        Runtime rt = Runtime.getRuntime();
+        Log.i("sxv", "memory: total PSS " + mi.getTotalPss() + " kB, Java heap used " + (rt.totalMemory() - rt.freeMemory()) / 1024 + " kB, native heap allocated " + Debug.getNativeHeapAllocatedSize() / 1024 + " kB");
+        break;
+      default:
+        stats.phase(cmd);
+    }
+  }
+
+  private void logTapTarget() {
+    RowView v = mount.firstRow();
+    if (v == null) {
+      Log.i("sxv", "tap target: none");
+      return;
+    }
+    int[] at = new int[2];
+    v.getLocationOnScreen(at);
+    Log.i("sxv", "tap target " + (at[0] + v.getWidth() / 2) + " " + (at[1] + v.getHeight() / 2) + " row " + v.node);
+  }
+}
