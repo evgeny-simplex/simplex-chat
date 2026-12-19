@@ -14,7 +14,7 @@ final class Native {
 
   private Native() {}
 
-  static native void layoutLoop(LayoutSide side, float density, float widthDp);
+  static native void layoutLoop(LayoutSide side, float density, float widthDp, boolean snapItems);
 
   static native int event(int op, int node, int a, int b);
 

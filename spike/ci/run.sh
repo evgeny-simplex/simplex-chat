@@ -29,6 +29,27 @@ adb shell svc power stayon true
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard > /dev/null 2>&1
 
+setting() {
+  adb shell settings get "$1" "$2" | tr -d '\r'
+}
+
+restore() {
+  if [ "$3" = null ]; then
+    adb shell settings delete "$1" "$2" > /dev/null
+  else
+    adb shell settings put "$1" "$2" "$3"
+  fi
+}
+
+peak=$(setting system peak_refresh_rate)
+min=$(setting system min_refresh_rate)
+mode=$(setting secure refresh_rate_mode)
+log "refresh settings before: peak_refresh_rate $peak, min_refresh_rate $min, refresh_rate_mode $mode"
+adb shell settings put system peak_refresh_rate 60.0
+adb shell settings put system min_refresh_rate 60.0
+adb shell settings put secure refresh_rate_mode 0
+log "refresh settings pinned: peak_refresh_rate $(setting system peak_refresh_rate), min_refresh_rate $(setting system min_refresh_rate), refresh_rate_mode $(setting secure refresh_rate_mode)"
+
 if [ -n "$tests" ]; then
   for abi in $(prop ro.product.cpu.abilist | tr ',' ' '); do
     if [ -f "$tests/sxv-test-$abi" ]; then
@@ -63,11 +84,13 @@ log "screen ${width}x${height}, flings between y $low and $high"
 gfx() {
   adb shell dumpsys gfxinfo "$pkg" | tr -d '\r' > "$1/gfx-$2.txt"
   adb shell dumpsys gfxinfo "$pkg" reset > /dev/null
+  adb shell dumpsys display | tr -d '\r' | grep -E 'mActiveModeId|mActiveSfDisplayMode|mActiveRenderFrameRate' | head -n 6 > "$1/display-$2.txt"
   log "$2 gfxinfo: $(grep -E '^(Total frames rendered|Janky frames|Janky frames \(legacy\)|50th percentile|90th percentile|99th percentile|Number Frame deadline missed|Number Slow UI thread):' "$1/gfx-$2.txt" | tr -s ' ' | tr '\n' ';')"
+  log "$2 display: $(tr -s ' ' < "$1/display-$2.txt" | tr '\n' ';')"
 }
 
 pass() {
-  local name=$1 record=$2 dir=$out/$1 rec= target
+  local name=$1 record=$2 snap=$3 dir=$out/$1 rec= target
   mkdir -p "$dir"
   adb shell am force-stop "$pkg"
   sleep 1
@@ -77,7 +100,7 @@ pass() {
     rec=$!
     sleep 1
   fi
-  adb shell am start -W -n "$pkg/.MainActivity" | tr -d '\r' > "$dir/am.txt"
+  adb shell am start -W -n "$pkg/.MainActivity" --ez snap "$snap" | tr -d '\r' > "$dir/am.txt"
   sleep 4
   gfx "$dir" open
   cmd fling
@@ -132,13 +155,20 @@ pass() {
     adb shell rm -f "/sdcard/sxv-$name.mp4"
   fi
   log "$name: memory $(grep -E 'TOTAL PSS|TOTAL:' "$dir/meminfo.txt" | head -n 1 | tr -s ' ')"
-  grep -E 'open:|phase |tap to applied|a11y first row|records applied|errors|memory:|mount:|gen |accessibility action|FATAL|AndroidRuntime' "$dir/sxv.txt" | sed 's/^.* sxv *: //' | tee -a "$out/run.log"
+  grep -E 'open:|phase |tap to applied|a11y first row|records applied|errors|memory:|mount:|gen |accessibility action|changed frames|snapped|display|FATAL|AndroidRuntime' "$dir/sxv.txt" | sed 's/^.* sxv *: //' | tee -a "$out/run.log"
+  log "$name: queueBuffer fps lines $(grep -c 'queueBuffer: fps' "$dir/logcat.txt")"
   grep -E -A 12 'FATAL EXCEPTION' "$dir/logcat.txt" | tee -a "$out/run.log"
 }
 
-pass warm no
-pass measure-1 no
-pass measure-2 no
-pass measure-3 no
-pass record yes
+pass warm no false
+pass before-1 no false
+pass after-1 no true
+pass before-2 no false
+pass after-2 no true
+pass before-3 no false
+pass after-3 no true
+restore system peak_refresh_rate "$peak"
+restore system min_refresh_rate "$min"
+restore secure refresh_rate_mode "$mode"
+log "refresh settings restored: peak_refresh_rate $(setting system peak_refresh_rate), min_refresh_rate $(setting system min_refresh_rate), refresh_rate_mode $(setting secure refresh_rate_mode)"
 log done

@@ -18,6 +18,12 @@ final class Stats {
       return n;
     }
 
+    int over(long limit) {
+      int k = 0;
+      for (int j = 0; j < n; j++) if (values[j] > limit) k++;
+      return k;
+    }
+
     String ms() {
       if (n == 0) return "none";
       long[] s = Arrays.copyOf(values, n);
@@ -45,6 +51,7 @@ final class Stats {
     final Series opInts = new Series(), frameOps = new Series(), rowBinds = new Series();
     final Series frameTotal = new Series(), frameUi = new Series(), frameGpu = new Series();
     int over16, overBudget, overDouble, droppedReported, withDeadline, overDeadline, overDoubleDeadline;
+    long lastVsync, vsyncPeriod = Long.MAX_VALUE;
 
     Phase(String name) {
       this.name = name;
@@ -78,8 +85,11 @@ final class Stats {
     p.measures.add(b.measures);
   }
 
-  synchronized void frame(long total, long ui, long deadline, long gpu, int dropped) {
+  synchronized void frame(long total, long ui, long deadline, long gpu, int dropped, long vsync) {
     Phase p = current;
+    long gap = vsync - p.lastVsync;
+    if (p.lastVsync != 0 && gap > 4_000_000 && gap < p.vsyncPeriod) p.vsyncPeriod = gap;
+    p.lastVsync = vsync;
     p.frameTotal.add(total);
     p.frameUi.add(ui);
     if (total > 16_700_000) p.over16++;
@@ -115,6 +125,8 @@ final class Stats {
     Log.i("sxv", "phase " + n + " frames: " + frames + ", over 16.7 ms " + p.over16 + ", over budget " + p.overBudget + ", over twice the budget " + p.overDouble + ", dropped reports " + p.droppedReported);
     Log.i("sxv", "phase " + n + " frame total: " + p.frameTotal.ms());
     Log.i("sxv", "phase " + n + " frame ui thread: " + p.frameUi.ms());
+    long period = p.vsyncPeriod;
+    if (period != Long.MAX_VALUE) Log.i("sxv", String.format(Locale.ROOT, "phase %s vsync: period %.2f ms (%.1f Hz), frames %d, over one vsync %d", n, period / 1e6, 1e9 / period, frames, p.frameTotal.over(period)));
     Log.i("sxv", "phase " + n + " frame deadline: frames with a deadline " + p.withDeadline + ", over the deadline " + p.overDeadline + ", over twice the deadline " + p.overDoubleDeadline + "; gpu " + p.frameGpu.ms());
   }
 }

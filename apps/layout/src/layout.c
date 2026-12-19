@@ -178,6 +178,7 @@ static void decide(bc_tree *t, int i, const bc_limits *inner) {
 }
 
 static void compute(bc_tree *t, int i, const bc_limits *limits);
+static double grid(double value, bool up, bool down);
 
 static void measure(bc_tree *t, int i, const bc_limits *limits) {
   bc_node *n = &t->nodes[i];
@@ -809,6 +810,10 @@ static void compute(bc_tree *t, int i, const bc_limits *limits) {
   }
   n = &t->nodes[i];
   for (int a = 0; a < 2; a++) n->size[a] = bound(content[a] + pad[a], n->lo[a], n->hi[a]);
+  if (n->parent >= 0 && t->nodes[n->parent].style.snap_items) {
+    int m = t->nodes[n->parent].style.direction == BC_ROW ? BC_X : BC_Y;
+    n->size[m] = (float)(grid(n->size[m] * (double)t->point_scale, true, false) / t->point_scale);
+  }
   keep(n, limits);
 }
 
@@ -1415,6 +1420,9 @@ bc_style bc_style_of(const bc_tree *t, int node) {
 }
 
 void bc_set_style(bc_tree *t, int node, const bc_style *style) {
+  if (t->nodes[node].style.snap_items != style->snap_items) {
+    for (int k = t->nodes[node].first; k >= 0; k = t->nodes[k].next) t->nodes[k].dirty = true;
+  }
   t->nodes[node].style = *style;
   bc_dirty(t, node);
   t->stale = true;

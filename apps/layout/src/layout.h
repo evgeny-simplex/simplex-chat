@@ -54,7 +54,7 @@ typedef struct {
   float gap, ratio, ratio_max, grow, shrink;
   bc_align align;
   bc_pack pack;
-  bool overlay, wrap, longest, mark;
+  bool overlay, wrap, longest, mark, snap_items;
   int row, column, ntracks;
   const bc_track *tracks;
   bc_cond when;

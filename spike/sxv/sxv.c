@@ -311,13 +311,26 @@ int sxv_node_new(uint32_t id, uint32_t node, uint16_t kind, uint32_t parent, uin
 int sxv_node_move(uint32_t id, uint32_t node, uint32_t parent, uint64_t key, uint16_t animation) {
   channel *c = writer(id);
   if (c == NULL) return -1;
-  slot *s = index_find(c, key_of(node, SXV_NODE_NEW, 0));
-  if (s != NULL && ((sxv_new_rec *)rec_at(c, s->off))->parent == parent) {
-    ((sxv_new_rec *)rec_at(c, s->off))->key = key;
-    return 0;
+  uint64_t moveKey = key_of(node, SXV_NODE_MOVE, 0);
+  slot *s = index_find(c, moveKey);
+  if (s != NULL) {
+    sxv_move_rec *was = (sxv_move_rec *)rec_at(c, s->off);
+    if (was->parent == parent) {
+      was->animation = animation;
+      was->key = key;
+      return 0;
+    }
+    index_del(c, moveKey);
+    was->h.op = SXV_NOP;
+  } else {
+    s = index_find(c, key_of(node, SXV_NODE_NEW, 0));
+    if (s != NULL && ((sxv_new_rec *)rec_at(c, s->off))->parent == parent) {
+      ((sxv_new_rec *)rec_at(c, s->off))->key = key;
+      return 0;
+    }
   }
-  sxv_move_rec *m = (sxv_move_rec *)upsert(c, SXV_NODE_MOVE, 0, sizeof(sxv_move_rec), node);
-  if (m == NULL) return -1;
+  sxv_move_rec *m = (sxv_move_rec *)append(c, SXV_NODE_MOVE, sizeof(sxv_move_rec), node);
+  if (m == NULL || index_put(c, moveKey, off_of(c, &m->h)) != 0) return -1;
   m->parent = parent;
   m->animation = animation;
   m->key = key;

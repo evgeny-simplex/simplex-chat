@@ -148,6 +148,49 @@ static void test_drop(void) {
   sxv_close(3);
 }
 
+static const sxv_rec *first_live(const sxv_block *b, const sxv_rec *r) {
+  while (r != NULL && r->op == SXV_NOP) r = sxv_next(b, r);
+  return r;
+}
+
+static void test_move_parent(void) {
+  CHECK(sxv_open(6, 256) == 0);
+  sxv_begin(6);
+  sxv_node_new(6, 41, SXV_KIND_BOX, 1, 1, SXV_ANIM_NONE);
+  sxv_node_new(6, 40, SXV_KIND_BOX, 41, 1, SXV_ANIM_NONE);
+  sxv_end(6);
+  sxv_return(sxv_take(6));
+
+  sxv_begin(6);
+  sxv_node_move(6, 40, 41, 5, SXV_ANIM_DEFAULT);
+  sxv_node_new(6, 42, SXV_KIND_BOX, 1, 2, SXV_ANIM_NONE);
+  sxv_node_move(6, 40, 42, 6, SXV_ANIM_DEFAULT);
+  sxv_node_move(6, 40, 42, 7, SXV_ANIM_NONE);
+  sxv_end(6);
+  sxv_block *b = sxv_take(6);
+  census c = count(b);
+  CHECK(c.count == 2 && c.byOp[SXV_NODE_NEW] == 1 && c.byOp[SXV_NODE_MOVE] == 1);
+  const sxv_rec *r = first_live(b, sxv_first(b));
+  CHECK(r->op == SXV_NODE_NEW && r->node == 42);
+  r = first_live(b, sxv_next(b, r));
+  const sxv_move_rec *m = (const sxv_move_rec *)r;
+  CHECK(r->op == SXV_NODE_MOVE && r->node == 40 && m->parent == 42 && m->key == 7 && m->animation == SXV_ANIM_NONE);
+  sxv_return(b);
+
+  sxv_begin(6);
+  sxv_node_new(6, 43, SXV_KIND_BOX, 41, 1, SXV_ANIM_NONE);
+  sxv_node_move(6, 43, 42, 3, SXV_ANIM_DEFAULT);
+  sxv_node_move(6, 43, 41, 4, SXV_ANIM_DEFAULT);
+  sxv_end(6);
+  b = sxv_take(6);
+  c = count(b);
+  CHECK(c.count == 2 && c.byOp[SXV_NODE_NEW] == 1 && c.byOp[SXV_NODE_MOVE] == 1);
+  m = (const sxv_move_rec *)c.last[SXV_NODE_MOVE];
+  CHECK(m->h.node == 43 && m->parent == 41 && m->key == 4);
+  sxv_return(b);
+  sxv_close(6);
+}
+
 static void test_swap(void) {
   CHECK(sxv_open(4, 128) == 0);
   sxv_begin(4);
@@ -252,6 +295,7 @@ int main(void) {
   test_records();
   test_merge();
   test_drop();
+  test_move_parent();
   test_swap();
   test_threads();
   printf("%d checks, %d failures\n", checks, failures);

@@ -13,8 +13,10 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.Process;
 import android.util.Log;
+import android.view.Display;
 import android.view.FrameMetrics;
 import android.view.ViewTreeObserver;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ScrollView;
 
@@ -23,7 +25,7 @@ public final class MainActivity extends Activity {
   private long createdNs;
   private volatile long firstAppliedNs;
   private volatile boolean openLogged;
-  private boolean started;
+  private boolean started, snap;
   private ScrollView scroll;
   private Mount mount;
   private Typography type;
@@ -50,9 +52,11 @@ public final class MainActivity extends Activity {
     scroll.addView(host, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
     setContentView(scroll);
     mount = new Mount(this, scroll, host, stats, type, density);
+    snap = getIntent().getBooleanExtra("snap", false);
+    pinRate();
     float rate = getWindowManager().getDefaultDisplay().getRefreshRate();
     stats.budget((long) (1e9 / rate));
-    Log.i("sxv", "display refresh rate " + rate + " Hz, density " + density + ", ABI " + Build.SUPPORTED_ABIS[0] + ", " + Build.MODEL + ", Android " + Build.VERSION.RELEASE);
+    Log.i("sxv", "display refresh rate " + rate + " Hz, density " + density + ", ABI " + Build.SUPPORTED_ABIS[0] + ", " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", snap " + snap);
     frames = new HandlerThread("frames");
     frames.start();
     getWindow().addOnFrameMetricsAvailableListener(this::frame, new Handler(frames.getLooper()));
@@ -73,6 +77,28 @@ public final class MainActivity extends Activity {
     });
   }
 
+  private void pinRate() {
+    Display d = getWindowManager().getDefaultDisplay();
+    Display.Mode now = d.getMode();
+    StringBuilder modes = new StringBuilder();
+    int pinned = 0;
+    for (Display.Mode m : d.getSupportedModes()) {
+      modes.append(' ').append(m.getModeId()).append(':').append(m.getPhysicalWidth()).append('x').append(m.getPhysicalHeight()).append('@').append(m.getRefreshRate());
+      if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight() && Math.abs(m.getRefreshRate() - 60f) < 1f) pinned = m.getModeId();
+    }
+    if (pinned != 0) {
+      WindowManager.LayoutParams lp = getWindow().getAttributes();
+      lp.preferredDisplayModeId = pinned;
+      getWindow().setAttributes(lp);
+    }
+    Log.i("sxv", "display modes" + modes + "; active " + now.getModeId() + "; preferred mode " + pinned);
+  }
+
+  private void logMode(String phase) {
+    Display d = getWindowManager().getDefaultDisplay();
+    Log.i("sxv", "display at " + phase + ": mode " + d.getMode().getModeId() + ", " + d.getMode().getRefreshRate() + " Hz, refresh rate " + d.getRefreshRate() + " Hz");
+  }
+
   private void startLayout() {
     float widthDp = scroll.getWidth() / density;
     LayoutSide side = new LayoutSide(density, type, new Handler(Looper.getMainLooper()), mount);
@@ -82,7 +108,7 @@ public final class MainActivity extends Activity {
       } catch (RuntimeException e) {
         Log.i("sxv", "layout thread priority unchanged: " + e);
       }
-      Native.layoutLoop(side, density, widthDp);
+      Native.layoutLoop(side, density, widthDp, snap);
     }, "sxv-layout");
     t.start();
     Log.i("sxv", "layout thread started, width " + widthDp + " dp");
@@ -97,8 +123,8 @@ public final class MainActivity extends Activity {
     long total = m.getMetric(FrameMetrics.TOTAL_DURATION);
     long ui = m.getMetric(FrameMetrics.INPUT_HANDLING_DURATION) + m.getMetric(FrameMetrics.ANIMATION_DURATION) + m.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) + m.getMetric(FrameMetrics.DRAW_DURATION);
     boolean deadlines = Build.VERSION.SDK_INT >= 31;
-    stats.frame(total, ui, deadlines ? m.getMetric(FrameMetrics.DEADLINE) : -1, deadlines ? m.getMetric(FrameMetrics.GPU_DURATION) : -1, dropped);
     long vsync = m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP);
+    stats.frame(total, ui, deadlines ? m.getMetric(FrameMetrics.DEADLINE) : -1, deadlines ? m.getMetric(FrameMetrics.GPU_DURATION) : -1, dropped, vsync);
     if (!openLogged && firstAppliedNs != 0 && vsync >= firstAppliedNs) {
       openLogged = true;
       Log.i("sxv", String.format("open: first frame with rows ended %.2f ms after onCreate", (vsync + total - createdNs) / 1e6));
@@ -107,6 +133,7 @@ public final class MainActivity extends Activity {
 
   private void command(String cmd) {
     if (cmd == null) return;
+    logMode(cmd);
     Log.i("sxv", "command " + cmd);
     switch (cmd) {
       case "burst":

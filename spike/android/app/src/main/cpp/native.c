@@ -15,7 +15,7 @@
 enum { OP_CREATE = 1, OP_DROP, OP_MOVE, OP_FRAME, OP_CHILDREN, OP_PAINT, OP_A11Y, OP_INPUT, OP_LIST };
 
 typedef struct {
-  bool live, dirty, shown;
+  bool live, dirty, shown, list;
   uint8_t kind;
   float x, y, w, h;
   uint32_t parent;
@@ -33,6 +33,7 @@ static int32_t *ops;
 static uint32_t nops, capOps;
 static SxlTree *tree;
 static float widthDp, pixelDp;
+static bool snapItems;
 static uint64_t framesEmitted, framesWithinPixel, changeKinds[6], childResizeOnePx;
 static float maxChildResizePx;
 static jobject side;
@@ -312,6 +313,10 @@ static void apply_block(JNIEnv *env, const sxv_block *b, uint32_t *records) {
       }
       case SXV_LIST: {
         const sxv_list_rec *l = (const sxv_list_rec *)r;
+        if (snapItems && !nodes[id].list) {
+          nodes[id].list = true;
+          layout_check(sxl_style_enum(tree, id, SXL_S_SNAP_ITEMS, 1));
+        }
         push(OP_LIST);
         push((int32_t)id);
         push((int32_t)l->count);
@@ -399,7 +404,7 @@ static SxlTextMetrics measure(void *ctx, int64_t textId, float maxWidth, SxlWidt
   return m;
 }
 
-JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jclass cls, jobject sideObj, jfloat density, jfloat width) {
+JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jclass cls, jobject sideObj, jfloat density, jfloat width, jboolean snap) {
   (void)cls;
   side = (*env)->NewGlobalRef(env, sideObj);
   jclass c = (*env)->GetObjectClass(env, side);
@@ -412,6 +417,8 @@ JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jc
   outArr = (*env)->NewGlobalRef(env, (*env)->GetObjectField(env, side, (*env)->GetFieldID(env, c, "out", "[F")));
   widthDp = width;
   pixelDp = 1 / density;
+  snapItems = snap;
+  log_line(snap ? "list items snapped to whole pixels: on" : "list items snapped to whole pixels: off");
   tree = sxl_tree_new(measure, env, density);
   if (sxv_open(STREAM, 64 * 1024) != 0 || gen_start(STREAM, log_line) != 0) {
     log_line("error: the stream or the generator did not start");

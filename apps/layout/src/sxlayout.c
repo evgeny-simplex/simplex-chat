@@ -268,6 +268,10 @@ SxlResult sxl_style_enum(SxlTree *t, SxlNode node, SxlEnumStyle style, int32_t v
       if (value != SXL_POSITION_RELATIVE && value != SXL_POSITION_ABSOLUTE) return SXL_BAD_ARG;
       s.overlay = value == SXL_POSITION_ABSOLUTE;
       break;
+    case SXL_S_SNAP_ITEMS:
+      if (value != 0 && value != 1) return SXL_BAD_ARG;
+      s.snap_items = value == 1;
+      break;
     case SXL_S_TEXT_WIDTH:
       if (e->text == NULL || (value != SXL_TEXT_CSS && value != SXL_TEXT_FIT)) return SXL_BAD_ARG;
       e->text_width = (SxlTextWidth)value;

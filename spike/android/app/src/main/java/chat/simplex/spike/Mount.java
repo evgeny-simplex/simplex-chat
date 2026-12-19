@@ -40,7 +40,7 @@ final class Mount {
   private int count, requestedTo;
   private final SparseArray<RowView> attached = new SparseArray<>();
   private final HashMap<Long, ArrayDeque<RowView>> pool = new HashMap<>();
-  private final HashSet<Integer> animateIn = new HashSet<>();
+  private final HashSet<Integer> animateIn = new HashSet<>(), still = new HashSet<>();
   private final ArrayList<Integer> touched = new ArrayList<>();
   private final HashSet<Integer> touchedSet = new HashSet<>();
   private int[] movedIds = new int[64];
@@ -119,7 +119,11 @@ final class Mount {
           i += 3;
           break;
         case Native.OP_MOVE:
-          if (o[i + 2] != 0 && live(o[i + 1]) && attached.get(o[i + 1]) == null) animateIn.add(o[i + 1]);
+          if (o[i + 2] == 0) {
+            still.add(o[i + 1]);
+          } else if (live(o[i + 1]) && attached.get(o[i + 1]) == null) {
+            animateIn.add(o[i + 1]);
+          }
           i += 3;
           break;
         case Native.OP_FRAME:
@@ -200,10 +204,16 @@ final class Mount {
       RowView v = attached.get(movedIds[k]);
       if (v == null) continue;
       place(v, movedIds[k]);
+      if (still.contains(movedIds[k])) {
+        v.animate().cancel();
+        v.setTranslationY(0);
+        continue;
+      }
       v.setTranslationY(v.getTranslationY() + (movedFrom[k] - fy[movedIds[k]]) * density);
       v.animate().translationY(0).setDuration(MOVE_MS).setInterpolator(decelerate).start();
     }
     moved = 0;
+    still.clear();
     long moves = System.nanoTime();
     updateContentHeight();
     updateVisible();
