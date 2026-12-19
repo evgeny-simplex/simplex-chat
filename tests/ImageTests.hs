@@ -20,7 +20,7 @@ import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
 import Data.Foldable (toList)
-import Data.List (nub)
+import Data.List (isSuffixOf, nub, sort)
 import qualified Data.Sequence as Seq
 import qualified Data.Text as T
 import qualified Data.Vector.Storable as V
@@ -33,6 +33,7 @@ import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
 import qualified Simplex.Messaging.Crypto.File as CF
+import System.Directory (listDirectory)
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, openFile)
 import System.Info (os)
@@ -85,6 +86,7 @@ imageTests = do
     it "should inflate PNG pixels in the sandbox as zlib does: literals, runs, and matches at distances 1 to 40 of lengths 3 to 258" testSandboxInflate
     it "should defilter PNG rows of each filter type in the sandbox, at bit depths 8 and 16 with 1 to 4 channels" testSandboxDefilter
     it "should decode libspng's filter and 8-bit test images in the sandbox as JuicyPixels does" testLibraryFilterImages
+    it "should show and prepare libspng's test images and PNGs with ICC profiles, with their digests" testPngDigests
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -388,6 +390,27 @@ testLibraryFilterImages =
     (name, V.length pixels, V.length $ V.filter id $ V.zipWith (/=) pixels expected) `shouldBe` (name, V.length expected, 0)
   where
     names = [f <> n <> ".png" | f <- ["f00", "f01", "f02", "f03", "f04"], n <- ["n0g08", "n2c08"]] <> ["basn0g08.png", "basn2c08.png", "basn4a08.png", "basn6a08.png", "basi2c08.png", "basi4a08.png", "basi6a08.png", "z00n2c08.png", "z03n2c08.png", "z06n2c08.png", "z09n2c08.png"]
+
+testPngDigests :: IO ()
+testPngDigests = do
+  names <- sort . filter (".png" `isSuffixOf`) <$> listDirectory pngDir
+  files <- forM names $ \name -> (,) name <$> B.readFile (pngDir </> name)
+  [rec709, sGrey] <- forM ["Rec709-v4", "sGrey-v4"] $ \name -> B.readFile $ "cbits/media-sandbox/compact-icc-profiles/profiles" </> name <> ".icc"
+  p3 <- B.readFile displayP3File
+  let rgb = LB.toStrict $ encodePng gradient
+      grey = LB.toStrict $ encodePng $ extractLumaPlane gradient
+      profiled =
+        [ ("Rec709 RGB PNG", pngWithIccProfile rec709 rgb),
+          ("Display P3 RGBA PNG", pngWithIccProfile p3 $ LB.toStrict $ encodePng transparentGradient),
+          ("sGrey grey PNG", pngWithIccProfile sGrey grey),
+          ("Rec709 grey PNG", pngWithIccProfile rec709 grey),
+          ("sGrey RGB PNG", pngWithIccProfile sGrey rgb)
+        ]
+  digests <- forM (files <> profiled) $ \(name, input) -> do
+    shown <- pixelsOf input
+    prepared <- prepareOne pickedLimits (InputBytes input) False (PrepareFile PrepareAuto 261120)
+    pure (name, either show (digestOf . B.pack . V.toList) shown <> " " <> either ("refused: " <>) preparedPixels prepared)
+  digests `shouldBe` expectedDigests digests
 
 unfilteredGrey :: Int -> B.ByteString -> [Word8]
 unfilteredGrey width inflated = concat $ drop 1 $ scanl unfilterRow (replicate width 0) scanlines
@@ -782,9 +805,17 @@ preparedDigests name input square outputs = forM outputs $ \output -> do
   pure (name <> (if square then ", square" else "") <> ", " <> show output, either ("refused: " <>) outputDigest prepared)
 
 outputDigest :: B.ByteString -> String
-outputDigest bytes = maybe "not decoded" description (picture bytes) <> " " <> show (B.length bytes) <> ":" <> BC.unpack (B.take 16 $ B64.encode $ C.sha256Hash bytes)
+outputDigest bytes = maybe "not decoded" description (picture bytes) <> " " <> show (B.length bytes) <> ":" <> digestOf bytes
   where
     description (format, img) = let (w, h) = imageSize img in format <> " " <> show w <> "x" <> show h
+
+preparedPixels :: B.ByteString -> String
+preparedPixels bytes = case picture bytes of
+  Just ("PNG", img) -> let (w, h) = imageSize img in "PNG " <> show w <> "x" <> show h <> " pixels:" <> digestOf (B.pack $ V.toList $ imageData $ convertRGBA8 img)
+  _ -> outputDigest bytes
+
+digestOf :: B.ByteString -> String
+digestOf = BC.unpack . B.take 16 . B64.encode . C.sha256Hash
 
 expectedDigests :: [(String, String)] -> [(String, String)]
 expectedDigests digests = [(key, digest) | (key, _) <- digests, Just digest <- [lookup key preparedDigestTable]]
