@@ -5,29 +5,38 @@
 
 module Main where
 
-import Codec.Picture (DynamicImage, Image, Pixel8, PixelRGB8 (..), PixelRGBA8 (..), generateImage)
+import Codec.Picture (DynamicImage, Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), generateImage, pixelMap)
+import Codec.Picture.Gif (encodeGifImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage)
+import qualified Codec.Compression.Zlib as Z
 import Control.Exception (IOException, try)
-import Control.Monad (forM, replicateM, replicateM_, unless, when)
+import Control.Monad (forM, forM_, replicateM, replicateM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Bits (shiftR, xor, (.&.))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
+import qualified Data.ByteString.Builder as BB
+import qualified Data.ByteString.Char8 as BC
+import qualified Data.ByteString.Internal as BI
 import qualified Data.ByteString.Lazy as LB
 import Data.List (intercalate, sort)
+import Data.Maybe (fromMaybe)
+import qualified Data.Vector.Storable as VS
+import qualified Data.Vector.Storable.Mutable as VSM
 import Foreign (Ptr, Word8, allocaArray, allocaBytes, free, nullPtr, peekArray, peekByteOff)
 import Foreign.C (CInt (..), CLong, withCString)
 import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
-import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), pickedLimits, prepareOne)
-import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
-import System.Environment (getArgs, getExecutablePath)
+import Simplex.Chat.Picture (Failure, Input (..), Limits, PixelFormat (..), PrepareFormat (..), PrepareOutput (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, othersLimits, pickedLimits, pickedWithin, prepare, prepareOne)
+import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory, removeFile)
+import System.Environment (getArgs, getExecutablePath, lookupEnv)
 import System.FilePath (takeBaseName, (</>))
+import System.IO (IOMode (..), hPutBuf, withBinaryFile)
 import System.Info (arch, os)
 import System.Process (readProcess)
 import Text.Printf (printf)
@@ -41,6 +50,7 @@ main =
   getArgs >>= \case
     ["--memory", variant, path] -> peakAfter variant path >>= print
     ["--quality", corpus, out] -> quality corpus out
+    ["--deadlines", report] -> deadlines report
     [report] -> benchmark report
     _ -> benchmark "picture-bench.md"
 
@@ -121,6 +131,183 @@ masterOutput input output = runExceptT $ do
 
 branchOutput :: B.ByteString -> PrepareOutput -> IO (Either String B.ByteString)
 branchOutput input = prepareOne pickedLimits (InputBytes input) False
+
+deadlines :: FilePath -> IO ()
+deadlines report = do
+  dir <- (</> "picture-deadlines") <$> getTemporaryDirectory
+  createDirectoryIfMissing True dir
+  cwebp <- fromMaybe "cwebp" <$> lookupEnv "CWEBP"
+  let path = dir </> "input"
+  scaleRows <- forM a34Sends \(name, a34Ms, bytes) -> do
+    B.writeFile path bytes
+    replicateM_ warmups $ branchSend path
+    sends <- replicateM rounds $ timed (branchSend path)
+    pure $ printf "| %s, %.1f MB | %.1f | %s | %.2f |" name (fromIntegral (B.length bytes) / 1e6 :: Double) a34Ms (spread sends) (a34Ms / median sends)
+  edgeRows <- fmap concat $ forM edges \edge@Edge {side = (w, h)} -> do
+    let img = photo w h
+    forM (edgeInputs cwebp dir img) \(format, write) -> do
+      write path
+      edgeRow edge format path <* removeFile path
+  let table =
+        [ "### Deadline benchmark, " <> os <> " " <> arch,
+          "",
+          printf "The pictures of the A34's send benchmark (16 Dec, run 49735962601, the median of its two rounds with all patches), redrawn here: %d rounds after %d warm-up rounds, times in ms, median (min to max)." rounds warmups,
+          "",
+          "| Picture | A34's send | This runner's send | A34 / runner |",
+          "|---|---|---|---|"
+        ]
+          <> scaleRows
+          <> [ "",
+               printf "The slowest legitimate inputs at the edges of each limit set, %d rounds; times in ms, median (max), or the first failure and its time. Open is the probe and the start; frame and open in a box of 4320 x 4320; prepare as a link preview with othersLimits, and as a send with picked limits of 512 MiB, as on phones." edgeRounds,
+               "",
+               "| Input | Limits, size | MB | Header read | Open | Frame | Prepare |",
+               "|---|---|---|---|---|---|---|"
+             ]
+          <> edgeRows
+  writeFile report $ unlines table
+  putStr $ unlines table
+
+edgeRounds :: Int
+edgeRounds = 3
+
+data Edge = Edge {limitsName :: String, edgeLimits :: Limits, side :: (Int, Int), outputs :: [PrepareOutput]}
+
+edges :: [Edge]
+edges =
+  [ Edge "others" othersLimits (4320, 4320) [PrepareDataUri 14000],
+    Edge "picked" picked (8160, 6120) sent,
+    Edge "picked" picked (16320, 12240) sent
+  ]
+  where
+    picked = pickedWithin 512
+    sent = [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+
+edgeInputs :: FilePath -> FilePath -> Image PixelRGB8 -> [(String, FilePath -> IO ())]
+edgeInputs cwebp dir img =
+  [ ("JPEG baseline", \p -> LB.writeFile p $ encodeJpegAtQuality 92 $ convertImage img),
+    ("JPEG progressive", \p -> B.writeFile p =<< encodeRGB 90 Nothing img),
+    ("PNG", \p -> LB.writeFile p $ encodePng img),
+    ("WebP lossy", webp ["-q", "90"]),
+    ("WebP lossless", webp ["-lossless"]),
+    ("GIF", \p -> LB.writeFile p $ encodeGifImage $ pixelMap (\(PixelRGB8 _ g _) -> g) img),
+    ("TIFF Deflate", \p -> LB.writeFile p $ deflateTiff img)
+  ]
+  where
+    webp options p = do
+      let ppm = dir </> "source.ppm"
+      writePpm ppm img
+      _ <- readProcess cwebp (["-quiet", "-mt"] <> options <> [ppm, "-o", p]) ""
+      removeFile ppm
+
+edgeRow :: Edge -> String -> FilePath -> IO String
+edgeRow Edge {limitsName, edgeLimits, side = (w, h), outputs} format path = do
+  size <- getFileSize path
+  headers <- replicateM edgeRounds $ called $ openHeader edgeLimits (InputFile path)
+  shown <- replicateM edgeRounds displayed
+  prepared <- replicateM edgeRounds $ called $ prepare edgeLimits (InputFile path) displayBox False (const outputs)
+  pure $ printf "| %s | %s, %d x %d | %.1f | %s | %s | %s | %s |" format limitsName w h (fromIntegral size / 1e6 :: Double) (cell headers) (cell $ map fst shown) (cell $ concatMap snd shown) (cell prepared)
+  where
+    displayed = do
+      start <- getMonotonicTime
+      r <- open edgeLimits (InputFile path) (4320, 4320)
+      end <- getMonotonicTime
+      let opened = ((end - start) * 1000, () <$ r)
+      case r of
+        Left _ -> pure (opened, [])
+        Right (_, frames) -> do
+          let (fw, fh) = framesSize frames
+          shownFrame <- allocaBytes (fw * fh * 4) \pixels -> called $ nextFrame frames PremultipliedRGBA pixels (fw * 4) fh
+          closeFrames frames
+          pure (opened, [shownFrame])
+
+called :: IO (Either Failure a) -> IO (Double, Either Failure ())
+called action = do
+  start <- getMonotonicTime
+  r <- action
+  end <- getMonotonicTime
+  pure ((end - start) * 1000, () <$ r)
+
+cell :: [(Double, Either Failure ())] -> String
+cell calls = case [(ms, e) | (ms, Left e) <- calls] of
+  (ms, e) : _ -> printf "%s after %.0f" (show e) ms
+  []
+    | null calls -> "-"
+    | otherwise -> let ts = map fst calls in printf "%.0f (%.0f)" (median ts) (maximum ts)
+
+a34Sends :: [(String, Double, B.ByteString)]
+a34Sends =
+  [ ("photo 4032 x 3024 JPEG", 2547.9, jpeg $ ellipses 4032 3024),
+    ("photo 1600 x 1200 JPEG", 818.6, jpeg $ ellipses 1600 1200),
+    ("screenshot 1179 x 2556 PNG", 1364.0, LB.toStrict $ encodePng $ androidScreenshot 1179 2556)
+  ]
+  where
+    jpeg = LB.toStrict . encodeJpegAtQuality 90 . convertImage
+
+ellipses :: Int -> Int -> Image PixelRGB8
+ellipses w h = Image w h $ VS.create do
+  v <- VSM.generate (w * h * 3) \i -> let (p, c) = i `divMod` 3 in gradient c (p `mod` w) (p `div` w)
+  forM_ [0 .. 399 :: Int] \k -> do
+    let r i = hash k i .&. 0xFFFF
+        (ex, ey, ew, eh) = (r 1 `mod` w, r 2 `mod` h, 40 + r 3 `mod` 360, 40 + r 4 `mod` 360)
+        inside x y = sq ((fromIntegral x + 0.5 - fromIntegral ex) / fromIntegral ew * 2 - 1) + sq ((fromIntegral y + 0.5 - fromIntegral ey) / fromIntegral eh * 2 - 1) <= (1 :: Double)
+    forM_ [ey .. min (h - 1) (ey + eh - 1)] \y -> forM_ [ex .. min (w - 1) (ex + ew - 1)] \x ->
+      when (inside x y) $ forM_ [0 .. 2] \c -> VSM.write v ((y * w + x) * 3 + c) (fromIntegral $ r (5 + c))
+  pure v
+  where
+    sq a = a * a
+    gradient c x y =
+      let t = fromIntegral (x * w + y * h) / fromIntegral (w * w + h * h) :: Double
+          (from, to) = [(40, 230), (90, 180), (160, 90)] !! c
+       in round $ fromIntegral from + t * fromIntegral (to - from :: Int)
+
+androidScreenshot :: Int -> Int -> Image PixelRGBA8
+androidScreenshot w h = generateImage pixel w h
+  where
+    pixel x y
+      | y >= 40 && (y - 40) `mod` 48 < 18 && x >= 30 && (x - 30) `mod` 37 < 24 && x - (x - 30) `mod` 37 < w - 200 = PixelRGBA8 68 68 68 255
+      | otherwise = PixelRGBA8 255 255 255 255
+
+writePpm :: FilePath -> Image PixelRGB8 -> IO ()
+writePpm path Image {imageWidth, imageHeight, imageData} = withBinaryFile path WriteMode \h -> do
+  B.hPut h $ BC.pack $ "P6\n" <> show imageWidth <> " " <> show imageHeight <> "\n255\n"
+  VS.unsafeWith imageData \p -> hPutBuf h p (VS.length imageData)
+
+deflateTiff :: Image PixelRGB8 -> LB.ByteString
+deflateTiff Image {imageWidth = w, imageHeight = h, imageData} =
+  BB.toLazyByteString $ header <> foldMap BB.lazyByteString strips <> padding <> BB.word16LE 8 <> BB.word16LE 8 <> BB.word16LE 8 <> foldMap BB.word32LE offsets <> foldMap BB.word32LE counts <> ifd
+  where
+    rowsPerStrip = 16
+    rowBytes = w * 3
+    strips = [Z.compress $ LB.fromStrict $ predicted y (min rowsPerStrip (h - y)) | y <- [0, rowsPerStrip .. h - 1]]
+    predicted y n = let v = VS.generate (n * rowBytes) (difference (y * rowBytes)) in BI.fromForeignPtr0 (fst $ VS.unsafeToForeignPtr0 v) (VS.length v)
+    difference start i
+      | i `mod` rowBytes < 3 = imageData VS.! (start + i)
+      | otherwise = imageData VS.! (start + i) - imageData VS.! (start + i - 3)
+    counts = map (fromIntegral . LB.length) strips
+    offsets = scanl (+) 8 $ init counts
+    stripsEnd = 8 + sum counts
+    padding = if odd stripsEnd then BB.word8 0 else mempty
+    bitsAt = stripsEnd + if odd stripsEnd then 1 else 0
+    offsetsAt = bitsAt + 6
+    countsAt = offsetsAt + 4 * fromIntegral (length counts)
+    ifdAt = countsAt + 4 * fromIntegral (length counts)
+    header = BB.string7 "II" <> BB.word16LE 42 <> BB.word32LE ifdAt
+    short tag value = BB.word16LE tag <> BB.word16LE 3 <> BB.word32LE 1 <> BB.word16LE value <> BB.word16LE 0
+    long tag count value = BB.word16LE tag <> BB.word16LE 4 <> BB.word32LE count <> BB.word32LE value
+    ifd =
+      BB.word16LE 11
+        <> long 256 1 (fromIntegral w)
+        <> long 257 1 (fromIntegral h)
+        <> (BB.word16LE 258 <> BB.word16LE 3 <> BB.word32LE 3 <> BB.word32LE bitsAt)
+        <> short 259 8
+        <> short 262 2
+        <> long 273 (fromIntegral $ length counts) offsetsAt
+        <> short 277 3
+        <> long 278 1 (fromIntegral rowsPerStrip)
+        <> long 279 (fromIntegral $ length counts) countsAt
+        <> short 284 1
+        <> short 317 2
+        <> BB.word32LE 0
 
 generated :: FilePath -> IO [Workload]
 generated dir = do
