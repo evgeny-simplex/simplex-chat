@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - ep/ios-flaky-moderation
+      - ep/ios-flaky-fix-guess
 
 permissions:
   contents: read
