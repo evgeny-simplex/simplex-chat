@@ -2951,24 +2951,23 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
-    func testPictureAPixelShorterThanItsPreviewFillsThePreviewsBubble() throws {
+    func testPictureAPixelShorterThanItsPreviewIsStretchedToThePreviewsBubble() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
-        let preview = try previewUri(picture(CGSize(width: 40, height: 31), .red))
-        func bubble(_ size: CGSize, fileId: Int64) throws -> (firstHeight: CGFloat, settledHeight: CGFloat, blue: Int) {
-            let name = "rounded-\(UUID().uuidString).png"
-            try XCTUnwrap(picture(size, .blue).pngData()).write(to: getAppFilePath(name))
-            defer { removeFile(name) }
-            let item = ChatItem.getSample(1, .directRcv, .now, "", file: CIFile.getSample(fileId: fileId, fileName: name, filePath: name))
-            let rendered = try renderedOffTheMainThread(CIImageView(chatItem: item, preview: preview, maxWidth: 320, showFullScreenImage: .constant(false))) {
-                pixels($0, of: (0, 0, 255)) > 10_000
-            }
-            return (rendered.firstHeight, rendered.settledHeight, pixels(rendered.settled, of: (0, 0, 255)))
+        let preview = try previewUri(picture(CGSize(width: 40, height: 31), .red, mark: CGRect(x: 36, y: 28, width: 1, height: 1)))
+        XCTAssertNotNil(imageFromBase64(preview))
+        let name = "stretched-\(UUID().uuidString).png"
+        try XCTUnwrap(picture(CGSize(width: 400, height: 300), .blue, mark: CGRect(x: 360, y: 271, width: 10, height: 10)).pngData()).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let item = ChatItem.getSample(1, .directRcv, .now, "", file: CIFile.getSample(fileId: 9204, fileName: name, filePath: name))
+        let rendered = try renderedOffTheMainThread(CIImageView(chatItem: item, preview: preview, maxWidth: 320, showFullScreenImage: .constant(false))) {
+            pixels($0, of: (0, 0, 255)) > 10_000
         }
-        let shorter = try bubble(CGSize(width: 400, height: 300), fileId: 9204)
-        let exact = try bubble(CGSize(width: 400, height: 310), fileId: 9205)
-        XCTAssertEqual(shorter.settledHeight, shorter.firstHeight)
-        XCTAssertEqual(shorter.settledHeight, exact.settledHeight)
-        XCTAssertEqual(shorter.blue, exact.blue)
+        XCTAssertGreaterThan(pixels(rendered.first, of: (255, 0, 0)), 10_000)
+        XCTAssertEqual(rendered.settledHeight, rendered.firstHeight)
+        let before = try XCTUnwrap(markCentre(rendered.first))
+        let after = try XCTUnwrap(markCentre(rendered.settled))
+        XCTAssertEqual(before.x, after.x, accuracy: 1)
+        XCTAssertEqual(before.y, after.y, accuracy: 1)
     }
 
     @MainActor
@@ -3196,6 +3195,19 @@ final class PictureSandboxTests: XCTestCase {
         return stride(from: 0, to: rgba.count, by: 4).filter { i in
             near(rgba[i], color.0) && near(rgba[i + 1], color.1) && near(rgba[i + 2], color.2)
         }.count
+    }
+
+    private func markCentre(_ image: UIImage) -> CGPoint? {
+        guard let cgImage = image.cgImage else { return nil }
+        var rgba = [UInt8](repeating: 0, count: cgImage.width * cgImage.height * 4)
+        rgba.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: cgImage.width, height: cgImage.height, bitsPerComponent: 8, bytesPerRow: cgImage.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                .draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
+        }
+        let marked = stride(from: 0, to: rgba.count, by: 4).filter { i in rgba[i] < 24 && rgba[i + 1] > 231 && rgba[i + 2] < 24 }.map { $0 / 4 }
+        guard !marked.isEmpty else { return nil }
+        let count = CGFloat(marked.count)
+        return CGPoint(x: CGFloat(marked.reduce(0) { $0 + $1 % cgImage.width }) / count, y: CGFloat(marked.reduce(0) { $0 + $1 / cgImage.width }) / count)
     }
 
     private func previewUri(_ image: UIImage) throws -> String {
@@ -3936,7 +3948,7 @@ final class PictureSandboxTests: XCTestCase {
         return fromCString(chat_prepare_image(&cPath, -1, &cOptions))
     }
 
-    private func picture(_ size: CGSize, _ color: UIColor) -> UIImage {
+    private func picture(_ size: CGSize, _ color: UIColor, mark: CGRect? = nil) -> UIImage {
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1
         format.opaque = true
@@ -3944,6 +3956,10 @@ final class PictureSandboxTests: XCTestCase {
         return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
             color.setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
+            if let mark {
+                UIColor.green.setFill()
+                ctx.fill(mark)
+            }
         }
     }
 

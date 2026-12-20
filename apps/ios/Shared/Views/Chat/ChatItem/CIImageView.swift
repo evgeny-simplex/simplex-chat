@@ -120,15 +120,16 @@ struct CIImageView: View {
     private func imageView(_ img: UIImage, animation: LoadedPicture?) -> some View {
         let size = previewSize(preview, in: pictureScope) ?? img.size
         let w = size.width <= size.height ? maxWidth * 0.75 : maxWidth
+        let stretched = size.height <= 2.33 * size.width
         return ZStack(alignment: .topTrailing) {
             if animation == nil {
                 Image(uiImage: img)
                         .resizable()
-                        .scaledToFill()
+                        .if(!stretched) { $0.scaledToFill() }
                         .frame(width: w, height: w * heightRatio(size))
                         .clipped()
             } else if let animation {
-                AnimatedPictureView(picture: animation, contentMode: .scaleAspectFill)
+                AnimatedPictureView(picture: animation, contentMode: stretched ? .scaleToFill : .scaleAspectFill)
                         .frame(width: w, height: w * heightRatio(size))
                         .clipped()
             }
