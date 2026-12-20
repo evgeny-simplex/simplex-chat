@@ -37,6 +37,13 @@ const char *bmp_header(const uint8_t *data, size_t size, uint32_t *width, uint32
   return open_bmp(data, size, &decoder, &source, width, height);
 }
 
+static int received(const uint8_t *data, size_t size, wuffs_base__status status)
+{
+  const uint32_t pixels_at = (uint32_t)data[10] | (uint32_t)data[11] << 8 | (uint32_t)data[12] << 16 | (uint32_t)data[13] << 24;
+
+  return status.repr == wuffs_bmp__error__truncated_input && size > pixels_at;
+}
+
 const char *bmp_pixels(const uint8_t *data, size_t size, uint8_t **pixels, uint32_t *width, uint32_t *height)
 {
   wuffs_bmp__decoder decoder;
@@ -50,11 +57,11 @@ const char *bmp_pixels(const uint8_t *data, size_t size, uint8_t **pixels, uint3
   if (error)
     return error;
   bytes = (size_t)*width * *height * 4;
-  if (!(*pixels = malloc(bytes)))
+  if (!(*pixels = calloc(bytes, 1)))
     return "image is too large";
   wuffs_base__pixel_config__set(&config, WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL, WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, *width, *height);
   status = wuffs_base__pixel_buffer__set_from_slice(&buffer, &config, wuffs_base__make_slice_u8(*pixels, bytes));
   if (!status.repr)
     status = wuffs_bmp__decoder__decode_frame(&decoder, &buffer, &source, WUFFS_BASE__PIXEL_BLEND__SRC, wuffs_base__empty_slice_u8(), NULL);
-  return wuffs_base__status__message(&status);
+  return received(data, size, status) ? NULL : wuffs_base__status__message(&status);
 }

@@ -558,6 +558,33 @@ const char *tiff_open(size_t size, Tiff **tiff, uint32_t *width, uint32_t *heigh
   return NULL;
 }
 
+static int strile_received(const Tiff *t, uint32_t strile)
+{
+  const uint64_t offset = TIFFGetStrileOffset(t->tif, strile), bytes = TIFFGetStrileByteCount(t->tif, strile);
+
+  return offset <= t->input.size && bytes <= t->input.size - offset;
+}
+
+int tiff_received(const Tiff *tiff, uint32_t y, uint32_t count)
+{
+  TIFF *tif = tiff->tif;
+  const int tiled = TIFFIsTiled(tif);
+  uint16_t planar, samples, plane, planes;
+  uint32_t x, row, tile_width = tiff->width, tile_length = 1;
+
+  TIFFGetFieldDefaulted(tif, TIFFTAG_PLANARCONFIG, &planar);
+  TIFFGetFieldDefaulted(tif, TIFFTAG_SAMPLESPERPIXEL, &samples);
+  planes = planar == PLANARCONFIG_SEPARATE ? samples : 1;
+  if (tiled && (!TIFFGetField(tif, TIFFTAG_TILEWIDTH, &tile_width) || !TIFFGetField(tif, TIFFTAG_TILELENGTH, &tile_length) || !tile_width || !tile_length))
+    return 1;
+  for (plane = 0; plane < planes; plane++)
+    for (row = y; row < y + count; row += tile_length)
+      for (x = 0; x < tiff->width; x += tile_width)
+        if (!strile_received(tiff, tiled ? TIFFComputeTile(tif, x, row, 0, plane) : TIFFComputeStrip(tif, row, plane)))
+          return 0;
+  return 1;
+}
+
 const char *tiff_rows(Tiff *tiff, uint8_t *pixels, uint32_t y, uint32_t count)
 {
   const char *error = tiff->floats      ? float_rows(tiff, pixels, y, count)

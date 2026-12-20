@@ -29,7 +29,7 @@ import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Unsafe as BU
 import Data.Either (isLeft, isRight)
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
-import Data.List (isPrefixOf, isSuffixOf, sort)
+import Data.List (isPrefixOf, isSuffixOf, sort, sortOn)
 import Data.Maybe (fromMaybe)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
@@ -65,6 +65,7 @@ mediaSandboxTests = do
     it "should decode JPEG at the DCT scale, 1/8 to 1, that covers the box, then fit it to the box" testJpegScales
     it "should decode JPEG with the pixels of hs-jpeg-turbo at each DCT scale that divides its sides" testSameAsJpegTurbo
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
+    it "should decode what was received of a cut-off WebP, GIF, BMP and TIFF, the rest transparent" testCutOffOthers
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
     it "should report camera RAW, BigTIFF and HEIC as unsupported" testUnsupported
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
@@ -240,6 +241,68 @@ testCutOff = do
   let shownFrom = length $ takeWhile isLeft cuts
   shownFrom `shouldSatisfy` \n -> n > pngPixelsEnd png - 8 && n <= pngPixelsEnd png
   drop shownFrom cuts `shouldSatisfy` all (== Right fullPng)
+
+testCutOffOthers :: IO ()
+testCutOffOthers = do
+  webps <- mapM B.readFile ["cbits/media-sandbox/libwebp/examples/test.webp", "cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp"]
+  animated <- B.readFile "tests/fixtures/webp/animated.webp"
+  let image = photo (64, 64)
+      gif = BL.toStrict $ encodeGifImage (generateImage (\x y -> fromIntegral (x * 3 + y * 5)) 64 64 :: Image Pixel8)
+      bmp = BL.toStrict $ encodeBitmap image
+      pictures = [("GIF" :: String, gif, id), ("BMP", bmp, reverse), ("top-down BMP", topDownBmp bmp, id), ("TIFF in strips", rawTiff False image, id), ("TIFF in tiles", rawTiff True image, id)] <> [("WebP", webp, id) | webp <- webps]
+      cutAt part input = B.take (B.length input - B.length input `div` part) input
+  forM_ pictures \(name, input, order) -> do
+    Right (_, (w, h), full) <- framesOf defaultLimits wholeBox (InputBytes input)
+    forM_ [2, 10 :: Int] \part -> do
+      Right (_, size, cut) <- framesOf defaultLimits wholeBox (InputBytes $ cutAt part input)
+      let (received, blank) = receivedRows (order $ rowsOf w full) (order $ rowsOf w cut)
+      (name, part, size, received > 0, received < h, blank) `shouldBe` (name, part, (w, h), True, True, True)
+  forM_ [("GIF" :: String, BL.toStrict $ encodeGifImage (generateImage (\x y -> fromIntegral (x * 9 + y * 7)) 16 16 :: Image Pixel8)), ("BMP", BL.toStrict $ encodeBitmap $ photo (16, 16)), ("TIFF", rawTiff False $ photo (16, 16))] \(name, input) -> do
+    cuts <- forM [1 .. B.length input] \n -> isRight <$> pixelsOf (B.take n input)
+    let shownFrom = length $ takeWhile not cuts
+    (name, shownFrom > 0, and $ drop shownFrom cuts) `shouldBe` (name, True, True)
+  Right (_, [Right prepared]) <- prepare defaultLimits (InputBytes $ cutAt 2 gif) displayBox False (const [PrepareFile PrepareAuto 261120])
+  B.take 4 prepared `shouldBe` "\x89PNG"
+  fmap frameCount <$> headerOf defaultLimits (InputBytes $ cutAt 3 animated) `shouldReturn` Right 1
+  framesOf defaultLimits wholeBox (InputBytes $ cutAt 3 animated) >>= (`shouldSatisfy` isRight)
+  forM_ (drop 1 webps) \lossless -> do
+    Right (_, size, _) <- framesOf defaultLimits wholeBox (InputBytes lossless)
+    Right (_, (w, _), scaled) <- framesOf defaultLimits (halve size) (InputBytes $ cutAt 2 lossless)
+    V.all (== 0) (last $ rowsOf w scaled) `shouldBe` True
+
+rowsOf :: Int -> V.Vector Word8 -> [V.Vector Word8]
+rowsOf w pixels = [V.slice (y * w * 4) (w * 4) pixels | y <- [0 .. V.length pixels `div` (w * 4) - 1]]
+
+receivedRows :: [V.Vector Word8] -> [V.Vector Word8] -> (Int, Bool)
+receivedRows full cut = (received, all (V.all (== 0)) $ drop (received + 1) cut)
+  where
+    received = length $ takeWhile id $ zipWith (==) full cut
+
+topDownBmp :: ByteString -> ByteString
+topDownBmp bmp = B.take 22 bmp <> le 4 (negate h) <> B.take (pixelsAt - 26) (B.drop 26 bmp) <> B.concat (reverse [B.take stride $ B.drop (pixelsAt + y * stride) bmp | y <- [0 .. h - 1]])
+  where
+    field at = B.foldr (\b v -> v * 256 + fromIntegral b) 0 (B.take 4 $ B.drop at bmp)
+    pixelsAt = field 10
+    h = field 22
+    stride = (field 18 * 3 + 3) `div` 4 * 4
+
+rawTiff :: Bool -> Image PixelRGB8 -> ByteString
+rawTiff tiled Image {imageWidth = w, imageHeight = h, imageData} = "II*\0" <> le 4 8 <> directory <> foldMap (le 2) [8, 8, 8] <> foldMap (le 4) offsets <> foldMap (le 4) counts <> B.concat chunks
+  where
+    chunks
+      | tiled = [B.concat [samples x0 y 16 | y <- [y0 .. y0 + 15]] | y0 <- [0, 16 .. h - 1], x0 <- [0, 16 .. w - 1]]
+      | otherwise = [B.concat [samples 0 y w | y <- [y0 .. min h (y0 + 8) - 1]] | y0 <- [0, 8 .. h - 1]]
+    samples x y n = B.pack $ V.toList $ V.slice ((y * w + x) * 3) (n * 3) imageData
+    placed
+      | tiled = [(322, 4, 1, 16), (323, 4, 1, 16), (324, 4, length chunks, offsetsAt), (325, 4, length chunks, countsAt)]
+      | otherwise = [(273, 4, length chunks, offsetsAt), (278, 4, 1, 8), (279, 4, length chunks, countsAt)]
+    entries = sortOn (\(tag, _, _, _) -> tag) $ [(256, 4, 1, w), (257, 4, 1, h), (258, 3, 3, bitsAt), (259, 3, 1, 1), (262, 3, 1, 2), (277, 3, 1, 3), (284, 3, 1, 1)] <> placed
+    directory = le 2 (length entries) <> foldMap (\(tag, kind, count, value) -> le 2 tag <> le 2 kind <> le 4 count <> le 4 value) entries <> le 4 0
+    bitsAt = 8 + 2 + 12 * length entries + 4
+    offsetsAt = bitsAt + 6
+    countsAt = offsetsAt + 4 * length chunks
+    counts = map B.length chunks
+    offsets = take (length chunks) $ scanl (+) (countsAt + 4 * length chunks) counts
 
 testMalformed :: IO ()
 testMalformed = do

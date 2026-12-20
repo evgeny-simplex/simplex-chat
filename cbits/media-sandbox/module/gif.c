@@ -176,6 +176,13 @@ static const char *open_canvas(const uint8_t *data, size_t size, Gif **result)
   return error;
 }
 
+static int received(const Gif *gif, wuffs_base__status status)
+{
+  const wuffs_base__rect_ie_u32 rows = wuffs_gif__decoder__frame_dirty_rect(&gif->decoder);
+
+  return status.repr == wuffs_gif__error__truncated_input && !wuffs_base__rect_ie_u32__is_empty(&rows);
+}
+
 const char *gif_first_frame(const uint8_t *data, size_t size, uint8_t **canvas, uint32_t *width, uint32_t *height)
 {
   wuffs_base__status status;
@@ -184,7 +191,7 @@ const char *gif_first_frame(const uint8_t *data, size_t size, uint8_t **canvas, 
 
   if (!error) {
     status = wuffs_gif__decoder__decode_frame(&gif->decoder, &gif->buffer, &gif->source, WUFFS_BASE__PIXEL_BLEND__SRC_OVER, wuffs_base__empty_slice_u8(), NULL);
-    if (status.repr)
+    if (status.repr && !received(gif, status))
       error = wuffs_base__status__is_error(&status) ? wuffs_base__status__message(&status) : "no image in GIF";
   }
   if (!error) {

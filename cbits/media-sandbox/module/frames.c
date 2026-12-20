@@ -152,6 +152,7 @@ const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_c
   Scaler scaler = {0};
   uint8_t *band = NULL, *rows;
   uint32_t canvas_width, canvas_height, band_height, y, count;
+  int cut = 0;
   const char *error = tiff_open(size, &tiff, &canvas_width, &canvas_height, &band_height, image);
 
   if (!error)
@@ -165,7 +166,14 @@ const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_c
   for (y = 0; !error && y < canvas_height; y += count) {
     count = canvas_height - y < band_height ? canvas_height - y : band_height;
     rows = band ? band : image->pixels + (size_t)y * canvas_width * 4;
-    if (!(error = tiff_rows(tiff, rows, y, count))) {
+    cut = cut || !tiff_received(tiff, y, count);
+    if (cut && y == 0)
+      error = "TIFF image is truncated";
+    else if (cut)
+      memset(rows, 0, (size_t)canvas_width * count * 4);
+    else
+      error = tiff_rows(tiff, rows, y, count);
+    if (!error) {
       premultiply(rows, image->layout, (size_t)canvas_width * count);
       if (scaler.work)
         scale_rows(&scaler, rows, count, streamed);
