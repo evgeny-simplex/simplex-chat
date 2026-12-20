@@ -155,6 +155,7 @@ losslessWithIcc icc webp = "RIFF" <> le 4 (4 + B.length chunks) <> "WEBP" <> chu
     width = header .&. 0x3FFF + 1
     height = (header `shiftR` 14) .&. 0x3FFF + 1
     alpha = if header `shiftR` 28 .&. 1 == 1 then 0x10 else 0
+    le :: Int -> Int -> B.ByteString
     le n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [0 .. n - 1]]
 
 photo :: Int -> Int -> Image PixelRGB8
