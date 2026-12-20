@@ -24,6 +24,9 @@ int jpeg_turbo_encode(const unsigned char *pixels, int width, int height, int pi
 #ifndef SMALL_PNG_PIXELS
 #define SMALL_PNG_PIXELS 1000000
 #endif
+#ifndef LARGE_PNG_LEVEL
+#define LARGE_PNG_LEVEL 5
+#endif
 
 static const char *const does_not_fit = "image does not fit";
 
@@ -701,7 +704,7 @@ static const char *encode_jpeg(Fit *fit, const uint8_t *rgb, Size size, int qual
 
 static const char *encode_png(const Fit *fit, const uint8_t *rgba, Size size, int filtering, Encoded *encoded)
 {
-  const int level = fit->uri ? 7 : size.width * size.height <= SMALL_PNG_PIXELS ? 9 : 5;
+  const int level = fit->uri ? 7 : size.width * size.height <= SMALL_PNG_PIXELS ? 9 : LARGE_PNG_LEVEL;
   const char *error = png_encode(rgba, (uint32_t)size.width, (uint32_t)size.height, level, filtering, fit->icc, fit->icc_size, &encoded->bytes, &encoded->size);
 
   if (!error)
