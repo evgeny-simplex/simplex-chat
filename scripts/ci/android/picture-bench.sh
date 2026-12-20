@@ -39,9 +39,9 @@ run() {
   echo "|---|---|---|---|---|---|"
   run -e case display
   echo
-  echo "### A chat picture's header, read for its size before its decode: chat_image_open in a box of 0 x 0"
+  echo "### A preview's header, read for the chat's aspect ratio before its decode: chat_image_open of its data URI in a box of 0 x 0"
   echo
-  echo "| Picture | Plain file, ms | Encrypted file, ms | Size |"
+  echo "| Picture | Preview, characters | ms | Size |"
   echo "|---|---|---|---|"
   run -e case header
   echo

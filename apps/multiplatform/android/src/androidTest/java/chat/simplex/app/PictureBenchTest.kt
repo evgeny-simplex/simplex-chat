@@ -8,9 +8,7 @@ import android.util.Base64
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import chat.simplex.common.model.ChatController
 import chat.simplex.common.model.CryptoFile
-import chat.simplex.common.model.encryptCryptoFile
 import chat.simplex.common.platform.*
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
@@ -19,8 +17,6 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.random.Random
-
-private const val CONTROLLER_WAIT_NANOS = 60_000_000_000L
 
 @RunWith(AndroidJUnit4::class)
 class PictureBenchTest {
@@ -134,19 +130,10 @@ class PictureBenchTest {
     }
   }
 
-  private fun headerRows(): List<String> {
-    val deadline = System.nanoTime() + CONTROLLER_WAIT_NANOS
-    while (!ChatController.hasChatCtrl()) {
-      check(System.nanoTime() < deadline) { "the chat controller starts within ${CONTROLLER_WAIT_NANOS / 1_000_000_000L} s" }
-      Thread.sleep(100)
-    }
-    return pictures().map { picture ->
-      val encrypted = File(dir, "encrypted-${picture.file.name}")
-      val cryptoArgs = encryptCryptoFile(picture.file.path, encrypted.path)
-      val (plainMs, size) = timed { pictureSize(picture.file.path, null)!!.let { it.width to it.height } }
-      val (encryptedMs, _) = timed { pictureSize(encrypted.path, cryptoArgs)!!.let { it.width to it.height } }
-      "| ${picture.name} | ${"%.1f".format(plainMs)} | ${"%.1f".format(encryptedMs)} | ${size.first} x ${size.second} |"
-    }
+  private fun headerRows(): List<String> = pictures().map { picture ->
+    val preview = previewUri(picture)
+    val (ms, size) = timed { pictureSize(preview, null)!!.let { it.width to it.height } }
+    "| ${picture.name} | ${preview.length} | ${"%.1f".format(ms)} | ${size.first} x ${size.second} |"
   }
 
   private fun waitRows(): List<String> {
