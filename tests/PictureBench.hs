@@ -6,6 +6,7 @@
 module Main where
 
 import Codec.Picture (DynamicImage, Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), generateImage, pixelMap)
+import Codec.Picture.Bitmap (encodeBitmap)
 import Codec.Picture.Gif (encodeGifImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeJpegAtQuality)
@@ -176,7 +177,8 @@ edges :: [Edge]
 edges =
   [ Edge "others" othersLimits (4320, 4320) [PrepareDataUri 14000],
     Edge "picked" picked (8160, 6120) sent,
-    Edge "picked" picked (16320, 12240) sent
+    Edge "picked" picked (16320, 12240) sent,
+    Edge "picked" picked (16383, 16383) sent
   ]
   where
     picked = pickedWithin 512
@@ -190,6 +192,7 @@ edgeInputs cwebp dir img =
     ("WebP lossy", webp ["-q", "90", "-segments", "1", "-partition_limit", "100"]),
     ("WebP lossless", webp ["-lossless"]),
     ("GIF", \p -> LB.writeFile p $ encodeGifImage $ pixelMap (\(PixelRGB8 _ g _) -> g) img),
+    ("BMP", \p -> LB.writeFile p $ encodeBitmap img),
     ("TIFF Deflate", \p -> LB.writeFile p $ deflateTiff img)
   ]
   where
