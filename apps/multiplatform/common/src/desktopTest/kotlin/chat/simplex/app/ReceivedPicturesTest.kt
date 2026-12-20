@@ -28,6 +28,8 @@ class ReceivedPicturesTest {
   private val boxes = mutableListOf<IntSize>()
   private var closed = 0
   private var status: (String) -> Int = { 0 }
+  private var headerStatus: ((String) -> Int)? = null
+  private var size = IntSize(2, 1)
   private var frameResult = 0
   private val scope = PictureScope()
 
@@ -36,8 +38,8 @@ class ReceivedPicturesTest {
     chatImageOpen = { source, _, _, _, maxWidth, maxHeight, info ->
       opened += source
       boxes += IntSize(maxWidth, maxHeight)
-      val s = status(source)
-      intArrayOf(s, 2, 1, if (s == 4) 2 else 1, 0, 0, 0).copyInto(info)
+      val s = (if (maxWidth == 0 && maxHeight == 0) headerStatus else null)?.invoke(source) ?: status(source)
+      intArrayOf(s, if (maxWidth == 0) size.width else 2, if (maxHeight == 0) size.height else 1, if (s == 4) 2 else 1, 0, 0, 0).copyInto(info)
       if (s in listOf(0, 3, 4)) 1L else 0L
     }
     chatImageNextFrame = { _, frame ->
@@ -149,15 +151,39 @@ class ReceivedPicturesTest {
     status = { 2 }
     assertNull(runBlocking { getLoadedImage(file, landscape, scope) })
     assertNull(runBlocking { getLoadedImage(file, landscape, scope) })
-    assertEquals(listOf(path, path, path), opened)
+    assertEquals(listOf(path, path, path, path), opened)
   }
 
   @Test
-  fun aChatPictureCoversTheThumbnailSizeInTheOrientationOfItsPreviewAsMasterDecodesIt() = withChatFile { file, _ ->
+  fun aChatPictureIsReducedFromItsReadSizeByThePowerOfTwoOfMastersDecode() {
+    fun box(width: Int, height: Int): IntSize = withChatFile { file, _ ->
+      size = IntSize(width, height)
+      boxes.clear()
+      runBlocking { getLoadedImage(file, landscape, scope) }
+      clearImageCaches()
+      runBlocking { getLoadedImage(file, landscape, scope) }
+      assertEquals(IntSize(0, 0), boxes.first())
+      assertEquals(1, boxes.count { it == IntSize(0, 0) })
+      boxes.last()
+    }
+    assertEquals(IntSize(2016, 1512), box(4032, 3024))
+    assertEquals(IntSize(1512, 2016), box(3024, 4032))
+    assertEquals(IntSize(1600, 1200), box(1600, 1200))
+    assertEquals(IntSize(1179, 2556), box(1179, 2556))
+    assertEquals(IntSize(2000, 1000), box(2000, 1000))
+    assertEquals(IntSize(2000, 1000), box(4000, 2000))
+    assertEquals(IntSize(1080, 1080), box(4320, 4320))
+    assertEquals(IntSize(1001, 1001), box(4001, 4001))
+    assertEquals(IntSize(800, 600), box(800, 600))
+  }
+
+  @Test
+  fun aChatPictureOfAnUnreadSizeCoversTheThumbnailSizeInTheOrientationOfItsPreviewAsMasterDecodesIt() = withChatFile { file, _ ->
+    headerStatus = { 2 }
     runBlocking { getLoadedImage(file, landscape, scope) }
     clearImageCaches()
     runBlocking { getLoadedImage(file, IntSize(1, 2), scope) }
-    assertEquals(listOf(IntSize(16384, 1000), IntSize(1000, 16384)), boxes)
+    assertEquals(listOf(IntSize(0, 0), IntSize(16384, 1000), IntSize(1000, 16384)), boxes)
   }
 
   @Test
@@ -166,18 +192,18 @@ class ReceivedPicturesTest {
     assertNull(runBlocking { getLoadedImage(file, landscape, scope) })
     assertNull(decodeReceivedPicture(path, path, null, sourceBox, scope))
     assertNull(decodeReceivedPicture(path, path, null, sourceBox, scope))
-    assertEquals(listOf(IntSize(16384, 1000), sourceBox), boxes)
+    assertEquals(listOf(IntSize(0, 0), IntSize(16384, 1000), sourceBox), boxes)
   }
 
   private val landscape = IntSize(2, 1)
 
   private fun dataUri(): String = "data:image/png;base64,${UUID.randomUUID()}"
 
-  private fun withChatFile(test: (CIFile, String) -> Unit) {
+  private fun <T> withChatFile(test: (CIFile, String) -> T): T {
     val name = "picture-${UUID.randomUUID()}.png"
     val file = File(getAppFilePath(name)).also { it.parentFile.mkdirs(); it.writeBytes(byteArrayOf(1)) }
     try {
-      test(CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP), file.path)
+      return test(CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP), file.path)
     } finally {
       file.delete()
     }

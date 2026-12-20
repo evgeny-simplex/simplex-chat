@@ -39,10 +39,10 @@ run() {
   echo "|---|---|---|---|---|---|"
   run -e case display
   echo
-  echo "### A preview's header, read for the chat's aspect ratio before its decode: chat_image_open of its data URI in a box of 0 x 0"
+  echo "### A picture's size, read before its chat decode, and its preview's: chat_image_open in a box of 0 x 0"
   echo
-  echo "| Picture | Preview, characters | ms | Size |"
-  echo "|---|---|---|---|"
+  echo "| Picture | Preview, ms | Plain file, ms | Encrypted file, ms | Size |"
+  echo "|---|---|---|---|---|"
   run -e case header
   echo
   echo "### A preview decoded, as base64ToBitmap decodes it in composition, while the core's host threads are busy"
@@ -60,6 +60,9 @@ run() {
       for decoder in master core; do
         run -e case "$case" -e variant "$decoder"
       done
+    done
+    for decoder in core-chat-size core-chat-preview; do
+      run -e case memory -e variant "$decoder"
     done
     echo
     echo "### Memory after each step of the shown pictures above, in another app process per decoder"

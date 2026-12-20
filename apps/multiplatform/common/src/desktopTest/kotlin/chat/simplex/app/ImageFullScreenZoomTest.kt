@@ -155,7 +155,7 @@ class ImageFullScreenZoomTest {
   private fun chatPictureThenFull(test: ImageComposeScene.(arrive: () -> Unit) -> Unit) {
     val name = "picture-${UUID.randomUUID()}.png"
     val path = getAppFilePath(name)
-    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(quadrants(2400, 1200)) }
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(quadrants(4200, 2100)) }
     val ciFile = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(quadrants(40, 20))
     val provider = object : ImageGalleryProvider {
@@ -171,9 +171,9 @@ class ImageFullScreenZoomTest {
     simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
     try {
       FakePictures().use {
-        runBlocking { getLoadedImage(ciFile, IntSize(2400, 1200), PictureScope()) }
-        assertEquals(2000 to 1000, cachedLoadedImage(ciFile)?.first?.let { it.width to it.height })
-        picture.writeBytes(quadrants(2400, 1200, listOf(java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.YELLOW, java.awt.Color.GREEN)))
+        runBlocking { getLoadedImage(ciFile, IntSize(40, 20), PictureScope()) }
+        assertEquals(2100 to 1050, cachedLoadedImage(ciFile)?.first?.let { it.width to it.height })
+        picture.writeBytes(quadrants(4200, 2100, listOf(java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.YELLOW, java.awt.Color.GREEN)))
         val open = chatImageOpen
         chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
           if (source == path && IntSize(maxWidth, maxHeight) == sourceBox) {
@@ -221,7 +221,7 @@ class ImageFullScreenZoomTest {
     assertFits(Shown.BLUE, Shown.GREEN)
   }
 
-  private fun fullScreenOpensOfAChatPicture(width: Int, height: Int): Int {
+  private fun fullScreenOpensOfAChatPicture(width: Int, height: Int, sizeRead: Boolean): Int {
     val name = "picture-${UUID.randomUUID()}.png"
     val path = getAppFilePath(name)
     val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(quadrants(width, height)) }
@@ -238,6 +238,17 @@ class ImageFullScreenZoomTest {
     simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
     try {
       FakePictures().use { pictures ->
+        if (!sizeRead) {
+          val open = chatImageOpen
+          chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+            if (source == path && maxWidth == 0 && maxHeight == 0) {
+              info[0] = 2
+              0L
+            } else {
+              open(source, key, nonce, picked, maxWidth, maxHeight, info)
+            }
+          }
+        }
         runBlocking { getLoadedImage(ciFile, IntSize(40, 20), PictureScope()) }
         pictures.opened.clear()
         runBlocking(Dispatchers.Swing) {
@@ -259,7 +270,11 @@ class ImageFullScreenZoomTest {
 
   @Test
   fun testTheFullScreenOpensAPictureOnlyWhenTheChatsPictureIsSmallerThanIt() {
-    assertEquals(listOf(0, 1, 1), listOf(800 to 400, 2000 to 1000, 2400 to 1200).map { (width, height) -> fullScreenOpensOfAChatPicture(width, height) })
+    assertEquals(
+      listOf(0, 0, 0, 1),
+      listOf(800 to 400, 2000 to 1000, 2400 to 1200, 4200 to 2100).map { (width, height) -> fullScreenOpensOfAChatPicture(width, height, sizeRead = true) }
+    )
+    assertEquals(listOf(0, 1, 1), listOf(800 to 400, 2000 to 1000, 2400 to 1200).map { (width, height) -> fullScreenOpensOfAChatPicture(width, height, sizeRead = false) })
   }
 
   private data class Extent(val left: Int, val top: Int, val right: Int, val bottom: Int)
