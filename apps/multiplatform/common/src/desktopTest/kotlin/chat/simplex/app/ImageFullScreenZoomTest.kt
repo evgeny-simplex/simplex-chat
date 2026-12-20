@@ -317,7 +317,7 @@ class ImageFullScreenZoomTest {
     clickedPictureOpens(quadrants(2400, 1200, listOf(java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.YELLOW, java.awt.Color.GREEN))) { download ->
       val open = chatImageOpen
       chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
-        if (!source.startsWith("data:")) decodes.await(10, TimeUnit.SECONDS)
+        if (!source.startsWith("data:") && (maxWidth != 0 || maxHeight != 0)) decodes.await(10, TimeUnit.SECONDS)
         open(source, key, nonce, picked, maxWidth, maxHeight, info)
       }
       download()
