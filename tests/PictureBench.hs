@@ -16,6 +16,7 @@ import qualified Codec.Compression.Zlib as Z
 import Control.Exception (IOException, try)
 import Control.Monad (forM, forM_, replicateM, replicateM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
+import Control.Monad.IO.Class (liftIO)
 import Data.Bits (shiftR, xor, (.&.))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
@@ -28,12 +29,12 @@ import Data.List (intercalate, sort)
 import Data.Maybe (fromMaybe)
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Storable.Mutable as VSM
-import Foreign (Ptr, Word8, allocaArray, allocaBytes, free, nullPtr, peekArray, peekByteOff)
+import Foreign (Ptr, Word64, Word8, allocaArray, allocaBytes, castPtr, finalizeForeignPtr, free, nullPtr, peekArray, peekByteOff, withForeignPtr)
 import Foreign.C (CInt (..), CLong, withCString)
 import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
-import Simplex.Chat.Picture (Failure, ImageHeader (ImageHeader), Input (..), Limits, PixelFormat (..), PrepareFormat (..), PrepareOutput (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, othersLimits, pickedLimits, pickedWithin, prepare, prepareOne)
+import Simplex.Chat.Picture (CallKind (..), Failure, ImageHeader (ImageHeader), Input (..), Limits, PixelFormat (..), PrepareFormat (..), PrepareOutput (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, othersLimits, pickedLimits, pickedWithin, prepare, prepareOne, withSession)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory, removeFile)
 import System.Environment (getArgs, getExecutablePath, lookupEnv)
 import System.FilePath (takeBaseName, (</>))
@@ -44,6 +45,10 @@ import Text.Printf (printf)
 
 foreign import ccall unsafe "getrusage" c_getrusage :: CInt -> Ptr Word8 -> IO CInt
 
+foreign import ccall unsafe "sandbox_memory_bytes" c_sandboxMemoryBytes :: Ptr () -> IO Word64
+
+foreign import ccall unsafe "sandbox_initial_memory" c_sandboxInitialMemory :: IO Word64
+
 data Workload = Workload {picture :: String, file :: FilePath}
 
 main :: IO ()
@@ -53,6 +58,7 @@ main =
     ["--quality", corpus, out] -> quality corpus out
     ["--deadlines", report] -> deadlines report
     ["--previews", corpus, report] -> previews corpus report
+    ["--header-memory", report] -> headerMemories report
     [report] -> benchmark report
     _ -> benchmark "picture-bench.md"
 
@@ -235,9 +241,9 @@ previews corpus report = do
   let table =
         [ "### Preview benchmark, " <> os <> " " <> arch,
           "",
-          printf "Each picture prepared as a send with picked limits (its file within 261120 bytes, its preview within 14000 characters), then its preview and its file opened with othersLimits, %d rounds; times in ms, median (max), or the first failure and its time; open is the probe and the start, frame and open in a box of 4320 x 4320." edgeRounds,
+          printf "Each picture prepared as a send with picked limits (its file within 261120 bytes, its preview within 14000 characters), then its preview and its file opened with othersLimits, %d rounds; times in ms, median (max), or the first failure and its time; the header read also with the module's memory after it; open is the probe and the start, frame and open in a box of 4320 x 4320." edgeRounds,
           "",
-          "| Picture | Preview | Header read | Open | Frame | File | Header read | Open | Frame |",
+          "| Picture | Preview | Header read, memory | Open | Frame | File | Header read, memory | Open | Frame |",
           "|---|---|---|---|---|---|---|---|---|"
         ]
           <> corpusRows
@@ -273,8 +279,40 @@ receivedCells :: B.ByteString -> IO (String, String, String, String)
 receivedCells bytes = do
   headers <- replicateM edgeRounds $ called $ openHeader othersLimits (InputBytes bytes)
   size <- either (const "no header") (\(_, ImageHeader _ w h _ _ _) -> printf "%d x %d" w h) <$> openHeader othersLimits (InputBytes bytes)
+  memory <- headerMemory othersLimits (InputBytes bytes)
   shown <- replicateM edgeRounds $ displayedIn othersLimits (InputBytes bytes)
-  pure (size, cellOf "%.1f" headers, cellOf "%.1f" $ map fst shown, cellOf "%.1f" $ concatMap snd shown)
+  pure (size, cellOf "%.1f" headers <> ", " <> memory, cellOf "%.1f" $ map fst shown, cellOf "%.1f" $ concatMap snd shown)
+
+headerMemory :: Limits -> Input -> IO String
+headerMemory limits input =
+  either show (\b -> printf "%.1f MiB" (fromIntegral b / 1048576 :: Double))
+    <$> withSession CallHeader limits input (\session _ _ _ _ _ -> liftIO $ withForeignPtr session (c_sandboxMemoryBytes . castPtr) <* finalizeForeignPtr session)
+
+headerMemories :: FilePath -> IO ()
+headerMemories report = do
+  dir <- (</> "picture-header-memory") <$> getTemporaryDirectory
+  createDirectoryIfMissing True dir
+  cwebp <- fromMaybe "cwebp" <$> lookupEnv "CWEBP"
+  initial <- c_sandboxInitialMemory
+  let path = dir </> "input"
+  rows <- fmap concat $ forM edges \Edge {limitsName, edgeLimits, side = (w, h)} ->
+    forM (edgeInputs cwebp dir $ photo w h) \(format, write) -> do
+      write path
+      size <- getFileSize path
+      memory <- headerMemory edgeLimits (InputFile path)
+      removeFile path
+      pure $ printf "| %s | %s, %d x %d | %.1f | %s |" format limitsName w h (fromIntegral size / 1e6 :: Double) memory
+  let table =
+        [ "### Header read memory, " <> os <> " " <> arch,
+          "",
+          printf "The module's memory after a header read of each input of the deadline benchmark, or the read's failure; the module starts with %.1f MiB." (fromIntegral initial / 1048576 :: Double),
+          "",
+          "| Input | Limits, size | MB | Memory |",
+          "|---|---|---|---|"
+        ]
+          <> rows
+  writeFile report $ unlines table
+  putStr $ unlines table
 
 generatedPreviewSources :: [(String, B.ByteString)]
 generatedPreviewSources =

@@ -52,7 +52,7 @@ on:
         type: boolean
         default: false
       bench_previews:
-        description: "with bench_arm: picture-bench times the previews and files prepared from scripts/ci/picture-quality.tsv, opened as received, in place of its sends"
+        description: "with bench_arm: picture-bench times the previews and files prepared from scripts/ci/picture-quality.tsv, opened as received, and measures the memory of header reads of the deadline benchmark's inputs, in place of its sends"
         type: boolean
         default: false
 

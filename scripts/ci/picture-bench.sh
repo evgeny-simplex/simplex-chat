@@ -33,20 +33,27 @@ if [ "${BENCH_QUALITY:-}" = true ]; then
   exit 0
 fi
 
-if [ "${BENCH_PREVIEWS:-}" = true ]; then
-  quality=$RUNNER_TEMP/picture-quality
-  python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"
-  build cbits/media-sandbox/tools/prepare.sh
-  build cabal bench picture-bench --enable-tests "--benchmark-options=--previews $quality/corpus picture-previews.md"
-  cat picture-previews.md >> "$GITHUB_STEP_SUMMARY"
-  exit 0
-fi
-
-if [ "${BENCH_DEADLINES:-}" = true ]; then
+cwebp() {
   rm -rf dist-newstyle/libwebp
   mkdir -p dist-newstyle
   cp -R cbits/media-sandbox/libwebp dist-newstyle/libwebp
   build make -C dist-newstyle/libwebp -f makefile.unix examples/cwebp EXTRA_FLAGS=-DWEBP_USE_THREAD CWEBP_LIBS=
+}
+
+if [ "${BENCH_PREVIEWS:-}" = true ]; then
+  quality=$RUNNER_TEMP/picture-quality
+  python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"
+  cwebp
+  build cbits/media-sandbox/tools/prepare.sh
+  build cabal bench picture-bench --enable-tests "--benchmark-options=--previews $quality/corpus picture-previews.md"
+  cat picture-previews.md >> "$GITHUB_STEP_SUMMARY"
+  build env CWEBP=dist-newstyle/libwebp/examples/cwebp cabal bench picture-bench --enable-tests "--benchmark-options=--header-memory picture-header-memory.md"
+  cat picture-header-memory.md >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
+
+if [ "${BENCH_DEADLINES:-}" = true ]; then
+  cwebp
   build cbits/media-sandbox/tools/prepare.sh
   build env CWEBP=dist-newstyle/libwebp/examples/cwebp cabal bench picture-bench --enable-tests "--benchmark-options=--deadlines picture-deadlines.md"
   cat picture-deadlines.md >> "$GITHUB_STEP_SUMMARY"
