@@ -299,7 +299,8 @@ Submodules:
 | libtiff, zlib | `d01a94be` (4.7.2) from gitlab.com/libtiff/libtiff, `99623ef7` (1.4) | TIFF; zlib also for libpng |
 | skcms | `074a8d43`, the head of skia.googlesource.com/skcms | colour conversion |
 | Compact-ICC-Profiles | `bdd84663`, the head | sRGB, Display P3 and grey profiles |
-| wabt | `6307d75a`, the branch simplex of the fork simplex-chat/wabt: 1.0.42 (`ff0ef7e0`) with wasm2c's check of the largest offset of a memory access against the 2 MiB guard as a commit (#1) and the fork's CI trigger | wasm2c and its runtime, with its nested SIMDe `71fd833d` (0.8.2) |
+| wabt | `6307d75a`, the branch simplex of the fork simplex-chat/wabt: 1.0.42 (`ff0ef7e0`) with wasm2c's check of the largest offset of a memory access against the 2 MiB guard as a commit (#1) and the fork's CI trigger | wasm2c and its runtime |
+| SIMDe | `6d38a121`, the head of master, in place of wabt's nested copy | the WebAssembly SIMD operations of the generated C, on the host |
 | emscripten | `e13ee988` (6.0.13) | SSE2 headers for libwebp, added in part 3 only with a measurable gain (D11) |
 
 The forks' changes, measured as patches before they became commits, by their gain in picture-bench on Linux aarch64
@@ -483,7 +484,7 @@ Host:
   `scripts/nix/media-sandbox.nix`; the Dockerfiles of the CLI, the relay, the store service, support-bot-light, the
   support bot and the calculator bot; the desktop and iOS
   build scripts, the Windows one included; the reproduction script; and CI, whose checkouts take the submodules
-  through scripts/ci/submodules.sh, without the test submodules of wabt and simde.
+  through scripts/ci/submodules.sh, without the test submodules of wabt and simde and without wabt's own simde.
   wasi-sdk and wabt are pinned in each.
 - `scripts/desktop/build-lib-linux.sh` links libsimplex.so with `cbits/media-sandbox/hidden-symbols.map` as its version script,
   and `scripts/desktop/build-lib-mac.sh` with `hidden-symbols.txt` as its `-unexported_symbols_list`.

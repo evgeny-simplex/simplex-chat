@@ -11,5 +11,5 @@
   "compact-icc-profiles": {"url": "https://github.com/saucecontrol/Compact-ICC-Profiles", "rev": "bdd84663061bc4ae95ca70decff54f581e27f702", "hash": "sha256-8Bloor31uNVx71paBe2bmyPVQTXZODbmwlChyg/q45I="},
   "wabt": {"url": "https://github.com/simplex-chat/wabt", "rev": "6307d75a9a8254d666c11347107f09b7a89615d5", "hash": "sha256-WhxZL8lTFBVhW2OCt72w/DORIk4FrfTp7hay2JxZwXM="},
   "wabt/third_party/picosha2": {"url": "https://github.com/okdshin/PicoSHA2", "rev": "27fcf6979298949e8a462e16d09a0351c18fcaf2", "hash": "sha256-Bs8xNiv13Mgb9l6KLMkns8QcZUAl0hllqoKnP/slBL0="},
-  "wabt/third_party/simde": {"url": "https://github.com/simd-everywhere/simde", "rev": "71fd833d9666141edcd1d3c109a80e228303d8d7", "hash": "sha256-igjDHCpKXy6EbA9Mf6peL4OTVRPYTV0Y2jbgYQuWMT4="}
+  "simde": {"url": "https://github.com/simd-everywhere/simde", "rev": "6d38a121f22760860d2afa8dd9a41f1c84e3f9f2", "hash": "sha256-gVV1oIWdBlSZwOp76PO8623Z6vJD71xUjNWu2PMDSLM="}
 }
