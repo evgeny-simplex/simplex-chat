@@ -114,7 +114,7 @@ class BackgroundDecodeTest {
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN))
     val name = "picture-${UUID.randomUUID()}.png"
     val path = getAppFilePath(name)
-    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.RED)) }
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.RED, 2400, 1200)) }
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
     val fullDecode = CountDownLatch(1)
     val windowState = simplexWindowState.windowState
