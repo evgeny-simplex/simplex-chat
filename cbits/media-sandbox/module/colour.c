@@ -165,7 +165,7 @@ static int greyed(void)
 
   if (source->data_color_space != skcms_Signature_Gray || colour.alpha == skcms_AlphaFormat_PremulAsEncoded ||
       (colour.format != skcms_PixelFormat_G_8 && colour.format != skcms_PixelFormat_RGB_888 && colour.format != skcms_PixelFormat_RGBA_8888) ||
-      (colour.format != skcms_PixelFormat_G_8 && (source->has_A2B || source->has_CICP || target->has_B2A || target->has_CICP ||
+      (colour.format != skcms_PixelFormat_G_8 && (source->has_CICP || target->has_B2A || target->has_CICP ||
                                                   !diagonal(&source->toXYZD50) || !diagonal(&target->toXYZD50))))
     return 0;
   for (i = 0; i < 256; i++)
