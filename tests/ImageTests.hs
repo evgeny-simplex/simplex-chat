@@ -559,26 +559,25 @@ bigEndian n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [n - 1, n - 2 .
 
 testPngFittedFromRows :: IO ()
 testPngFittedFromRows =
-  forM_ cases $ \(name, png, expected) -> do
+  forM_ cases $ \(name, png, expected, tolerance) -> do
     prepared <- prepare defaultLimits (InputBytes png) (FittedWithin 64) False (const [PrepareFile PreparePNG 1048576])
     case prepared of
       Right (_, [Right out]) -> do
         image <- either fail (pure . convertRGBA8) $ decodePng out
         let (largest, _) = differences (imageData image) (imageData expected)
         (name, imageWidth image, imageHeight image) `shouldBe` (name, 64, 43)
-        (name, largest) `shouldSatisfy` ((<= 8) . snd)
+        (name, largest) `shouldSatisfy` ((<= tolerance) . snd)
       _ -> expectationFailure $ name <> ": " <> show (fmap (map (fmap B.length) . snd) prepared)
   where
     cases =
-      [ ("RGB", LB.toStrict $ encodePng opaque, convertRGBA8 $ ImageRGB8 $ twice [] opaque),
-        ("interlaced RGB", interlacedPng 2 (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in [r, g, b]) 300 200, convertRGBA8 $ ImageRGB8 $ twice [] opaque),
-        ("RGBA", LB.toStrict $ encodePng translucent, pixelMap unpremultiplied $ twice [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied translucent)
+      [ ("RGB", LB.toStrict $ encodePng opaque, convertRGBA8 $ ImageRGB8 $ catmullRom [] (64, 43) $ catmullRom [] (128, 85) opaque, 2),
+        ("interlaced RGB", interlacedPng 2 (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in [r, g, b]) 300 200, convertRGBA8 $ ImageRGB8 $ catmullRom [] (64, 43) $ catmullRom [] (128, 85) opaque, 2),
+        ("RGBA", LB.toStrict $ encodePng translucent, weighted (64, 43) $ weighted (128, 85) translucent, 4)
       ]
     opaque = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 255 `div` 300) (fromIntegral $ y * 255 `div` 200) (checker x y)) 300 200
-    translucent = generateImage (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in PixelRGBA8 r g b (fromIntegral $ 128 + x * 127 `div` 299)) 300 200
+    translucent = generateImage (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in PixelRGBA8 r g b (fromIntegral $ 128 + (x + 2 * y) `mod` 128)) 300 200
     checker x y = if even (x `div` 20 + y `div` 20) then 0 else 255
-    twice :: STBIR.STBIRPixel a => [STBIR.Flag] -> Image a -> Image a
-    twice flags = catmullRom flags (64, 43) . catmullRom flags (128, 85)
+    weighted size = pixelMap unpremultiplied . catmullRom [STBIR.flag_ALPHA_PREMULTIPLIED] size . pixelMap premultiplied
 
 testPngDisplaySizeFromRows :: IO ()
 testPngDisplaySizeFromRows = do
