@@ -2,6 +2,7 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 
 module Main where
 
@@ -10,7 +11,8 @@ import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage)
-import Control.Monad (forM, replicateM, replicateM_, unless, when)
+import Control.Exception (SomeException, try)
+import Control.Monad (forM, forM_, replicateM, replicateM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Bits (shiftR, xor, (.&.))
 import qualified Data.ByteString as B
@@ -42,6 +44,7 @@ main =
     ["--memory", variant, path] -> peakAfter variant path >>= print
     ["--quality", corpus, out] -> quality ["master", "branch"] corpus out
     ["--quality-branch", corpus, out] -> quality ["branch"] corpus out
+    ["--show", corpus] -> showAll corpus
     [report] -> benchmark report
     _ -> benchmark "picture-bench.md"
 
@@ -76,6 +79,18 @@ benchmark report = do
           <> shownRows
   writeFile report $ unlines table
   putStr $ unlines table
+
+showAll :: FilePath -> IO ()
+showAll corpus = do
+  names <- sort <$> listDirectory corpus
+  forM_ names $ \source -> do
+    let path = corpus </> source
+    try (branchShow path) >>= \case
+      Left (e :: SomeException) -> putStrLn $ "SHOW " <> source <> " refused " <> show e
+      Right _ -> do
+        replicateM_ (warmups - 1) $ branchShow path
+        displays <- replicateM rounds $ timed (branchShow path)
+        putStrLn $ "SHOW " <> source <> " " <> spread displays
 
 rounds, warmups :: Int
 rounds = 7

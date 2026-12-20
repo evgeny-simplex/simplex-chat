@@ -34,10 +34,10 @@ if [ "${BENCH_QUALITY:-}" = true ]; then
 fi
 
 quality=$RUNNER_TEMP/picture-quality
-if [ "$(uname -m)" = x86_64 ]; then
-  python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"
-  cp tests/fixtures/logo-large-rgba.png "$quality/corpus/fixture-logo-large-rgba.png"
-fi
+python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"
+cp tests/fixtures/logo-large-rgba.png "$quality/corpus/fixture-logo-large-rgba.png"
+mkdir -p "$quality/shown"
+cp "$quality/corpus"/*.png "$quality/shown/"
 mode=--quality
 corpus=$quality/corpus
 while IFS='|' read -r label png zlib bytes; do
@@ -50,6 +50,7 @@ while IFS='|' read -r label png zlib bytes; do
   echo "SETTING $label"
   cat picture-bench.md
   { echo "#### $label"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
+  build cabal bench picture-bench --enable-tests "--benchmark-options=--show $quality/shown" | grep "^SHOW" | sed "s/^SHOW /SHOW $label|/" || true
   if [ "$bytes" = yes ] && [ "$(uname -m)" = x86_64 ]; then
     rm -rf "$quality/outputs"
     build cabal bench picture-bench --enable-tests "--benchmark-options=$mode $corpus $quality/outputs"

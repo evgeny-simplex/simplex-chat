@@ -1,3 +1,3 @@
 #define SIMDE_ENABLE_NATIVE_ALIASES
 #define SIMDE_FLOAT16_API SIMDE_FLOAT16_API_PORTABLE
-#include <simde/x86/ssse3.h>
+#include <simde/x86/sse4.1.h>
