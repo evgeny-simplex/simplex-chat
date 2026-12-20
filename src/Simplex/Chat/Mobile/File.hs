@@ -268,9 +268,10 @@ cChatPrepareImage cPath fd cOptions = do
 cChatImageOpen :: CString -> CString -> CString -> CInt -> CInt -> CInt -> Ptr CInt -> IO (Ptr ())
 cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
   | maxWidth == 0 && maxHeight == 0 =
-      openSource headerOfBytes >>= \case
-        Right (opened, ImageHeader {width, height, frameCount, loopCount, orientation}) ->
+      openSource openSizeHeader >>= \case
+        Right (Just (opened, ImageHeader {width, height, frameCount, loopCount, orientation})) ->
           nullPtr <$ pokeInfo [openedStatus opened, if orientation >= 5 then height else width, if orientation >= 5 then width else height, frameCount, loopCount, 0, 0]
+        Right Nothing -> nullPtr <$ pokeInfo [6, 0, 0, 0, 0, 0, 0]
         Left e -> nullPtr <$ pokeInfo [failureStatus e, 0, 0, 0, 0, 0, 0]
   | otherwise =
       openSource (\limits' input -> open limits' input box) >>= \case
@@ -284,9 +285,6 @@ cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
     pokeInfo = zipWithM_ (pokeElemOff info) [0 ..] . map fromIntegral
     box = (fromIntegral maxWidth, fromIntegral maxHeight)
     limits = if picked == 0 then othersLimits else pickedLimits
-    headerOfBytes limits' = \case
-      input@InputBytes {} -> openHeader limits' input
-      _ -> pure $ Left $ FRefused "the size of a file is not read"
     openSource :: (Limits -> Input -> IO (Either Failure a)) -> IO (Either Failure a)
     openSource opener = (openFrom opener =<< B.packCString cSource) `catchAll` (pure . Left . FTransient . show)
     openFrom opener source
