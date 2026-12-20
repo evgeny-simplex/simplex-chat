@@ -104,7 +104,8 @@ quality corpus out = do
     shown <- either (const Nothing) (Just . median) <$> tryIO (replicateM 3 $ timed $ branchShow path)
     pure $ intercalate "\t" $ takeBaseName source : map (maybe "" (printf "%.0f")) times <> map (maybe "" mib) peaks <> [maybe "" (printf "%.0f") shown]
   writeFile (out </> "sends.tsv") $ unlines sends
-  searches <- fmap concat $ forM names \source -> searchRows (takeBaseName source) =<< B.readFile (corpus </> source)
+  searches <- fmap concat $ forM (map (corpus </>) names <> map ("tests/fixtures" </>) ["test.jpg", "logo-large-rgba.png", "preview-issue1.png"]) \path ->
+    searchRows (takeBaseName path) =<< B.readFile path
   let searchTable =
         "| Picture | Output | Master's steps | Master's search, ms | Master's width:length | Branch's steps | Branch's search, ms | Branch's width:length |"
           : "|---|---|---|---|---|---|---|---|"
