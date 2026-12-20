@@ -832,29 +832,27 @@ static double slope(const Search *search)
   if (t1->width == t2->width || t1->length == t2->length)
     return 0.85;
   a = log((double)t2->length / (double)t1->length) / log(pixels_of(search, t2->width) / pixels_of(search, t1->width));
-  return a >= 0.4 && a <= 1.3 ? a : 0.85;
+  return a < 0.7 ? 0.7 : a > 1.0 ? 1.0 : a;
 }
 
 static int next_width(const Search *search, int64_t w, int64_t length, int64_t *next)
 {
   const int64_t predicted = width_for(search, pixels_of(search, w) * pow(search->target / (double)length, 1 / slope(search)));
   int64_t lo = 0, hi = search->lw + 1;
-  int i, known = 0;
+  int i;
 
   if (search->count >= 8)
     return 0;
-  for (i = 0; i < search->count; i++)
-    known |= search->tried[i].width == predicted;
-  if (!known) {
-    *next = predicted;
-    return 1;
-  }
   for (i = 0; i < search->count; i++)
     if (fits(search, search->tried[i].length) && search->tried[i].width > lo)
       lo = search->tried[i].width;
   for (i = 0; i < search->count; i++)
     if (!fits(search, search->tried[i].length) && search->tried[i].width > lo && search->tried[i].width < hi)
       hi = search->tried[i].width;
+  if (predicted > lo && predicted < hi) {
+    *next = predicted;
+    return 1;
+  }
   if (hi - lo > 1) {
     *next = (lo + hi) / 2;
     return 1;
