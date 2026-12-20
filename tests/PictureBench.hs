@@ -11,7 +11,8 @@ import Codec.Picture.Jpg (encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage)
 import Control.Exception (IOException, try)
-import Control.Monad (forM, replicateM, replicateM_, unless, when)
+import Control.Monad (filterM, forM, replicateM, replicateM_, unless, when)
+import Data.Maybe (listToMaybe)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Bits (shiftR, xor, (.&.))
 import qualified Data.ByteString as B
@@ -25,9 +26,9 @@ import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
 import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), pickedLimits, pickedWithin, prepare, prepareOne, shareBox)
-import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
+import System.Directory (createDirectoryIfMissing, doesFileExist, getFileSize, getTemporaryDirectory, listDirectory)
 import System.Environment (getArgs, getExecutablePath)
-import System.FilePath (takeBaseName, (</>))
+import System.FilePath (takeBaseName, takeDirectory, (</>))
 import System.Info (arch, os)
 import System.Process (readProcess)
 import Text.Printf (printf)
@@ -85,9 +86,12 @@ quality corpus out = do
   rows <- fmap concat $ forM names \source -> do
     input <- B.readFile $ corpus </> source
     let name = takeBaseName source
+        thumbnails = takeDirectory corpus </> "thumbnails"
+    thumbnail <- filterM doesFileExist [thumbnails </> name <> ".png", thumbnails </> name <> ".jpg"]
+    masterInput <- maybe (pure input) B.readFile $ listToMaybe thumbnail
     createDirectoryIfMissing True $ out </> name
-    fmap concat $ forM qualityOutputs \(kind, output) -> forM [("master", masterOutput), ("branch", branchOutput)] \(pipeline, prepared) ->
-      prepared input output >>= \case
+    fmap concat $ forM qualityOutputs \(kind, output) -> forM [("master", masterOutput masterInput), ("branch", branchOutput input)] \(pipeline, prepared) ->
+      prepared output >>= \case
         Left e -> pure $ intercalate "\t" [name, pipeline, kind, "", "", e]
         Right bytes -> case encodedBytes bytes of
           Left e -> pure $ intercalate "\t" [name, pipeline, kind, "", show (B.length bytes), e]

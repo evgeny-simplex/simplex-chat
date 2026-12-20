@@ -928,9 +928,11 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.bench_arm
     runs-on: ${{ matrix.runner }}
     permissions:
+      actions: read
       contents: write
       packages: write
     env:
+      GH_TOKEN: ${{ github.token }}
       image_cache: ghcr.io/${{ github.repository_owner }}/simplex-chat-build-cache:${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}
       opt: O2
       ghc_options: ""
