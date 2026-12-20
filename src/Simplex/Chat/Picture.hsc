@@ -93,6 +93,7 @@ data Limits = Limits
   { maxPixels :: Int,
     maxFileBytes :: Int64,
     memoryMB :: Int,
+    headerTimeoutMs :: Int,
     displayTimeoutMs :: Int,
     prepareTimeoutMs :: Int
   }
@@ -102,10 +103,10 @@ pickedLimits :: Limits
 pickedLimits = pickedWithin maxDecodeMemoryMB
 
 pickedWithin :: Int -> Limits
-pickedWithin memoryMB = Limits {maxPixels = 2 ^ (28 :: Int), maxFileBytes = fromIntegral memoryMB * 1048576, memoryMB, displayTimeoutMs = 30000, prepareTimeoutMs = 120000}
+pickedWithin memoryMB = Limits {maxPixels = 2 ^ (28 :: Int), maxFileBytes = fromIntegral memoryMB * 1048576, memoryMB, headerTimeoutMs = 4000, displayTimeoutMs = 55000, prepareTimeoutMs = 65000}
 
 othersLimits :: Limits
-othersLimits = Limits {maxPixels = maxDisplaySide * maxDisplaySide, maxFileBytes = 128 * 1048576, memoryMB = 128, displayTimeoutMs = 6000, prepareTimeoutMs = 60000}
+othersLimits = Limits {maxPixels = maxDisplaySide * maxDisplaySide, maxFileBytes = 128 * 1048576, memoryMB = 128, headerTimeoutMs = 4000, displayTimeoutMs = 4000, prepareTimeoutMs = 7000}
 
 data Failure = FUnsupported | FTooLarge | FRefused String | FTransient String
   deriving (Eq, Show)
@@ -311,7 +312,8 @@ withSession call limits@Limits {maxPixels} input action =
 callTimeoutMs :: CallKind -> Limits -> Int
 callTimeoutMs = \case
   CallPrepare -> prepareTimeoutMs
-  _ -> displayTimeoutMs
+  CallHeader -> headerTimeoutMs
+  CallDisplay -> displayTimeoutMs
 
 type Opener = Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
 
