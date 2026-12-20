@@ -169,7 +169,7 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size, uint32
       error = png_header(size, &header.width, &header.height, &memory);
       break;
     case FORMAT_WEBP:
-      error = webp_header(whole, size, &header.width, &header.height, &header.frames, &header.loops, &header.orientation, &memory);
+      error = webp_header(whole, size, input == INPUT_PREFIX, &header.width, &header.height, &header.frames, &header.loops, &header.orientation, &memory);
       break;
     case FORMAT_GIF:
       error = gif_header(whole, size, &header.width, &header.height, &header.frames, &header.loops);
