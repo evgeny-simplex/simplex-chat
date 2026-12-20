@@ -50,6 +50,7 @@ fun CIImageView(
   val preview = rememberPreview(image)
   val previewBitmap = preview ?: emptyPicture
   val shownSize = rememberPreviewSize(image, preview)
+  val stretched = !smallView && shownSize.height <= 2.33f * shownSize.width
   val pictureScope = LocalPictureScope.current
   @Composable
   fun progressIndicator() {
@@ -126,7 +127,7 @@ fun CIImageView(
         )
         .onRightClick { showMenu.value = true }
         .privacyBlur(!smallView, imageBitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
-      contentScale = if (fitted) ContentScale.Fit else ContentScale.Crop,
+      contentScale = if (fitted) ContentScale.Fit else if (stretched) ContentScale.FillBounds else ContentScale.Crop,
     )
   }
 
@@ -151,7 +152,7 @@ fun CIImageView(
           )
           .onRightClick { showMenu.value = true }
           .privacyBlur(!smallView, previewBitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
-        contentScale = ContentScale.Crop,
+        contentScale = if (stretched) ContentScale.FillBounds else ContentScale.Crop,
       )
     } else {
       Box(Modifier

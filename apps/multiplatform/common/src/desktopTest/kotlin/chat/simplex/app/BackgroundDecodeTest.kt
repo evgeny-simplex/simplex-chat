@@ -426,12 +426,12 @@ class BackgroundDecodeTest {
   }
 
   @Test
-  fun aPictureAPixelShorterThanItsPreviewFillsThePreviewsBubble() {
+  fun aPictureAPixelShorterThanItsPreviewIsStretchedToThePreviewsBubble() {
     awaitDecodes()
-    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED, 40, 31))
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(markedPng(java.awt.Color.RED, 40, 31, java.awt.Rectangle(36, 28, 1, 1)))
     val name = "picture-${UUID.randomUUID()}.png"
     val path = getAppFilePath(name)
-    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE, 400, 300)) }
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(markedPng(java.awt.Color.BLUE, 400, 300, java.awt.Rectangle(360, 271, 10, 10))) }
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
     val pictureDecode = CountDownLatch(1)
     val blurRadius = appPrefs.privacyMediaBlurRadius.get()
@@ -452,11 +452,15 @@ class BackgroundDecodeTest {
         awaitDecodes(listOf(PictureDecoder.previews))
         assertEquals("red", scene.shown(200, 308))
         assertEquals(IntSize(402, 312), size)
+        val previewMark = scene.markCentre()
         pictureDecode.countDown()
         until { cachedLoadedImage(file) != null }
         awaitDecodes()
         assertEquals("blue", scene.shown(200, 308))
         assertEquals(IntSize(402, 312), size)
+        val pictureMark = scene.markCentre()
+        assertEquals(previewMark.first, pictureMark.first, 1f, "the mark moved across")
+        assertEquals(previewMark.second, pictureMark.second, 1f, "the mark moved down")
       }
     } finally {
       pictureDecode.countDown()
@@ -762,6 +766,27 @@ class BackgroundDecodeTest {
       pixel.blue > 0.8f && pixel.red < 0.2f && pixel.green < 0.2f -> "blue"
       else -> "neither"
     }
+  }
+
+  private fun ImageComposeScene.markCentre(): Pair<Float, Float> {
+    Snapshot.sendApplyNotifications()
+    val bitmap = Bitmap.makeFromImage(render(0))
+    val marked = (0 until bitmap.width).flatMap { x -> (0 until bitmap.height).map { y -> x to y } }
+      .filter { (x, y) -> Color(bitmap.getColor(x, y)).let { it.green > 0.6f && it.red < 0.4f && it.blue < 0.4f } }
+    assertTrue(marked.isNotEmpty(), "no mark shown")
+    return marked.map { it.first }.average().toFloat() to marked.map { it.second }.average().toFloat()
+  }
+
+  private fun markedPng(color: java.awt.Color, width: Int, height: Int, mark: java.awt.Rectangle): ByteArray {
+    val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
+    image.createGraphics().apply {
+      this.color = color
+      fillRect(0, 0, width, height)
+      this.color = java.awt.Color.GREEN
+      fill(mark)
+      dispose()
+    }
+    return ByteArrayOutputStream().also { ImageIO.write(image, "png", it) }.toByteArray()
   }
 
   private fun png(color: java.awt.Color, width: Int = 40, height: Int = 30): ByteArray {
