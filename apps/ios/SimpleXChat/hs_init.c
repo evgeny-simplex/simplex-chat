@@ -226,6 +226,23 @@ void haskell_init(void) {
     hs_init_with_rtsopts(&argc, &pargv);
 }
 
+static int keep_cafs_turn(void) {
+    char path[1024];
+    size_t n = confstr(_CS_DARWIN_USER_TEMP_DIR, path, sizeof(path));
+    if (n == 0 || n > sizeof(path) - 32) return 1;
+    strcat(path, "/nse-keep-cafs-off");
+    FILE *f = fopen(path, "r");
+    int off = f != NULL;
+    if (f) fclose(f);
+    if (off) {
+        unlink(path);
+    } else {
+        f = fopen(path, "w");
+        if (f) fclose(f);
+    }
+    return !off;
+}
+
 void haskell_init_nse(void) {
     int argc = 8;
     char *argv[] = {
@@ -243,7 +260,7 @@ void haskell_init_nse(void) {
     nse_memory_mark("core");
     sqlite_memstatus = sqlite3_config(sqlite_config_memstatus, 1) == 0;
     if (__builtin_available(iOS 16, *)) {
-        if (rtsSupportsKeepCAFs()) {
+        if (rtsSupportsKeepCAFs() && keep_cafs_turn()) {
             argv[argc++] = "--keep-cafs";
             keep_cafs = 1;
         }
