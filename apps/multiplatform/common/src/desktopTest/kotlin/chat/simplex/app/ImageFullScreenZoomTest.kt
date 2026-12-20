@@ -229,7 +229,32 @@ class ImageFullScreenZoomTest {
   }
 
   @Test
-  fun testAPictureOpenedWhenItsClickedDownloadEndsFitsOnEachFrame() {
+  fun testAPictureOpenedWhenItsClickedDownloadEndsFitsOnEachFrame() = clickedPictureOpens { download ->
+    download()
+    val frames = (2..40).map { pictureExtent(it * 16_000_000L) } +
+      (41..44).map { awaitDecodes(); pictureExtent(it * 16_000_000L) }
+    assertTrue(ModalManager.fullscreen.hasModalsOpen())
+    assertEquals(List(frames.size) { Extent(0, 100, 799, 499) }, frames)
+  }
+
+  @Test
+  fun testAScrollRunningWhenAClickedPictureOpensDoesNotZoomIt() = clickedPictureOpens { download ->
+    fun scrolled(frame: Int): Extent? {
+      sendPointerEvent(PointerEventType.Scroll, Offset(400f, 300f), scrollDelta = Offset(0f, -0.5f))
+      return pictureExtent(frame * 16_000_000L)
+    }
+    (2..6).forEach { scrolled(it) }
+    download()
+    val frames = (7..40).map { scrolled(it) } + (41..44).map { awaitDecodes(); scrolled(it) }
+    assertTrue(ModalManager.fullscreen.hasModalsOpen())
+    assertEquals(List(frames.size) { Extent(0, 100, 799, 499) }, frames.map { it ?: Extent(0, 100, 799, 499) })
+    Thread.sleep(400)
+    sendPointerEvent(PointerEventType.Scroll, Offset(400f, 300f), scrollDelta = Offset(0f, -3f))
+    val zoomed = pictureExtent(45 * 16_000_000L)
+    assertTrue(zoomed != null && zoomed.top < 100, "zoomed: $zoomed")
+  }
+
+  private fun clickedPictureOpens(test: ImageComposeScene.(download: () -> Unit) -> Unit) {
     val name = "picture-${UUID.randomUUID()}.png"
     val path = getAppFilePath(name)
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(quadrants(40, 20))
@@ -262,12 +287,10 @@ class ImageFullScreenZoomTest {
             scene.sendPointerEvent(PointerEventType.Release, Offset(50f, 30f), buttons = PointerButtons(), button = PointerButton.Primary)
             scene.renderDecoded(16_000_000)
             assertEquals(CIFileStatus.RcvAccepted, file.value.fileStatus)
-            File(path).also { it.parentFile.mkdirs() }.writeBytes(quadrants(2400, 1200))
-            file.value = invitation.copy(fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete)
-            val frames = (2..40).map { scene.pictureExtent(it * 16_000_000L) } +
-              (41..44).map { awaitDecodes(); scene.pictureExtent(it * 16_000_000L) }
-            assertTrue(ModalManager.fullscreen.hasModalsOpen())
-            assertEquals(List(frames.size) { Extent(0, 100, 799, 499) }, frames)
+            scene.test {
+              File(path).also { it.parentFile.mkdirs() }.writeBytes(quadrants(2400, 1200))
+              file.value = invitation.copy(fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete)
+            }
           }
         }
       }
