@@ -1,5 +1,5 @@
-level 9|-DPNG_LEVEL=9||yes
-level 8|-DPNG_LEVEL=8||yes
-level 7|-DPNG_LEVEL=7||yes
-level 6|-DPNG_LEVEL=6||yes
-level 5|-DPNG_LEVEL=5||yes
+level 9|-DPNG_LEVEL=9||no
+level 4|-DPNG_LEVEL=4||yes
+level 3|-DPNG_LEVEL=3||yes
+level 2|-DPNG_LEVEL=2||yes
+level 1|-DPNG_LEVEL=1||yes
