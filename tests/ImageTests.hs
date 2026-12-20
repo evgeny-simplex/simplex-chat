@@ -574,7 +574,7 @@ testPngFittedFromRows =
         ("RGBA", LB.toStrict $ encodePng translucent, pixelMap unpremultiplied $ twice [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied translucent)
       ]
     opaque = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 255 `div` 300) (fromIntegral $ y * 255 `div` 200) (checker x y)) 300 200
-    translucent = generateImage (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in PixelRGBA8 r g b (fromIntegral $ 128 + (x + 2 * y) `mod` 128)) 300 200
+    translucent = generateImage (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in PixelRGBA8 r g b (fromIntegral $ 128 + x * 127 `div` 299)) 300 200
     checker x y = if even (x `div` 20 + y `div` 20) then 0 else 255
     twice :: STBIR.STBIRPixel a => [STBIR.Flag] -> Image a -> Image a
     twice flags = catmullRom flags (64, 43) . catmullRom flags (128, 85)
