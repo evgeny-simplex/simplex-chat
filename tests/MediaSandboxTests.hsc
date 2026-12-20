@@ -1102,8 +1102,10 @@ testReaderSameAsBytes = do
     readCalls <- newIORef (0 :: Int)
     let reader = readerInput input \offset p n -> modifyIORef' readCalls (+ 1) >> bytesReader input offset p n
     fromBytesHeader <- headerOf defaultLimits (InputBytes input)
+    fromBytesHeader `shouldSatisfy` headerReadOf input
     headerOf defaultLimits reader `shouldReturn` fromBytesHeader
     fromBytes <- framesOf defaultLimits wholeBox (InputBytes input)
+    fromBytes `shouldSatisfy` isRight
     framesOf defaultLimits wholeBox reader `shouldReturn` fromBytes
     preparedFromBytes <- prepare defaultLimits (InputBytes input) displayBox False outputs
     prepare defaultLimits reader displayBox False outputs `shouldReturn` preparedFromBytes
@@ -1160,15 +1162,18 @@ testEncryptedInputs = withSystemTempDirectory "encrypted-input" \dir -> do
   forM_ (zip [0 :: Int ..] [withTail, BL.toStrict $ encodePng $ gradient (500, 300), BL.toStrict $ encodeTiff $ photo (37, 23), gif]) \(i, bytes) -> do
     input <- encrypted (show i) bytes
     header <- headerOf defaultLimits (InputBytes bytes)
+    header `shouldSatisfy` headerReadOf bytes
     headerOf defaultLimits input `shouldReturn` header
     frames <- framesOf defaultLimits wholeBox (InputBytes bytes)
+    frames `shouldSatisfy` isRight
     framesOf defaultLimits wholeBox input `shouldReturn` frames
     prepared <- prepare defaultLimits (InputBytes bytes) displayBox False outputs
     prepare defaultLimits input displayBox False outputs `shouldReturn` prepared
   tampered <- encrypted "tampered" withTail
   flipped "tampered" $ B.length withTail - 100
-  header <- headerOf defaultLimits (InputBytes withTail)
-  headerOf defaultLimits tampered `shouldReturn` header
+  header <- openedHeader (InputBytes withTail)
+  header `shouldSatisfy` isRight
+  openedHeader tampered `shouldReturn` header
   void <$> framesOf defaultLimits wholeBox tampered `shouldReturn` authTag
   void <$> prepare defaultLimits tampered displayBox False outputs `shouldReturn` authTag
   animation <- encrypted "animation" gif
@@ -1269,6 +1274,12 @@ openFrames input = either (fail . show) (pure . snd) =<< open defaultLimits (Inp
 
 headerOf :: Limits -> Input -> IO (Either Failure ImageHeader)
 headerOf l input = withSession CallHeader l input \session header _ _ _ _ -> header <$ liftIO (finalizeForeignPtr session)
+
+headerReadOf :: ByteString -> Either Failure ImageHeader -> Bool
+headerReadOf input header = if B.length input <= 65536 then isRight header else header == Left FTooLarge
+
+openedHeader :: Input -> IO (Either Failure ImageHeader)
+openedHeader input = open defaultLimits input wholeBox >>= traverse \(_, frames) -> framesHeader frames <$ closeFrames frames
 
 sandboxFailure :: Failure -> Bool
 sandboxFailure = \case
