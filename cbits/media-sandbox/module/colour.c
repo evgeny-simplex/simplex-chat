@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "guest.h"
@@ -246,16 +247,50 @@ static void apply_grey(uint8_t *pixels, size_t count)
   }
 }
 
+static struct {
+  unsigned long long pixels, sums[3], levels[3][4];
+  unsigned largest[3];
+} compared;
+
+static void compare(const uint8_t *tables, const uint8_t *exact, size_t count)
+{
+  size_t i, c;
+  unsigned d;
+
+  for (i = 0; i < count; i++)
+    for (c = 0; c < (colour.bytes == 1 ? 1 : 3); c++) {
+      d = tables[i * colour.bytes + c] > exact[i * colour.bytes + c] ? tables[i * colour.bytes + c] - exact[i * colour.bytes + c]
+                                                                      : exact[i * colour.bytes + c] - tables[i * colour.bytes + c];
+      compared.sums[c] += d;
+      compared.levels[c][d < 3 ? d : 3]++;
+      if (d > compared.largest[c])
+        compared.largest[c] = d;
+    }
+  compared.pixels += count;
+  fprintf(stderr, "colour-compared profile=%u %s bytes=%zu pixels=%llu largest=%u,%u,%u sums=%llu,%llu,%llu diff0=%llu,%llu,%llu diff1=%llu,%llu,%llu diff2=%llu,%llu,%llu diff3+=%llu,%llu,%llu\n",
+          (unsigned)colour.source.size, colour.tabled ? "tables" : "grey", colour.bytes, compared.pixels, compared.largest[0], compared.largest[1], compared.largest[2], compared.sums[0],
+          compared.sums[1], compared.sums[2], compared.levels[0][0], compared.levels[1][0], compared.levels[2][0], compared.levels[0][1], compared.levels[1][1],
+          compared.levels[2][1], compared.levels[0][2], compared.levels[1][2], compared.levels[2][2], compared.levels[0][3], compared.levels[1][3],
+          compared.levels[2][3]);
+}
+
 void colour_apply(uint8_t *pixels, size_t count)
 {
   size_t done, n;
+  uint8_t *exact;
 
-  if (colour.tabled) {
-    apply_tables(pixels, count);
-    return;
-  }
-  if (colour.greyed) {
-    apply_grey(pixels, count);
+  if (colour.tabled || colour.greyed) {
+    if ((exact = malloc(count * colour.bytes))) {
+      memcpy(exact, pixels, count * colour.bytes);
+      skcms_Transform(exact, colour.format, colour.alpha, &colour.source, exact, colour.format, colour.alpha, &colour.target, count);
+    }
+    if (colour.tabled)
+      apply_tables(pixels, count);
+    else
+      apply_grey(pixels, count);
+    if (exact)
+      compare(pixels, exact, count);
+    free(exact);
     return;
   }
   for (done = 0; done < count; done += n) {

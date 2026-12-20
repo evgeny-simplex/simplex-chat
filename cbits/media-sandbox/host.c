@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -320,12 +321,20 @@ u32 w2c_wasi__snapshot__preview1_fd_seek(struct w2c_wasi__snapshot__preview1 *wa
 
 u32 w2c_wasi__snapshot__preview1_fd_write(struct w2c_wasi__snapshot__preview1 *wasi, u32 fd, u32 iovs, u32 count, u32 written)
 {
-  (void)wasi;
-  (void)fd;
-  (void)iovs;
-  (void)count;
-  (void)written;
-  return WASI_EBADF;
+  sandbox *session = (sandbox *)((char *)wasi - offsetof(sandbox, wasi));
+  uint8_t *memory = session->env.memory.data;
+  u32 i, base, length, total = 0;
+
+  if (fd != 2)
+    return WASI_EBADF;
+  for (i = 0; i < count; i++) {
+    memcpy(&base, memory + iovs + 8 * i, 4);
+    memcpy(&length, memory + iovs + 8 * i + 4, 4);
+    fwrite(memory + base, 1, length, stderr);
+    total += length;
+  }
+  memcpy(memory + written, &total, 4);
+  return 0;
 }
 
 void w2c_wasi__snapshot__preview1_proc_exit(struct w2c_wasi__snapshot__preview1 *wasi, u32 code)
