@@ -238,7 +238,7 @@ openSizeHeader limits = \case
         False -> pure $ Left $ FRefused $ show FTCEInvalidFileSize
 
 prefixBytes :: Int
-prefixBytes = 65536
+prefixBytes = 16384
 
 openedAs :: Int64 -> ImageHeader -> Opened
 openedAs fileBytes ImageHeader {format, frameCount, width, height}

@@ -49,7 +49,7 @@ import qualified GHC.IO.FD as FD
 import GHC.IO.Handle.FD (fdToHandle)
 import ImageTests (blankPng, pngShortImageData, pngSideAbove16384, pngWithSides)
 import JSONFixtures
-import MediaSandboxTests (bytesReader, jpegOfSize, jpegWithExif, jpegWithIcc, readerInput, tiffWith, tiffWithDirectoryLast, webpWithCanvas)
+import MediaSandboxTests (bytesReader, jpegOfSize, jpegWithApp1, jpegWithExif, jpegWithIcc, readerInput, tiffWith, tiffWithDirectoryLast, webpWithCanvas)
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
 import Simplex.Chat.Controller (ChatCommand (APIAcceptConditions, APIGetServerOperators, APIGetUserServers), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatResponse (CRServerOperatorConditions, CRUserServers), PresetServers (..))
@@ -137,7 +137,7 @@ mobileTests = do
       it "should open pictures and write their frames via C API" testImageOpenCApi
       it "should open animations by their bounds and limits via C API" testImageOpenAnimationsCApi
       it "should return -2 for a frame whose input read failed via C API" testImageTransientFrameCApi
-      it "should read only the header in a box of 0 x 0, of a data URI up to 64 KiB within the preview limits, refusing a larger one, and of a file from its first 64 KiB, via C API" testImageHeaderCApi
+      it "should read only the header in a box of 0 x 0, of a data URI up to 64 KiB within the preview limits, refusing a larger one, and of a file from its first 16 KiB, via C API" testImageHeaderCApi
       it "should prepare a DIB as its BMP file via C API" testPrepareDibCApi
 
 noActiveUser :: LB.ByteString
@@ -741,11 +741,14 @@ testImageHeaderCApi ps = do
   args <- atomically . CF.randomArgs =<< C.newRandom
   let encrypted = tmpPath ps </> "encrypted.jpg"
       directoryLast = tmpPath ps </> "directory-last.tif"
+      app1 = tmpPath ps </> "app1.jpg"
       CFArgs key nonce = args
   Right () <- runExceptT . CF.writeFile (CryptoFile encrypted $ Just args) $ LB.fromStrict jpeg
   imageOpen encrypted (Just (BS.unpack $ strEncode key, BS.unpack $ strEncode nonce)) 0 (0, 0) `shouldReturn` ([0, 1280, 720, 0, 0, 0, 0], nullPtr)
   B.writeFile directoryLast $ tiffWithDirectoryLast (300, 300)
   imageOpen directoryLast Nothing 0 (0, 0) `shouldReturn` ([6, 0, 0, 0, 0, 0, 0], nullPtr)
+  B.writeFile app1 $ jpegWithApp1 20000 jpeg
+  imageOpen app1 Nothing 0 (0, 0) `shouldReturn` ([6, 0, 0, 0, 0, 0, 0], nullPtr)
   quadrants <- encodeRGB 100 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 32
   imageOpen (dataUri $ jpegWithExif 6 quadrants) Nothing 1 (0, 0) `shouldReturn` ([0, 32, 64, 1, 1, 0, 0], nullPtr)
   animated <- B.readFile "./tests/fixtures/gif/animated.gif"

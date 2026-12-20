@@ -68,7 +68,7 @@ mediaSandboxTests = do
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
     it "should report camera RAW, BigTIFF and HEIC as unsupported" testUnsupported
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
-    it "should read the size of a file over 64 KiB from its first 64 KiB, decrypting only them, or report that it is not in them" testSizeFromFirstBytes
+    it "should read the size of a file over 16 KiB from its first 16 KiB, decrypting only them, or report that it is not in them" testSizeFromFirstBytes
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
     it "should convert the colours of other ICC profiles to sRGB or Display P3" testOtherProfiles
     it "should read TIFF floating-point samples as 8 bits" testTiffFloats
@@ -297,18 +297,19 @@ testSizeFromFirstBytes = withSystemTempDirectory "size-from-first-bytes" \dir ->
   png <- B.readFile "tests/fixtures/preview-issue1.png"
   gif <- B.readFile "tests/fixtures/gif/animated.gif"
   webp <- B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
+  small <- encodeRGB 90 Nothing $ photo (37, 23)
   let path = dir </> "picture"
       encrypted = dir </> "encrypted"
       sizeRead input = fmap (fmap snd) <$> openSizeHeader defaultLimits input
-      known = [jpeg, png, gif <> B.replicate 70000 0, webpWithJunk Nothing 70000 webp, BL.toStrict $ encodeBitmap $ photo (200, 200), greyTiff 6 (300, 300)]
+      known = [jpeg, png, gif <> B.replicate 20000 0, webpWithJunk Nothing 20000 webp, BL.toStrict $ encodeBitmap $ photo (200, 200), greyTiff 6 (300, 300)]
   forM_ known \bytes -> do
-    B.length bytes `shouldSatisfy` (> 65536)
+    B.length bytes `shouldSatisfy` (> 16384)
     Right whole <- openedHeader $ InputBytes bytes
     B.writeFile path bytes
     writeEncrypted encrypted args bytes
     sizeRead (InputFile path) `shouldReturn` Right (Just whole {frameCount = 0, loopCount = 0})
     sizeRead (InputEncrypted encrypted args) `shouldReturn` Right (Just whole {frameCount = 0, loopCount = 0})
-  forM_ [(webpWithJunk (Just 6) 70000 webp, 6), (tiffWithDirectoryLast (300, 300), 1)] \(bytes, rotation) -> do
+  forM_ [(webpWithJunk (Just 6) 20000 webp, 6), (tiffWithDirectoryLast (300, 300), 1), (jpegWithApp1 20000 small, 1)] \(bytes, rotation) -> do
     fmap (\ImageHeader {orientation} -> orientation) <$> openedHeader (InputBytes bytes) `shouldReturn` Right rotation
     B.writeFile path bytes
     sizeRead (InputFile path) `shouldReturn` Right Nothing
@@ -1412,6 +1413,9 @@ jpegWithExif :: Int -> ByteString -> ByteString
 jpegWithExif orientation jpeg = B.take 2 jpeg <> "\xFF\xE1" <> be 2 (8 + B.length tiff) <> "Exif\0\0" <> tiff <> B.drop 2 jpeg
   where
     tiff = exifTiff orientation
+
+jpegWithApp1 :: Int -> ByteString -> ByteString
+jpegWithApp1 size jpeg = B.take 2 jpeg <> "\xFF\xE1" <> be 2 (2 + size) <> B.replicate size 32 <> B.drop 2 jpeg
 
 jpegWithIcc :: ByteString -> ByteString -> ByteString
 jpegWithIcc icc jpeg = B.take 2 jpeg <> "\xFF\xE2" <> be 2 (16 + B.length icc) <> "ICC_PROFILE\0\1\1" <> icc <> B.drop 2 jpeg
