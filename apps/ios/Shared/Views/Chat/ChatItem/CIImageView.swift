@@ -118,17 +118,18 @@ struct CIImageView: View {
     }
 
     private func imageView(_ img: UIImage, animation: LoadedPicture?) -> some View {
-        let w = img.size.width <= img.size.height ? maxWidth * 0.75 : maxWidth
+        let size = previewSize(preview, in: pictureScope) ?? img.size
+        let w = size.width <= size.height ? maxWidth * 0.75 : maxWidth
         return ZStack(alignment: .topTrailing) {
             if animation == nil {
                 Image(uiImage: img)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: w, height: w * heightRatio(img.size))
+                        .frame(width: w, height: w * heightRatio(size))
                         .clipped()
             } else if let animation {
                 AnimatedPictureView(picture: animation, contentMode: .scaleAspectFill)
-                        .frame(width: w, height: w * heightRatio(img.size))
+                        .frame(width: w, height: w * heightRatio(size))
                         .clipped()
             }
             if !blurred || !showDownloadButton(chatItem.file?.fileStatus) {

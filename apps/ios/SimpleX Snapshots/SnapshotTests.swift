@@ -2951,6 +2951,27 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testPictureAPixelShorterThanItsPreviewFillsThePreviewsBubble() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let preview = try previewUri(picture(CGSize(width: 40, height: 31), .red))
+        func bubble(_ size: CGSize, fileId: Int64) throws -> (firstHeight: CGFloat, settledHeight: CGFloat, blue: Int) {
+            let name = "rounded-\(UUID().uuidString).png"
+            try XCTUnwrap(picture(size, .blue).pngData()).write(to: getAppFilePath(name))
+            defer { removeFile(name) }
+            let item = ChatItem.getSample(1, .directRcv, .now, "", file: CIFile.getSample(fileId: fileId, fileName: name, filePath: name))
+            let rendered = try renderedOffTheMainThread(CIImageView(chatItem: item, preview: preview, maxWidth: 320, showFullScreenImage: .constant(false))) {
+                pixels($0, of: (0, 0, 255)) > 10_000
+            }
+            return (rendered.firstHeight, rendered.settledHeight, pixels(rendered.settled, of: (0, 0, 255)))
+        }
+        let shorter = try bubble(CGSize(width: 400, height: 300), fileId: 9204)
+        let exact = try bubble(CGSize(width: 400, height: 310), fileId: 9205)
+        XCTAssertEqual(shorter.settledHeight, shorter.firstHeight)
+        XCTAssertEqual(shorter.settledHeight, exact.settledHeight)
+        XCTAssertEqual(shorter.blue, exact.blue)
+    }
+
+    @MainActor
     func testBubbleShowsItsCachedPreviewThenItsPicture() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "bubble-\(UUID().uuidString).jpg"
