@@ -39,6 +39,7 @@ internal val pinchZooms = MutableSharedFlow<Float>(extraBufferCapacity = Int.MAX
 @Composable
 actual fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap) {
   val image = if (animated) rememberAnimatedImage(file, imageBitmap) else imageBitmap
+  println("PROBE FullScreenImageView image=${image.width}x${image.height}")
   Image(
     image,
     contentDescription = stringResource(MR.strings.image_descr),
@@ -142,6 +143,7 @@ private fun Modifier.zoomable(content: ImageBitmap): Modifier {
     }
     .clipToBounds()
     .graphicsLayer {
+      println("PROBE zoomable layer scale=$scale translation=$translation view=$viewSize content=$contentSize")
       scaleX = scale
       scaleY = scale
       translationX = translation.x

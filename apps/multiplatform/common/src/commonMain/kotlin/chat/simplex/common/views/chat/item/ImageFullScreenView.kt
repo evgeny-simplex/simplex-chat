@@ -124,8 +124,10 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
           translationX = 0f
           translationY = 0f
         }
+        println("PROBE Content common scale=$scale translation=$translationX,$translationY")
         val modifier = Modifier
           .onGloballyPositioned {
+            println("PROBE Content positioned size=${it.size}")
             viewWidth = it.size.width
           }
           .graphicsLayer(

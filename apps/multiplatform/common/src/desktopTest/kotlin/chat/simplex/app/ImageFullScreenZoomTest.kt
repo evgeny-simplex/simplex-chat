@@ -224,7 +224,8 @@ class ImageFullScreenZoomTest {
     fun shown(x: Int, y: Int) = Color(bitmap.getColor(x, y)).let { it.red > 0.5f || it.green > 0.5f || it.blue > 0.5f }
     val rows = (0 until bitmap.height).filter { shown(bitmap.width / 2, it) }
     val columns = (0 until bitmap.width).filter { shown(it, bitmap.height / 2) }
-    return if (rows.isEmpty() || columns.isEmpty()) null else Extent(columns.first(), rows.first(), columns.last(), rows.last())
+    return (if (rows.isEmpty() || columns.isEmpty()) null else Extent(columns.first(), rows.first(), columns.last(), rows.last()))
+      .also { println("PROBE frame $nanoTime extent=$it modals=${ModalManager.fullscreen.hasModalsOpen()}") }
   }
 
   @Test
