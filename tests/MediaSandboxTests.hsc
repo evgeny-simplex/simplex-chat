@@ -106,6 +106,7 @@ mediaSandboxTests = do
     it "should write PNG stills of the benchmark's row lengths and fixtures, scaled within 1080 x 1920 and 4320 x 4320, as that average" testScaledBenchFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
+    it "should write a WebP still with an ICC profile reduced as the area average of its colours converted at its size" testProfiledWebpReduced
     it "should write the frames of each path and orientation with their digests: as before streaming, and resized JPEGs by stb_image_resize2" testFramesAsBefore
     it "should decode a still in strips of rows, without its whole frame in the module" testStillPeaks
     it "should read a still's input at its frame and an animation's only until its start" testInputLifetime
@@ -839,6 +840,14 @@ testOrientedFrames = do
       (True, False) -> PixelRGB8 0 0 255
       (False, False) -> PixelRGB8 255 255 255
 
+testProfiledWebpReduced :: IO ()
+testProfiledWebpReduced = do
+  rec709 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/Rec709-v4.icc"
+  webp <- webpWithIcc rec709 <$> B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
+  Right (_, full@(w, h), whole) <- framesOf defaultLimits wholeBox (InputBytes webp)
+  Right (_, size, reduced) <- framesOf defaultLimits (w `div` 3, h `div` 3) (InputBytes webp)
+  (size < full, reduced) `shouldBe` (True, areaAverage full whole size)
+
 testFramesAsBefore :: IO ()
 testFramesAsBefore = do
   cases <- frameCases
@@ -1338,6 +1347,14 @@ webpWithExif orientation webp = "RIFF" <> le 4 (4 + B.length chunks) <> "WEBP" <
   where
     chunks = "VP8X" <> le 4 10 <> B.pack [8, 0, 0, 0] <> le 3 (width - 1) <> le 3 (height - 1) <> B.drop 12 webp <> "EXIF" <> le 4 (B.length tiff) <> tiff
     tiff = exifTiff orientation
+    frame = B.drop 20 webp
+    width = B.foldr (\b n -> n * 256 + fromIntegral b) 0 (B.take 2 $ B.drop 6 frame) `mod` 16384
+    height = B.foldr (\b n -> n * 256 + fromIntegral b) 0 (B.take 2 $ B.drop 8 frame) `mod` 16384
+
+webpWithIcc :: ByteString -> ByteString -> ByteString
+webpWithIcc icc webp = "RIFF" <> le 4 (4 + B.length chunks) <> "WEBP" <> chunks
+  where
+    chunks = "VP8X" <> le 4 10 <> B.pack [0x20, 0, 0, 0] <> le 3 (width - 1) <> le 3 (height - 1) <> "ICCP" <> le 4 (B.length icc) <> icc <> B.replicate (B.length icc `mod` 2) 0 <> B.drop 12 webp
     frame = B.drop 20 webp
     width = B.foldr (\b n -> n * 256 + fromIntegral b) 0 (B.take 2 $ B.drop 6 frame) `mod` 16384
     height = B.foldr (\b n -> n * 256 + fromIntegral b) 0 (B.take 2 $ B.drop 8 frame) `mod` 16384

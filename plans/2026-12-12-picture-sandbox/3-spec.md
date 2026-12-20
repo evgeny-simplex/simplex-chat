@@ -399,7 +399,7 @@ Readers, by the signature of the bytes:
 | WebP | whole | covering the box in either orientation | EXIF orientation as Android's decoder; animations by libwebp's animation decoder |
 | GIF, BMP | whole | fitted to the box | |
 | TIFF | in parts: header, directory, a strip or tile at a time | fitted to the box in its orientation | codecs none, LZW, PackBits, Deflate, CCITT RLE, Group 3 and 4, NeXT, SGILog, JPEG and old-style JPEG; floating-point samples to 8 bits by skcms, from the picture's profile or, without a usable one, from sRGB; LZMA, ZSTD and 24- or 64-bit floats refused; camera RAW and BigTIFF unsupported |
-| Any | | | ICC profiles other than sRGB and Display P3 converted to sRGB or Display P3 (D27); a PNG profile over 8,000,000 bytes, one whose colour space is not the PNG's (RGB for colour, grey for grey) or whose header or tag table libpng refuses, or one that does not fit in the memory beside the pixels, ignored; a frame after the first that fails written as the last frame decoded |
+| Any | | | ICC profiles other than sRGB and Display P3 converted to sRGB or Display P3 (D27), a still's colours at the size it is decoded, before it is reduced, and an animation's frames after; a PNG profile over 8,000,000 bytes, one whose colour space is not the PNG's (RGB for colour, grey for grey) or whose header or tag table libpng refuses, or one that does not fit in the memory beside the pixels, ignored; a frame after the first that fails written as the last frame decoded |
 
 `prepare` with `HalvedWithin` decodes the picture as Image.hs decodes it (Image.hs:69-104), halved until both sides are
 within 4320, then fits each output as `fitImage` (Image.hs:222-308), with stb_image_resize2 in place of master's resize.
