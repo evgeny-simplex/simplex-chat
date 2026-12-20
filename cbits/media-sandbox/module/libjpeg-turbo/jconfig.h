@@ -1,0 +1,13 @@
+#define JPEG_LIB_VERSION 62
+#define LIBJPEG_TURBO_VERSION 3.2.2
+#define LIBJPEG_TURBO_VERSION_NUMBER 3002002
+#define D_ARITH_CODING_SUPPORTED 1
+#define MEM_SRCDST_SUPPORTED 1
+
+#ifdef __wasm_simd128__
+#define WITH_SIMD 1
+#endif
+
+#ifndef BITS_IN_JSAMPLE
+#define BITS_IN_JSAMPLE 8
+#endif

@@ -40,10 +40,11 @@ path() {
 }
 
 compile() {
-  local flags=$1 source object
+  local flags=$1 key source object
   shift
+  key=$(printf '%s' "$flags" | cksum | cut -d ' ' -f 1)
   for source in "$@"; do
-    object=$work/obj/${source#"$root"/}.o
+    object=$work/obj/$key/${source#"$root"/}.o
     mkdir -p "$(dirname "$object")"
     $cc $flags -I "$module" -I "$gen" -I "$root" -c "$source" -o "$object"
     echo "$object"
@@ -70,15 +71,24 @@ echo '#include "pnglibconf.dfn"' > "$work/libpng/pnglibconf.c"
 $cc -E -I "$work/libpng" -I "$root/zlib" "$work/libpng/pnglibconf.c" > "$work/libpng/pnglibconf.out"
 awk -f "$root/libpng/scripts/dfn.awk" out="$work/libpng/pnglibconf.h" "$work/libpng/pnglibconf.out"
 jpeg_flags="-DNO_GETENV -DNO_PUTENV -I $(path hs-jpeg-turbo/jpeg-turbo/cbits) -I $(path hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg)"
-tiff_flags="-I $root/libtiff/libtiff -I $root/zlib $jpeg_flags"
+turbo_flags="-DNO_GETENV -DNO_PUTENV -I $module/libjpeg-turbo -I $root/libjpeg-turbo/src -I $root/libjpeg-turbo/simd"
+tiff_flags="-I $root/libtiff/libtiff -I $root/zlib $turbo_flags"
 skcms_flags="-DNDEBUG -DSKCMS_HAS_MUSTTAIL=0 -fno-exceptions -fno-rtti -I $root/skcms"
 python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$gen/profiles.h"
+mozjpeg=($(sources mozjpeg.txt) "$(path hs-jpeg-turbo/jpeg-turbo/cbits/wrapper)"/j*.c "$(path hs-jpeg-turbo/jpeg-turbo/cbits/encode.c)" \
+  "$module/jsimd.c" "$module/jccolor-wasm.c" "$module/jcsample-wasm.c" "$module/jfdctint-wasm.c" "$module/jquanti-wasm.c" "$module/jdcolor-wasm.c" \
+  "$module/jdsample-wasm.c" "$module/jidctint-wasm.c")
+compile "$jpeg_flags" "${mozjpeg[@]}" > "$work/mozjpeg-objects.txt"
+"$WASI_SDK/bin/llvm-nm" --defined-only --extern-only --just-symbol-name $(cat "$work/mozjpeg-objects.txt") | sort -u |
+  awk '/^[A-Za-z_][A-Za-z0-9_]*$/ { print "#define " $0 " mozjpeg_" $0 }' > "$work/mozjpeg-names.h"
+echo "$(wc -l < "$work/mozjpeg-names.h") mozjpeg symbols renamed"
+jpeg_flags="$jpeg_flags -include $work/mozjpeg-names.h"
 {
   compile "$webp_flags" $(sources libwebp.txt) "$module/webp.c" "$module/frames.c"
   compile "$png_flags" $(sources libpng.txt) "$module/decode.c" "$module/png.c"
-  compile "$jpeg_flags" $(sources mozjpeg.txt) "$(path hs-jpeg-turbo/jpeg-turbo/cbits/wrapper)"/j*.c "$module/jpeg.c" "$(path hs-jpeg-turbo/jpeg-turbo/cbits/encode.c)" \
-    "$module/jsimd.c" "$module/jccolor-wasm.c" "$module/jcsample-wasm.c" "$module/jfdctint-wasm.c" "$module/jquanti-wasm.c" "$module/jdcolor-wasm.c" \
-    "$module/jdsample-wasm.c" "$module/jidctint-wasm.c"
+  compile "$jpeg_flags" "${mozjpeg[@]}"
+  compile "$turbo_flags" $(sources libjpeg-turbo.txt) "$module/jpeg.c" "$module/jsimd-turbo.c" "$module/jdcolor-wasm.c" "$module/jdsample-wasm.c" \
+    "$module/jidctint-wasm.c"
   compile "$tiff_flags" $(sources libtiff.txt) "$module/tiff.c"
   compile "-DNO_GZIP" $(sources zlib.txt)
   compile "$skcms_flags" $(sources skcms.txt)
