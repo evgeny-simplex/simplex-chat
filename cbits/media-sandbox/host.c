@@ -1186,7 +1186,8 @@ static void start_module_clock(sandbox *session)
 {
   host_leave_module(session);
   lock_watchdog();
-  session->module_deadline_ns = sandbox_now_ns() + HEADER_DEADLINE_NS;
+  session->guest_ns = sandbox_now_ns();
+  session->module_deadline_ns = session->guest_ns + HEADER_DEADLINE_NS;
   set_interrupt(session);
   unlock_watchdog();
   host_enter_module(session);
@@ -1203,6 +1204,7 @@ static void pause_module_clock(sandbox *session)
 static void resume_module_clock(sandbox *session)
 {
   lock_watchdog();
+  session->reads_ns += sandbox_now_ns() - session->paused_ns;
   session->module_deadline_ns += sandbox_now_ns() - session->paused_ns;
   set_interrupt(session);
   unlock_watchdog();
@@ -1259,6 +1261,7 @@ static int execute(worker *w)
     unblock_signals();
     status = trapped(session);
   }
+  session->finished_ns = sandbox_now_ns();
   disarm(session);
   return status;
 }
@@ -1397,6 +1400,7 @@ int host_guarded(sandbox *session, Call call, void *argument)
 
   if (!(w = take_worker(session)))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
+  session->queued_ns = sandbox_now_ns() - requested_ns;
   session->env.deadline_ns += sandbox_now_ns() - requested_ns;
   lock_worker(w);
   w->session = session;
@@ -1464,7 +1468,19 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
   if (!allocate_memory(&session->env.memory, wasm2c_image_min_env_memory, header_read(session) && max_pages > header_pages ? header_pages : max_pages))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
   session->memory_allocated = 1;
-  return host_guarded(session, instantiate, &first);
+  session->started_ns = header_deadline_ns - HEADER_WALL_NS;
+  {
+    const int status = host_guarded(session, instantiate, &first);
+
+    if (header_read(session))
+      fprintf(stderr, "header-clock size=%u queue_us=%llu setup_us=%llu module_us=%llu reads_us=%llu wall_us=%llu status=%d\n", session->size,
+              (unsigned long long)(session->queued_ns / 1000),
+              (unsigned long long)(session->guest_ns ? (session->guest_ns - session->started_ns - session->queued_ns) / 1000 : 0),
+              (unsigned long long)(session->guest_ns ? (session->finished_ns - session->guest_ns - session->reads_ns) / 1000 : 0),
+              (unsigned long long)(session->reads_ns / 1000),
+              (unsigned long long)((session->finished_ns - session->started_ns - session->queued_ns) / 1000), status);
+    return status;
+  }
 }
 
 void host_probe(sandbox *session, void *argument)

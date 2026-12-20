@@ -58,6 +58,11 @@ struct sandbox {
   uint64_t interrupt_ns;
   uint64_t module_deadline_ns;
   uint64_t paused_ns;
+  uint64_t started_ns;
+  uint64_t queued_ns;
+  uint64_t guest_ns;
+  uint64_t reads_ns;
+  uint64_t finished_ns;
   sandbox *next_armed;
   worker *worker;
 };

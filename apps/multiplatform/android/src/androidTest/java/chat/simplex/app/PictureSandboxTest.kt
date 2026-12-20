@@ -177,9 +177,11 @@ class PictureSandboxTest {
         out.write(jpeg, jpeg.size / 2, jpeg.size - jpeg.size / 2)
       }
     }
+    val started = System.nanoTime()
     val prepared = JSONObject(chatPrepareImage(null, read.detachFd(), """{"picked":true,"square":false,"picture":{"maxSize":261120,"format":"auto"},"previewMaxSize":14000}"""))
+    val elapsed = (System.nanoTime() - started) / 1000000
     provider.join()
-    assertEquals("prepared", prepared.getString("type"))
+    assertEquals("${elapsed} ms, TMPDIR=${System.getenv("TMPDIR")}, ${jpeg.size} bytes: " + prepared.toString().take(300), "prepared", prepared.getString("type"))
     assertTrue(prepared.getString("preview").startsWith("data:image/jpg;base64,"))
   }
 
