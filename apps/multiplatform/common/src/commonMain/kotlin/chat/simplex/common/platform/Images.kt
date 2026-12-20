@@ -119,13 +119,13 @@ fun openPicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, bo
     PictureResult.Failed
   }
 
-fun pictureSize(source: String, cryptoArgs: CryptoFileArgs?): IntSize? =
-  (readPictureSize(source, cryptoArgs) as? PictureResult.Opened)?.value
+fun pictureSize(source: String): IntSize? =
+  (readPictureSize(source) as? PictureResult.Opened)?.value
 
-private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?): PictureResult<IntSize> =
+private fun readPictureSize(source: String): PictureResult<IntSize> =
   try {
     val info = IntArray(7)
-    chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, 0, 0, 0, info)
+    chatImageOpen(source, null, null, 0, 0, 0, info)
     when (info[0]) {
       0, 3, 4 -> PictureResult.Opened(IntSize(info[1], info[2]))
       1 -> PictureResult.Unsupported
@@ -330,7 +330,7 @@ fun previewSize(dataUri: String, scope: PictureScope): IntSize {
   val refusal = "size $dataUri"
   if (scope.isRefused(refusal)) return IntSize(1, 1)
   val wakes = pictureWakes.get()
-  return when (val size = readPictureSize(dataUri, null)) {
+  return when (val size = readPictureSize(dataUri)) {
     is PictureResult.Opened -> size.value.also { previewSizes[dataUri] = it }
     PictureResult.Unsupported -> IntSize(1, 1).also { previewSizes[dataUri] = it }
     PictureResult.Refused -> IntSize(1, 1).also { scope.refuse(refusal, wakes) }
