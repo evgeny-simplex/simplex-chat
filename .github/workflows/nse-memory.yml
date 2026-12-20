@@ -67,7 +67,7 @@ on:
       keep_cafs_labels:
         description: Labels of the keep-cafs measurement, as labels
         type: string
-        default: "mac963=mac963;mac9142=mac9142;mac9142nse=mac9142nse;mackc0=mackc0;mackc=mackc"
+        default: "mac963=mac963;mac9142=mac9142;kc-off=mackc0@-A256k -kc4k -H512k -F0.5 -Fd0.3 -c;kc-on=mackc0@-A256k -kc4k -H512k -F0.5 -Fd0.3 -c --keep-cafs"
       keep_cafs_app:
         description: Build the iOS app of app_ref with the core of CORE_KC, in Release also with the GHC 9.14.1 core, and run the ios-sim smoke test
         type: boolean
@@ -96,10 +96,6 @@ on:
         description: libffi of the keep-cafs macOS harnesses, core (the core's libffi.a) or system (macOS libffi)
         type: string
         default: core
-      sqlite_cache_kib:
-        description: SQLite page cache of each database, KiB, in the keep-cafs macOS harness mackcq
-        type: string
-        default: "256"
       core_9142:
         description: Commit of simplex-chat/simplex-chat whose iOS core the harness mac9142 links, in place of CORE_9142
         type: string
@@ -118,9 +114,8 @@ env:
   CORE_914: e79a4ef37f5d1c0beed94e2966d5c93091baec30
   CORE_9142_RUN: "47657098157"
   CORE_9142: ${{ inputs.core_9142 || 'abb31835cdebac5f86da106b6ed83de1d56be0e1' }}
-  CORE_KC: ${{ inputs.core_ref || '24639f6bd33667cf4b6c2817c54b430ba1a241ef' }}
-  KC_GHC: 24639f6bd33667cf4b6c2817c54b430ba1a241ef
-  NSE_RTS_KC: "-A256k -H512k -F0.5 -Fd0.3 -c --keep-cafs"
+  CORE_KC: ${{ inputs.core_ref || '018de66b36e52a9b954bdf8f5985fd5efe7178fa' }}
+  KC_GHC: 018de66b36e52a9b954bdf8f5985fd5efe7178fa
   NSE_RTS_MASTER: "-A256k -kc4k -H512k -F0.5 -Fd0.3 -c"
   CACHES: |
     substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
@@ -827,12 +822,6 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      - name: Checkout core source
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ env.CORE_KC }}
-          path: core-src
-
       - name: Show runner
         run: |
           sw_vers
@@ -880,7 +869,6 @@ jobs:
       - name: Build macOS harnesses
         env:
           HARNESS_FFI: ${{ inputs.harness_ffi }}
-          NSE_SQLITE_CACHE_KIB: ${{ inputs.sqlite_cache_kib }}
         run: |
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc963/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac963"
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc9142/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac9142"
@@ -888,11 +876,6 @@ jobs:
             scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/small/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/macsmall"
           fi
           scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackc0"
-          HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c" scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/ghc9142/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mac9142nse"
-          export HS_INIT="$PWD/core-src/apps/ios/SimpleXChat/hs_init.c" NSE_RTS="$NSE_RTS_KC"
-          scripts/ci/nse-memory/build-mac.sh "$RUNNER_TEMP/cores/kc/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/apps/mackc"
-          cp -R "$RUNNER_TEMP/apps/mackc" "$RUNNER_TEMP/apps/mackcq"
-          echo "$NSE_SQLITE_CACHE_KIB" > "$RUNNER_TEMP/apps/mackcq/nse-sqlite-cache"
 
       - name: Measure
         env:
