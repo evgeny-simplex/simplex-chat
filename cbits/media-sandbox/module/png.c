@@ -332,7 +332,8 @@ const char *png_encode(const uint8_t *rgba, uint32_t width, uint32_t height, int
     return "out of memory";
   }
   png_set_write_fn(png, &written, append_bytes, NULL);
-  png_set_compression_level(png, 9);
+  png_set_compression_level(png, 8);
+  png_set_compression_mem_level(png, 9);
   png_set_filter(png, PNG_FILTER_TYPE_BASE, filtering ? PNG_ALL_FILTERS : PNG_FILTER_NONE);
   png_set_IHDR(png, info, width, height, 8, PNG_COLOR_TYPE_RGB_ALPHA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_BASE);
   if (icc)
