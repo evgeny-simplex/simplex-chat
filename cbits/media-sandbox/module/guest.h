@@ -145,6 +145,8 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
                           int fitted, int resized, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared,
                           const char **errors);
 
+const char *prepare_searched(void);
+
 const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, uint32_t layout, uint8_t *output,
                         RowSource source, void *context);
 

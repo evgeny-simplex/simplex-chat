@@ -791,6 +791,8 @@ typedef struct {
   int count;
 } Search;
 
+static Search searched;
+
 static Size size_of(const Search *search, int64_t w)
 {
   const double h = floor((double)(w * search->lh) / (double)search->lw + 0.5);
@@ -1025,6 +1027,7 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
     if (fit.rgba != image->pixels)
       free((uint8_t *)fit.rgba);
   }
+  searched = search;
   if (error) {
     forget(&encoded);
     return error;
@@ -1065,4 +1068,17 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
   for (i = 0; i < count; i++)
     errors[i] = fit_image(image, width, height, p3, resized, requests[i], (int64_t)max_sizes[i], &prepared[i]);
   return NULL;
+}
+
+const char *prepare_searched(void)
+{
+  static char text[256];
+  size_t at = 0;
+  int i;
+
+  text[0] = 0;
+  for (i = 0; i < searched.count && at < sizeof(text); i++)
+    at += (size_t)snprintf(text + at, sizeof(text) - at, "%s%lld:%lld", i ? " " : "", (long long)searched.tried[i].width,
+                           (long long)searched.tried[i].length);
+  return text;
 }

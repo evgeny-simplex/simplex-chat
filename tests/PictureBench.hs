@@ -18,11 +18,12 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy as LB
+import Data.IORef (readIORef, writeIORef)
 import Data.List (intercalate, sort)
-import Foreign (Ptr, Word8, allocaArray, allocaBytes, free, nullPtr, peekArray, peekByteOff)
-import Foreign.C (CInt (..), CLong, withCString)
+import Foreign (Ptr, Word32, Word64, Word8, alloca, allocaArray, allocaBytes, castPtr, free, nullPtr, peek, peekArray, peekByteOff)
+import Foreign.C (CInt (..), CLong, CSize (..), CString, peekCString, withCString)
 import GHC.Clock (getMonotonicTime)
-import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
+import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, maxDecodeMemoryMB, resizeImage, resizeImageDataUri, triedWidths)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
 import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), pickedLimits, prepareOne)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
@@ -103,6 +104,13 @@ quality corpus out = do
     shown <- either (const Nothing) (Just . median) <$> tryIO (replicateM 3 $ timed $ branchShow path)
     pure $ intercalate "\t" $ takeBaseName source : map (maybe "" (printf "%.0f")) times <> map (maybe "" mib) peaks <> [maybe "" (printf "%.0f") shown]
   writeFile (out </> "sends.tsv") $ unlines sends
+  searches <- fmap concat $ forM names \source -> searchRows (takeBaseName source) =<< B.readFile (corpus </> source)
+  let searchTable =
+        "| Picture | Output | Master's steps | Master's search, ms | Master's width:length | Branch's steps | Branch's search, ms | Branch's width:length |"
+          : "|---|---|---|---|---|---|---|---|"
+          : map (\r -> "| " <> r <> " |") searches
+  writeFile (out </> "searches.md") $ unlines searchTable
+  putStr $ unlines searchTable
   where
     tryIO :: IO a -> IO (Either IOException a)
     tryIO = try
@@ -122,6 +130,36 @@ masterOutput input output = runExceptT $ do
 
 branchOutput :: B.ByteString -> PrepareOutput -> IO (Either String B.ByteString)
 branchOutput input = prepareOne pickedLimits (InputBytes input) False
+
+searchRows :: String -> B.ByteString -> IO [String]
+searchRows name input = forM [("image" :: String, PrepareFile PrepareAuto 261120, 0, 261120), ("preview", PrepareDataUri 14000, 4, 14000)] \(kind, output, request, limit) -> do
+  decodeMs <- timed $ either (const 0) (const 1) <$> decodeResizable input
+  writeIORef triedWidths []
+  masterMs <- timed $ either (const 0) B.length <$> masterOutput input output
+  masterTried <- reverse <$> readIORef triedWidths
+  (_, decodedMs, _) <- branchSearch input request limit 0
+  (status, searchedMs, branchTried) <- branchSearch input request limit 1
+  pure $
+    intercalate
+      " | "
+      [ name,
+        kind,
+        show $ length masterTried,
+        printf "%.0f" $ masterMs - decodeMs,
+        unwords [show w <> ":" <> show l | (w, l) <- masterTried],
+        show $ length $ words branchTried,
+        printf "%.0f" $ searchedMs - decodedMs,
+        if status == 0 then branchTried else "status " <> show status <> ": " <> branchTried
+      ]
+
+branchSearch :: B.ByteString -> Word32 -> Word32 -> Word32 -> IO (CInt, Double, String)
+branchSearch input request limit full = B.useAsCStringLen input \(p, n) -> alloca \elapsed -> allocaBytes 256 \text -> do
+  status <- sandboxBench (castPtr p) (fromIntegral n) (fromIntegral maxDecodeMemoryMB) request limit full elapsed text 256
+  ns <- peek elapsed
+  tried <- peekCString text
+  pure (status, fromIntegral ns / 1e6, tried)
+
+foreign import ccall safe "sandbox_bench" sandboxBench :: Ptr Word8 -> CSize -> Word32 -> Word32 -> Word32 -> Word32 -> Ptr Word64 -> CString -> CSize -> IO CInt
 
 generated :: FilePath -> IO [Workload]
 generated dir = do

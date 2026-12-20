@@ -111,6 +111,43 @@ int sandbox_grow(const sandbox_limits *limits, uint32_t iterations, uint32_t *pa
   return status;
 }
 
+typedef struct {
+  uint32_t memory_mb, request, max_size, full, text;
+} Bench;
+
+static void bench(sandbox *session, void *argument)
+{
+  Bench *call = argument;
+
+  call->text = w2c_image_bench(&session->instance, session->size, call->memory_mb, call->request, call->max_size, call->full);
+}
+
+int sandbox_bench(const uint8_t *data, size_t size, uint32_t memory_mb, uint32_t request, uint32_t max_size, uint32_t full, uint64_t *elapsed_ns,
+                  char *text, size_t text_size)
+{
+  const sandbox_limits limits = {(uint64_t)memory_mb << 20, sandbox_now_ns() + 120000000000u, CALL_PREPARE, INPUT_FILE};
+  Probe probing = {0};
+  Bench call = {memory_mb, request, max_size, full, 0};
+  sandbox *session;
+  uint64_t start;
+  size_t n = 0;
+  int status = host_start(&limits, size, host_read_memory, (void *)data, host_probe, &probing, &session);
+
+  *elapsed_ns = 0;
+  if (status == 0) {
+    start = sandbox_now_ns();
+    status = host_guarded(session, bench, &call);
+    *elapsed_ns = sandbox_now_ns() - start;
+  }
+  while (status == 0 && n + 1 < text_size && host_in_memory(session, (uint64_t)call.text + n, 1) && session->env.memory.data[call.text + n]) {
+    text[n] = (char)session->env.memory.data[call.text + n];
+    n++;
+  }
+  text[n] = 0;
+  sandbox_close(session);
+  return status;
+}
+
 int sandbox_trap_after_failures(const sandbox_limits *limits, const uint8_t *data, size_t size, char *message)
 {
   Probe probing = {0};

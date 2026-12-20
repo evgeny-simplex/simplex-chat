@@ -332,6 +332,25 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
   return ADDRESS(&prepared);
 }
 
+__attribute__((export_name("bench"))) uint32_t guest_bench(uint32_t size, uint32_t memory_mb, uint32_t request, uint32_t max_size, uint32_t full)
+{
+  const DecodeMemory decode_memory = {memory.held, memory.layout, (uint64_t)__builtin_wasm_memory_size(0) << 16};
+  PreparedImage output = {0};
+  const char *error, *output_error = NULL;
+  uint32_t decode_width, decode_height, display_width, display_height;
+  Image image = {0};
+
+  if (!(error = prepare_size(header.format, header.width, header.height, &decode_memory, SANDBOX_DISPLAY_SIDE, 0, memory_mb, &decode_width, &decode_height,
+                             &display_width, &display_height)) &&
+      !(error = decode_image(size, decode_width, decode_height, memory_mb, 0, &image, 0)) && full &&
+      !(error = prepare_image(&image, decode_width, decode_height, display_width, display_height, header.orientation, 0, 0,
+                              header.format == FORMAT_PNG && (display_width != header.width || display_height != header.height), 1, &request, &max_size,
+                              &output, &output_error)))
+    error = output_error ? output_error : prepare_searched();
+  free(output.bytes);
+  return ADDRESS(error ? error : "");
+}
+
 static const char *decode_still(void)
 {
   Image image = {0};
