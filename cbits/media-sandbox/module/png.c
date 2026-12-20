@@ -305,7 +305,7 @@ static void decode_info(png_structp png, png_infop info)
   p->image->layout = alpha ? LAYOUT_RGBA8 : p->four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
   channels = p->image->layout == LAYOUT_RGB8 ? 3 : 4;
   read_icc_profile(p, p->image);
-  if (p->streamed || p->scaled)
+  if (p->streamed)
     p->converted = colour_prepare(p->image, p->image->layout);
   png_set_expand(png);
   png_set_strip_16(png);
@@ -400,7 +400,7 @@ const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_ch
   if (p.whole != image->pixels)
     free(p.whole);
   close_png(&p);
-  if (!error && !streamed && !p.scaled)
+  if (!error && !streamed)
     colour_convert(image, (size_t)width * height);
   return error;
 }
