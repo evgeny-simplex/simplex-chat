@@ -93,7 +93,8 @@ data Limits = Limits
   { maxPixels :: Int,
     maxFileBytes :: Int64,
     memoryMB :: Int,
-    timeoutMs :: Int
+    displayTimeoutMs :: Int,
+    prepareTimeoutMs :: Int
   }
   deriving (Show)
 
@@ -101,10 +102,10 @@ pickedLimits :: Limits
 pickedLimits = pickedWithin maxDecodeMemoryMB
 
 pickedWithin :: Int -> Limits
-pickedWithin memoryMB = Limits {maxPixels = 2 ^ (28 :: Int), maxFileBytes = fromIntegral memoryMB * 1048576, memoryMB, timeoutMs = 10000}
+pickedWithin memoryMB = Limits {maxPixels = 2 ^ (28 :: Int), maxFileBytes = fromIntegral memoryMB * 1048576, memoryMB, displayTimeoutMs = 30000, prepareTimeoutMs = 120000}
 
 othersLimits :: Limits
-othersLimits = Limits {maxPixels = maxDisplaySide * maxDisplaySide, maxFileBytes = 128 * 1048576, memoryMB = 128, timeoutMs = 10000}
+othersLimits = Limits {maxPixels = maxDisplaySide * maxDisplaySide, maxFileBytes = 128 * 1048576, memoryMB = 128, displayTimeoutMs = 6000, prepareTimeoutMs = 60000}
 
 data Failure = FUnsupported | FTooLarge | FRefused String | FTransient String
   deriving (Eq, Show)
@@ -297,21 +298,20 @@ failureText = \case
   FTransient e -> e
 
 withSession :: CallKind -> Limits -> Input -> (Session -> ImageHeader -> Int64 -> Int -> IO () -> IO (Either Failure ()) -> ExceptT Failure IO a) -> IO (Either Failure a)
-withSession call limits@Limits {maxPixels, timeoutMs} input action =
+withSession call limits@Limits {maxPixels} input action =
   withInput limits input \fileBytes openSandbox releaseInput check -> oneLargeAtATime limits $ withCallLimits call limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       bracketOnError (openSandbox l sessionPtr header >>= \status -> (status,) <$> (peek sessionPtr >>= \s -> FC.newForeignPtr s (sandboxClose s >> releaseInput))) (finalizeForeignPtr . snd) \(status, session) -> do
         r <- runExceptT do
           imageHeader@ImageHeader {width, height} <- ExceptT $ withForeignPtr session \s -> runExceptT $ checkStatus s status >> ExceptT (peekHeader header)
-          let pixels = toInteger width * toInteger height
-          when (pixels > toInteger maxPixels) $ throwError FTooLarge
-          action session imageHeader fileBytes (timeoutMs + fromInteger (nsPerPixel * pixels `div` 1000000)) releaseInput check
+          when (toInteger width * toInteger height > toInteger maxPixels) $ throwError FTooLarge
+          action session imageHeader fileBytes (callTimeoutMs call limits) releaseInput check
         r <$ either (const $ finalizeForeignPtr session) (const $ pure ()) r
-  where
-    nsPerPixel = case call of
-      CallDisplay -> 2000
-      CallPrepare -> 50000
-      CallHeader -> 0
+
+callTimeoutMs :: CallKind -> Limits -> Int
+callTimeoutMs = \case
+  CallPrepare -> prepareTimeoutMs
+  _ -> displayTimeoutMs
 
 type Opener = Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
 
@@ -340,10 +340,10 @@ withInput limits@Limits {maxFileBytes} input action = case input of
       | otherwise = run fileBytes
 
 withCopy :: Limits -> Handle -> IO () -> (Handle -> IO () -> IO (Either Failure a)) -> IO (Either Failure a)
-withCopy Limits {maxFileBytes, timeoutMs} h close action = do
+withCopy Limits {maxFileBytes, displayTimeoutMs} h close action = do
   dir <- getTemporaryDirectory
   bracketOnError (openBinaryTempFile dir "picture") remove \file@(_, copy) -> do
-    copied <- fromMaybe (Left $ FTransient "deadline exceeded") <$> timeout (timeoutMs * 1000) (copyTo copy 0)
+    copied <- fromMaybe (Left $ FTransient "deadline exceeded") <$> timeout (displayTimeoutMs * 1000) (copyTo copy 0)
     close
     either (\e -> Left e <$ remove file) (\_ -> action copy $ remove file) copied
   where
@@ -412,10 +412,10 @@ readInput context offset destination size = do
   either (const 1) (\ok -> if ok then 0 else 1) <$> try @SomeException (readAt offset destination $ fromIntegral size)
 
 withCallLimits :: CallKind -> Limits -> (Ptr () -> IO a) -> IO a
-withCallLimits call Limits {memoryMB, timeoutMs} action =
+withCallLimits call callLimits@Limits {memoryMB} action =
   allocaBytes #{size sandbox_limits} \limits -> do
     #{poke sandbox_limits, memory_limit} limits (fromIntegral memoryMB * 1048576 :: Word64)
-    deadlineAfter timeoutMs >>= #{poke sandbox_limits, deadline_ns} limits
+    deadlineAfter (callTimeoutMs call callLimits) >>= #{poke sandbox_limits, deadline_ns} limits
     #{poke sandbox_limits, call} limits $ case call of
       CallDisplay -> #{const CALL_DISPLAY} :: Word32
       CallPrepare -> #{const CALL_PREPARE}
