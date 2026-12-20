@@ -43,10 +43,15 @@ cwebp() {
 if [ "${BENCH_PREVIEWS:-}" = true ]; then
   quality=$RUNNER_TEMP/picture-quality
   python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"
-  cwebp
   build cbits/media-sandbox/tools/prepare.sh
   build cabal bench picture-bench --enable-tests "--benchmark-options=--previews $quality/corpus picture-previews.md"
   cat picture-previews.md >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
+
+if [ "${BENCH_HEADER_MEMORY:-}" = true ]; then
+  cwebp
+  build cbits/media-sandbox/tools/prepare.sh
   build env CWEBP=dist-newstyle/libwebp/examples/cwebp cabal bench picture-bench --enable-tests "--benchmark-options=--header-memory picture-header-memory.md"
   cat picture-header-memory.md >> "$GITHUB_STEP_SUMMARY"
   exit 0

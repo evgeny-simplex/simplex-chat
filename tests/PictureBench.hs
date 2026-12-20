@@ -241,9 +241,9 @@ previews corpus report = do
   let table =
         [ "### Preview benchmark, " <> os <> " " <> arch,
           "",
-          printf "Each picture prepared as a send with picked limits (its file within 261120 bytes, its preview within 14000 characters), then its preview and its file opened with othersLimits, %d rounds; times in ms, median (max), or the first failure and its time; the header read also with the module's memory after it; open is the probe and the start, frame and open in a box of 4320 x 4320." edgeRounds,
+          printf "Each picture prepared as a send with picked limits (its file within 261120 bytes, its preview within 14000 characters), then its preview and its file opened with othersLimits, %d rounds; times in ms, median (max), or the first failure and its time; open is the probe and the start, frame and open in a box of 4320 x 4320." edgeRounds,
           "",
-          "| Picture | Preview | Header read, memory | Open | Frame | File | Header read, memory | Open | Frame |",
+          "| Picture | Preview | Header read | Open | Frame | File | Header read | Open | Frame |",
           "|---|---|---|---|---|---|---|---|---|"
         ]
           <> corpusRows
@@ -279,9 +279,8 @@ receivedCells :: B.ByteString -> IO (String, String, String, String)
 receivedCells bytes = do
   headers <- replicateM edgeRounds $ called $ openHeader othersLimits (InputBytes bytes)
   size <- either (const "no header") (\(_, ImageHeader _ w h _ _ _) -> printf "%d x %d" w h) <$> openHeader othersLimits (InputBytes bytes)
-  memory <- headerMemory othersLimits (InputBytes bytes)
   shown <- replicateM edgeRounds $ displayedIn othersLimits (InputBytes bytes)
-  pure (size, cellOf "%.1f" headers <> ", " <> memory, cellOf "%.1f" $ map fst shown, cellOf "%.1f" $ concatMap snd shown)
+  pure (size, cellOf "%.1f" headers, cellOf "%.1f" $ map fst shown, cellOf "%.1f" $ concatMap snd shown)
 
 headerMemory :: Limits -> Input -> IO String
 headerMemory limits input =
