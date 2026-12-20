@@ -107,6 +107,7 @@ mediaSandboxTests = do
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
     it "should write a WebP still with an ICC profile reduced as the area average of its colours converted at its size" testProfiledWebpReduced
+    it "should prepare a WebP with an ICC profile decoded at half its size as the area average of its colours converted at its size" testProfiledWebpPrepared
     it "should write the frames of each path and orientation with their digests: as before streaming, and resized JPEGs by stb_image_resize2" testFramesAsBefore
     it "should decode a still in strips of rows, without its whole frame in the module" testStillPeaks
     it "should read a still's input at its frame and an animation's only until its start" testInputLifetime
@@ -849,6 +850,17 @@ testProfiledWebpReduced = do
   Right (_, full@(w, h), whole) <- framesOf defaultLimits wholeBox (InputBytes webp)
   Right (_, size, reduced) <- framesOf defaultLimits (w `div` 3, h `div` 3) (InputBytes webp)
   (size < full, reduced) `shouldBe` (True, areaAverage full whole size)
+
+testProfiledWebpPrepared :: IO ()
+testProfiledWebpPrepared = do
+  rec709 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/Rec709-v4.icc"
+  webp <- webpWithIcc rec709 <$> B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
+  Right (_, full@(w, h), whole) <- framesOf defaultLimits wholeBox (InputBytes webp)
+  let halved side = round (fromIntegral side / 2 :: Double)
+      size = (halved w, halved h)
+  Right (_, [Right png]) <- prepare defaultLimits (InputBytes webp) (HalvedWithin (uncurry max size)) False (const [PrepareFile PreparePNG 10000000])
+  prepared <- either fail (pure . rgba8) $ decodePng png
+  prepared `shouldBe` areaAverage full whole size
 
 testFramesAsBefore :: IO ()
 testFramesAsBefore = do
