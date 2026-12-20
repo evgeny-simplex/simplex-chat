@@ -24,7 +24,7 @@ import Foreign.C (CInt (..), CLong, withCString)
 import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
-import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), pickedLimits, prepareOne)
+import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), pickedLimits, pickedWithin, prepare, prepareOne, shareBox)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
 import System.Environment (getArgs, getExecutablePath)
 import System.FilePath (takeBaseName, (</>))
@@ -121,7 +121,11 @@ masterOutput input output = runExceptT $ do
     PrepareFile _ maxSize -> resizeImage (imageFormat img) (fromIntegral maxSize) img profile
 
 branchOutput :: B.ByteString -> PrepareOutput -> IO (Either String B.ByteString)
-branchOutput input = prepareOne pickedLimits (InputBytes input) False
+branchOutput input output =
+  prepare (pickedWithin 48) (InputBytes input) shareBox False (const [output]) >>= \case
+    Right (_, [result]) -> pure result
+    Right _ -> pure $ Left "invalid sandbox output"
+    Left e -> pure $ Left $ show e
 
 generated :: FilePath -> IO [Workload]
 generated dir = do
