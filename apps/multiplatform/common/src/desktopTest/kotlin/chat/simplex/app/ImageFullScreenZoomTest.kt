@@ -225,7 +225,7 @@ class ImageFullScreenZoomTest {
     val rows = (0 until bitmap.height).filter { shown(bitmap.width / 2, it) }
     val columns = (0 until bitmap.width).filter { shown(it, bitmap.height / 2) }
     return (if (rows.isEmpty() || columns.isEmpty()) null else Extent(columns.first(), rows.first(), columns.last(), rows.last()))
-      .also { println("PROBE frame $nanoTime extent=$it modals=${ModalManager.fullscreen.hasModalsOpen()}") }
+      .also { println("PROBE frame $nanoTime extent=$it modals=${ModalManager.fullscreen.hasModalsOpen()} at200x400=${Color(bitmap.getColor(200, 400))} at600x200=${Color(bitmap.getColor(600, 200))} at400x300=${Color(bitmap.getColor(400, 300))}") }
   }
 
   @Test

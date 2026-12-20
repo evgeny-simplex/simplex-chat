@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
@@ -44,7 +45,11 @@ actual fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: B
     image,
     contentDescription = stringResource(MR.strings.image_descr),
     contentScale = ContentScale.Fit,
-    modifier = modifier.zoomable(image),
+    modifier = modifier.zoomable(image).drawWithContent {
+      val map = image.toPixelMap()
+      println("PROBE draw image=${image.width}x${image.height} size=$size config=${image.config} hasAlpha=${image.hasAlpha} bottomLeft=${map[image.width / 4, image.height * 3 / 4]} topRight=${map[image.width * 3 / 4, image.height / 4]}")
+      drawContent()
+    },
   )
 }
 
