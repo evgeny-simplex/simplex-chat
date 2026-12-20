@@ -62,9 +62,8 @@ class PictureSandboxTest {
 
   @Test
   fun aPicturesSizeIsReadFromItsHeader() {
-    assertEquals(IntSize(1280, 720), pictureSize(TEST_JPG, null))
     assertEquals(IntSize(1280, 720), pictureSize(dataUri(TEST_JPG), null))
-    assertEquals(IntSize(160, 128), pictureSize("$GIFS/animated.gif", null))
+    assertEquals(IntSize(160, 128), pictureSize(dataUri("$GIFS/animated.gif"), null))
   }
 
   @Test
@@ -167,7 +166,7 @@ class PictureSandboxTest {
       try {
         val stored = File(getWallpaperFilePath(saved)).readBytes()
         assertTrue(ImageFileType.JPEG.matches(stored) || ImageFileType.PNG.matches(stored), "${picked.name} stored in another format")
-        assertEquals(size, pictureSize(getWallpaperFilePath(saved), null))
+        assertEquals(size, ImageIO.read(File(getWallpaperFilePath(saved))).let { IntSize(it.width, it.height) })
       } finally {
         removeWallpaperFile(saved)
       }
