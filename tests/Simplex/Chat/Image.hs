@@ -17,6 +17,7 @@ module Simplex.Chat.Image
     maxDecodeMemoryMB,
     scaleRGB8,
     scaleRGBA8,
+    sharpen,
     triedWidths,
   )
 where

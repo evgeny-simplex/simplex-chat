@@ -144,6 +144,9 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
 const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, uint32_t orientation, int square,
                           int fitted, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors);
 
+const char *prepare_bench(Image *image, uint32_t width, uint32_t height, uint32_t part, uint32_t to_width, uint32_t to_height, uint32_t quality,
+                          uint32_t repeats);
+
 const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, RowSource source, void *context);
 
 void resize_whole_rows(int whole);

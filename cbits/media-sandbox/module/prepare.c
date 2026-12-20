@@ -1042,3 +1042,35 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
     errors[i] = fit_image(image, width, height, p3, requests[i], (int64_t)max_sizes[i], &prepared[i]);
   return NULL;
 }
+
+const char *prepare_bench(Image *image, uint32_t width, uint32_t height, uint32_t part, uint32_t to_width, uint32_t to_height, uint32_t quality,
+                          uint32_t repeats)
+{
+  const Size from = {width, height}, to = {to_width, to_height};
+  Fit fit = {0};
+  Encoded encoded;
+  const char *error = NULL;
+  uint8_t *rgb = image->layout == LAYOUT_RGB8 ? image->pixels : to_rgb(image, width, height);
+  uint8_t *resized = malloc((size_t)to_width * to_height * 3 + 1);
+  uint32_t i;
+
+  if (!rgb || !resized || !resize(rgb, from, resized, to, STBIR_RGB, STBIR_FILTER_CATMULLROM) || !sharpen(resized, to, 3))
+    error = "out of memory";
+  for (i = 0; !error && i < repeats; i++) {
+    switch (part) {
+    case 0:
+      error = resize(rgb, from, resized, to, STBIR_RGB, STBIR_FILTER_CATMULLROM) ? NULL : "resize failed";
+      break;
+    case 1:
+      error = sharpen(resized, to, 3) ? NULL : "out of memory";
+      break;
+    default:
+      if (!(error = encode_jpeg(&fit, resized, to, (int)quality, &encoded)))
+        forget(&encoded);
+    }
+  }
+  free(resized);
+  if (rgb != image->pixels)
+    free(rgb);
+  return error;
+}

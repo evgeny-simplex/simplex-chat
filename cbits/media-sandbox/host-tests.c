@@ -110,6 +110,36 @@ int sandbox_grow(const sandbox_limits *limits, uint32_t iterations, uint32_t *pa
   return status;
 }
 
+typedef struct {
+  uint32_t part, width, height, quality, repeats, error;
+} Bench;
+
+static void bench(sandbox *session, void *argument)
+{
+  Bench *call = argument;
+
+  call->error = w2c_image_bench(&session->instance, session->size, call->part, call->width, call->height, call->quality, call->repeats);
+}
+
+int sandbox_bench(const uint8_t *data, size_t size, uint32_t part, uint32_t width, uint32_t height, uint32_t quality, uint32_t repeats,
+                  uint64_t *elapsed_ns)
+{
+  const sandbox_limits limits = {(uint64_t)256 << 20, sandbox_now_ns() + 60000000000u, CALL_PREPARE, INPUT_FILE};
+  Probe probing = {0};
+  Bench call = {part, width, height, quality, repeats, 0};
+  sandbox *session;
+  uint64_t start;
+  int status = host_start(&limits, size, host_read_memory, (void *)data, host_probe, &probing, &session);
+
+  if (status == 0) {
+    start = sandbox_now_ns();
+    status = host_guarded(session, bench, &call);
+    *elapsed_ns = sandbox_now_ns() - start;
+  }
+  sandbox_close(session);
+  return status != 0 ? status : call.error != 0 ? -1 : 0;
+}
+
 int sandbox_trap_after_failures(const sandbox_limits *limits, const uint8_t *data, size_t size, char *message)
 {
   Probe probing = {0};

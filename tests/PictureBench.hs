@@ -5,10 +5,11 @@
 
 module Main where
 
-import Codec.Picture (DynamicImage, Image, Pixel8, PixelRGB8 (..), PixelRGBA8 (..), generateImage)
+import Codec.Picture (DynamicImage, Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), convertRGB8, generateImage)
 import Codec.Picture.JPEGTurbo (JpegHeader (..), encodeRGB, readJpegHeader)
 import Codec.Picture.Jpg (encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
+import qualified Codec.Picture.STBIR as STBIR
 import Codec.Picture.Types (convertImage)
 import Control.Monad (forM, replicateM, replicateM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
@@ -17,12 +18,13 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy as LB
-import Data.IORef (readIORef, writeIORef)
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List (intercalate, sort)
-import Foreign (Ptr, Word8, allocaArray, allocaBytes, free, nullPtr, peekArray, peekByteOff)
-import Foreign.C (CInt (..), CLong, withCString)
+import qualified Data.Vector.Storable as VS
+import Foreign (Ptr, Word32, Word64, Word8, alloca, allocaArray, allocaBytes, castPtr, free, nullPtr, peek, peekArray, peekByteOff)
+import Foreign.C (CInt (..), CLong, CSize (..), withCString)
 import GHC.Clock (getMonotonicTime)
-import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri, triedWidths)
+import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri, scaleRGB8, sharpen, triedWidths)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
 import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), pickedLimits, prepareOne)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
@@ -61,7 +63,6 @@ benchmark report = do
     displays <- replicateM rounds $ timed (branchShow file)
     size <- getFileSize file
     pure $ printf "| %s, %.1f MB | %s |" picture (fromIntegral size / 1e6 :: Double) (spread displays)
-  partRows <- parts "tests/fixtures/preview-issue1.png"
   let table =
         [ "### Picture benchmark, " <> os <> " " <> arch,
           "",
@@ -73,10 +74,17 @@ benchmark report = do
           <> rows
           <> ["", "| Picture that master cannot decode | Branch's show |", "|---|---|"]
           <> shownRows
-          <> ["", "| Part of preview-issue1 | Master's | Branch's | Branch / master | Master's search widths | Master's output | Branch's output |", "|---|---|---|---|---|---|---|"]
-          <> partRows
   writeFile report $ unlines table
   putStr $ unlines table
+  partRows <- parts "tests/fixtures/preview-issue1.png"
+  stepRows <- steps dir "tests/fixtures/preview-issue1.png"
+  let extra =
+        ["", "| Part of preview-issue1 | Master's | Branch's | Branch / master | Master's search widths | Master's output | Branch's output |", "|---|---|---|---|---|---|---|"]
+          <> partRows
+          <> ["", "| One preview step of preview-issue1, 920 x 460, quality 20 | Master's | Branch's | Branch / master |", "|---|---|---|---|"]
+          <> stepRows
+  appendFile report $ unlines extra
+  putStr $ unlines extra
 
 rounds, warmups :: Int
 rounds = 7
@@ -195,6 +203,40 @@ parts path = forM [("preview" :: String, masterPreview, PrepareDataUri 14000), (
   masterSize <- outputSize m
   branchSize <- outputSize =<< branch
   pure $ printf "| %s | %s | %s | %.2f | %s | %s | %s |" part (spread $ map fst times) (spread $ map snd times) (median (map snd times) / median (map fst times)) (show widths) masterSize branchSize
+
+steps :: FilePath -> FilePath -> IO [String]
+steps dir path = do
+  bytes <- B.readFile path
+  rgb <- either fail (pure . convertRGB8 . fst) =<< decodeResizable bytes
+  let catmullRom = STBIR.resize STBIR.defaultOptions {STBIR.filterHorizontal = STBIR.FILTER_CATMULLROM, STBIR.filterVertical = STBIR.FILTER_CATMULLROM} 920 460
+  source <- newIORef rgb
+  resizedRef <- newIORef $! catmullRom rgb
+  scaledRef <- newIORef $! scaleRGB8 rgb (920, 460)
+  let masterResized = VS.length . imageData . catmullRom <$> readIORef source
+      masterSharpened = VS.length . sharpen 3 (920, 460) . imageData <$> readIORef resizedRef
+      masterEncoded = B.length <$> (encodeRGB 20 Nothing =<< readIORef scaledRef)
+      branchPart part = B.useAsCStringLen bytes \(p, n) -> alloca \elapsed -> do
+        let run repeats = do
+              status <- sandboxBench (castPtr p) (fromIntegral n) part 920 460 20 repeats elapsed
+              when (status /= 0) $ fail $ path <> ": sandbox_bench " <> show status
+              fromIntegral <$> peek elapsed
+        once <- run 1
+        eleven <- run 11
+        pure $ (eleven - once) / 10 / 1e6 :: IO Double
+      tinyPath = dir </> "tiny.png"
+  replicateM_ warmups $ masterResized >> masterSharpened >> masterEncoded >> branchPart 0
+  resizes <- replicateM rounds $ (,) <$> timed masterResized <*> branchPart 0
+  sharpens <- replicateM rounds $ (,) <$> timed masterSharpened <*> branchPart 1
+  encodes <- replicateM rounds $ (,) <$> timed masterEncoded <*> branchPart 2
+  B.writeFile tinyPath $ LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 16) (fromIntegral $ y * 16) 128) 16 16
+  replicateM_ warmups $ masterSend tinyPath >> branchSend tinyPath
+  tinies <- replicateM rounds $ (,) <$> timed (masterSend tinyPath) <*> timed (branchSend tinyPath)
+  pure [stepRow "resize 1200 x 600 to 920 x 460" resizes, stepRow "sharpen" sharpens, stepRow "JPEG encode" encodes, stepRow "send of a 16 x 16 PNG with its preview" tinies]
+  where
+    stepRow :: String -> [(Double, Double)] -> String
+    stepRow label pairs = printf "| %s | %s | %s | %.2f |" label (spread $ map fst pairs) (spread $ map snd pairs) (median (map snd pairs) / median (map fst pairs))
+
+foreign import ccall safe "sandbox_bench" sandboxBench :: Ptr Word8 -> CSize -> Word32 -> Word32 -> Word32 -> Word32 -> Word32 -> Ptr Word64 -> IO CInt
 
 outputSize :: B.ByteString -> IO String
 outputSize bytes = case encoded of

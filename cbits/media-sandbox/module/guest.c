@@ -330,6 +330,18 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
   return ADDRESS(&prepared);
 }
 
+__attribute__((export_name("bench"))) uint32_t guest_bench(uint32_t size, uint32_t part, uint32_t width, uint32_t height, uint32_t quality,
+                                                           uint32_t repeats)
+{
+  Image image = {0};
+  const char *error = decode_image(size, header.width, header.height, 256, 0, &image, 0);
+
+  if (!error)
+    error = prepare_bench(&image, header.width, header.height, part, width, height, quality, repeats);
+  free(image.pixels);
+  return ADDRESS(error);
+}
+
 static const char *decode_still(void)
 {
   Image image = {0};
