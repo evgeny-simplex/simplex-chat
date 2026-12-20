@@ -13,7 +13,7 @@ import Codec.Picture.Types (convertImage)
 import Control.Exception (IOException, try)
 import Control.Monad (forM, replicateM, replicateM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
-import Data.Bits (shiftR, xor, (.&.))
+import Data.Bits (shiftR, xor, (.&.), (.|.))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
@@ -56,7 +56,8 @@ benchmark report = do
     displays <- replicateM rounds $ timed (branchShow file)
     [masterPeak, branchPeak] <- mapM (`childPeak` file) ["master", "branch"]
     row w (map fst sends) (map snd sends) displays masterPeak branchPeak
-  shownRows <- forM shownOnly $ \Workload {picture, file} -> do
+  shown <- shownOnly dir
+  shownRows <- forM shown $ \Workload {picture, file} -> do
     replicateM_ warmups $ branchShow file
     displays <- replicateM rounds $ timed (branchShow file)
     size <- getFileSize file
@@ -138,8 +139,23 @@ generated dir = do
     pure Workload {picture = name, file = path}
   pure $ written <> [Workload name ("tests/fixtures" </> name) | name <- ["test.jpg", "logo-large-rgba.png", "preview-issue1.png"]]
 
-shownOnly :: [Workload]
-shownOnly = [Workload "lossless WebP, 2048 x 396" "cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp"]
+shownOnly :: FilePath -> IO [Workload]
+shownOnly dir = do
+  let lossless = "cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp"
+      profiled = dir </> "lossless-rec709.webp"
+  rec709 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/Rec709-v4.icc"
+  B.writeFile profiled . losslessWithIcc rec709 =<< B.readFile lossless
+  pure [Workload "lossless WebP, 2048 x 396" lossless, Workload "lossless WebP, 2048 x 396, with a Rec709 profile" profiled]
+
+losslessWithIcc :: B.ByteString -> B.ByteString -> B.ByteString
+losslessWithIcc icc webp = "RIFF" <> le 4 (4 + B.length chunks) <> "WEBP" <> chunks
+  where
+    chunks = "VP8X" <> le 4 10 <> B.pack [0x20 .|. alpha, 0, 0, 0] <> le 3 (width - 1) <> le 3 (height - 1) <> "ICCP" <> le 4 (B.length icc) <> icc <> B.replicate (B.length icc `mod` 2) 0 <> B.drop 12 webp
+    header = B.foldr (\b n -> n * 256 + fromIntegral b) 0 (B.take 4 $ B.drop 21 webp) :: Int
+    width = header .&. 0x3FFF + 1
+    height = (header `shiftR` 14) .&. 0x3FFF + 1
+    alpha = if header `shiftR` 28 .&. 1 == 1 then 0x10 else 0
+    le n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [0 .. n - 1]]
 
 photo :: Int -> Int -> Image PixelRGB8
 photo w h = generateImage pixel w h
