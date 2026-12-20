@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "guest.h"
+#include "png_rows.h"
 #include "src/webp/decode.h"
 #include "src/webp/demux.h"
 
@@ -97,6 +98,57 @@ static void read_chunk(const WebPDemuxer *demux, const char *fourcc, const uint8
   }
 }
 
+typedef struct {
+  struct scaler *scaler;
+  uint8_t *band;
+  size_t stride;
+  uint32_t width;
+  uint32_t layout;
+} Reduction;
+
+static void reduce_rows(void *opaque, const uint8_t *rows, int y, int count)
+{
+  const Reduction *reduction = opaque;
+  int i;
+
+  (void)rows;
+  colour_apply(reduction->band, (size_t)reduction->width * (uint32_t)count);
+  for (i = 0; i < count; i++)
+    png_scaler_row(reduction->scaler, reduction->band + (size_t)i * reduction->stride, (uint32_t)(y + i));
+}
+
+static void reduced_strip(void *context, unsigned char *rows, uint32_t count)
+{
+  still_rows(rows, count, ((const Reduction *)context)->layout);
+}
+
+static const char *reduce_converted(const WebPIterator *iter, WebPDecoderConfig *config, uint32_t width, uint32_t height, int channels, uint32_t layout,
+                                    uint8_t *output, int streamed)
+{
+  const uint32_t full_width = (uint32_t)config->input.width, full_height = (uint32_t)config->input.height;
+  Reduction reduction = {NULL, NULL, (size_t)full_width * (size_t)channels, full_width, layout};
+  VP8StatusCode status;
+
+  reduction.band = malloc(reduction.stride * FRAME_ROWS);
+  reduction.scaler = png_scaler(full_width, full_height, channels, width, height, output, streamed ? reduced_strip : NULL, &reduction);
+  if (!reduction.band || !reduction.scaler) {
+    png_scaler_free(reduction.scaler);
+    free(reduction.band);
+    return "image is too large";
+  }
+  config->output.colorspace = channels == 4 ? MODE_RGBA : MODE_RGB;
+  config->output.is_external_memory = 1;
+  config->output.u.RGBA.rgba = reduction.band;
+  config->output.u.RGBA.stride = (int)reduction.stride;
+  config->output.u.RGBA.size = reduction.stride * full_height;
+  status = WebPDecodeRows(iter->fragment.bytes, iter->fragment.size, config, reduction.band, reduce_rows, &reduction);
+  if (status == VP8_STATUS_OK)
+    png_scaler_finish(reduction.scaler);
+  png_scaler_free(reduction.scaler);
+  free(reduction.band);
+  return status == VP8_STATUS_OK ? NULL : status_error(status);
+}
+
 static const char *decode_frame(const WebPIterator *iter, uint32_t canvas_width, uint32_t canvas_height, uint32_t width, uint32_t height,
                                 int animated, int four_channels, Image *image)
 {
@@ -119,6 +171,8 @@ static const char *decode_frame(const WebPIterator *iter, uint32_t canvas_width,
   offset = (size_t)y * stride + (size_t)x * channels;
   if (!(image->pixels = calloc(bytes, 1)))
     return "image is too large";
+  if (!animated && (w != config.input.width || h != config.input.height) && colour_prepare(image, image->layout))
+    return reduce_converted(iter, &config, width, height, (int)channels, image->layout, image->pixels, 0);
   config.output.colorspace = channels == 4 ? MODE_RGBA : MODE_RGB;
   config.output.is_external_memory = 1;
   config.output.u.RGBA.rgba = image->pixels + offset;
@@ -209,8 +263,9 @@ static const char *stream_frame(const WebPIterator *iter, uint32_t canvas_width,
   WebPDecoderConfig config;
   VP8StatusCode status;
   Canvas canvas;
-  uint8_t *rows;
-  int x, y, w, h;
+  uint8_t *rows, *strip;
+  const char *error;
+  int x, y, w, h, converted;
 
   if (!WebPInitDecoderConfig(&config))
     return status_error(VP8_STATUS_INVALID_PARAM);
@@ -219,7 +274,15 @@ static const char *stream_frame(const WebPIterator *iter, uint32_t canvas_width,
   image->layout = animated || config.input.has_alpha ? LAYOUT_RGBA8 : LAYOUT_RGBX8;
   scaled_span(canvas_width, width, iter->x_offset, config.input.width, &x, &w);
   scaled_span(canvas_height, height, iter->y_offset, config.input.height, &y, &h);
-  canvas = (Canvas){malloc((size_t)width * FRAME_ROWS * 4), width, (uint32_t)x, (uint32_t)w, image->layout, colour_prepare(image, image->layout)};
+  converted = colour_prepare(image, image->layout);
+  if (converted && !animated && (w != config.input.width || h != config.input.height)) {
+    if (!(strip = malloc((size_t)width * STRIP_ROWS * 4)))
+      return "image is too large";
+    error = reduce_converted(iter, &config, width, height, 4, image->layout, strip, 1);
+    free(strip);
+    return error;
+  }
+  canvas = (Canvas){malloc((size_t)width * FRAME_ROWS * 4), width, (uint32_t)x, (uint32_t)w, image->layout, converted};
   rows = malloc((size_t)w * FRAME_ROWS * 4);
   if (!canvas.rows || !rows) {
     free(rows);
