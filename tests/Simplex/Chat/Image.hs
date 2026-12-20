@@ -17,6 +17,7 @@ module Simplex.Chat.Image
     maxDecodeMemoryMB,
     scaleRGB8,
     scaleRGBA8,
+    triedWidths,
   )
 where
 
@@ -31,6 +32,7 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.FileEmbed (embedFile)
+import Data.IORef (IORef, modifyIORef', newIORef)
 import Data.Int (Int32, Int64)
 import Data.List (maximumBy, minimumBy, sortOn)
 import Data.Maybe (fromMaybe, listToMaybe)
@@ -42,6 +44,7 @@ import Foreign.Storable (Storable)
 import GHC.Float (double2Float, float2Double, int2Double, int2Float)
 import GHC.Float.RealFracMethods (floorDoubleInt)
 import Simplex.Chat.Picture (ColourProfile (..), maxDecodeMemoryMB, maxDisplaySide)
+import System.IO.Unsafe (unsafePerformIO)
 
 data ImageFormat = IFJpeg | IFPng
 
@@ -243,6 +246,7 @@ fitSize :: Int64 -> Maybe (Double -> Double) -> (Int, Int) -> ((Int, Int) -> IO 
 fitSize maxSize firstPixels (lw, lh) encode = search [] $ maybe lw (widthFor . ($ target)) firstPixels
   where
     search tried w = do
+      modifyIORef' triedWidths (w :)
       r <- encode $ sizeOf w
       let tried' = (w, r) : tried
       if fits r && (size r >= minFill * limit || w == lw)
@@ -278,6 +282,10 @@ fitSize maxSize firstPixels (lw, lh) encode = search [] $ maybe lw (widthFor . (
     size = fromIntegral . LB.length
     limit = fromIntegral maxSize
     target = sqrt minFill * limit
+
+triedWidths :: IORef [Int]
+triedWidths = unsafePerformIO $ newIORef []
+{-# NOINLINE triedWidths #-}
 
 minFill :: Double
 minFill = 0.97

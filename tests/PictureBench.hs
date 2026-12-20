@@ -6,7 +6,7 @@
 module Main where
 
 import Codec.Picture (DynamicImage, Image, Pixel8, PixelRGB8 (..), PixelRGBA8 (..), generateImage)
-import Codec.Picture.JPEGTurbo (encodeRGB)
+import Codec.Picture.JPEGTurbo (JpegHeader (..), encodeRGB, readJpegHeader)
 import Codec.Picture.Jpg (encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage)
@@ -17,11 +17,12 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy as LB
+import Data.IORef (readIORef, writeIORef)
 import Data.List (intercalate, sort)
 import Foreign (Ptr, Word8, allocaArray, allocaBytes, free, nullPtr, peekArray, peekByteOff)
 import Foreign.C (CInt (..), CLong, withCString)
 import GHC.Clock (getMonotonicTime)
-import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
+import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri, triedWidths)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
 import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), pickedLimits, prepareOne)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
@@ -60,6 +61,7 @@ benchmark report = do
     displays <- replicateM rounds $ timed (branchShow file)
     size <- getFileSize file
     pure $ printf "| %s, %.1f MB | %s |" picture (fromIntegral size / 1e6 :: Double) (spread displays)
+  partRows <- parts "tests/fixtures/preview-issue1.png"
   let table =
         [ "### Picture benchmark, " <> os <> " " <> arch,
           "",
@@ -71,6 +73,8 @@ benchmark report = do
           <> rows
           <> ["", "| Picture that master cannot decode | Branch's show |", "|---|---|"]
           <> shownRows
+          <> ["", "| Part of preview-issue1 | Master's | Branch's | Branch / master | Master's search widths | Master's output | Branch's output |", "|---|---|---|---|---|---|---|"]
+          <> partRows
   writeFile report $ unlines table
   putStr $ unlines table
 
@@ -167,12 +171,42 @@ level = fromIntegral . max 0 . min 255
 
 masterSend :: FilePath -> IO Int
 masterSend path = do
-  fileBytes <- masterResize $ \img -> resizeImage (imageFormat img) 261120 img
-  preview <- masterResize $ resizeImageDataUri 14000
+  fileBytes <- masterFile path
+  preview <- masterPreview path
   pure $ fromIntegral $ LB.length (LB64.encode fileBytes) + LB.length preview
+
+masterFile :: FilePath -> IO LB.ByteString
+masterFile path = masterResize path $ \img -> resizeImage (imageFormat img) 261120 img
+
+masterPreview :: FilePath -> IO LB.ByteString
+masterPreview path = masterResize path $ resizeImageDataUri 14000
+
+masterResize :: FilePath -> (DynamicImage -> ColourProfile -> IO (Either String LB.ByteString)) -> IO LB.ByteString
+masterResize path resize = runExceptT (ExceptT . uncurry resize =<< ExceptT (decodeResizable =<< B.readFile path)) >>= either (fail . ((path <> ": ") <>)) pure
+
+parts :: FilePath -> IO [String]
+parts path = forM [("preview" :: String, masterPreview, PrepareDataUri 14000), ("file", masterFile, PrepareFile PrepareAuto 261120)] \(part, master, output) -> do
+  let branch = prepareOne pickedLimits (InputFile path) False output >>= either (fail . ((path <> ": ") <>)) pure
+  replicateM_ warmups $ master path >> branch
+  times <- replicateM rounds $ (,) <$> timed (fromIntegral . LB.length <$> master path) <*> timed (B.length <$> branch)
+  writeIORef triedWidths []
+  m <- LB.toStrict <$> master path
+  widths <- reverse <$> readIORef triedWidths
+  masterSize <- outputSize m
+  branchSize <- outputSize =<< branch
+  pure $ printf "| %s | %s | %s | %.2f | %s | %s | %s |" part (spread $ map fst times) (spread $ map snd times) (median (map snd times) / median (map fst times)) (show widths) masterSize branchSize
+
+outputSize :: B.ByteString -> IO String
+outputSize bytes = case encoded of
+  Left e -> pure e
+  Right jpeg ->
+    readJpegHeader jpeg >>= \case
+      Right JpegHeader {jpegWidth, jpegHeight} -> pure $ printf "%d x %d, %d B" jpegWidth jpegHeight (B.length bytes)
+      Left e -> pure e
   where
-    masterResize :: (DynamicImage -> ColourProfile -> IO (Either String LB.ByteString)) -> IO LB.ByteString
-    masterResize resize = runExceptT (ExceptT . uncurry resize =<< ExceptT (decodeResizable =<< B.readFile path)) >>= either (fail . ((path <> ": ") <>)) pure
+    encoded
+      | "data:image/" `B.isPrefixOf` bytes = B64.decode $ B.drop 1 $ snd $ B.breakSubstring "," bytes
+      | otherwise = Right bytes
 
 branchSend :: FilePath -> IO Int
 branchSend path = withCString path $ \cPath -> do
