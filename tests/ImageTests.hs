@@ -577,12 +577,12 @@ testPngFittedFromRows = do
       [ ("RGB", LB.toStrict $ encodePng opaque, convertRGBA8 $ ImageRGB8 $ twice [] opaque, convertRGBA8 $ ImageRGB8 $ boxThenCatmull [] opaque),
         ("interlaced RGB", interlacedPng 2 (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in [r, g, b]) 300 200, convertRGBA8 $ ImageRGB8 $ twice [] opaque, convertRGBA8 $ ImageRGB8 $ boxThenCatmull [] opaque),
         ("RGBA", LB.toStrict $ encodePng translucent, pixelMap unpremultiplied $ twice [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied translucent, pixelMap unpremultiplied $ boxThenCatmull [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied translucent),
-        ("RGBA, each pass alpha-weighted", LB.toStrict $ encodePng translucent, weighted catmullRom (64, 43) $ weighted catmullRom (128, 85) translucent, weighted catmullRom (64, 43) $ weighted boxed (128, 85) translucent),
+        ("RGBA, each pass alpha-weighted", LB.toStrict $ encodePng translucent, weighted catmullRom (64, 43) $ weighted catmullRom (128, 85) translucent, weighted catmullRom (64, 43) $ weighted boxFilter (128, 85) translucent),
         ("sawtooth RGBA", LB.toStrict $ encodePng sawtooth, pixelMap unpremultiplied $ twice [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied sawtooth, pixelMap unpremultiplied $ boxThenCatmull [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied sawtooth),
-        ("sawtooth RGBA, each pass alpha-weighted", LB.toStrict $ encodePng sawtooth, weighted catmullRom (64, 43) $ weighted catmullRom (128, 85) sawtooth, weighted catmullRom (64, 43) $ weighted boxed (128, 85) sawtooth)
+        ("sawtooth RGBA, each pass alpha-weighted", LB.toStrict $ encodePng sawtooth, weighted catmullRom (64, 43) $ weighted catmullRom (128, 85) sawtooth, weighted catmullRom (64, 43) $ weighted boxFilter (128, 85) sawtooth)
       ]
     weighted resize size = pixelMap unpremultiplied . resize [STBIR.flag_ALPHA_PREMULTIPLIED] size . pixelMap premultiplied
-    boxed flags (w, h) = STBIR.resize STBIR.defaultOptions {STBIR.flags = flags, STBIR.filterHorizontal = STBIR.FILTER_BOX, STBIR.filterVertical = STBIR.FILTER_BOX} w h
+    boxFilter flags (w, h) = STBIR.resize STBIR.defaultOptions {STBIR.flags = flags, STBIR.filterHorizontal = STBIR.FILTER_BOX, STBIR.filterVertical = STBIR.FILTER_BOX} w h
     boxThenCatmull :: STBIR.STBIRPixel a => [STBIR.Flag] -> Image a -> Image a
     boxThenCatmull flags = catmullRom flags (64, 43) . STBIR.resize STBIR.defaultOptions {STBIR.flags = flags, STBIR.filterHorizontal = STBIR.FILTER_BOX, STBIR.filterVertical = STBIR.FILTER_BOX} 128 85
     sawtooth = generateImage (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in PixelRGBA8 r g b (fromIntegral $ 128 + (x + 2 * y) `mod` 128)) 300 200
