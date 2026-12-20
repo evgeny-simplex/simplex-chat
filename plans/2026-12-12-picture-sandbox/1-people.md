@@ -193,9 +193,11 @@ sheet, are out of scope.
 | Pixels | 2^28 | 4320 × 4320, the largest picture the apps send |
 | File | the memory limit | 128 MiB |
 | Memory of a call, the input included | 512 MiB in the phone apps, 1024 MiB on desktop; in the iOS share extension, the memory it has left less 16 MiB | 128 MiB |
-| Deadline of reading the header | 10 s | 10 s |
+| Deadline of reading the header, read only of a data URI, on a normal phone | 20 ms in the sandbox | 20 ms in the sandbox |
 | Deadline of a decode and of each frame | 10 s and 2 µs per pixel | 10 s and 2 µs per pixel |
 | Deadline of preparing a picture to send | 10 s and 50 µs per pixel | 10 s and 50 µs per pixel |
+
+The apps apply 1.5 times the header's deadline on a normal phone, for slow phones.
 
 Animations within these bounds are played: sides of at most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB,
 and 2 to 1,000 frames. Any other animation is shown as its first frame.
