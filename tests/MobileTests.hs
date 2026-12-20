@@ -137,7 +137,7 @@ mobileTests = do
       it "should open pictures and write their frames via C API" testImageOpenCApi
       it "should open animations by their bounds and limits via C API" testImageOpenAnimationsCApi
       it "should return -2 for a frame whose input read failed via C API" testImageTransientFrameCApi
-      it "should read only the header in a box of 0 x 0, of a data URI up to 64 KiB, refusing a larger one, and of a file from its first 16 KiB, via C API" testImageHeaderCApi
+      it "should read only the header in a box of 0 x 0, of a data URI up to 64 KiB within the preview limits, refusing a larger one, and of a file from its first 16 KiB, via C API" testImageHeaderCApi
       it "should prepare a DIB as its BMP file via C API" testPrepareDibCApi
 
 noActiveUser :: LB.ByteString
@@ -753,9 +753,10 @@ testImageHeaderCApi ps = do
   imageOpen (dataUri $ jpegWithExif 6 quadrants) Nothing 1 (0, 0) `shouldReturn` ([0, 32, 64, 1, 1, 0, 0], nullPtr)
   animated <- B.readFile "./tests/fixtures/gif/animated.gif"
   imageOpen (dataUri animated) Nothing 0 (0, 0) `shouldReturn` ([4, 160, 128, 2, 0, 0, 0], nullPtr)
+  imageOpen (dataUri $ jpegOfSize (2560, 2560) quadrants) Nothing 0 (0, 0) `shouldReturn` ([0, 2560, 2560, 1, 1, 0, 0], nullPtr)
   beyondOthers <- B.readFile "./tests/fixtures/gif/animated-4320x4321.gif"
   let heic = "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
-  forM_ [(dataUri heic, 1), (dataUri "\xFF\xD8\xFF\xD9", 2), (dataUri beyondOthers, 2), ("./tests/fixtures/missing.jpg", 5), ("data:image/jpg;base64,!", 2)] $ \(source, status) ->
+  forM_ [(dataUri heic, 1), (dataUri "\xFF\xD8\xFF\xD9", 2), (dataUri $ jpegOfSize (2561, 2560) quadrants, 2), (dataUri beyondOthers, 2), ("./tests/fixtures/missing.jpg", 5), ("data:image/jpg;base64,!", 2)] $ \(source, status) ->
     imageOpen source Nothing 1 (0, 0) `shouldReturn` ([status, 0, 0, 0, 0, 0, 0], nullPtr)
   where
     dataUri bytes = "data:image/jpg;base64," <> BS.unpack (B64.encode bytes)
