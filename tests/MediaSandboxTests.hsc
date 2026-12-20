@@ -84,6 +84,7 @@ mediaSandboxTests = do
     it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
     it "should stop a header read after 30 ms in its module or at its deadline, and refuse one of an input over 64 KiB" $ alone "testHeaderDeadline"
+    it "should give each display call and prepare call the deadline of its kind and the picture's pixels, within its maximum" $ alone "testCallDeadlines"
     it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
     it "should run two prepares at once, and display calls beside them" $ alone "testDisplayBesidePrepares"
@@ -127,6 +128,7 @@ aloneTests :: [(String, IO ())]
 aloneTests =
   [ ("testNeverEnding", testNeverEnding),
     ("testHeaderDeadline", testHeaderDeadline),
+    ("testCallDeadlines", testCallDeadlines),
     ("testDeadlinesOfConcurrentCalls", testDeadlinesOfConcurrentCalls),
     ("testWaitingCalls", testWaitingCalls),
     ("testDisplayBesidePrepares", testDisplayBesidePrepares),
@@ -521,10 +523,10 @@ testStripChecks = do
 
 testNeverEnding :: IO ()
 testNeverEnding = do
-  (deadline, t1) <- timed $ spinSandbox defaultLimits {timeoutMs = 100}
+  (deadline, t1) <- timed $ spinSandbox defaultLimits {displayTime = fixed 100}
   deadline `shouldBe` Left (FRefused "deadline exceeded")
   t1 `shouldSatisfy` \t -> t >= 0.1 && t < 1
-  (recursionDeadline, t2) <- timed $ treeSandbox defaultLimits {timeoutMs = 100} 30
+  (recursionDeadline, t2) <- timed $ treeSandbox defaultLimits {displayTime = fixed 100} 30
   recursionDeadline `shouldBe` Left (FRefused "deadline exceeded")
   t2 `shouldSatisfy` \t -> t >= 0.1 && t < 1
 
@@ -538,12 +540,22 @@ testHeaderDeadline = do
   (slowRead, t3) <- timed $ headerOf defaultLimits $ readerInput bmp \offset p n -> threadDelay 200000 >> bytesReader bmp offset p n
   slowRead `shouldBe` header
   t3 `shouldSatisfy` (>= 0.2)
-  (stalled, t4) <- timed $ headerOf defaultLimits {timeoutMs = 1000} $ readerInput bmp \offset p n -> threadDelay 1500000 >> bytesReader bmp offset p n
+  (stalled, t4) <- timed $ headerOf defaultLimits {displayTime = fixed 1000} $ readerInput bmp \offset p n -> threadDelay 1500000 >> bytesReader bmp offset p n
   stalled `shouldBe` Left (FRefused "deadline exceeded")
   t4 `shouldSatisfy` \t -> t >= 1.5 && t < 2.5
   where
-    headerSpin size = testCallAs CallHeader defaultLimits {timeoutMs = 2000} \l -> sandboxSpin l size
+    headerSpin size = testCallAs CallHeader defaultLimits {displayTime = fixed 2000} \l -> sandboxSpin l size
     bmp = BL.toStrict $ encodeBitmap $ photo (37, 23)
+
+testCallDeadlines :: IO ()
+testCallDeadlines = do
+  jpeg <- encodeRGB 90 Nothing $ photo (37, 23)
+  let limits = defaultLimits {displayTime = TimeLimit 300 20 600, prepareTime = TimeLimit 700 40 1500}
+  forM_ [(CallDisplay, [300, 500, 600]), (CallPrepare, [700, 1100, 1500])] \(call, deadlines) -> forM_ (zip [jpeg, jpegOfSize (4000, 2500) jpeg, jpegOfSize (16000, 16000) jpeg] deadlines) \(input, ms) ->
+    withSession call limits (InputBytes input) (\session _ _ stepMs _ _ -> stepMs <$ liftIO (finalizeForeignPtr session)) `shouldReturn` Right ms
+  (prepareSpin, t) <- timed $ testCallAs CallPrepare limits \l -> sandboxSpin l 0
+  prepareSpin `shouldBe` Left (FRefused "deadline exceeded")
+  t `shouldSatisfy` \s -> s >= 0.7 && s < 1.6
 
 testDeadlinesOfConcurrentCalls :: IO ()
 testDeadlinesOfConcurrentCalls = do
@@ -551,7 +563,7 @@ testDeadlinesOfConcurrentCalls = do
   calls <- forM [1 .. max 2 (min 8 capabilities)] \i -> do
     done <- newEmptyMVar
     let timeout = 50 * i
-    _ <- forkIO $ putMVar done . (timeout,) =<< timed (spinSandbox defaultLimits {timeoutMs = timeout})
+    _ <- forkIO $ putMVar done . (timeout,) =<< timed (spinSandbox defaultLimits {displayTime = fixed timeout})
     pure done
   forM_ calls \done -> do
     (timeout, (status, t)) <- takeMVar done
@@ -563,7 +575,7 @@ testWaitingCalls :: IO ()
 testWaitingCalls = do
   calls <- replicateM 8 do
     done <- newEmptyMVar
-    _ <- forkIO $ putMVar done =<< timed (spinSandbox defaultLimits {timeoutMs = 200})
+    _ <- forkIO $ putMVar done =<< timed (spinSandbox defaultLimits {displayTime = fixed 200})
     pure done
   results <- mapM takeMVar calls
   map fst results `shouldBe` replicate 8 (Left (FRefused "deadline exceeded"))
@@ -673,19 +685,19 @@ testDeadlineInReadCallback :: IO ()
 testDeadlineInReadCallback = do
   png <- B.readFile $ pngDir </> "basn2c08.png"
   let slow = readerInput png \offset p n -> threadDelay 300000 >> bytesReader png offset p n
-  (result, t) <- timed $ framesOf defaultLimits {timeoutMs = 100} wholeBox slow
+  (result, t) <- timed $ framesOf defaultLimits {displayTime = fixed 100} wholeBox slow
   void result `shouldBe` Left (FRefused "deadline exceeded")
   t `shouldSatisfy` \s -> s >= 0.3 && s < 1.2
 
 testGrowthDeadline :: IO ()
 testGrowthDeadline = do
-  growSandbox defaultLimits {memoryMB = 16, timeoutMs = 600000} 0 >>= (`shouldSatisfy` isRight)
-  growSandbox defaultLimits {memoryMB = 1024, timeoutMs = 1} 0 `shouldReturn` Left (FRefused "deadline exceeded")
+  growSandbox defaultLimits {memoryMB = 16, displayTime = fixed 600000} 0 >>= (`shouldSatisfy` isRight)
+  growSandbox defaultLimits {memoryMB = 1024, displayTime = fixed 1} 0 `shouldReturn` Left (FRefused "deadline exceeded")
 
 testCallsWithoutDeadline :: IO ()
 testCallsWithoutDeadline = do
   jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
-  let unlimited = defaultLimits {timeoutMs = 0}
+  let unlimited = defaultLimits {displayTime = fixed 0, prepareTime = fixed 0}
   void <$> open unlimited (InputBytes jpeg) wholeBox `shouldReturn` Left (FRefused "invalid argument")
   void <$> prepare unlimited (InputBytes jpeg) displayBox False (const [PrepareFile PrepareAuto 261120]) `shouldReturn` Left (FRefused "invalid argument")
 
@@ -1170,7 +1182,7 @@ testSlowPipe = withCopiesChecked do
   fromBytes <- framesOf pickedTest wholeBox (InputBytes jpeg)
   (r, w) <- createPipe
   slow <- newEmptyMVar
-  _ <- forkIO $ putMVar slow =<< timed (framesOf pickedTest {timeoutMs = 2000} wholeBox (InputHandle r))
+  _ <- forkIO $ putMVar slow =<< timed (framesOf pickedTest {displayTime = fixed 2000} wholeBox (InputHandle r))
   threadDelay 200000
   T.timeout 1000000 (framesOf pickedTest wholeBox (InputBytes jpeg)) `shouldReturn` Just fromBytes
   threadDelay 2800000
@@ -1221,7 +1233,7 @@ testEncryptedBackwardReads :: IO ()
 testEncryptedBackwardReads = withSystemTempDirectory "encrypted-backward" \dir -> do
   args <- encryptedArgs
   let tiff = reversedRowsTiff (768, 4096)
-      limits = defaultLimits {timeoutMs = 2000}
+      limits = defaultLimits {displayTime = fixed 2000}
   writeEncrypted (dir </> "reversed") args tiff
   plain <- framesOf limits wholeBox (InputBytes tiff)
   plain `shouldSatisfy` isRight
@@ -1293,7 +1305,10 @@ maxImagePixels :: Int
 maxImagePixels = 2 ^ (28 :: Int)
 
 defaultLimits :: Limits
-defaultLimits = Limits {maxPixels = maxImagePixels, maxFileBytes = 1024 * 1048576, memoryMB = 128, timeoutMs = 10000}
+defaultLimits = Limits {maxPixels = maxImagePixels, maxFileBytes = 1024 * 1048576, memoryMB = 128, displayTime = fixed 10000, prepareTime = fixed 10000}
+
+fixed :: Int -> TimeLimit
+fixed ms = TimeLimit ms 0 ms
 
 testFiles :: FilePath -> String -> IO [FilePath]
 testFiles dir ext = map (dir </>) . sort . filter (ext `isSuffixOf`) <$> listDirectory dir
