@@ -770,6 +770,8 @@ typedef struct {
   int count;
 } Search;
 
+static Search searched;
+
 static Size size_of(const Search *search, int64_t w)
 {
   const double h = floor((double)(w * search->lh) / (double)search->lw + 0.5);
@@ -1002,6 +1004,7 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
     if (fit.rgba != image->pixels)
       free((uint8_t *)fit.rgba);
   }
+  searched = search;
   if (error) {
     forget(&encoded);
     return error;
@@ -1043,10 +1046,23 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
   return NULL;
 }
 
+static const char *searched_widths(void)
+{
+  static char text[256];
+  size_t at = 0;
+  int i;
+
+  for (i = 0; i < searched.count && at < sizeof(text); i++)
+    at += (size_t)snprintf(text + at, sizeof(text) - at, "%s%lld:%lld", i ? " " : "", (long long)searched.tried[i].width,
+                           (long long)searched.tried[i].length);
+  return text;
+}
+
 const char *prepare_bench(Image *image, uint32_t width, uint32_t height, uint32_t part, uint32_t to_width, uint32_t to_height, uint32_t quality,
                           uint32_t repeats)
 {
   const Size from = {width, height}, to = {to_width, to_height};
+  PreparedImage prepared = {0};
   Fit fit = {0};
   Encoded encoded;
   const char *error = NULL;
@@ -1063,6 +1079,11 @@ const char *prepare_bench(Image *image, uint32_t width, uint32_t height, uint32_
       break;
     case 1:
       error = sharpen(resized, to, 3) ? NULL : "out of memory";
+      break;
+    case 3:
+      if (!(error = fit_image(image, width, height, display_p3(image->icc, image->icc_size), PREPARE_DATA_URI, 14000, &prepared)))
+        error = searched_widths();
+      free(prepared.bytes);
       break;
     default:
       if (!(error = encode_jpeg(&fit, resized, to, (int)quality, &encoded)))

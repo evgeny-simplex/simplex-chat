@@ -247,8 +247,8 @@ fitSize :: Int64 -> Maybe (Double -> Double) -> (Int, Int) -> ((Int, Int) -> IO 
 fitSize maxSize firstPixels (lw, lh) encode = search [] $ maybe lw (widthFor . ($ target)) firstPixels
   where
     search tried w = do
-      modifyIORef' triedWidths (w :)
       r <- encode $ sizeOf w
+      modifyIORef' triedWidths ((w, LB.length r) :)
       let tried' = (w, r) : tried
       if fits r && (size r >= minFill * limit || w == lw)
         then pure $ Right (sizeOf w, r)
@@ -284,7 +284,7 @@ fitSize maxSize firstPixels (lw, lh) encode = search [] $ maybe lw (widthFor . (
     limit = fromIntegral maxSize
     target = sqrt minFill * limit
 
-triedWidths :: IORef [Int]
+triedWidths :: IORef [(Int, Int64)]
 triedWidths = unsafePerformIO $ newIORef []
 {-# NOINLINE triedWidths #-}
 

@@ -122,13 +122,14 @@ static void bench(sandbox *session, void *argument)
 }
 
 int sandbox_bench(const uint8_t *data, size_t size, uint32_t part, uint32_t width, uint32_t height, uint32_t quality, uint32_t repeats,
-                  uint64_t *elapsed_ns)
+                  uint64_t *elapsed_ns, char *text)
 {
   const sandbox_limits limits = {(uint64_t)256 << 20, sandbox_now_ns() + 60000000000u, CALL_PREPARE, INPUT_FILE};
   Probe probing = {0};
   Bench call = {part, width, height, quality, repeats, 0};
   sandbox *session;
   uint64_t start;
+  size_t n = 0;
   int status = host_start(&limits, size, host_read_memory, (void *)data, host_probe, &probing, &session);
 
   if (status == 0) {
@@ -136,8 +137,16 @@ int sandbox_bench(const uint8_t *data, size_t size, uint32_t part, uint32_t widt
     status = host_guarded(session, bench, &call);
     *elapsed_ns = sandbox_now_ns() - start;
   }
+  if (status == 0 && call.error != 0) {
+    while (n < 255 && host_in_memory(session, (uint64_t)call.error + n, 1) && session->env.memory.data[call.error + n]) {
+      text[n] = (char)session->env.memory.data[call.error + n];
+      n++;
+    }
+    status = -1;
+  }
+  text[n] = 0;
   sandbox_close(session);
-  return status != 0 ? status : call.error != 0 ? -1 : 0;
+  return status;
 }
 
 int sandbox_trap_after_failures(const sandbox_limits *limits, const uint8_t *data, size_t size, char *message)

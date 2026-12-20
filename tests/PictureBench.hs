@@ -22,7 +22,7 @@ import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List (intercalate, sort)
 import qualified Data.Vector.Storable as VS
 import Foreign (Ptr, Word32, Word64, Word8, alloca, allocaArray, allocaBytes, castPtr, free, nullPtr, peek, peekArray, peekByteOff)
-import Foreign.C (CInt (..), CLong, CSize (..), withCString)
+import Foreign.C (CInt (..), CLong, CSize (..), CString, peekCString, withCString)
 import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri, scaleRGB8, sharpen, triedWidths)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
@@ -215,15 +215,17 @@ steps dir path = do
   let masterResized = VS.length . imageData . catmullRom <$> readIORef source
       masterSharpened = VS.length . sharpen 3 (920, 460) . imageData <$> readIORef resizedRef
       masterEncoded = B.length <$> (encodeRGB 20 Nothing =<< readIORef scaledRef)
-      branchPart part = B.useAsCStringLen bytes \(p, n) -> alloca \elapsed -> do
+      branchPart part = B.useAsCStringLen bytes \(p, n) -> alloca \elapsed -> allocaBytes 256 \text -> do
         let run repeats = do
-              status <- sandboxBench (castPtr p) (fromIntegral n) part 920 460 20 repeats elapsed
-              when (status /= 0) $ fail $ path <> ": sandbox_bench " <> show status
+              status <- sandboxBench (castPtr p) (fromIntegral n) part 920 460 20 repeats elapsed text
+              when (status /= 0) $ fail . ((path <> ": sandbox_bench " <> show status <> " ") <>) =<< peekCString text
               fromIntegral <$> peek elapsed
         once <- run 1
         eleven <- run 11
         pure $ (eleven - once) / 10 / 1e6 :: IO Double
       tinyPath = dir </> "tiny.png"
+  branchSearch <- B.useAsCStringLen bytes \(p, n) -> alloca \elapsed -> allocaBytes 256 \text ->
+    sandboxBench (castPtr p) (fromIntegral n) 3 920 460 20 1 elapsed text >> peekCString text
   replicateM_ warmups $ masterResized >> masterSharpened >> masterEncoded >> branchPart 0
   resizes <- replicateM rounds $ (,) <$> timed masterResized <*> branchPart 0
   sharpens <- replicateM rounds $ (,) <$> timed masterSharpened <*> branchPart 1
@@ -231,12 +233,18 @@ steps dir path = do
   B.writeFile tinyPath $ LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 16) (fromIntegral $ y * 16) 128) 16 16
   replicateM_ warmups $ masterSend tinyPath >> branchSend tinyPath
   tinies <- replicateM rounds $ (,) <$> timed (masterSend tinyPath) <*> timed (branchSend tinyPath)
-  pure [stepRow "resize 1200 x 600 to 920 x 460" resizes, stepRow "sharpen" sharpens, stepRow "JPEG encode" encodes, stepRow "send of a 16 x 16 PNG with its preview" tinies]
+  pure
+    [ stepRow "resize 1200 x 600 to 920 x 460" resizes,
+      stepRow "sharpen" sharpens,
+      stepRow "JPEG encode" encodes,
+      stepRow "send of a 16 x 16 PNG with its preview" tinies,
+      "| branch's preview search, width:data URI length | | " <> branchSearch <> " | |"
+    ]
   where
     stepRow :: String -> [(Double, Double)] -> String
     stepRow label pairs = printf "| %s | %s | %s | %.2f |" label (spread $ map fst pairs) (spread $ map snd pairs) (median (map snd pairs) / median (map fst pairs))
 
-foreign import ccall safe "sandbox_bench" sandboxBench :: Ptr Word8 -> CSize -> Word32 -> Word32 -> Word32 -> Word32 -> Word32 -> Ptr Word64 -> IO CInt
+foreign import ccall safe "sandbox_bench" sandboxBench :: Ptr Word8 -> CSize -> Word32 -> Word32 -> Word32 -> Word32 -> Word32 -> Ptr Word64 -> CString -> IO CInt
 
 outputSize :: B.ByteString -> IO String
 outputSize bytes = case encoded of
