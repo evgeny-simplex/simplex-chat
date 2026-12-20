@@ -21,6 +21,12 @@ int jpeg_turbo_encode(const unsigned char *pixels, int width, int height, int pi
 #define DECODE_RESERVE (3u << 20)
 #define PHASE_RESERVE (2u << 20)
 #define FIT_BYTES 9
+#ifndef FILE_PNG_LEVEL
+#define FILE_PNG_LEVEL 5
+#endif
+#ifndef PREVIEW_PNG_LEVEL
+#define PREVIEW_PNG_LEVEL 7
+#endif
 
 static const char *const does_not_fit = "image does not fit";
 
@@ -719,12 +725,19 @@ static const char *encode_jpeg(Fit *fit, const uint8_t *rgb, Size size, int qual
 static const char *encode_png(const Fit *fit, const uint8_t *rgba, Size size, int filtering, Encoded *encoded)
 {
   const char *error =
-    png_encode(rgba, (uint32_t)size.width, (uint32_t)size.height, fit->uri ? 7 : 5, filtering, fit->icc, fit->icc_size, &encoded->bytes, &encoded->size);
+    png_encode(rgba, (uint32_t)size.width, (uint32_t)size.height, fit->uri ? PREVIEW_PNG_LEVEL : FILE_PNG_LEVEL, filtering, fit->icc, fit->icc_size, &encoded->bytes,
+               &encoded->size);
 
   if (!error)
     encoded->length = output_length(fit, encoded->size);
   return error;
 }
+
+#ifdef SANDBOX_COUNT_STEPS
+static int png_steps;
+static const char *const png_step_counts[] = {"steps 0", "steps 1", "steps 2", "steps 3", "steps 4", "steps 5", "steps 6", "steps 7", "steps 8",
+                                              "steps 9", "steps 10", "steps 11", "steps 12", "steps 13", "steps 14", "steps 15+"};
+#endif
 
 static void forget(Encoded *encoded)
 {
@@ -757,6 +770,9 @@ static const char *encode_at(Fit *fit, uint32_t format, Size size, Encoded *enco
     free(pixels);
     return error;
   }
+#ifdef SANDBOX_COUNT_STEPS
+  png_steps++;
+#endif
   if (unscaled(fit, size))
     pixels = NULL;
   else if (!(pixels = scale_rgba8(fit, size)))
@@ -980,6 +996,9 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
 
   if (width > SANDBOX_MAX_SIDE || height > SANDBOX_MAX_SIDE || !display_size(width, height, SANDBOX_DISPLAY_SIDE, &halvings, &largest))
     return does_not_fit;
+#ifdef SANDBOX_COUNT_STEPS
+  png_steps = 0;
+#endif
   fit.uri = (request & PREPARE_DATA_URI) != 0;
   switch (request & ~PREPARE_DATA_URI) {
   case PREPARE_JPEG:
@@ -1029,6 +1048,12 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
     forget(&encoded);
     return error;
   }
+#ifdef SANDBOX_COUNT_STEPS
+  if (prepared->format == FORMAT_PNG) {
+    forget(&encoded);
+    return png_step_counts[png_steps < 15 ? png_steps : 15];
+  }
+#endif
   prepared->bytes = encoded.bytes;
   prepared->size = encoded.size;
   return NULL;

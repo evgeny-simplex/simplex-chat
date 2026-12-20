@@ -26,7 +26,7 @@ import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeIm
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
 import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), pickedLimits, prepareOne)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
-import System.Environment (getArgs, getExecutablePath)
+import System.Environment (getArgs, getExecutablePath, lookupEnv)
 import System.FilePath (takeBaseName, (</>))
 import System.Info (arch, os)
 import System.Process (readProcess)
@@ -40,7 +40,8 @@ main :: IO ()
 main =
   getArgs >>= \case
     ["--memory", variant, path] -> peakAfter variant path >>= print
-    ["--quality", corpus, out] -> quality corpus out
+    ["--quality", corpus, out] -> quality ["master", "branch"] corpus out
+    ["--quality-branch", corpus, out] -> quality ["branch"] corpus out
     [report] -> benchmark report
     _ -> benchmark "picture-bench.md"
 
@@ -79,30 +80,36 @@ rounds, warmups :: Int
 rounds = 7
 warmups = 2
 
-quality :: FilePath -> FilePath -> IO ()
-quality corpus out = do
+quality :: [String] -> FilePath -> FilePath -> IO ()
+quality pipelines corpus out = do
   names <- sort <$> listDirectory corpus
+  kinds <- maybe (map fst qualityOutputs) words <$> lookupEnv "BENCH_OUTPUTS"
+  n <- maybe 1 read <$> lookupEnv "BENCH_ROUNDS"
   rows <- fmap concat $ forM names \source -> do
     input <- B.readFile $ corpus </> source
     let name = takeBaseName source
     createDirectoryIfMissing True $ out </> name
-    fmap concat $ forM qualityOutputs \(kind, output) -> forM [("master", masterOutput), ("branch", branchOutput)] \(pipeline, prepared) ->
-      prepared input output >>= \case
-        Left e -> pure $ intercalate "\t" [name, pipeline, kind, "", "", e]
+    fmap concat $ forM [o | o@(kind, _) <- qualityOutputs, kind `elem` kinds] \(kind, output) -> forM [p | p@(pipeline, _) <- [("master", masterOutput), ("branch", branchOutput)], pipeline `elem` pipelines] \(pipeline, prepared) -> do
+      results <- replicateM n $ timedResult $ prepared input output
+      let ms = printf "%.0f" (minimum $ map snd results) :: String
+      case fst (head results) of
+        Left e -> pure $ intercalate "\t" [name, pipeline, kind, "", "", e, ms]
         Right bytes -> case encodedBytes bytes of
-          Left e -> pure $ intercalate "\t" [name, pipeline, kind, "", show (B.length bytes), e]
+          Left e -> pure $ intercalate "\t" [name, pipeline, kind, "", show (B.length bytes), e, ms]
           Right encoded -> do
             let path = out </> name </> pipeline <> "-" <> kind <> (if "\x89PNG" `B.isPrefixOf` encoded then ".png" else ".jpg")
             B.writeFile path encoded
-            pure $ intercalate "\t" [name, pipeline, kind, path, show (B.length bytes), ""]
+            pure $ intercalate "\t" [name, pipeline, kind, path, show (B.length bytes), "", ms]
   writeFile (out </> "outputs.tsv") $ unlines rows
-  sends <- forM names \source -> do
-    let path = corpus </> source
-    times <- forM [masterSend, branchSend] \send -> either (const Nothing) Just <$> tryIO (timed $ send path)
-    peaks <- forM ["master", "branch"] \variant -> either (const Nothing) Just <$> tryIO (childPeak variant path)
-    shown <- either (const Nothing) (Just . median) <$> tryIO (replicateM 3 $ timed $ branchShow path)
-    pure $ intercalate "\t" $ takeBaseName source : map (maybe "" (printf "%.0f")) times <> map (maybe "" mib) peaks <> [maybe "" (printf "%.0f") shown]
-  writeFile (out </> "sends.tsv") $ unlines sends
+  sendsWanted <- (/= Just "false") <$> lookupEnv "BENCH_SENDS"
+  when sendsWanted $ do
+    sends <- forM names \source -> do
+      let path = corpus </> source
+      times <- forM [masterSend, branchSend] \send -> either (const Nothing) Just <$> tryIO (timed $ send path)
+      peaks <- forM ["master", "branch"] \variant -> either (const Nothing) Just <$> tryIO (childPeak variant path)
+      shown <- either (const Nothing) (Just . median) <$> tryIO (replicateM 3 $ timed $ branchShow path)
+      pure $ intercalate "\t" $ takeBaseName source : map (maybe "" (printf "%.0f")) times <> map (maybe "" mib) peaks <> [maybe "" (printf "%.0f") shown]
+    writeFile (out </> "sends.tsv") $ unlines sends
   where
     tryIO :: IO a -> IO (Either IOException a)
     tryIO = try
@@ -201,6 +208,13 @@ branchShow path = withCString path $ \cPath -> allocaArray 7 $ \info -> do
   cChatImageClose image
   when (duration < 0) $ fail $ path <> ": no frame"
   pure $ w * h
+
+timedResult :: IO (Either String B.ByteString) -> IO (Either String B.ByteString, Double)
+timedResult action = do
+  start <- getMonotonicTime
+  result <- action
+  end <- either length B.length result `seq` getMonotonicTime
+  pure (result, (end - start) * 1000)
 
 timed :: IO Int -> IO Double
 timed action = do

@@ -58,7 +58,7 @@ python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$g
   compile "$skcms_flags" $(sources skcms.txt)
   compile "-I $root/skcms" "$module/colour.c"
   compile "-I $root/stb_image_resize" "$module/stbir.c"
-  compile "$jpeg_flags -I $root/stb_image_resize" "$module/prepare.c"
+  compile "$jpeg_flags -I $root/stb_image_resize ${SANDBOX_PREPARE_FLAGS:-}" "$module/prepare.c"
   compile "" "$module/wuffs.c" "$module/gif.c" "$module/bmp.c" "$module/guest.c"
 } > "$work/objects.txt"
 echo "$(wc -l < "$work/objects.txt") objects"
