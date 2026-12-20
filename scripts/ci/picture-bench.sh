@@ -33,9 +33,39 @@ if [ "${BENCH_QUALITY:-}" = true ]; then
   exit 0
 fi
 
-build cbits/media-sandbox/tools/prepare.sh
-build cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md
-cat picture-bench.md >> "$GITHUB_STEP_SUMMARY"
+quality=$RUNNER_TEMP/picture-quality
+if [ "$(uname -m)" = x86_64 ]; then
+  python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"
+  cp tests/fixtures/logo-large-rgba.png "$quality/corpus/fixture-logo-large-rgba.png"
+fi
+mode=--quality
+corpus=$quality/corpus
+while IFS='|' read -r label png zlib bytes; do
+  [ -n "$label" ] || continue
+  echo "::group::setting $label"
+  build rm -f cbits/media-sandbox/generated/inputs
+  build env SANDBOX_PNG_FLAGS="$png" SANDBOX_ZLIB_FLAGS="$zlib" cbits/media-sandbox/tools/prepare.sh
+  build env BENCH_PICTURES=png cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md
+  echo "::endgroup::"
+  echo "SETTING $label"
+  cat picture-bench.md
+  { echo "#### $label"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
+  if [ "$bytes" = yes ] && [ "$(uname -m)" = x86_64 ]; then
+    rm -rf "$quality/outputs"
+    build cabal bench picture-bench --enable-tests "--benchmark-options=$mode $corpus $quality/outputs"
+    python3 -I scripts/ci/png-bytes.py "$label" "$quality/outputs/outputs.tsv" | tee -a "$RUNNER_TEMP/png-bytes.tsv"
+    if [ "$mode" = --quality ]; then
+      mkdir -p "$quality/png-corpus"
+      for name in $(awk -F'\t' '$4 ~ /\.png$/ {print $1}' "$quality/outputs/outputs.tsv" | sort -u); do
+        cp "$quality/corpus/$name".* "$quality/png-corpus/"
+      done
+      ls -l "$quality/png-corpus"
+      corpus=$quality/png-corpus
+      mode=--quality-branch
+    fi
+  fi
+done < scripts/ci/png-settings.txt
+[ ! -e "$RUNNER_TEMP/png-bytes.tsv" ] || cat "$RUNNER_TEMP/png-bytes.tsv"
 if [ -n "${BENCH_CC:-}" ]; then
   sizes "before the C options"
   printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local

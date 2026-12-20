@@ -4,6 +4,12 @@
 #include "png.h"
 #include "png_rows.h"
 
+#ifndef PNG_LEVEL
+#define PNG_LEVEL 9
+#endif
+#ifndef PNG_STRATEGY
+#define PNG_STRATEGY -1
+#endif
 #define MAX_PROFILE_SIZE 8000000
 #define INPUT_CHUNK 65536
 #define IHDR_END 33
@@ -251,7 +257,10 @@ const char *png_encode(const uint8_t *rgba, uint32_t width, uint32_t height, int
     return "out of memory";
   }
   png_set_write_fn(png, &written, append_bytes, NULL);
-  png_set_compression_level(png, 9);
+  png_set_compression_level(png, PNG_LEVEL);
+#if PNG_STRATEGY >= 0
+  png_set_compression_strategy(png, PNG_STRATEGY);
+#endif
   png_set_filter(png, PNG_FILTER_TYPE_BASE, filtering ? PNG_ALL_FILTERS : PNG_FILTER_NONE);
   png_set_IHDR(png, info, width, height, 8, PNG_COLOR_TYPE_RGB_ALPHA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_BASE);
   if (icc)

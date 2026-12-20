@@ -17,7 +17,8 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy as LB
-import Data.List (intercalate, sort)
+import Data.Char (toLower)
+import Data.List (intercalate, isInfixOf, sort)
 import Foreign (Ptr, Word8, allocaArray, allocaBytes, free, nullPtr, peekArray, peekByteOff)
 import Foreign.C (CInt (..), CLong, withCString)
 import GHC.Clock (getMonotonicTime)
@@ -25,7 +26,7 @@ import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeIm
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
 import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), pickedLimits, prepareOne)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
-import System.Environment (getArgs, getExecutablePath)
+import System.Environment (getArgs, getExecutablePath, lookupEnv)
 import System.FilePath (takeBaseName, (</>))
 import System.Info (arch, os)
 import System.Process (readProcess)
@@ -39,7 +40,8 @@ main :: IO ()
 main =
   getArgs >>= \case
     ["--memory", variant, path] -> peakAfter variant path >>= print
-    ["--quality", corpus, out] -> quality corpus out
+    ["--quality", corpus, out] -> quality ["master", "branch"] corpus out
+    ["--quality-branch", corpus, out] -> quality ["branch"] corpus out
     [report] -> benchmark report
     _ -> benchmark "picture-bench.md"
 
@@ -47,7 +49,8 @@ benchmark :: FilePath -> IO ()
 benchmark report = do
   dir <- (</> "picture-bench") <$> getTemporaryDirectory
   createDirectoryIfMissing True dir
-  workloads <- generated dir
+  pngOnly <- (== Just "png") <$> lookupEnv "BENCH_PICTURES"
+  workloads <- filter (\Workload {picture} -> not pngOnly || "png" `isInfixOf` map toLower picture) <$> generated dir
   base <- childPeak "none" ""
   rows <- forM workloads $ \w@Workload {file} -> do
     replicateM_ warmups $ masterSend file >> branchSend file
@@ -55,7 +58,7 @@ benchmark report = do
     displays <- replicateM rounds $ timed (branchShow file)
     [masterPeak, branchPeak] <- mapM (`childPeak` file) ["master", "branch"]
     row w (map fst sends) (map snd sends) displays masterPeak branchPeak
-  shownRows <- forM shownOnly $ \Workload {picture, file} -> do
+  shownRows <- forM (if pngOnly then [] else shownOnly) $ \Workload {picture, file} -> do
     replicateM_ warmups $ branchShow file
     displays <- replicateM rounds $ timed (branchShow file)
     size <- getFileSize file
@@ -78,14 +81,14 @@ rounds, warmups :: Int
 rounds = 7
 warmups = 2
 
-quality :: FilePath -> FilePath -> IO ()
-quality corpus out = do
+quality :: [String] -> FilePath -> FilePath -> IO ()
+quality pipelines corpus out = do
   names <- sort <$> listDirectory corpus
   rows <- fmap concat $ forM names \source -> do
     input <- B.readFile $ corpus </> source
     let name = takeBaseName source
     createDirectoryIfMissing True $ out </> name
-    fmap concat $ forM qualityOutputs \(kind, output) -> forM [("master", masterOutput), ("branch", branchOutput)] \(pipeline, prepared) ->
+    fmap concat $ forM qualityOutputs \(kind, output) -> forM [p | p@(name', _) <- [("master", masterOutput), ("branch", branchOutput)], name' `elem` pipelines] \(pipeline, prepared) ->
       prepared input output >>= \case
         Left e -> pure $ intercalate "\t" [name, pipeline, kind, "", "", e]
         Right bytes -> case encodedBytes bytes of

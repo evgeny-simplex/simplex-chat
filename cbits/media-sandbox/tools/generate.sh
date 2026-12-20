@@ -37,7 +37,7 @@ mkdir -p "$work/libpng"
 "$WASM2C" --version
 jpeg=$root/hs-jpeg-turbo/jpeg-turbo/cbits
 webp_flags="-DNDEBUG -I $root/libwebp"
-png_flags="-I $work/libpng -I $root/libpng -I $root/zlib"
+png_flags="-I $work/libpng -I $root/libpng -I $root/zlib -I $root/simde ${SANDBOX_PNG_FLAGS:-}"
 awk -f "$root/libpng/scripts/options.awk" out="$work/libpng/pnglibconf.pre" version=search "$root/libpng/pngconf.h" "$root/libpng/scripts/pnglibconf.dfa" "$module/libpng.dfa"
 awk -f "$root/libpng/scripts/options.awk" out="$work/libpng/pnglibconf.dfn" "$work/libpng/pnglibconf.pre"
 echo '#include "pnglibconf.dfn"' > "$work/libpng/pnglibconf.c"
@@ -54,7 +54,7 @@ python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$g
     "$module/jsimd.c" "$module/jccolor-wasm.c" "$module/jcsample-wasm.c" "$module/jfdctint-wasm.c" "$module/jquanti-wasm.c" "$module/jdcolor-wasm.c" \
     "$module/jdsample-wasm.c" "$module/jidctint-wasm.c"
   compile "$tiff_flags" $(sources libtiff.txt) "$module/tiff.c"
-  compile "-DNO_GZIP" $(sources zlib.txt)
+  compile "-DNO_GZIP ${SANDBOX_ZLIB_FLAGS:-}" $(sources zlib.txt)
   compile "$skcms_flags" $(sources skcms.txt)
   compile "-I $root/skcms" "$module/colour.c"
   compile "-I $root/stb_image_resize" "$module/stbir.c"
