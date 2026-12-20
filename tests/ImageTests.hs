@@ -566,14 +566,21 @@ testPngFittedFromRows =
         image <- either fail (pure . convertRGBA8) $ decodePng out
         let (largest, _) = differences (imageData image) (imageData expected)
         (name, imageWidth image, imageHeight image) `shouldBe` (name, 64, 43)
-        (name, largest) `shouldSatisfy` ((<= 8) . snd)
+        let actual = imageData image
+            wanted = imageData expected
+            worst = snd $ maximum [(abs (fromIntegral (actual V.! i) - fromIntegral (wanted V.! i) :: Int), i) | i <- [0 .. V.length actual - 1]]
+            pixelAround v = [v V.! j | j <- [worst - worst `mod` 4 .. worst - worst `mod` 4 + 3]]
+            channelLargest c = maximum [abs (fromIntegral (actual V.! i) - fromIntegral (wanted V.! i) :: Int) | i <- [c, c + 4 .. V.length actual - 1]]
+        expectationFailure $ show (name, largest, map channelLargest [0 .. 3], worst `div` 4 `mod` 64, worst `div` 256, pixelAround actual, pixelAround wanted)
       _ -> expectationFailure $ name <> ": " <> show (fmap (map (fmap B.length) . snd) prepared)
   where
     cases =
       [ ("RGB", LB.toStrict $ encodePng opaque, convertRGBA8 $ ImageRGB8 $ twice [] opaque),
         ("interlaced RGB", interlacedPng 2 (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in [r, g, b]) 300 200, convertRGBA8 $ ImageRGB8 $ twice [] opaque),
-        ("RGBA", LB.toStrict $ encodePng translucent, pixelMap unpremultiplied $ twice [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied translucent)
+        ("RGBA", LB.toStrict $ encodePng translucent, pixelMap unpremultiplied $ twice [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied translucent),
+        ("sawtooth RGBA", LB.toStrict $ encodePng sawtooth, pixelMap unpremultiplied $ twice [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied sawtooth)
       ]
+    sawtooth = generateImage (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in PixelRGBA8 r g b (fromIntegral $ 128 + (x + 2 * y) `mod` 128)) 300 200
     opaque = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 255 `div` 300) (fromIntegral $ y * 255 `div` 200) (checker x y)) 300 200
     translucent = generateImage (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in PixelRGBA8 r g b (fromIntegral $ 128 + x * 127 `div` 299)) 300 200
     checker x y = if even (x `div` 20 + y `div` 20) then 0 else 255
