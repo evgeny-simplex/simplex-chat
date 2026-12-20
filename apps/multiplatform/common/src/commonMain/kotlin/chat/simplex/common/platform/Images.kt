@@ -67,7 +67,7 @@ private val iconBox = IntSize(NOTIFICATION_ICON_SIDE, NOTIFICATION_ICON_SIDE)
 fun coverBox(side: Int, shown: IntSize): IntSize =
   if (shown.width >= shown.height) IntSize(MAX_SOURCE_SIDE, side) else IntSize(side, MAX_SOURCE_SIDE)
 
-fun chatPictureBox(preview: IntSize): IntSize = coverBox(MAX_THUMBNAIL_DIMENSION, preview)
+fun chatPictureBox(preview: IntSize): IntSize = coverBox(if (appPlatform.isAndroid) 2 * MAX_THUMBNAIL_DIMENSION else MAX_THUMBNAIL_DIMENSION, preview)
 
 internal expect fun writeFrame(image: Long, frame: ImageBitmap): Int
 

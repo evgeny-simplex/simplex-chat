@@ -117,10 +117,11 @@ class PictureSandboxTest {
         if (maxWidth == 0 && maxHeight == 0) headers += source
         open(source, key, nonce, picked, maxWidth, maxHeight, info)
       }
-      assertEquals(1333 to 1000, decoded(1600, 1200))
-      assertEquals(1000 to 1201, decoded(1999, 2400))
-      assertEquals(1200 to 1000, decoded(2400, 2000))
-      assertEquals(1000 to 1500, decoded(2000, 3000))
+      assertEquals(1600 to 1200, decoded(1600, 1200))
+      assertEquals(1999 to 2400, decoded(1999, 2400))
+      assertEquals(2000 to 3000, decoded(2000, 3000))
+      assertEquals(2500 to 2000, decoded(3000, 2400))
+      assertEquals(2000 to 2500, decoded(2400, 3000))
       assertEquals(800 to 600, decoded(800, 600))
       assertEquals(listOf<String>(), headers)
     } finally {
@@ -306,7 +307,7 @@ class PictureSandboxTest {
   fun theFullScreenShowsTheChatsPictureThenItsOwnDecodedOffTheMainThread() {
     val name = "full-${UUID.randomUUID()}.png"
     val path = getAppFilePath(name)
-    val picture = File(path).also { it.parentFile?.mkdirs(); it.writeBytes(solid(android.graphics.Color.RED, 2400, 1200)) }
+    val picture = File(path).also { it.parentFile?.mkdirs(); it.writeBytes(solid(android.graphics.Color.RED, 4200, 2100)) }
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
     val preview = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.GREEN), Base64.NO_WRAP)
     val fullDecode = CountDownLatch(1)
