@@ -3461,8 +3461,10 @@ object ChatController {
         }
       is CR.RcvFileStart ->
         chatItemSimpleUpdate(rhId, r.user, r.chatItem)
-      is CR.RcvFileComplete ->
+      is CR.RcvFileComplete -> {
+        readReceivedPictureSizes(listOf(r.chatItem.chatItem))
         chatItemSimpleUpdate(rhId, r.user, r.chatItem)
+      }
       is CR.RcvFileSndCancelled -> {
         chatItemSimpleUpdate(rhId, r.user, r.chatItem)
         cleanupFile(r.chatItem)

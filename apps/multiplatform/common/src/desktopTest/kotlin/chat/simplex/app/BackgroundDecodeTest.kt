@@ -18,12 +18,16 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import androidx.compose.ui.window.WindowState
+import chat.simplex.common.model.CIContent
+import chat.simplex.common.model.CIDirection
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.model.ChatItem
 import chat.simplex.common.model.Contact
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
+import chat.simplex.common.model.MsgContent
 import chat.simplex.common.model.NotificationPreviewMode
 import chat.simplex.common.model.User
 import chat.simplex.common.model.NtfManager as DesktopNtfManager
@@ -187,7 +191,7 @@ class BackgroundDecodeTest {
   }
 
   @Test
-  fun aReceivedPicturesItemHasTheRatioOfItsReadSizeElseOfItsPreview() {
+  fun aReceivedPicturesItemHasTheRatioOfItsSizeReadAheadElseOfItsPreview() {
     awaitDecodes()
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN, 40, 30))
     val name = "picture-${UUID.randomUUID()}.png"
@@ -208,14 +212,23 @@ class BackgroundDecodeTest {
       }.use { scene -> scene.render() }
       return size
     }
+    fun item(content: MsgContent) = ChatItem.getSampleData(dir = CIDirection.DirectRcv(), file = file).copy(content = CIContent.RcvMsgContent(content))
+    val blurRadius = appPrefs.privacyMediaBlurRadius.get()
     try {
+      appPrefs.privacyMediaBlurRadius.set(20)
+      val unread = itemSize(fromReadSize = true)
+      assertEquals((unread.width * (30f / 40f)).roundToInt(), unread.height)
+      readReceivedPictureSizes(listOf(item(MsgContent.MCText("")), item(MsgContent.MCFile(""))))
+      assertEquals(0, pictures.opened.count { it == path })
+      readReceivedPictureSizes(listOf(item(MsgContent.MCImage("", preview))))
+      assertEquals(1, pictures.opened.count { it == path })
       val read = itemSize(fromReadSize = true)
+      assertEquals(unread.width, read.width)
       assertEquals((read.width * (1137f / 1600f)).roundToInt(), read.height)
-      val previewed = itemSize(fromReadSize = false)
-      assertEquals(read.width, previewed.width)
-      assertEquals((previewed.width * (30f / 40f)).roundToInt(), previewed.height)
-      assertTrue(read.height < previewed.height)
+      assertEquals(unread, itemSize(fromReadSize = false))
+      assertEquals(1, pictures.opened.count { it == path })
     } finally {
+      appPrefs.privacyMediaBlurRadius.set(blurRadius)
       bubbleFromReadSize = readSize
       pictures.close()
       clearImageCaches()
