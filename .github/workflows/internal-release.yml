@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master-test-release
+      - ep/desktop-macos-postgres-probe-*
   schedule:
     - cron: "0 2 * * *"
   workflow_dispatch:
@@ -13,7 +14,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: internal-release
+  group: internal-release-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   GHC_VER: 9.14.2
@@ -77,7 +79,7 @@ jobs:
   android-core-arm64:
     name: Android core library arm64-v8a
     needs: start
-    if: needs.start.outputs.release == 'true'
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -145,7 +147,7 @@ jobs:
   android-core-armv7a:
     name: Android core library armeabi-v7a
     needs: start
-    if: needs.start.outputs.release == 'true'
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -159,7 +161,7 @@ jobs:
   test-android:
     name: Android app tests
     needs: [start, android-core-arm64]
-    if: needs.start.outputs.release == 'true'
+    if: false
     uses: ./.github/workflows/linux-apps.yml
     with:
       android: true
@@ -168,7 +170,7 @@ jobs:
   test-desktop:
     name: Desktop app tests
     needs: start
-    if: needs.start.outputs.release == 'true'
+    if: false
     uses: ./.github/workflows/linux-apps.yml
     with:
       kotlin: true
@@ -177,7 +179,7 @@ jobs:
   test-ios:
     name: iOS app tests
     needs: start
-    if: needs.start.outputs.release == 'true'
+    if: false
     uses: ./.github/workflows/ios.yml
     with:
       core: true
@@ -186,7 +188,7 @@ jobs:
   desktop-linux:
     name: Desktop Ubuntu ${{ matrix.os }} ${{ matrix.arch }}
     needs: start
-    if: needs.start.outputs.release == 'true'
+    if: false
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     outputs:
@@ -327,9 +329,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: aarch64, compose: arm64, runner: macos-latest, openssl: /opt/homebrew/opt }
           - { arch: aarch64, compose: arm64, runner: macos-latest, openssl: /opt/homebrew/opt, backend: postgres }
-          - { arch: x86_64, compose: x64, runner: macos-15-intel, openssl: /usr/local/opt }
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -427,6 +427,14 @@ jobs:
         if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
         run: scripts/ci/internal-release/build-core.sh mac ${{ matrix.arch }}
 
+      - name: Probe - save dependencies
+        if: always() && steps.haskell.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.haskell.outputs.cabal-store }}
+          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
+
       - name: Upload core library
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -472,10 +480,82 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: python3 scripts/ci/internal-release/digests.py print out "macos-$ARCH${DATABASE_BACKEND:+-$DATABASE_BACKEND}" >> "$GITHUB_OUTPUT"
 
+      - name: Probe - libraries of the app and a database opened by its core
+        if: matrix.backend == 'postgres'
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          set +e +o pipefail
+          echo "::group::runner"
+          which -a pkg-config pg_config
+          brew list --versions | grep -iE 'postgres|libpq|openssl|krb5|icu'
+          otool -L "$(brew --prefix libpq)/lib/libpq.5.dylib"
+          echo "::endgroup::"
+          ls -la out
+          mkdir -p "$RUNNER_TEMP/dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" out/simplex-desktop-macos-aarch64-postgres.dmg
+          app="$RUNNER_TEMP/dmg/SimpleX.app"
+          res="$app/Contents/app/resources"
+          ls -la "$res"
+          echo "::group::otool -L of every dylib of the app"
+          find "$app" -name '*.dylib' -exec otool -L {} \;
+          echo "::endgroup::"
+          echo "PROBE dylibs of the app: $(find "$app" -name '*.dylib' | wc -l)"
+          echo "PROBE dependencies outside /usr/lib, /System and the app:"
+          find "$app" -name '*.dylib' | while read -r lib; do
+            otool -L "$lib" | tail -n +3 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/|@rpath/|@loader_path/|@executable_path/)' | sed "s|^|$lib: |"
+          done
+          echo "PROBE end of the list"
+          echo "PROBE @rpath dependencies of the core libraries missing from the app:"
+          for lib in "$res"/*.dylib; do
+            otool -L "$lib" | tail -n +3 | awk '{print $1}' | grep '^@rpath/' | while read -r dep; do
+              [ -e "$res/${dep#@rpath/}" ] || echo "$lib: $dep"
+            done
+          done
+          echo "PROBE end of the list"
+          brew install postgresql@17
+          pg="$(brew --prefix postgresql@17)/bin"
+          "$pg/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres -A trust
+          "$pg/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/pg.log" -w start
+          "$pg/psql" -U postgres -d postgres -c "CREATE USER simplex" -c "CREATE DATABASE simplex_v1 OWNER simplex"
+          mv "$(brew --prefix)/Cellar/libpq" "$RUNNER_TEMP/libpq-moved"
+          ls -la "$(brew --prefix)/opt/libpq/lib/" || echo "PROBE Homebrew's libpq is absent"
+          cat > "$RUNNER_TEMP/open-db.c" << 'EOF'
+          #include <dlfcn.h>
+          #include <stdio.h>
+
+          int main(int argc, char **argv) {
+            void *lib = dlopen(argv[1], RTLD_NOW);
+            if (!lib) {
+              fprintf(stderr, "%s\n", dlerror());
+              return 1;
+            }
+            void (*hs_init)(int *, char ***) = dlsym(lib, "hs_init_with_rtsopts");
+            char *(*migrate_init)(const char *, const char *, const char *, void **) = dlsym(lib, "chat_migrate_init");
+            int hs_argc = 1;
+            char *hs_argv[] = {"simplex", NULL};
+            char **hs_args = hs_argv;
+            hs_init(&hs_argc, &hs_args);
+            void *ctrl = NULL;
+            printf("PROBE chat_migrate_init: %s\n", migrate_init(argv[2], argv[3], "yesUp", &ctrl));
+            fflush(stdout);
+            return 0;
+          }
+          EOF
+          cc -o "$RUNNER_TEMP/open-db" "$RUNNER_TEMP/open-db.c"
+          DYLD_PRINT_LIBRARIES=1 "$RUNNER_TEMP/open-db" "$res/libsimplex.dylib" simplex_v1 postgresql://simplex@/simplex_v1 2> "$RUNNER_TEMP/dyld.txt"
+          echo "PROBE exit code $?"
+          cat "$RUNNER_TEMP/dyld.txt"
+          echo "PROBE libraries loaded from /opt or /usr/local:"
+          grep -E "/opt/|/usr/local/" "$RUNNER_TEMP/dyld.txt"
+          echo "PROBE end of the list"
+          "$pg/psql" -U postgres -d simplex_v1 -c '\dn'
+          cat "$RUNNER_TEMP/pg.log"
+
   desktop-windows:
     name: Desktop Windows
     needs: start
-    if: needs.start.outputs.release == 'true'
+    if: false
     runs-on: windows-latest
     timeout-minutes: 240
     outputs:
@@ -626,6 +706,7 @@ jobs:
   android-build:
     name: Android APKs and Play bundle
     needs: [start, android-core-arm64, android-core-armv7a]
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
@@ -704,7 +785,7 @@ jobs:
   ios-build:
     name: iOS archive
     needs: start
-    if: needs.start.outputs.release == 'true'
+    if: false
     runs-on: macos-26
     timeout-minutes: 360
     outputs:
@@ -954,7 +1035,7 @@ jobs:
   clean-up:
     name: Release files deleted
     needs: [start, ios, publish]
-    if: ${{ !cancelled() && needs.start.result == 'success' && needs.start.outputs.release == 'true' }}
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
