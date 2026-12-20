@@ -62,8 +62,8 @@ class PictureSandboxTest {
 
   @Test
   fun aPicturesSizeIsReadFromItsHeader() {
-    assertEquals(IntSize(1280, 720), pictureSize(dataUri(TEST_JPG), null))
-    assertEquals(IntSize(160, 128), pictureSize(dataUri("$GIFS/animated.gif"), null))
+    assertEquals(IntSize(1280, 720), pictureSize(dataUri(TEST_JPG)))
+    assertEquals(IntSize(160, 128), pictureSize(dataUri("$GIFS/animated.gif")))
   }
 
   @Test
