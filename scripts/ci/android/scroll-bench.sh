@@ -38,16 +38,19 @@ measure() {
 
 for pass in 1 2; do
   measure "$2" "$3" "branch-size-$pass"
+  measure "$2" "$3" "branch-ahead-$pass"
   measure "$2" "$3" "branch-preview-$pass"
   measure "$4" "$5" "master-$pass"
   measure "$2" "$3" "branch-size-cold-$pass"
+  measure "$2" "$3" "branch-ahead-cold-$pass"
   measure "$4" "$5" "master-cold-$pass"
 done
 
 {
   echo "## Scrolling a chat of 200 rows: the branch against master, in one emulator"
   echo
-  echo "Down and back up, 3 rounds at 1500 dp/s, twice per app, alternating."
+  echo "Down and back up, 3 rounds at 1500 dp/s, twice per app, alternating; debug builds of both, as the test APK drives only an app without R8."
+  echo "A cold variant drops the page cache after the chat's files are written."
   echo "A time ends at the end of the frame that first draws the image,"
   echo "and starts at the row's first composition, or at the end of the frame that first draws the row."
   echo
@@ -59,10 +62,12 @@ done
   echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|"
   sed -n 's/^FRAMES //p' "$lines"
   echo
-  echo "Size reads of received files, in a box of 0 x 0, once per file; the branch-preview variant reads them only for the chat's decode, off the main thread:"
+  echo "Size reads in a box of 0 x 0: of received files, once per file, and of previews' data URIs."
+  echo "branch-size reads a file's size in composition; branch-ahead reads all files' sizes on the test thread before the chat is shown"
+  echo "and sizes items from those reads only; branch-preview sizes items by their previews, and the files' sizes are read only for the chat's decode."
   echo
-  echo "| App | Reads | On the main thread | First, ms | Median, ms | p95, ms | Max, ms |"
-  echo "|---|---|---|---|---|---|---|"
+  echo "| App | Source | Reads | On the main thread | First, ms | Median, ms | p95, ms | Max, ms | All read ahead, ms |"
+  echo "|---|---|---|---|---|---|---|---|---|"
   sed -n 's/^READS //p' "$lines"
 } > "$report"
 

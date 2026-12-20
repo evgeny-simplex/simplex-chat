@@ -31,8 +31,10 @@ import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.model.LinkPreview
 import chat.simplex.common.platform.LocalPictureProbe
 import chat.simplex.common.platform.bubbleFromReadSize
+import chat.simplex.common.platform.bubbleSizeReadAhead
 import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.getAppFilePath
+import chat.simplex.common.platform.receivedPictureSize
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.helpers.ChatItemLinkView
 import chat.simplex.common.views.helpers.ProfileImage
@@ -115,18 +117,27 @@ class ScrollBenchTest {
     var window = 0L to 0L
     val blurRadius = appPrefs.privacyMediaBlurRadius.get()
     appPrefs.privacyMediaBlurRadius.set(0)
-    val reads = Collections.synchronizedList(mutableListOf<Pair<Long, Boolean>>())
+    val reads = Collections.synchronizedList(mutableListOf<Read>())
     val open = chatImageOpen
     bubbleFromReadSize = !variant.startsWith("branch-preview")
+    bubbleSizeReadAhead = variant.startsWith("branch-ahead")
     chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
-      if (maxWidth == 0 && maxHeight == 0 && !source.startsWith("data:")) {
+      if (maxWidth == 0 && maxHeight == 0) {
         val readStart = System.nanoTime()
-        open(source, key, nonce, picked, maxWidth, maxHeight, info).also { reads += (System.nanoTime() - readStart) to (Looper.myLooper() == Looper.getMainLooper()) }
+        open(source, key, nonce, picked, maxWidth, maxHeight, info).also {
+          reads += Read(if (source.startsWith("data:")) "previews" else "files", System.nanoTime() - readStart, Looper.myLooper() == Looper.getMainLooper())
+        }
       } else {
         open(source, key, nonce, picked, maxWidth, maxHeight, info)
       }
     }
+    var ahead: Double? = null
     try {
+      if (bubbleSizeReadAhead) {
+        val aheadStart = System.nanoTime()
+        rows.filter { it.fileName.isNotEmpty() }.forEach { receivedPictureSize(getAppFilePath(it.fileName), null) }
+        ahead = (System.nanoTime() - aheadStart) / 1e6
+      }
       ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
         scenario.onActivity { activity ->
           frames.listen(activity.window)
@@ -171,11 +182,18 @@ class ScrollBenchTest {
       }
     } finally {
       chatImageOpen = open
+      bubbleFromReadSize = true
+      bubbleSizeReadAhead = false
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
     }
-    val readTimes = synchronized(reads) { reads.map { it.first / 1e6 } }
-    val sortedReads = readTimes.sorted()
     fun ms(value: Double?): String = value?.let { "%.2f".format(it) } ?: "-"
+    fun readLine(source: String, aheadMs: Double?): String {
+      val chosen = synchronized(reads) { reads.filter { it.source == source } }
+      val times = chosen.map { it.nanos / 1e6 }
+      val sorted = times.sorted()
+      return "READS | $variant | $source | ${times.size} | ${chosen.count { it.main }} | ${ms(times.firstOrNull())} | ${ms(sorted.getOrNull((sorted.size - 1) / 2))} | " +
+        "${ms(sorted.getOrNull(((sorted.size - 1) * 95 + 50) / 100))} | ${ms(sorted.lastOrNull())} | ${ms(aheadMs)} |"
+    }
     val shownAt = { time: Long -> frames.endOfFrameAt(time) ?: time }
     val firsts = appearances.groupBy { it.row }.mapValues { (_, list) -> list.minBy { it.composed } }.values.toSet()
     fun rowLine(shown: String, select: (Appearance) -> Boolean, time: (Appearance) -> Long?): String {
@@ -202,10 +220,12 @@ class ScrollBenchTest {
       rowLine("picture row, first appearance: its picture", { pictureRow(it) && it in firsts }) { it.drawn["picture"] },
       "FRAMES | $variant | ${inWindow.size} | ${"%.1f".format((end - start) / 1e9)} | ${percentile(durations, 50)} | ${percentile(durations, 95)} | ${maximum(durations)} | " +
         "${percentile(steps, 50)} | ${percentile(steps, 95)} | ${maximum(steps)} | $janky | ${frames.dropped} | ${statusMB("VmHWM")} | ${statusMB("VmRSS")} |",
-      "READS | $variant | ${readTimes.size} | ${synchronized(reads) { reads.count { it.second } }} | ${ms(readTimes.firstOrNull())} | " +
-        "${ms(sortedReads.getOrNull((sortedReads.size - 1) / 2))} | ${ms(sortedReads.getOrNull(((sortedReads.size - 1) * 95 + 50) / 100))} | ${ms(sortedReads.lastOrNull())} |",
+      readLine("files", ahead),
+      readLine("previews", null),
     )
   }
+
+  private class Read(val source: String, val nanos: Long, val main: Boolean)
 
   private fun maximum(sorted: List<Double>): String = sorted.lastOrNull()?.let { "%.1f".format(it) } ?: "-"
 
