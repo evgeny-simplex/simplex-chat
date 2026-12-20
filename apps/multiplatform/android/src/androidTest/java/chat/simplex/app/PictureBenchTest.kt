@@ -8,7 +8,11 @@ import android.util.Base64
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.unit.IntSize
+import chat.simplex.common.model.ChatController
 import chat.simplex.common.model.CryptoFile
+import chat.simplex.common.model.CryptoFileArgs
+import chat.simplex.common.model.encryptCryptoFile
 import chat.simplex.common.platform.*
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
@@ -17,6 +21,8 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.random.Random
+
+private const val CONTROLLER_WAIT_NANOS = 60_000_000_000L
 
 @RunWith(AndroidJUnit4::class)
 class PictureBenchTest {
@@ -118,9 +124,11 @@ class PictureBenchTest {
   private fun displayRows(): List<String> = pictures().flatMap { picture ->
     val bytes = picture.file.readBytes()
     val preview = previewUri(picture)
-    val chatBox = chatPictureBox(previewSize(preview, PictureScope()))
+    val sizeBox = chatPictureBox(headerSize(picture.file.path, null).let { IntSize(it.first, it.second) }, IntSize(1, 1))
+    val previewBox = chatPictureBox(null, previewSize(preview, PictureScope()))
     listOf(
-      Triple("chat", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, chatBox).let { it.width to it.height } }),
+      Triple("chat, box from its size", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, sizeBox).let { it.width to it.height } }),
+      Triple("chat, box of its preview", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, previewBox).let { it.width to it.height } }),
       Triple("full screen", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, sourceBox).let { it.width to it.height } }),
       Triple("its preview, ${preview.length} characters", { masterPreview(preview).let { it.width to it.height } }, { coreDecode(preview, pictureBox).let { it.width to it.height } }),
     ).map { (shownAs, master, core) ->
@@ -130,10 +138,28 @@ class PictureBenchTest {
     }
   }
 
-  private fun headerRows(): List<String> = pictures().map { picture ->
-    val preview = previewUri(picture)
-    val (ms, size) = timed { pictureSize(preview)!!.let { it.width to it.height } }
-    "| ${picture.name} | ${preview.length} | ${"%.1f".format(ms)} | ${size.first} x ${size.second} |"
+  private fun headerRows(): List<String> {
+    val deadline = System.nanoTime() + CONTROLLER_WAIT_NANOS
+    while (!ChatController.hasChatCtrl()) {
+      check(System.nanoTime() < deadline) { "the chat controller starts within ${CONTROLLER_WAIT_NANOS / 1_000_000_000L} s" }
+      Thread.sleep(100)
+    }
+    return pictures().map { picture ->
+      val encrypted = File(dir, "encrypted-${picture.file.name}")
+      val cryptoArgs = encryptCryptoFile(picture.file.path, encrypted.path)
+      val preview = previewUri(picture)
+      val (previewMs, _) = timed { headerSize(preview, null) }
+      val (plainMs, size) = timed { headerSize(picture.file.path, null) }
+      val (encryptedMs, _) = timed { headerSize(encrypted.path, cryptoArgs) }
+      "| ${picture.name} | ${"%.1f".format(previewMs)} | ${"%.1f".format(plainMs)} | ${"%.1f".format(encryptedMs)} | ${size.first} x ${size.second} |"
+    }
+  }
+
+  private fun headerSize(source: String, cryptoArgs: CryptoFileArgs?): Pair<Int, Int> {
+    val info = IntArray(7)
+    chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, 0, 0, 0, info)
+    check(info[0] in listOf(0, 3, 4)) { "$source: status ${info[0]}" }
+    return info[1] to info[2]
   }
 
   private fun waitRows(): List<String> {
@@ -156,7 +182,12 @@ class PictureBenchTest {
         kept += masterDecode(picture.file.readBytes(), MAX_PICTURE_SIDE)
         kept += masterPreview(preview)
       } else {
-        kept += coreDecode(picture.file.path, sourceBox)
+        val box = when (variant) {
+          "core-chat-size" -> chatPictureBox(headerSize(picture.file.path, null).let { IntSize(it.first, it.second) }, IntSize(1, 1))
+          "core-chat-preview" -> chatPictureBox(null, previewSize(preview, PictureScope()))
+          else -> sourceBox
+        }
+        kept += coreDecode(picture.file.path, box)
         kept += coreDecode(preview, pictureBox)
       }
     }

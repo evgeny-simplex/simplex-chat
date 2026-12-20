@@ -196,7 +196,8 @@ actual suspend fun getLoadedImage(file: CIFile?, preview: IntSize, scope: Pictur
   val filePath = getLoadedFilePath(file)
   return if (filePath != null && file != null) {
     val key = loadedImageKey(file)
-    loadedImageCache[key] ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, chatPictureBox(preview), scope)?.also { loadedImageCache.put(key, it) }
+    val cryptoArgs = file.fileSource?.cryptoArgs
+    loadedImageCache[key] ?: decodeReceivedPicture(key, filePath, cryptoArgs, chatPictureBox(receivedPictureSize(filePath, cryptoArgs), preview), scope)?.also { loadedImageCache.put(key, it) }
   } else {
     null
   }
