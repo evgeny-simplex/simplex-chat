@@ -82,8 +82,8 @@ mediaSandboxTests = do
     it "should refuse a frame larger than its box, except a WebP still covering the box in either orientation" testFrameBoxes
     it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
-    it "should stop a header read after 50 ms and 10 ns per byte of its input in its module, or at the display deadline" $ alone "testHeaderDeadline"
-    it "should give each display call the display deadline and each prepare call the prepare deadline, whatever the pixels" $ alone "testCallDeadlines"
+    it "should stop a header read after 50 ms and 10 ns per byte of its input in its module, or at the header deadline" $ alone "testHeaderDeadline"
+    it "should give each header read, display call and prepare call the deadline of its kind, whatever the pixels" $ alone "testCallDeadlines"
     it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
     it "should run two prepares at once, and display calls beside them" $ alone "testDisplayBesidePrepares"
@@ -504,25 +504,25 @@ testHeaderDeadline = do
   (large, t2) <- timed $ headerSpin 100000000
   large `shouldBe` Left (FRefused "deadline exceeded")
   t2 `shouldSatisfy` \t -> t >= 1.05 && t < 2
-  (beyondDisplay, t3) <- timed $ headerSpin 300000000
-  beyondDisplay `shouldBe` Left (FRefused "deadline exceeded")
+  (beyondDeadline, t3) <- timed $ headerSpin 300000000
+  beyondDeadline `shouldBe` Left (FRefused "deadline exceeded")
   t3 `shouldSatisfy` \t -> t >= 2 && t < 3
   header <- headerOf defaultLimits (InputBytes bmp)
   (slowRead, t4) <- timed $ headerOf defaultLimits $ readerInput bmp \offset p n -> threadDelay 200000 >> bytesReader bmp offset p n
   slowRead `shouldBe` header
   t4 `shouldSatisfy` (>= 0.2)
-  (stalled, t5) <- timed $ headerOf defaultLimits {displayTimeoutMs = 1000} $ readerInput bmp \offset p n -> threadDelay 1500000 >> bytesReader bmp offset p n
+  (stalled, t5) <- timed $ headerOf defaultLimits {headerTimeoutMs = 1000} $ readerInput bmp \offset p n -> threadDelay 1500000 >> bytesReader bmp offset p n
   stalled `shouldBe` Left (FRefused "deadline exceeded")
   t5 `shouldSatisfy` \t -> t >= 1.5 && t < 2.5
   where
-    headerSpin size = testCallAs CallHeader defaultLimits {displayTimeoutMs = 2000} \l -> sandboxSpin l size
+    headerSpin size = testCallAs CallHeader defaultLimits {headerTimeoutMs = 2000} \l -> sandboxSpin l size
     bmp = BL.toStrict $ encodeBitmap $ photo (37, 23)
 
 testCallDeadlines :: IO ()
 testCallDeadlines = do
   jpeg <- encodeRGB 90 Nothing $ photo (37, 23)
-  let limits = defaultLimits {displayTimeoutMs = 300, prepareTimeoutMs = 700}
-  forM_ [(CallDisplay, 300), (CallPrepare, 700)] \(call, ms) -> forM_ [jpeg, jpegOfSize (16000, 16000) jpeg] \input ->
+  let limits = defaultLimits {headerTimeoutMs = 100, displayTimeoutMs = 300, prepareTimeoutMs = 700}
+  forM_ [(CallHeader, 100), (CallDisplay, 300), (CallPrepare, 700)] \(call, ms) -> forM_ [jpeg, jpegOfSize (16000, 16000) jpeg] \input ->
     withSession call limits (InputBytes input) (\session _ _ stepMs _ _ -> stepMs <$ liftIO (finalizeForeignPtr session)) `shouldReturn` Right ms
   (prepareSpin, t) <- timed $ testCallAs CallPrepare limits \l -> sandboxSpin l 0
   prepareSpin `shouldBe` Left (FRefused "deadline exceeded")
@@ -1238,7 +1238,7 @@ maxImagePixels :: Int
 maxImagePixels = 2 ^ (28 :: Int)
 
 defaultLimits :: Limits
-defaultLimits = Limits {maxPixels = maxImagePixels, maxFileBytes = 1024 * 1048576, memoryMB = 128, displayTimeoutMs = 10000, prepareTimeoutMs = 10000}
+defaultLimits = Limits {maxPixels = maxImagePixels, maxFileBytes = 1024 * 1048576, memoryMB = 128, headerTimeoutMs = 10000, displayTimeoutMs = 10000, prepareTimeoutMs = 10000}
 
 testFiles :: FilePath -> String -> IO [FilePath]
 testFiles dir ext = map (dir </>) . sort . filter (ext `isSuffixOf`) <$> listDirectory dir

@@ -95,7 +95,7 @@ sequenceDiagram
 | R2 (U1, U2, U3, U6, U9) | The apps draw these pictures from the pixels and frames that the core returns. |
 | R3 (U4, U5, U7, U11) | A sent picture and its preview are at least the quality of master's at the same byte size, measured with SSIMULACRA 2, from one sandbox call that decodes, resizes, sharpens, searches the size and quality, and encodes. |
 | R4 (U5) | The share extension passes the memory it has left; a picture that does not fit is refused, and the extension offers to send it as a file. |
-| R5 (U6) | Each sandbox call has a memory limit and a deadline in proportion to the picture's pixels; a call over either is refused. |
+| R5 (U6) | Each sandbox call has a memory limit and a deadline fixed by its kind of call (section 9); a call over either is refused. |
 | R6 (U6) | A refused picture is not decoded again at the same size while its chat or screen stays open; it is decoded again after the chat or screen opens again, or the app returns to the foreground (on desktop, after the system wakes). |
 | R7 (U3) | At most five animations play at once. |
 | R8 (U1–U11) | Pictures are prepared and shown at least as fast as before this change, and the app uses less memory than master to prepare them. |
@@ -193,9 +193,9 @@ sheet, are out of scope.
 | Pixels | 2^28 | 4320 × 4320, the largest picture the apps send |
 | File | the memory limit | 128 MiB |
 | Memory of a call, the input included | 512 MiB in the phone apps, 1024 MiB on desktop; in the iOS share extension, the memory it has left less 16 MiB | 128 MiB |
-| Deadline of reading the header | 10 s | 10 s |
-| Deadline of a decode and of each frame | 10 s and 2 µs per pixel | 10 s and 2 µs per pixel |
-| Deadline of preparing a picture to send | 10 s and 50 µs per pixel | 10 s and 50 µs per pixel |
+| Deadline of reading the header | 3 s, and 50 ms and 10 ns per byte in the sandbox | 3 s, and 50 ms and 10 ns per byte in the sandbox |
+| Deadline of a decode and of each frame | 50 s | 4 s |
+| Deadline of preparing a picture to send | 55 s | 6 s |
 
 Animations within these bounds are played: sides of at most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB,
 and 2 to 1,000 frames. Any other animation is shown as its first frame.
