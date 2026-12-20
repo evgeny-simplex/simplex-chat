@@ -98,6 +98,12 @@ def srgb_rgba(image):
     return converted
 
 
+def mean_grey(image):
+    from PIL import ImageStat
+
+    return ImageStat.Stat(image.convert("RGB").convert("L")).mean[0]
+
+
 def flattened(image, size, resample, background):
     from PIL import Image
 
@@ -126,7 +132,12 @@ def score(tool, corpus, out):
         work = os.path.join(out, name)
         source = ImageOps.exif_transpose(Image.open(sources[name]))
         alpha = source.mode in ("RGBA", "LA", "PA") or (source.mode == "P" and "transparency" in source.info)
+        observed = name.removesuffix(UNTAGGED) in COLOUR
+        if observed:
+            print(f"mean {name}: source as stored {mean_grey(source):.2f}", file=sys.stderr, flush=True)
         source = srgb_rgba(source)
+        if observed:
+            print(f"mean {name}: source in sRGB {mean_grey(source):.2f}", file=sys.stderr, flush=True)
         backgrounds = BACKGROUNDS if alpha else {"opaque": None}
         sizes = display_sizes(*source.size)
         jobs = []
@@ -138,7 +149,15 @@ def score(tool, corpus, out):
             row[o["pipeline"]] = {"length": int(o["length"]) if o["length"] else None, "error": o["error"]}
             if not o["path"]:
                 continue
-            candidate = srgb_rgba(Image.open(o["path"]))
+            stored = Image.open(o["path"])
+            candidate = srgb_rgba(stored)
+            if observed:
+                print(
+                    f"mean {name}: {o['pipeline']} {o['kind']} as stored {mean_grey(stored):.2f}, in sRGB {mean_grey(candidate):.2f},"
+                    f" profile {len(stored.info.get('icc_profile') or b'')} bytes",
+                    file=sys.stderr,
+                    flush=True,
+                )
             row[o["pipeline"]]["size"] = candidate.size
             at = {"largest": [("own", candidate.size)], "image": [("phone", sizes["phone"]), ("large", sizes["large"])], "preview": [("preview", sizes["preview"])]}[o["kind"]]
             for model, size in at:
@@ -146,6 +165,8 @@ def score(tool, corpus, out):
                     reference = os.path.join(work, f"reference-{size[0]}x{size[1]}-{background_name}.png")
                     if not os.path.exists(reference):
                         flattened(source, size, Image.LANCZOS, background).save(reference)
+                        if observed:
+                            print(f"mean {name}: reference {size[0]}x{size[1]} {mean_grey(Image.open(reference)):.2f}", file=sys.stderr, flush=True)
                     path = os.path.join(work, f"{o['pipeline']}-{o['kind']}-{model}-{background_name}.png")
                     flattened(candidate, size, Image.BILINEAR, background).save(path)
                     jobs.append((o["kind"], o["pipeline"], model, reference, path))
