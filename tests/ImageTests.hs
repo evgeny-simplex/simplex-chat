@@ -565,7 +565,8 @@ testPngFittedFromRows =
       Right (_, [Right out]) -> do
         image <- either fail (pure . convertRGBA8) $ decodePng out
         let (largest, _) = differences (imageData image) (imageData expected)
-        (name, imageWidth image, imageHeight image, largest <= 8) `shouldBe` (name, 64, 43, True)
+        (name, imageWidth image, imageHeight image) `shouldBe` (name, 64, 43)
+        (name, largest) `shouldSatisfy` ((<= 8) . snd)
       _ -> expectationFailure $ name <> ": " <> show (fmap (map (fmap B.length) . snd) prepared)
   where
     cases =
@@ -588,7 +589,8 @@ testPngDisplaySizeFromRows = do
       image <- either fail (pure . convertRGBA8) $ decodePng out
       let expected = convertRGBA8 $ ImageRGB8 $ scaleRGB8 source (2250, 250)
           (_, mean) = differences (imageData image) (imageData expected)
-      (imageWidth image, imageHeight image, mean <= 2) `shouldBe` (2250, 250, True)
+      (imageWidth image, imageHeight image) `shouldBe` (2250, 250)
+      mean `shouldSatisfy` (<= 2)
     _ -> expectationFailure $ show $ fmap (map (fmap B.length) . snd) prepared
 
 testPngRowsConvertedFirst :: IO ()
@@ -603,7 +605,7 @@ testPngRowsConvertedFirst = do
       image <- either fail (pure . convertRGBA8) $ decodePng out
       let wholeGrey = meanRed whole
           reducedGrey = meanRed (imageData image)
-      (round wholeGrey :: Int, abs (reducedGrey - wholeGrey) <= 3) `shouldBe` (round wholeGrey, True)
+      (wholeGrey, reducedGrey) `shouldSatisfy` \(a, b) -> abs (a - b) <= 3
     _ -> expectationFailure $ show $ fmap (map (fmap B.length) . snd) prepared
   where
     meanRed pixels = fromIntegral (sum [fromIntegral (pixels V.! i) :: Int | i <- [0, 4 .. V.length pixels - 1]]) / fromIntegral (V.length pixels `div` 4) :: Double
