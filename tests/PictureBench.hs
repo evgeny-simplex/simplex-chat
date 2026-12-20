@@ -28,7 +28,7 @@ import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImag
 import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), pickedLimits, pickedWithin, prepare, prepareOne, shareBox)
 import System.Directory (createDirectoryIfMissing, doesFileExist, getFileSize, getTemporaryDirectory, listDirectory)
 import System.Environment (getArgs, getExecutablePath)
-import System.FilePath (takeBaseName, takeDirectory, (</>))
+import System.FilePath (takeBaseName, takeDirectory, takeExtension, (</>))
 import System.Info (arch, os)
 import System.Process (readProcess)
 import Text.Printf (printf)
@@ -104,12 +104,11 @@ quality corpus out = do
             B.writeFile path encoded
             pure $ intercalate "\t" [name, pipeline, kind, path, show (B.length bytes), ""]
   writeFile (out </> "outputs.tsv") $ unlines rows
-  sends <- forM (take 0 names) \source -> do
+  sends <- forM (filter ((== ".png") . takeExtension) names) \source -> do
     let path = corpus </> source
-    times <- forM [masterSend, branchSend] \send -> either (const Nothing) Just <$> tryIO (timed $ send path)
-    peaks <- forM ["master", "branch"] \variant -> either (const Nothing) Just <$> tryIO (childPeak variant path)
-    shown <- either (const Nothing) (Just . median) <$> tryIO (replicateM 3 $ timed $ branchShow path)
-    pure $ intercalate "\t" $ takeBaseName source : map (maybe "" (printf "%.0f")) times <> map (maybe "" mib) peaks <> [maybe "" (printf "%.0f") shown]
+    shared <- either (const Nothing) (Just . median) <$> tryIO (replicateM 5 $ timed $ shareSend path)
+    peak <- either (const Nothing) Just <$> tryIO (childPeak "share" path)
+    pure $ intercalate "\t" [takeBaseName source, "", maybe "" (printf "%.0f") shared, "", maybe "" mib peak, ""]
   writeFile (out </> "sends.tsv") $ unlines sends
   where
     tryIO :: IO a -> IO (Either IOException a)
@@ -204,6 +203,13 @@ branchSend path = withCString path $ \cPath -> do
   unless ("\"prepared\"" `B.isInfixOf` s) $ fail $ path <> ": " <> show s
   pure $ B.length s
 
+shareSend :: FilePath -> IO Int
+shareSend path = do
+  input <- B.readFile path
+  prepare (pickedWithin 48) (InputBytes input) shareBox False (const [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]) >>= \case
+    Right (_, results) -> pure $ sum $ map (either (const 0) B.length) results
+    Left e -> fail $ path <> ": " <> show e
+
 branchShow :: FilePath -> IO Int
 branchShow path = withCString path $ \cPath -> allocaArray 7 $ \info -> do
   image <- cChatImageOpen cPath nullPtr nullPtr 0 1080 1920 info
@@ -226,6 +232,7 @@ peakAfter variant path = do
   case variant of
     "master" -> () <$ masterSend path
     "branch" -> () <$ branchSend path
+    "share" -> () <$ shareSend path
     _ -> pure ()
   if os == "linux"
     then do
