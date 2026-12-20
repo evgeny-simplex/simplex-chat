@@ -100,6 +100,7 @@ jpeg_flags="$jpeg_flags -include $work/mozjpeg-names.h"
 echo "$(wc -l < "$work/objects.txt") objects"
 $cc $(cat "$work/objects.txt") $link -o "$work/image.wasm"
 "$WASM2C" --module-name=image -o "$work/image-wasm.c" "$work/image.wasm"
+echo "image.wasm: $(wc -c < "$work/image.wasm") bytes, image-wasm.c: $(wc -c < "$work/image-wasm.c") bytes"
 python3 -I "$root/tools/check.py" "$work/image-wasm.c" "$work/image-wasm.h"
 changed=
 for file in image-wasm.c image-wasm.h; do
