@@ -83,7 +83,7 @@ mediaSandboxTests = do
     it "should refuse a frame larger than its box, except a WebP still covering the box in either orientation" testFrameBoxes
     it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
-    it "should stop a header read of an input up to 64 KiB after 50 ms in its module or at its deadline, and a larger one at its deadline" $ alone "testHeaderDeadline"
+    it "should stop a header read after 30 ms in its module or at its deadline, and refuse one of an input over 64 KiB" $ alone "testHeaderDeadline"
     it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
     it "should run two prepares at once, and display calls beside them" $ alone "testDisplayBesidePrepares"
@@ -511,10 +511,8 @@ testHeaderDeadline :: IO ()
 testHeaderDeadline = do
   (small, t1) <- timed $ headerSpin 65536
   small `shouldBe` Left (FRefused "deadline exceeded")
-  t1 `shouldSatisfy` \t -> t >= 0.05 && t < 1
-  (large, t2) <- timed $ headerSpin 65537
-  large `shouldBe` Left (FRefused "deadline exceeded")
-  t2 `shouldSatisfy` \t -> t >= 2 && t < 3
+  t1 `shouldSatisfy` \t -> t >= 0.03 && t < 1
+  headerSpin 65537 `shouldReturn` Left FTooLarge
   header <- headerOf defaultLimits (InputBytes bmp)
   (slowRead, t3) <- timed $ headerOf defaultLimits $ readerInput bmp \offset p n -> threadDelay 200000 >> bytesReader bmp offset p n
   slowRead `shouldBe` header
@@ -614,6 +612,8 @@ testHeaderBesideDecodes = do
   uri <- either fail pure =<< prepareOne defaultLimits (InputBytes sent) False (PrepareDataUri 14000)
   preview <- either fail pure $ B64.decode $ B.drop 8 $ snd $ B.breakSubstring ";base64," uri
   idle <- sort <$> replicateM 21 (snd <$> timed (openHeader defaultLimits (InputBytes preview)))
+  memory <- withSession CallHeader defaultLimits (InputBytes preview) \session _ _ _ _ _ -> liftIO $ withForeignPtr session (memoryBytes . castPtr) <* finalizeForeignPtr session
+  initial <- sandboxInitialMemory
   entered <- newEmptyMVar
   release <- newEmptyMVar
   results <- replicateM 4 do
@@ -638,7 +638,8 @@ testHeaderBesideDecodes = do
   putMVar release ()
   putStrLn $
     "Header read of a preview of " <> show (B.length preview) <> " bytes, a data URI of " <> show (B.length uri) <> " characters: "
-      <> ms (idle !! 10) <> " ms alone, the median of 21; " <> maybe "no result" (ms . snd) beside <> " ms beside four decodes"
+      <> ms (idle !! 10) <> " ms alone, the median of 21; " <> maybe "no result" (ms . snd) beside <> " ms beside four decodes; "
+      <> either show (\bytes -> show (bytes `div` 1024)) memory <> " KiB of module memory after it, " <> show (initial `div` 1024) <> " KiB initially"
   fmap (isRight . fst) beside `shouldBe` Just True
   fmap ((< 0.05) . snd) beside `shouldBe` Just True
   fifthWaited `shouldBe` True

@@ -137,7 +137,7 @@ mobileTests = do
       it "should open pictures and write their frames via C API" testImageOpenCApi
       it "should open animations by their bounds and limits via C API" testImageOpenAnimationsCApi
       it "should return -2 for a frame whose input read failed via C API" testImageTransientFrameCApi
-      it "should read only the header of a picture opened in a box of 0 x 0 via C API" testImageHeaderCApi
+      it "should read only the header of a data URI up to 64 KiB opened in a box of 0 x 0, and refuse a larger one's and a file's, via C API" testImageHeaderCApi
       it "should prepare a DIB as its BMP file via C API" testPrepareDibCApi
 
 noActiveUser :: LB.ByteString
@@ -735,22 +735,24 @@ testImageHeaderCApi ps = do
   ([0, w, h, 1, 1, 0, 0], image) <- imageOpen uri Nothing 0 (4320, 4320)
   cChatImageClose image
   imageOpen uri Nothing 0 (0, 0) `shouldReturn` ([0, w, h, 1, 1, 0, 0], nullPtr)
-  imageOpen "./tests/fixtures/test.jpg" Nothing 0 (0, 0) `shouldReturn` ([0, 1280, 720, 1, 1, 0, 0], nullPtr)
+  jpeg <- B.readFile "./tests/fixtures/test.jpg"
+  imageOpen (dataUri jpeg) Nothing 0 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
+  imageOpen "./tests/fixtures/test.jpg" Nothing 0 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
   args <- atomically . CF.randomArgs =<< C.newRandom
   let encrypted = tmpPath ps </> "encrypted.jpg"
       CFArgs key nonce = args
-  Right () <- runExceptT . CF.writeFile (CryptoFile encrypted $ Just args) . LB.fromStrict =<< B.readFile "./tests/fixtures/test.jpg"
-  imageOpen encrypted (Just (BS.unpack $ strEncode key, BS.unpack $ strEncode nonce)) 0 (0, 0) `shouldReturn` ([0, 1280, 720, 1, 1, 0, 0], nullPtr)
+  Right () <- runExceptT . CF.writeFile (CryptoFile encrypted $ Just args) $ LB.fromStrict jpeg
+  imageOpen encrypted (Just (BS.unpack $ strEncode key, BS.unpack $ strEncode nonce)) 0 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
   quadrants <- encodeRGB 100 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 32
-  rotated <- writeTmp ps "rotated.jpg" $ jpegWithExif 6 quadrants
-  imageOpen rotated Nothing 1 (0, 0) `shouldReturn` ([0, 32, 64, 1, 1, 0, 0], nullPtr)
-  imageOpen "./tests/fixtures/gif/animated.gif" Nothing 0 (0, 0) `shouldReturn` ([4, 160, 128, 2, 0, 0, 0], nullPtr)
-  (3 : _, beyondOthers) <- imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 1 (0, 0)
-  beyondOthers `shouldBe` nullPtr
-  heic <- writeTmp ps "photo.heic" $ "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
-  broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
-  forM_ [(heic, 1), (broken, 2), ("./tests/fixtures/missing.jpg", 5), ("data:image/jpg;base64,!", 2)] $ \(source, status) ->
+  imageOpen (dataUri $ jpegWithExif 6 quadrants) Nothing 1 (0, 0) `shouldReturn` ([0, 32, 64, 1, 1, 0, 0], nullPtr)
+  animated <- B.readFile "./tests/fixtures/gif/animated.gif"
+  imageOpen (dataUri animated) Nothing 0 (0, 0) `shouldReturn` ([4, 160, 128, 2, 0, 0, 0], nullPtr)
+  beyondOthers <- B.readFile "./tests/fixtures/gif/animated-4320x4321.gif"
+  let heic = "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
+  forM_ [(dataUri heic, 1), (dataUri "\xFF\xD8\xFF\xD9", 2), (dataUri beyondOthers, 2), ("./tests/fixtures/missing.jpg", 2), ("data:image/jpg;base64,!", 2)] $ \(source, status) ->
     imageOpen source Nothing 1 (0, 0) `shouldReturn` ([status, 0, 0, 0, 0, 0, 0], nullPtr)
+  where
+    dataUri bytes = "data:image/jpg;base64," <> BS.unpack (B64.encode bytes)
 
 testImageOpenAnimationsCApi :: TestParams -> IO ()
 testImageOpenAnimationsCApi ps = do

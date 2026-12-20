@@ -49,8 +49,8 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define MAX_PREPARING 2
 #define MAX_LARGE_INPUTS 3
 #define LARGE_INPUT ((uint32_t)64 << 10)
-#define HEADER_GROWTH_PAGES 256
-#define HEADER_DEADLINE_NS ((uint64_t)50000000)
+#define HEADER_GROWTH_PAGES 32
+#define HEADER_DEADLINE_NS ((uint64_t)30000000)
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
@@ -1445,7 +1445,7 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
   if (size > UINT32_MAX || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX || !limits->deadline_ns || limits->call > CALL_HEADER ||
       limits->input > INPUT_DIB)
     return SANDBOX_INVALID_ARGUMENT;
-  if (max_pages < wasm2c_image_min_env_memory)
+  if (max_pages < wasm2c_image_min_env_memory || (limits->call == CALL_HEADER && size > LARGE_INPUT))
     return SANDBOX_MEMORY_LIMIT;
   if (!init_key() || !host_handle_faults() || !(session = calloc(1, sizeof(*session))))
     return SANDBOX_OUT_OF_MEMORY;
