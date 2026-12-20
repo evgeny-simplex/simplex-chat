@@ -140,7 +140,7 @@ def score(tool, corpus, out):
                 continue
             candidate = srgb_rgba(Image.open(o["path"]))
             row[o["pipeline"]]["size"] = candidate.size
-            at = {"largest": [("own", candidate.size)], "image": [("phone", sizes["phone"]), ("large", sizes["large"])], "preview": [("preview", sizes["preview"])]}[o["kind"]]
+            at = {"largest": [("own", candidate.size)], "image": [("phone", sizes["phone"]), ("large", sizes["large"])], "preview": [("preview", sizes["preview"])]}[o["kind"].split("@")[0]]
             for model, size in at:
                 for background_name, background in backgrounds.items():
                     reference = os.path.join(work, f"reference-{size[0]}x{size[1]}-{background_name}.png")

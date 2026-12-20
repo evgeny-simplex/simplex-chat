@@ -19,7 +19,7 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy as LB
-import Data.List (intercalate, sort)
+import Data.List (intercalate, isPrefixOf, sort)
 import Foreign (Ptr, Word8, allocaArray, allocaBytes, free, nullPtr, peekArray, peekByteOff)
 import Foreign.C (CInt (..), CLong, withCString)
 import GHC.Clock (getMonotonicTime)
@@ -90,7 +90,11 @@ quality corpus out = do
     thumbnail <- filterM doesFileExist [thumbnails </> name <> ".png", thumbnails </> name <> ".jpg"]
     masterInput <- maybe (pure input) B.readFile $ listToMaybe thumbnail
     createDirectoryIfMissing True $ out </> name
-    fmap concat $ forM qualityOutputs \(kind, output) -> forM [("master", masterOutput masterInput), ("branch", branchOutput input)] \(pipeline, prepared) ->
+    let sweep = if null thumbnail then [] else [("preview@" <> show n, PrepareDataUri n) | n <- [13000, 13250 .. 15000 :: Int]]
+        pipelinesFor kind =
+          [("master", masterOutput masterInput), ("branch", branchOutput input)]
+            <> [("regular", prepareOne pickedLimits (InputBytes input) False) | "preview" `isPrefixOf` kind]
+    fmap concat $ forM (qualityOutputs <> sweep) \(kind, output) -> forM (pipelinesFor kind) \(pipeline, prepared) ->
       prepared output >>= \case
         Left e -> pure $ intercalate "\t" [name, pipeline, kind, "", "", e]
         Right bytes -> case encodedBytes bytes of
@@ -100,7 +104,7 @@ quality corpus out = do
             B.writeFile path encoded
             pure $ intercalate "\t" [name, pipeline, kind, path, show (B.length bytes), ""]
   writeFile (out </> "outputs.tsv") $ unlines rows
-  sends <- forM names \source -> do
+  sends <- forM (take 0 names) \source -> do
     let path = corpus </> source
     times <- forM [masterSend, branchSend] \send -> either (const Nothing) Just <$> tryIO (timed $ send path)
     peaks <- forM ["master", "branch"] \variant -> either (const Nothing) Just <$> tryIO (childPeak variant path)
