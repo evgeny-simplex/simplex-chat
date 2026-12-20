@@ -1,10 +1,13 @@
 package chat.simplex.app
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -29,9 +32,11 @@ import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.platform.sourceBox
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chat.ProviderMedia
+import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.chat.item.pinchZooms
+import chat.simplex.common.views.helpers.ModalManager
 import chat.simplex.common.views.helpers.cachedLoadedImage
 import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.getLoadedImage
@@ -209,6 +214,67 @@ class ImageFullScreenZoomTest {
     arrive()
     wheel(400f, 10f)
     assertFits(Shown.BLUE, Shown.GREEN)
+  }
+
+  private data class Extent(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+  private fun ImageComposeScene.pictureExtent(nanoTime: Long): Extent? {
+    Snapshot.sendApplyNotifications()
+    val bitmap = Bitmap.makeFromImage(render(nanoTime))
+    fun shown(x: Int, y: Int) = Color(bitmap.getColor(x, y)).let { it.red > 0.5f || it.green > 0.5f || it.blue > 0.5f }
+    val rows = (0 until bitmap.height).filter { shown(bitmap.width / 2, it) }
+    val columns = (0 until bitmap.width).filter { shown(it, bitmap.height / 2) }
+    return if (rows.isEmpty() || columns.isEmpty()) null else Extent(columns.first(), rows.first(), columns.last(), rows.last())
+  }
+
+  @Test
+  fun testAPictureOpenedWhenItsClickedDownloadEndsFitsOnEachFrame() {
+    val name = "picture-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(quadrants(40, 20))
+    val invitation = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = null, fileStatus = CIFileStatus.RcvInvitation, fileProtocol = FileProtocol.XFTP)
+    val file = mutableStateOf(invitation)
+    val provider = object : ImageGalleryProvider {
+      override val initialIndex = 0
+      override val totalMediaSize = mutableStateOf(1)
+      override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), file.value, preview) else null
+      override fun currentPageChanged(index: Int) {}
+      override fun scrollToStart() {}
+      override fun onDismiss(index: Int) {}
+    }
+    simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
+    try {
+      FakePictures().use {
+        runBlocking(Dispatchers.Swing) {
+          ImageComposeScene(800, 600, Density(1f), coroutineContext = Dispatchers.Unconfined) {
+            Box(Modifier.fillMaxSize()) {
+              Box(Modifier.width(400.dp)) {
+                CIImageView(preview, file.value, { provider }, mutableStateOf(false), smallView = false) {
+                  file.value = invitation.copy(fileStatus = CIFileStatus.RcvAccepted)
+                }
+              }
+              ModalManager.fullscreen.showInView()
+            }
+          }.use { scene ->
+            scene.renderDecoded(0)
+            scene.sendPointerEvent(PointerEventType.Press, Offset(50f, 30f), buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary)
+            scene.sendPointerEvent(PointerEventType.Release, Offset(50f, 30f), buttons = PointerButtons(), button = PointerButton.Primary)
+            scene.renderDecoded(16_000_000)
+            assertEquals(CIFileStatus.RcvAccepted, file.value.fileStatus)
+            File(path).also { it.parentFile.mkdirs() }.writeBytes(quadrants(2400, 1200))
+            file.value = invitation.copy(fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete)
+            val frames = (2..40).map { scene.pictureExtent(it * 16_000_000L) } +
+              (41..44).map { awaitDecodes(); scene.pictureExtent(it * 16_000_000L) }
+            assertTrue(ModalManager.fullscreen.hasModalsOpen())
+            assertEquals(List(frames.size) { Extent(0, 100, 799, 499) }, frames)
+          }
+        }
+      }
+    } finally {
+      ModalManager.fullscreen.closeModals()
+      clearImageCaches()
+      File(path).delete()
+    }
   }
 
   @Test
