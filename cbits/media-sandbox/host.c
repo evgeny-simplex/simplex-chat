@@ -1443,7 +1443,7 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
 
   *result = NULL;
   if (size > UINT32_MAX || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX || !limits->deadline_ns || limits->call > CALL_HEADER ||
-      limits->input > INPUT_DIB)
+      limits->input > INPUT_PREFIX || (limits->input == INPUT_PREFIX && limits->call != CALL_HEADER))
     return SANDBOX_INVALID_ARGUMENT;
   if (max_pages < wasm2c_image_min_env_memory || (limits->call == CALL_HEADER && size > LARGE_INPUT))
     return SANDBOX_MEMORY_LIMIT;
