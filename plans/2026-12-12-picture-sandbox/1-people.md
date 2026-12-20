@@ -157,6 +157,7 @@ The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 | Who | Master | With this change |
 |---|---|---|
 | A user shown a picture from others | decoded by the platform | the same picture, decoded in the sandbox |
+| A user shown a received picture | its size from the picture the platform decoded | its size from the file's first 16 KB, else the preview (ep, 20 Dec) |
 | A user shown a picture from others that the sandbox refuses, that is in another format, or that has more pixels than 4320 × 4320 | the platform's behaviour | the error placeholder; decoded again after its chat or screen opens again, or the app returns to the foreground; on desktop, after the system wakes |
 | A user shown an animation | played by Coil (Android), Skia (desktop) or SwiftyGif (iOS, GIF only) | played from the sandbox's frames on every platform, by the timing of the desktop app (section 10) |
 | A user shown more than 5 animations at once | each played | at most 5 play; the others show their first frame until a playing one leaves the screen, in the order they wait; a hidden or covered animation stops at once |
