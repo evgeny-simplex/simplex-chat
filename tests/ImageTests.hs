@@ -558,28 +558,29 @@ bigEndian :: Int -> Int -> B.ByteString
 bigEndian n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [n - 1, n - 2 .. 0]]
 
 testPngFittedFromRows :: IO ()
-testPngFittedFromRows =
-  forM_ cases $ \(name, png, expected) -> do
+testPngFittedFromRows = do
+  stats <- forM cases $ \(name, png, expected, boxed) -> do
     prepared <- prepare defaultLimits (InputBytes png) (FittedWithin 64) False (const [PrepareFile PreparePNG 1048576])
     case prepared of
       Right (_, [Right out]) -> do
         image <- either fail (pure . convertRGBA8) $ decodePng out
-        let (largest, _) = differences (imageData image) (imageData expected)
-        (name, imageWidth image, imageHeight image) `shouldBe` (name, 64, 43)
         let actual = imageData image
             wanted = imageData expected
             worst = snd $ maximum [(abs (fromIntegral (actual V.! i) - fromIntegral (wanted V.! i) :: Int), i) | i <- [0 .. V.length actual - 1]]
             pixelAround v = [v V.! j | j <- [worst - worst `mod` 4 .. worst - worst `mod` 4 + 3]]
             channelLargest c = maximum [abs (fromIntegral (actual V.! i) - fromIntegral (wanted V.! i) :: Int) | i <- [c, c + 4 .. V.length actual - 1]]
-        expectationFailure $ show (name, largest, map channelLargest [0 .. 3], worst `div` 4 `mod` 64, worst `div` 256, pixelAround actual, pixelAround wanted)
-      _ -> expectationFailure $ name <> ": " <> show (fmap (map (fmap B.length) . snd) prepared)
+        pure $ show (name, differences actual wanted, differences actual (imageData boxed), differences wanted (imageData boxed), map channelLargest [0 .. 3], worst `div` 4 `mod` 64, worst `div` 256, pixelAround actual, pixelAround wanted)
+      _ -> pure $ name <> ": " <> show (fmap (map (fmap B.length) . snd) prepared)
+  expectationFailure $ unlines stats
   where
     cases =
-      [ ("RGB", LB.toStrict $ encodePng opaque, convertRGBA8 $ ImageRGB8 $ twice [] opaque),
-        ("interlaced RGB", interlacedPng 2 (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in [r, g, b]) 300 200, convertRGBA8 $ ImageRGB8 $ twice [] opaque),
-        ("RGBA", LB.toStrict $ encodePng translucent, pixelMap unpremultiplied $ twice [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied translucent),
-        ("sawtooth RGBA", LB.toStrict $ encodePng sawtooth, pixelMap unpremultiplied $ twice [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied sawtooth)
+      [ ("RGB", LB.toStrict $ encodePng opaque, convertRGBA8 $ ImageRGB8 $ twice [] opaque, convertRGBA8 $ ImageRGB8 $ boxThenCatmull [] opaque),
+        ("interlaced RGB", interlacedPng 2 (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in [r, g, b]) 300 200, convertRGBA8 $ ImageRGB8 $ twice [] opaque, convertRGBA8 $ ImageRGB8 $ boxThenCatmull [] opaque),
+        ("RGBA", LB.toStrict $ encodePng translucent, pixelMap unpremultiplied $ twice [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied translucent, pixelMap unpremultiplied $ boxThenCatmull [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied translucent),
+        ("sawtooth RGBA", LB.toStrict $ encodePng sawtooth, pixelMap unpremultiplied $ twice [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied sawtooth, pixelMap unpremultiplied $ boxThenCatmull [STBIR.flag_ALPHA_PREMULTIPLIED] $ pixelMap premultiplied sawtooth)
       ]
+    boxThenCatmull :: STBIR.STBIRPixel a => [STBIR.Flag] -> Image a -> Image a
+    boxThenCatmull flags = catmullRom flags (64, 43) . STBIR.resize STBIR.defaultOptions {STBIR.flags = flags, STBIR.filterHorizontal = STBIR.FILTER_BOX, STBIR.filterVertical = STBIR.FILTER_BOX} 128 85
     sawtooth = generateImage (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in PixelRGBA8 r g b (fromIntegral $ 128 + (x + 2 * y) `mod` 128)) 300 200
     opaque = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 255 `div` 300) (fromIntegral $ y * 255 `div` 200) (checker x y)) 300 200
     translucent = generateImage (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in PixelRGBA8 r g b (fromIntegral $ 128 + x * 127 `div` 299)) 300 200
