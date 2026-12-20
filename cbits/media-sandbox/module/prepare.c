@@ -325,7 +325,7 @@ const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width,
   if (output)
     stbir_set_filters(&request, STBIR_FILTER_CATMULLROM, STBIR_FILTER_CATMULLROM);
   else
-    stbir_set_filters(&request, STBIR_FILTER_DEFAULT, STBIR_FILTER_DEFAULT);
+    stbir_set_filters(&request, STBIR_FILTER_BOX, STBIR_FILTER_BOX);
   stbir_set_pixel_callbacks(&request, resized_input, resized_output);
   stbir_set_user_data(&request, &resized);
   resize_whole_rows(1);
