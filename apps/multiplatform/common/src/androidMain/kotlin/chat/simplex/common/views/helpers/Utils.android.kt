@@ -172,8 +172,6 @@ actual fun getAppFileUri(fileName: String): URI =
 
 internal fun loadedImageKey(file: CIFile): String = "${file.fileId} ${file.fileSource?.filePath}"
 
-private const val MAX_THUMBNAIL_DIMENSION = 1000
-
 private val loadedImageCache by lazy {
   val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
   object : LruCache<String, Pair<ImageBitmap, Boolean>>(memoryClassMB * 1024 * 1024 / 8) {
@@ -198,14 +196,11 @@ actual suspend fun getLoadedImage(file: CIFile?, preview: IntSize, scope: Pictur
   val filePath = getLoadedFilePath(file)
   return if (filePath != null && file != null) {
     val key = loadedImageKey(file)
-    loadedImageCache[key] ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, chatPictureBox(filePath, file.fileSource?.cryptoArgs), scope)?.also { loadedImageCache.put(key, it) }
+    loadedImageCache[key] ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, chatPictureBox(preview), scope)?.also { loadedImageCache.put(key, it) }
   } else {
     null
   }
 }
-
-fun chatPictureBox(path: String, cryptoArgs: CryptoFileArgs?): IntSize =
-  pictureSize(path, cryptoArgs)?.takeIf { minOf(it.width, it.height) >= 2 * MAX_THUMBNAIL_DIMENSION }?.let { coverBox(MAX_THUMBNAIL_DIMENSION, it) } ?: sourceBox
 
 actual fun cachedLoadedImage(file: CIFile?): Pair<ImageBitmap, Boolean>? =
   if (file != null && getLoadedFilePath(file) != null) loadedImageCache[loadedImageKey(file)] else null
