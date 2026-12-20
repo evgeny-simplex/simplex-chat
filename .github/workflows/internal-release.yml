@@ -494,6 +494,17 @@ jobs:
           app="$RUNNER_TEMP/dmg/SimpleX.app"
           res="$app/Contents/app/resources"
           ls -la "$res"
+          echo "PROBE core-hash of the app: $(cat "$res/core-hash")"
+          echo "PROBE BuildConfigCommon of the app:"
+          for jar in "$app/Contents/app"/*.jar; do
+            javap -constants -cp "$jar" chat.simplex.common.BuildConfigCommon 2> /dev/null | grep -E "DATABASE_BACKEND|DESKTOP_VERSION" | sed "s|^|$(basename "$jar"): |"
+          done
+          cp -R "$app/Contents/app" "$RUNNER_TEMP/sqlite-jars"
+          chmod -R u+w "$RUNNER_TEMP/sqlite-jars"
+          cat "$res/core-hash" | sed 's/-postgres$//' > "$RUNNER_TEMP/sqlite-jars/resources/core-hash"
+          echo "PROBE UI update of the PostgreSQL app: $(ls out | grep simplex-desktop-ui-)"
+          echo "PROBE UI update of the same app with the SQLite core-hash $(cat "$RUNNER_TEMP/sqlite-jars/resources/core-hash"):"
+          python3 scripts/ci/internal-release/ui-zip.py "$RUNNER_TEMP/sqlite-jars" "$app/Contents/runtime/Contents/Home/release" "$RUNNER_TEMP/sqlite-ui"
           echo "::group::otool -L of every dylib of the app"
           find "$app" -name '*.dylib' -exec otool -L {} \;
           echo "::endgroup::"
