@@ -45,7 +45,7 @@ $cc -E -I "$work/libpng" -I "$root/zlib" "$work/libpng/pnglibconf.c" > "$work/li
 awk -f "$root/libpng/scripts/dfn.awk" out="$work/libpng/pnglibconf.h" "$work/libpng/pnglibconf.out"
 jpeg_flags="-DNO_GETENV -DNO_PUTENV -I $jpeg -I $jpeg/mozjpeg"
 tiff_flags="-I $root/libtiff/libtiff -I $root/zlib $jpeg_flags"
-skcms_flags="-DNDEBUG -DSKCMS_HAS_MUSTTAIL=0 -fno-exceptions -fno-rtti -I $root/skcms"
+skcms_flags="-DNDEBUG -DSKCMS_HAS_MUSTTAIL=0 -DSKCMS_PORTABLE -fno-exceptions -fno-rtti -I $root/skcms"
 python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$gen/profiles.h"
 {
   compile "$webp_flags" $(sources libwebp.txt) "$module/webp.c" "$module/frames.c"
