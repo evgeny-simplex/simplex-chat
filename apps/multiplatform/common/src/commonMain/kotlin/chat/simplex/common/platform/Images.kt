@@ -56,6 +56,8 @@ private const val MAX_SOURCE_SIDE = 16384
 
 private const val NOTIFICATION_ICON_SIDE = 256
 
+private const val MAX_THUMBNAIL_DIMENSION = 1000
+
 val pictureBox = IntSize(MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
 
 val sourceBox = IntSize(MAX_SOURCE_SIDE, MAX_SOURCE_SIDE)
@@ -64,6 +66,8 @@ private val iconBox = IntSize(NOTIFICATION_ICON_SIDE, NOTIFICATION_ICON_SIDE)
 
 fun coverBox(side: Int, shown: IntSize): IntSize =
   if (shown.width >= shown.height) IntSize(MAX_SOURCE_SIDE, side) else IntSize(side, MAX_SOURCE_SIDE)
+
+fun chatPictureBox(preview: IntSize): IntSize = coverBox(MAX_THUMBNAIL_DIMENSION, preview)
 
 internal expect fun writeFrame(image: Long, frame: ImageBitmap): Int
 
