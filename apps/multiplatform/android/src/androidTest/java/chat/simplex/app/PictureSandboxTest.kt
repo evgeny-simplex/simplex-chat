@@ -179,7 +179,7 @@ class PictureSandboxTest {
     }
     val prepared = JSONObject(chatPrepareImage(null, read.detachFd(), """{"picked":true,"square":false,"picture":{"maxSize":261120,"format":"auto"},"previewMaxSize":14000}"""))
     provider.join()
-    assertEquals("prepared", prepared.getString("type"))
+    assertEquals("SDK ${android.os.Build.VERSION.SDK_INT}, System.getenv ${System.getenv("TMPDIR")}, Os.getenv ${android.system.Os.getenv("TMPDIR")}: " + prepared.toString().take(600), "prepared", prepared.getString("type"))
     assertTrue(prepared.getString("preview").startsWith("data:image/jpg;base64,"))
   }
 

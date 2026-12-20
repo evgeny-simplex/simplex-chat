@@ -59,6 +59,7 @@ import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
 import Simplex.Messaging.Util (catchAll)
+import System.Environment (getEnvironment, lookupEnv)
 import System.Posix.Internals (c_close)
 import UnliftIO (Handle, IOMode (..), atomically, bracket, hClose, onException, withBinaryFile, withFile)
 
@@ -238,7 +239,12 @@ cChatPrepareImage cPath fd cOptions = do
   options <- J.eitherDecodeStrict' <$> B.packCString cOptions
   r <-
     withInput (\input -> either (pure . Left . FRefused . ("invalid options: " <>)) (prepareWith input) options)
-      `catchAll` (pure . Left . FTransient . show)
+      `catchAll` \e -> do
+        tmpdir <- lookupEnv "TMPDIR"
+        n <- length <$> getEnvironment
+        path <- lookupEnv "PATH"
+        cTmpdir <- withCString "TMPDIR" c_getenv >>= \p -> if p == nullPtr then pure Nothing else Just <$> peekCString p
+        pure $ Left $ FTransient $ show e <> " lookupEnv TMPDIR=" <> show tmpdir <> " getenv TMPDIR=" <> show cTmpdir <> " environment=" <> show n <> " PATH=" <> show (path /= Nothing)
   newCStringFromLazyBS $ J.encode $ preparedPicture r
   where
     withInput = if cPath == nullPtr then readFd fd else readFilePath cPath
@@ -322,5 +328,7 @@ cChatImageClose image = do
 
 runCatchExceptT :: ExceptT String IO a -> IO (Either String a)
 runCatchExceptT action = runExceptT action `catchAll` (pure . Left . show)
+
+foreign import ccall unsafe "getenv" c_getenv :: CString -> IO CString
 
 $(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "RF") ''ReadFileResult)
