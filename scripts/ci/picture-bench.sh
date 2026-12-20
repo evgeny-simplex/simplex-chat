@@ -14,6 +14,33 @@ sizes() {
   find dist-newstyle -path '*/cbits/media-sandbox/module.o' -exec size {} +
 }
 
+if [ "${BENCH_QUALITY:-}" = true ] && [ -e scripts/ci/png-settings.txt ]; then
+  quality=$RUNNER_TEMP/picture-quality
+  python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"
+  cp tests/fixtures/logo-large-rgba.png "$quality/corpus/fixture-logo-large-rgba.png"
+  mode=--quality
+  corpus=$quality/corpus
+  while IFS='|' read -r label flags; do
+    [ -n "$label" ] || continue
+    build rm -f cbits/media-sandbox/generated/inputs
+    build env SANDBOX_PREPARE_FLAGS="$flags" cbits/media-sandbox/tools/prepare.sh
+    build touch cbits/media-sandbox/module.c
+    rm -rf "$quality/outputs"
+    build env BENCH_OUTPUTS=image BENCH_ROUNDS=3 cabal bench picture-bench --enable-tests "--benchmark-options=$mode $corpus $quality/outputs"
+    python3 -I scripts/ci/png-bytes.py "$label" "$quality/outputs/outputs.tsv" | tee -a "$RUNNER_TEMP/png-bytes.tsv"
+    if [ "$mode" = --quality ]; then
+      mkdir -p "$quality/png-corpus"
+      for name in $(awk -F'\t' '$4 ~ /\.png$/ {print $1}' "$quality/outputs/outputs.tsv" | sort -u); do
+        cp "$quality/corpus/$name".* "$quality/png-corpus/"
+      done
+      corpus=$quality/png-corpus
+      mode=--quality-branch
+    fi
+  done < scripts/ci/png-settings.txt
+  cat "$RUNNER_TEMP/png-bytes.tsv"
+  exit 0
+fi
+
 if [ "${BENCH_QUALITY:-}" = true ]; then
   quality=$RUNNER_TEMP/picture-quality
   python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"

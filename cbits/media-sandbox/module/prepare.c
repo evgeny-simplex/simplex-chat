@@ -21,7 +21,9 @@ int jpeg_turbo_encode(const unsigned char *pixels, int width, int height, int pi
 #define DECODE_RESERVE (3u << 20)
 #define PHASE_RESERVE (2u << 20)
 #define FIT_BYTES 9
+#ifndef SMALL_PNG_PIXELS
 #define SMALL_PNG_PIXELS 1000000
+#endif
 
 static const char *const does_not_fit = "image does not fit";
 
