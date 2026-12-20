@@ -32,6 +32,7 @@ module Simplex.Chat.Picture
     shareBox,
     open,
     openHeader,
+    openSizeHeader,
     nextFrame,
     closeFrames,
     prepare,
@@ -83,13 +84,13 @@ import qualified Simplex.Messaging.Crypto.File as CF
 import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Parsers (dropPrefix, enumJSON)
 import System.Directory (getTemporaryDirectory, removeFile)
-import System.IO (Handle, IOMode (..), SeekMode (..), hClose, hGetBuf, hSeek, openBinaryFile, openBinaryTempFile)
+import System.IO (Handle, IOMode (..), SeekMode (..), hClose, hGetBuf, hSeek, openBinaryFile, openBinaryTempFile, withBinaryFile)
 import System.IO.Unsafe (unsafePerformIO)
 import UnliftIO (hFileSize, newTVarIO, readTVarIO, tryIO)
 
 #include "sandbox.h"
 
-data Input = InputBytes ByteString | InputHandle Handle | InputFile FilePath | InputEncrypted FilePath CryptoFileArgs | InputReader Word64 ReadAt | InputDIB Input
+data Input = InputBytes ByteString | InputHandle Handle | InputFile FilePath | InputEncrypted FilePath CryptoFileArgs | InputReader Word64 ReadAt | InputDIB Input | InputPrefix ByteString
 
 type ReadAt = Word64 -> Ptr Word8 -> Int -> IO Bool
 
@@ -204,6 +205,28 @@ open limits input (boxWidth, boxHeight)
 openHeader :: Limits -> Input -> IO (Either Failure (Opened, ImageHeader))
 openHeader limits input = withSession CallHeader limits input \session header fileBytes _ _ _ ->
   (openedAs fileBytes header, header) <$ liftIO (finalizeForeignPtr session)
+
+openSizeHeader :: Limits -> Input -> IO (Either Failure (Maybe (Opened, ImageHeader)))
+openSizeHeader limits = \case
+  InputFile path -> withBinaryFile path ReadMode \h -> hFileSize h >>= \size -> B.hGet h prefixBytes >>= headerOfStart size
+  InputEncrypted path args -> withBinaryFile path ReadMode \h ->
+    decrypting h args >>= either (pure . Left) (\(size, readAt, _) -> readStart readAt (fromIntegral $ min size $ fromIntegral prefixBytes) >>= either (pure . Left) (headerOfStart $ toInteger size))
+  input -> fmap Just <$> openHeader limits input
+  where
+    headerOfStart size start
+      | size <= toInteger (B.length start) = fmap Just <$> openHeader limits (InputBytes start)
+      | otherwise = prefixHeader <$> openHeader limits (InputPrefix start)
+    prefixHeader = \case
+      Right (_, header) -> Right $ Just (OpenedStill, header {frameCount = 0, loopCount = 0})
+      Left (FRefused _) -> Right Nothing
+      Left e -> Left e
+    readStart readAt n = allocaBytes n \p ->
+      readAt 0 p n >>= \case
+        True -> Right <$> B.packCStringLen (castPtr p, n)
+        False -> pure $ Left $ FRefused $ show FTCEInvalidFileSize
+
+prefixBytes :: Int
+prefixBytes = 65536
 
 openedAs :: Int64 -> ImageHeader -> Opened
 openedAs fileBytes ImageHeader {format, frameCount, width, height}
@@ -325,6 +348,8 @@ withInput limits@Limits {maxFileBytes} input action = case input of
   InputReader size readAt -> fromReader size readAt (pure ()) unchecked
   InputDIB dib -> withInput limits dib \fileBytes openSandbox ->
     action fileBytes \l session header -> #{poke sandbox_limits, input} l (#{const INPUT_DIB} :: Word32) >> openSandbox l session header
+  InputPrefix prefix -> withInput limits (InputBytes prefix) \fileBytes openSandbox ->
+    action fileBytes \l session header -> #{poke sandbox_limits, input} l (#{const INPUT_PREFIX} :: Word32) >> openSandbox l session header
   InputHandle h -> fromHandle h $ pure ()
   InputFile path -> bracketOnError (openBinaryFile path ReadMode) hClose \h -> fromHandle h $ hClose h
   InputEncrypted path args -> bracketOnError (openBinaryFile path ReadMode) hClose \h ->

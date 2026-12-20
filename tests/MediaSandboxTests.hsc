@@ -68,6 +68,7 @@ mediaSandboxTests = do
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
     it "should report camera RAW, BigTIFF and HEIC as unsupported" testUnsupported
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
+    it "should read the size of a file over 64 KiB from its first 64 KiB, decrypting only them, or report that it is not in them" testSizeFromFirstBytes
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
     it "should convert the colours of other ICC profiles to sRGB or Display P3" testOtherProfiles
     it "should mix the channels of colour pixels whose grey profile holds a colour matrix, as skcms does" testGreyProfileOfColourMatrix
@@ -287,6 +288,35 @@ testOrientations = do
   fmap headerOrientation <$> headerOf defaultLimits (InputBytes webp) `shouldReturn` Right 1
   where
     headerOrientation ImageHeader {orientation} = orientation
+
+testSizeFromFirstBytes :: IO ()
+testSizeFromFirstBytes = withSystemTempDirectory "size-from-first-bytes" \dir -> do
+  args <- encryptedArgs
+  jpeg <- B.readFile "tests/fixtures/test.jpg"
+  png <- B.readFile "tests/fixtures/preview-issue1.png"
+  gif <- B.readFile "tests/fixtures/gif/animated.gif"
+  webp <- B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
+  let path = dir </> "picture"
+      encrypted = dir </> "encrypted"
+      sizeRead input = fmap (fmap snd) <$> openSizeHeader defaultLimits input
+      known = [jpeg, png, gif <> B.replicate 70000 0, webpWithJunk Nothing 70000 webp, BL.toStrict $ encodeBitmap $ photo (200, 200), greyTiff 6 (300, 300)]
+  forM_ known \bytes -> do
+    B.length bytes `shouldSatisfy` (> 65536)
+    Right whole <- openedHeader $ InputBytes bytes
+    B.writeFile path bytes
+    writeEncrypted encrypted args bytes
+    sizeRead (InputFile path) `shouldReturn` Right (Just whole {frameCount = 0, loopCount = 0})
+    sizeRead (InputEncrypted encrypted args) `shouldReturn` Right (Just whole {frameCount = 0, loopCount = 0})
+  forM_ [(webpWithJunk (Just 6) 70000 webp, 6), (tiffWithDirectoryLast (300, 300), 1)] \(bytes, rotation) -> do
+    fmap (\ImageHeader {orientation} -> orientation) <$> openedHeader (InputBytes bytes) `shouldReturn` Right rotation
+    B.writeFile path bytes
+    sizeRead (InputFile path) `shouldReturn` Right Nothing
+  writeEncrypted encrypted args $ jpeg <> B.replicate (4 * 1048576) 0
+  counted <- getAllocationCounter
+  Right (Just (OpenedStill, ImageHeader {width, height})) <- openSizeHeader defaultLimits $ InputEncrypted encrypted args
+  remaining <- getAllocationCounter
+  (width, height) `shouldBe` (1280, 720)
+  counted - remaining `shouldSatisfy` (< 1048576)
 
 testCmyk :: IO ()
 testCmyk = do
@@ -1425,6 +1455,19 @@ greyTiff :: Int -> (Int, Int) -> ByteString
 greyTiff orientation (w, h) = tiffWith entries <> B.pack [fromIntegral (x * 40 + y) | y <- [0 .. h - 1], x <- [0 .. w - 1]]
   where
     entries = [(256, 3, w), (257, 3, h), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 8 + 2 + 12 * 10 + 4), (274, 3, orientation), (277, 3, 1), (278, 3, h), (279, 4, w * h)]
+
+tiffWithDirectoryLast :: (Int, Int) -> ByteString
+tiffWithDirectoryLast (w, h) = "II*\0" <> le 4 (8 + w * h) <> B.replicate (w * h) 128 <> le 2 (length entries) <> foldMap entry entries <> le 4 0
+  where
+    entries = [(256, 3, w), (257, 3, h), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 8), (277, 3, 1), (278, 3, h), (279, 4, w * h)]
+    entry (tag, kind, value) = le 2 tag <> le 2 kind <> le 4 1 <> le 4 value
+
+webpWithJunk :: Maybe Int -> Int -> ByteString -> ByteString
+webpWithJunk orientation junk webp = "RIFF" <> le 4 (4 + B.length chunks) <> "WEBP" <> chunks
+  where
+    (vp8x, rest) = B.splitAt 18 $ B.drop 12 $ webpWithExif (fromMaybe 1 orientation) webp
+    (image, exif) = B.splitAt (B.length webp - 12) rest
+    chunks = maybe (B.take 8 vp8x <> "\0" <> B.drop 9 vp8x) (const vp8x) orientation <> image <> "JUNK" <> le 4 junk <> B.replicate junk 0 <> maybe "" (const exif) orientation
 
 stripedTiff :: (Int, Int) -> Int -> ByteString
 stripedTiff (w, h) rows = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap entry entries <> le 4 0 <> foldMap (le 4) offsets <> foldMap (le 4) counts <> pixels
