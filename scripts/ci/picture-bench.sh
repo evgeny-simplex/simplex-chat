@@ -33,6 +33,15 @@ if [ "${BENCH_QUALITY:-}" = true ]; then
   exit 0
 fi
 
+if [ "${BENCH_PREVIEWS:-}" = true ]; then
+  quality=$RUNNER_TEMP/picture-quality
+  python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"
+  build cbits/media-sandbox/tools/prepare.sh
+  build cabal bench picture-bench --enable-tests "--benchmark-options=--previews $quality/corpus picture-previews.md"
+  cat picture-previews.md >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
+
 if [ "${BENCH_DEADLINES:-}" = true ]; then
   rm -rf dist-newstyle/libwebp
   mkdir -p dist-newstyle

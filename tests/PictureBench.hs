@@ -33,7 +33,7 @@ import Foreign.C (CInt (..), CLong, withCString)
 import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
-import Simplex.Chat.Picture (Failure, Input (..), Limits, PixelFormat (..), PrepareFormat (..), PrepareOutput (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, othersLimits, pickedLimits, pickedWithin, prepare, prepareOne)
+import Simplex.Chat.Picture (Failure, ImageHeader (ImageHeader), Input (..), Limits, PixelFormat (..), PrepareFormat (..), PrepareOutput (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, othersLimits, pickedLimits, pickedWithin, prepare, prepareOne)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory, removeFile)
 import System.Environment (getArgs, getExecutablePath, lookupEnv)
 import System.FilePath (takeBaseName, (</>))
@@ -52,6 +52,7 @@ main =
     ["--memory", variant, path] -> peakAfter variant path >>= print
     ["--quality", corpus, out] -> quality corpus out
     ["--deadlines", report] -> deadlines report
+    ["--previews", corpus, report] -> previews corpus report
     [report] -> benchmark report
     _ -> benchmark "picture-bench.md"
 
@@ -210,18 +211,81 @@ edgeRow Edge {limitsName, edgeLimits, side = (w, h), outputs} format path = do
   prepared <- replicateM edgeRounds $ called $ prepare edgeLimits (InputFile path) displayBox False (const outputs)
   pure $ printf "| %s | %s, %d x %d | %.1f | %s | %s | %s | %s |" format limitsName w h (fromIntegral size / 1e6 :: Double) (cell headers) (cell $ map fst shown) (cell $ concatMap snd shown) (cell prepared)
   where
-    displayed = do
-      start <- getMonotonicTime
-      r <- open edgeLimits (InputFile path) (4320, 4320)
-      end <- getMonotonicTime
-      let opened = ((end - start) * 1000, () <$ r)
-      case r of
-        Left _ -> pure (opened, [])
-        Right (_, frames) -> do
-          let (fw, fh) = framesSize frames
-          shownFrame <- allocaBytes (fw * fh * 4) \pixels -> called $ nextFrame frames PremultipliedRGBA pixels (fw * 4) fh
-          closeFrames frames
-          pure (opened, [shownFrame])
+    displayed = displayedIn edgeLimits (InputFile path)
+
+displayedIn :: Limits -> Input -> IO ((Double, Either Failure ()), [(Double, Either Failure ())])
+displayedIn limits input = do
+  start <- getMonotonicTime
+  r <- open limits input (4320, 4320)
+  end <- getMonotonicTime
+  let opened = ((end - start) * 1000, () <$ r)
+  case r of
+    Left _ -> pure (opened, [])
+    Right (_, frames) -> do
+      let (fw, fh) = framesSize frames
+      shownFrame <- allocaBytes (fw * fh * 4) \pixels -> called $ nextFrame frames PremultipliedRGBA pixels (fw * 4) fh
+      closeFrames frames
+      pure (opened, [shownFrame])
+
+previews :: FilePath -> FilePath -> IO ()
+previews corpus report = do
+  names <- sort <$> listDirectory corpus
+  corpusRows <- forM names \source -> previewRow (takeBaseName source) =<< B.readFile (corpus </> source)
+  generatedRows <- forM generatedPreviewSources \(name, bytes) -> previewRow name bytes
+  let table =
+        [ "### Preview benchmark, " <> os <> " " <> arch,
+          "",
+          printf "Each picture prepared as a send with picked limits (its file within 261120 bytes, its preview within 14000 characters), then its preview and its file opened with othersLimits, %d rounds; times in ms, median (max), or the first failure and its time; open is the probe and the start, frame and open in a box of 4320 x 4320." edgeRounds,
+          "",
+          "| Picture | Preview | Header read | Open | Frame | File | Header read | Open | Frame |",
+          "|---|---|---|---|---|---|---|---|---|"
+        ]
+          <> corpusRows
+          <> generatedRows
+  writeFile report $ unlines table
+  putStr $ unlines table
+
+previewRow :: String -> B.ByteString -> IO String
+previewRow name input =
+  prepare pickedLimits (InputBytes input) displayBox False (const [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]) >>= \case
+    Right (_, [Right sent, Right uri]) -> do
+      let preview = either (const B.empty) id $ B64.decode $ B.drop 1 $ snd $ B.breakSubstring "," uri
+      (previewSize, previewHeader, previewOpen, previewFrame) <- receivedCells preview
+      (sentSize, sentHeader, sentOpen, sentFrame) <- receivedCells sent
+      pure $
+        printf
+          "| %s | %s, %d characters | %s | %s | %s | %s, %d bytes | %s | %s | %s |"
+          name
+          previewSize
+          (B.length uri)
+          previewHeader
+          previewOpen
+          previewFrame
+          sentSize
+          (B.length sent)
+          sentHeader
+          sentOpen
+          sentFrame
+    Right _ -> pure $ printf "| %s | not prepared as a still |" name
+    Left e -> pure $ printf "| %s | not prepared: %s |" name (show e)
+
+receivedCells :: B.ByteString -> IO (String, String, String, String)
+receivedCells bytes = do
+  headers <- replicateM edgeRounds $ called $ openHeader othersLimits (InputBytes bytes)
+  size <- either (const "no header") (\(_, ImageHeader _ w h _ _ _) -> printf "%d x %d" w h) <$> openHeader othersLimits (InputBytes bytes)
+  shown <- replicateM edgeRounds $ displayedIn othersLimits (InputBytes bytes)
+  pure (size, cellOf "%.1f" headers, cellOf "%.1f" $ map fst shown, cellOf "%.1f" $ concatMap snd shown)
+
+generatedPreviewSources :: [(String, B.ByteString)]
+generatedPreviewSources =
+  [ ("flat 4320 x 4320 PNG", LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 40 120 200) 4320 4320),
+    ("gradient 4320 x 4320 PNG", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x `div` 17) (fromIntegral $ y `div` 17) 128) 4320 4320),
+    ("screenshot 5120 x 2880 PNG", LB.toStrict $ encodePng $ screenshot 5120 2880),
+    ("screenshot 1179 x 2556 PNG", LB.toStrict $ encodePng $ androidScreenshot 1179 2556),
+    ("transparent 2000 x 2000 PNG", LB.toStrict $ encodePng $ transparent 2000 2000),
+    ("photo 4032 x 3024 JPEG", LB.toStrict $ encodeJpegAtQuality 90 $ convertImage $ ellipses 4032 3024),
+    ("photo 4320 x 4320 JPEG", LB.toStrict $ encodeJpegAtQuality 92 $ convertImage $ photo 4320 4320)
+  ]
 
 called :: IO (Either Failure a) -> IO (Double, Either Failure ())
 called action = do
@@ -231,11 +295,14 @@ called action = do
   pure ((end - start) * 1000, () <$ r)
 
 cell :: [(Double, Either Failure ())] -> String
-cell calls = case [(ms, e) | (ms, Left e) <- calls] of
-  (ms, e) : _ -> printf "%s after %.0f" (show e) ms
+cell = cellOf "%.0f"
+
+cellOf :: String -> [(Double, Either Failure ())] -> String
+cellOf number calls = case [(ms, e) | (ms, Left e) <- calls] of
+  (ms, e) : _ -> printf ("%s after " <> number) (show e) ms
   []
     | null calls -> "-"
-    | otherwise -> let ts = map fst calls in printf "%.0f (%.0f)" (median ts) (maximum ts)
+    | otherwise -> let ts = map fst calls in printf (number <> " (" <> number <> ")") (median ts) (maximum ts)
 
 a34Sends :: [(String, Double, B.ByteString)]
 a34Sends =
