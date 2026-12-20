@@ -376,7 +376,7 @@ const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_ch
   if (!error && !(error = feed(&p)) && p.scaled) {
     full_width = png_get_image_width(p.png, p.info);
     full_height = png_get_image_height(p.png, p.info);
-    error = streamed ? still_source(full_width, full_height, p.converted, next_row, &p)
+    error = streamed ? still_source(full_width, full_height, p.converted | 2, next_row, &p)
                      : resize_rows(full_width, full_height, width, height, image->layout, image->pixels, 0, next_row, &p);
   }
   if (!error && !p.done)
