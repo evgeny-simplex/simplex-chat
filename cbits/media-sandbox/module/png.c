@@ -240,11 +240,13 @@ const char *png_colour(size_t size, Image *image)
   return error;
 }
 
+static void queue_row(Png *p, const uint8_t *row);
+
 static void emit_strip(void *context, unsigned char *rows, uint32_t count)
 {
   const Png *p = context;
 
-  if (p->converted)
+  if (p->converted && !p->scaler)
     colour_apply(rows, (size_t)p->width * count);
   still_rows(rows, count, p->image->layout);
 }
@@ -254,6 +256,12 @@ static void output_row(Png *p, const uint8_t *row, uint32_t y)
   const uint32_t strip_rows = y % STRIP_ROWS + 1;
   uint8_t *pixels;
 
+  if (p->scaler && p->converted) {
+    p->count = 0;
+    queue_row(p, row);
+    png_scaler_row(p->scaler, p->queue, y);
+    return;
+  }
   if (p->scaler) {
     png_scaler_row(p->scaler, row, y);
     return;

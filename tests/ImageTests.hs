@@ -25,7 +25,7 @@ import qualified Data.Sequence as Seq
 import qualified Data.Text as T
 import qualified Data.Vector.Storable as V
 import Data.Word (Word32, Word8)
-import MediaSandboxTests (defaultLimits, framesOf, jpegOfSize, jpegWithExif, pixelsOf, pngDir, premultipliedImage, premultipliedSamples, sandboxInitialMemory, stillPeak, wholeBox)
+import MediaSandboxTests (areaAverage, defaultLimits, framesOf, jpegOfSize, jpegWithExif, pixelsOf, pngDir, premultipliedImage, premultipliedSamples, sandboxInitialMemory, stillPeak, wholeBox)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
 import Simplex.Chat.Picture (Failure (..), Input (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
@@ -88,6 +88,7 @@ imageTests = do
     it "should defilter PNG rows of each filter type in the sandbox, at bit depths 8 and 16 with 1 to 4 channels" testSandboxDefilter
     it "should decode libspng's filter and 8-bit test images in the sandbox as JuicyPixels does" testLibraryFilterImages
     it "should show and prepare libspng's test images and PNGs with ICC profiles, with their digests" testPngDigests
+    it "should show a PNG with an ICC profile reduced as the area average of its colours converted at its size" testProfiledPngReduced
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -424,6 +425,13 @@ testPngDigests = do
     prepared <- prepareOne pickedLimits (InputBytes input) False (PrepareFile PrepareAuto 261120)
     pure (name, either show (digestOf . B.pack . V.toList) shown <> " " <> either ("refused: " <>) preparedPixels prepared)
   digests `shouldBe` expectedDigests digests
+
+testProfiledPngReduced :: IO ()
+testProfiledPngReduced = do
+  rec709 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/Rec709-v4.icc"
+  let png = pngWithIccProfile rec709 $ LB.toStrict $ encodePng gradient
+  Right (_, _, whole) <- framesOf defaultLimits wholeBox (InputBytes png)
+  fmap (\(_, size, pixels) -> (size, pixels)) <$> framesOf defaultLimits (16, 16) (InputBytes png) `shouldReturn` Right ((16, 12), areaAverage (64, 48) whole (16, 12))
 
 unfilteredGrey :: Int -> B.ByteString -> [Word8]
 unfilteredGrey width inflated = concat $ drop 1 $ scanl unfilterRow (replicate width 0) scanlines
