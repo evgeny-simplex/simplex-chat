@@ -10,6 +10,9 @@
 #ifndef PNG_STRATEGY
 #define PNG_STRATEGY -1
 #endif
+#ifndef PNG_MEM_LEVEL
+#define PNG_MEM_LEVEL 8
+#endif
 #define MAX_PROFILE_SIZE 8000000
 #define INPUT_CHUNK 65536
 #define IHDR_END 33
@@ -258,6 +261,7 @@ const char *png_encode(const uint8_t *rgba, uint32_t width, uint32_t height, int
   }
   png_set_write_fn(png, &written, append_bytes, NULL);
   png_set_compression_level(png, PNG_LEVEL);
+  png_set_compression_mem_level(png, PNG_MEM_LEVEL);
 #if PNG_STRATEGY >= 0
   png_set_compression_strategy(png, PNG_STRATEGY);
 #endif

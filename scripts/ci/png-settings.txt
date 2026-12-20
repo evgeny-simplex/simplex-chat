@@ -1,5 +1,6 @@
-level 9|-DPNG_LEVEL=9||yes
-level 8|-DPNG_LEVEL=8||yes
-level 7|-DPNG_LEVEL=7||yes
-level 6|-DPNG_LEVEL=6||yes
-level 5|-DPNG_LEVEL=5||yes
+level 9, memLevel 9|-DPNG_LEVEL=9 -DPNG_MEM_LEVEL=9||yes
+level 9, memLevel 9, Z_DEFAULT_STRATEGY|-DPNG_LEVEL=9 -DPNG_MEM_LEVEL=9 -DPNG_STRATEGY=0||yes
+level 8, memLevel 9|-DPNG_LEVEL=8 -DPNG_MEM_LEVEL=9||yes
+level 7, memLevel 9|-DPNG_LEVEL=7 -DPNG_MEM_LEVEL=9||yes
+level 6, memLevel 9|-DPNG_LEVEL=6 -DPNG_MEM_LEVEL=9||yes
+level 9|-DPNG_LEVEL=9||no
