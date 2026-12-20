@@ -221,6 +221,47 @@ class ImageFullScreenZoomTest {
     assertFits(Shown.BLUE, Shown.GREEN)
   }
 
+  private fun fullScreenOpensOfAChatPicture(width: Int, height: Int): Int {
+    val name = "picture-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(quadrants(width, height)) }
+    val ciFile = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(quadrants(40, 20))
+    val provider = object : ImageGalleryProvider {
+      override val initialIndex = 0
+      override val totalMediaSize = mutableStateOf(1)
+      override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), ciFile, preview) else null
+      override fun currentPageChanged(index: Int) {}
+      override fun scrollToStart() {}
+      override fun onDismiss(index: Int) {}
+    }
+    simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
+    try {
+      FakePictures().use { pictures ->
+        runBlocking { getLoadedImage(ciFile, IntSize(40, 20), PictureScope()) }
+        pictures.opened.clear()
+        runBlocking(Dispatchers.Swing) {
+          ImageComposeScene(800, 600, Density(1f), coroutineContext = Dispatchers.Unconfined) {
+            ImageFullScreenView({ provider }) {}
+          }.use { scene ->
+            scene.renderDecoded(0)
+            awaitDecodes()
+            scene.assertFits(Shown.RED, Shown.YELLOW)
+          }
+        }
+        return pictures.opened.count { it == path }
+      }
+    } finally {
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
+  fun testTheFullScreenOpensAPictureOnlyWhenTheChatsPictureIsSmallerThanIt() {
+    assertEquals(listOf(0, 1, 1), listOf(800 to 400, 2000 to 1000, 2400 to 1200).map { (width, height) -> fullScreenOpensOfAChatPicture(width, height) })
+  }
+
   private data class Extent(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
   private data class Frame(val fullScreen: Boolean, val extent: Extent?, val topLeft: Color)

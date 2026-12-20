@@ -125,10 +125,12 @@ class PictureSandboxTest {
     fun size(path: String, box: IntSize) = assertNotNull(decodeReceivedPicture(path, path, null, box, PictureScope())).first.let { it.width to it.height }
     val landscape = IntSize(4, 3)
     val portrait = IntSize(3, 4)
-    assertEquals(1333 to 1000, size(jpeg(4000, 3000), coverBox(1000, landscape)))
-    assertEquals(1000 to 1333, size(jpeg(3000, 4000), coverBox(1000, portrait)))
-    assertEquals(1000 to 2168, size(jpeg(1179, 2556), coverBox(1000, portrait)))
-    assertEquals(1000 to 1000, size(jpeg(4320, 4320), coverBox(1000, landscape)))
+    assertEquals(1333 to 1000, size(jpeg(4000, 3000), chatPictureBox(landscape)))
+    assertEquals(1000 to 1333, size(jpeg(3000, 4000), chatPictureBox(portrait)))
+    assertEquals(1000 to 2168, size(jpeg(1179, 2556), chatPictureBox(portrait)))
+    assertEquals(1000 to 1000, size(jpeg(4320, 4320), chatPictureBox(landscape)))
+    assertEquals(1333 to 1000, size(jpeg(1600, 1200), chatPictureBox(landscape)))
+    assertEquals(800 to 600, size(jpeg(800, 600), chatPictureBox(landscape)))
     assertEquals(4000 to 3000, size(jpeg(4000, 3000), sourceBox))
   }
 
