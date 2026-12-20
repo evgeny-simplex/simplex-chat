@@ -550,7 +550,7 @@ jobs:
 
       - name: Run Android scroll benchmark
         if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' && inputs.bench }}
-        timeout-minutes: 90
+        timeout-minutes: 150
         run: scripts/ci/android/scroll-bench.sh "$RUNNER_TEMP/android-smoke-test/scroll-bench.md" "$RUNNER_TEMP/apk/$APK" "$RUNNER_TEMP/apk/picture-sandbox-tests.apk" "$RUNNER_TEMP/master-apk/$APK" "$RUNNER_TEMP/master-apk/scroll-bench-tests.apk"
 
       - name: Run Android picture benchmark of core variants

@@ -19,6 +19,10 @@ run() {
   sed -n 's/^.*SCROLL //p' <<< "$output" >> "$lines"
 }
 
+drop_caches() {
+  adb shell "su 0 sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'" > /dev/null 2>&1 || echo "the page cache was not dropped" >&2
+}
+
 measure() {
   local app=$1 tests=$2 variant=$3
   adb uninstall chat.simplex.app > /dev/null 2>&1 || true
@@ -26,12 +30,18 @@ measure() {
   adb install -r -t "$app"
   adb install -r -t "$tests"
   run -e case prepare
+  if [[ $variant == *cold* ]]; then
+    drop_caches
+  fi
   run -e case scroll -e variant "$variant"
 }
 
 for pass in 1 2; do
-  measure "$2" "$3" "branch-$pass"
+  measure "$2" "$3" "branch-size-$pass"
+  measure "$2" "$3" "branch-preview-$pass"
   measure "$4" "$5" "master-$pass"
+  measure "$2" "$3" "branch-size-cold-$pass"
+  measure "$4" "$5" "master-cold-$pass"
 done
 
 {
@@ -48,6 +58,12 @@ done
   echo "| App | Frames | Seconds | Median frame, ms | p95 frame, ms | Max frame, ms | Median step, ms | p95 step, ms | Max step, ms | Janky frames | Metrics dropped | Peak RSS, MB | RSS at end, MB |"
   echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|"
   sed -n 's/^FRAMES //p' "$lines"
+  echo
+  echo "Size reads of received files, in a box of 0 x 0, once per file; the branch-preview variant reads them only for the chat's decode, off the main thread:"
+  echo
+  echo "| App | Reads | On the main thread | First, ms | Median, ms | p95, ms | Max, ms |"
+  echo "|---|---|---|---|---|---|---|"
+  sed -n 's/^READS //p' "$lines"
 } > "$report"
 
 cat "$report"
