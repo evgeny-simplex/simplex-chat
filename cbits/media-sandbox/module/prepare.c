@@ -161,7 +161,7 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
              eighths > 8 / scale && !decode_phases_within(eighths_scaled(width, eighths), eighths_scaled(height, eighths), size, memory, memory_mb);
              eighths--)
           ;
-    } else if (!decodes_within(decoded.width, decoded.height, size, memory, memory_mb)) {
+    } else if (format == FORMAT_PNG || !decodes_within(decoded.width, decoded.height, size, memory, memory_mb)) {
       decoded = size;
     }
   } else if (format == FORMAT_PNG && (uint64_t)width * height * 16 <= (uint64_t)memory_mb << 20) {
