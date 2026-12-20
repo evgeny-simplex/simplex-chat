@@ -17,6 +17,8 @@ sizes() {
 if [ "${BENCH_QUALITY:-}" = true ]; then
   quality=$RUNNER_TEMP/picture-quality
   python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"
+  gh run download 50658061527 -R evgeny-simplex/simplex-chat -n ios-share-thumbnails -D "$quality/thumbnails"
+  ls -l "$quality/thumbnails"
   build cbits/media-sandbox/tools/prepare.sh
   build cabal bench picture-bench --enable-tests "--benchmark-options=--quality $quality/corpus $quality/outputs"
   sudo apt-get install -y cmake ninja-build libpng-dev libgif-dev libjpeg-dev > /dev/null
