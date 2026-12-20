@@ -145,6 +145,8 @@ const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width,
 
 void resize_whole_rows(int whole);
 
+const char *resize_whole(const uint8_t *pixels, uint32_t width, uint32_t height, uint8_t *output, uint32_t resized_width, uint32_t resized_height);
+
 void still_begin(uint32_t width, uint32_t height);
 
 void still_rows(uint8_t *rows, uint32_t count, uint32_t layout);

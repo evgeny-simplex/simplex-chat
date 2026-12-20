@@ -320,6 +320,13 @@ const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width,
   return done ? NULL : "Codec.Picture.STBIR.resize returned an error";
 }
 
+const char *resize_whole(const uint8_t *pixels, uint32_t width, uint32_t height, uint8_t *output, uint32_t resized_width, uint32_t resized_height)
+{
+  const Size from = {width, height}, to = {resized_width, resized_height};
+
+  return resize(pixels, from, output, to, STBIR_RGBA_PM, STBIR_FILTER_DEFAULT) ? NULL : "Codec.Picture.STBIR.resize returned an error";
+}
+
 static int field(const uint8_t *tiff, size_t size, int little_endian, uint64_t at, int n, uint64_t *value)
 {
   int i;

@@ -233,12 +233,25 @@ const char *still_source(uint32_t width, uint32_t height, RowSource source, void
     }
     return NULL;
   }
-  if (!(frames.pixels = malloc((size_t)frames.width * STRIP_ROWS * 4)))
-    return "image is too large";
-  if ((error = resize_rows(width, height, frames.width, frames.height, source, context)))
+  {
+    uint8_t *whole = malloc((size_t)width * height * 4 + 1), *out = malloc((size_t)frames.width * frames.height * 4 + 1);
+
+    if (!whole || !out) {
+      free(whole);
+      free(out);
+      return "image is too large";
+    }
+    for (y = 0; y < height; y += count) {
+      rows = source(context, y, &count);
+      memcpy(whole + (size_t)y * width * 4, rows, (size_t)count * width * 4);
+    }
+    error = resize_whole(whole, width, height, out, frames.width, frames.height);
+    free(whole);
+    if (!error)
+      emit(out, frames.height);
+    free(out);
     return error;
-  emit(frames.pixels, frames.pending);
-  return NULL;
+  }
 }
 
 const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, uint32_t orientation,
