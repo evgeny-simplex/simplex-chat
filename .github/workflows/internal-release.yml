@@ -170,11 +170,10 @@ jobs:
   test-desktop:
     name: Desktop app tests
     needs: start
-    if: false
+    if: needs.start.outputs.release == 'true'
     uses: ./.github/workflows/linux-apps.yml
     with:
       kotlin: true
-      desktop: true
 
   test-ios:
     name: iOS app tests
@@ -316,7 +315,7 @@ jobs:
   desktop-macos:
     name: Desktop macOS ${{ matrix.arch }}${{ matrix.backend && ' PostgreSQL' || '' }}
     needs: start
-    if: needs.start.outputs.release == 'true'
+    if: false
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     env:
