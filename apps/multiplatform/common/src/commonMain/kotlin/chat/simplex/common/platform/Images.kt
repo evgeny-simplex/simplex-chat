@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.unit.IntSize
 import boofcv.struct.image.GrayU8
+import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CryptoFileArgs
 import chat.simplex.common.model.json
 import chat.simplex.common.views.helpers.withApi
@@ -133,7 +134,7 @@ private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?): Pictur
     chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, 0, 0, 0, info)
     when (info[0]) {
       0, 3, 4 -> PictureResult.Opened(IntSize(info[1], info[2]))
-      1 -> PictureResult.Unsupported
+      1, 6 -> PictureResult.Unsupported
       5 -> PictureResult.Failed
       else -> PictureResult.Refused
     }
@@ -365,6 +366,14 @@ fun receivedPictureSize(path: String, cryptoArgs: CryptoFileArgs?): IntSize? {
     PictureResult.Unsupported, PictureResult.Refused -> null.also { receivedSizes[path] = it }
     PictureResult.Failed -> null
   }
+}
+
+var bubbleFromReadSize = true
+
+@Composable
+fun rememberReceivedPictureSize(file: CIFile?): IntSize? {
+  val path = getLoadedFilePath(file)
+  return remember(path) { if (bubbleFromReadSize && path != null) receivedPictureSize(path, file?.fileSource?.cryptoArgs) else null }
 }
 
 const val DIB_EXTENSION = "dib"

@@ -69,6 +69,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
+import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -179,6 +180,43 @@ class BackgroundDecodeTest {
       assertEquals(emptyList(), decodes)
     } finally {
       simplexWindowState.windowState = windowState
+      pictures.close()
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
+  fun aReceivedPicturesItemHasTheRatioOfItsReadSizeElseOfItsPreview() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN, 40, 30))
+    val name = "picture-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.RED, 1600, 1137)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val readSize = bubbleFromReadSize
+    val pictures = FakePictures()
+    fun itemSize(fromReadSize: Boolean): IntSize {
+      bubbleFromReadSize = fromReadSize
+      var size = IntSize.Zero
+      ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        Box(Modifier.width(402.dp)) {
+          Box(Modifier.onSizeChanged { size = it }) {
+            CIImageView(preview, file, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+          }
+        }
+      }.use { scene -> scene.render() }
+      return size
+    }
+    try {
+      val read = itemSize(fromReadSize = true)
+      assertEquals((read.width * (1137f / 1600f)).roundToInt(), read.height)
+      val previewed = itemSize(fromReadSize = false)
+      assertEquals(read.width, previewed.width)
+      assertEquals((previewed.width * (30f / 40f)).roundToInt(), previewed.height)
+      assertTrue(read.height < previewed.height)
+    } finally {
+      bubbleFromReadSize = readSize
       pictures.close()
       clearImageCaches()
       picture.delete()
