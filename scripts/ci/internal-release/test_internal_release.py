@@ -1262,6 +1262,26 @@ class BuildMacosDmgTest(ScriptTest):
         self.assert_release("aarch64", "arm64", "-postgres")
 
 
+class BuildDesktopMacTest(ScriptTest):
+    def gradle_runs(self, **env: str) -> list[list[str]]:
+        tree = self.tmp / "tree"
+        for tool in ["security", "base64", "rm"]:
+            self.fake(tool, "")
+        self.fake("build-lib-mac.sh", "", tree / "scripts/desktop/build-lib-mac.sh")
+        self.fake("gradlew", "", tree / "apps/multiplatform/gradlew")
+        self.run_script("../build-desktop-mac.sh", cwd=tree, ASSETS_DIR="../../assets", **env).check_returncode()
+        [build] = self.calls("build-lib-mac.sh")
+        self.assertEqual(build.env("DATABASE_BACKEND"), env.get("DATABASE_BACKEND"))
+        return [call.argv for call in self.calls("gradlew")]
+
+    def test_sqlite_app_is_built_with_the_default_backend(self):
+        self.assertEqual(self.gradle_runs(), [["-Psimplex.assets.dir=../../assets", task] for task in ["packageDmg", "notarizeDmg"]])
+
+    def test_postgres_app_is_built_with_the_postgres_backend(self):
+        options = ["-Psimplex.assets.dir=../../assets", "-Pdatabase.backend=postgres"]
+        self.assertEqual(self.gradle_runs(DATABASE_BACKEND="postgres"), [[*options, task] for task in ["packageDmg", "notarizeDmg"]])
+
+
 class DigestsTest(ScriptTest):
     def setUp(self):
         super().setUp()

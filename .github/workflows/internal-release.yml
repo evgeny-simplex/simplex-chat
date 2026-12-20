@@ -349,10 +349,7 @@ jobs:
 
       - name: Install libpq
         if: matrix.backend == 'postgres'
-        run: |
-          brew install libpq
-          echo "PKG_CONFIG_PATH=$(brew --prefix libpq)/lib/pkgconfig" >> "$GITHUB_ENV"
-          echo "$(brew --prefix libpq)/bin" >> "$GITHUB_PATH"
+        run: brew install libpq
 
       - name: Prepare cabal.project.local
         env:
