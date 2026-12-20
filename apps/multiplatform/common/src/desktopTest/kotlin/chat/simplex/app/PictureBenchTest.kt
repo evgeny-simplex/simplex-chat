@@ -166,6 +166,7 @@ private fun displayRows(pictures: List<BenchPicture>): List<String> = pictures.f
   val shown = if (picture.landscape) IntSize(2, 1) else IntSize(1, 2)
   listOf(
     Triple("chat", { masterDecode(bytes, 1000).toComposeImageBitmap() }, { coreDecode(picture.file.path, chatPictureBox(shown)) }),
+    Triple("chat, box of 2000", { masterDecode(bytes, 1000).toComposeImageBitmap() }, { coreDecode(picture.file.path, coverBox(2000, shown)) }),
     Triple("full screen", { masterDecode(bytes, MAX_PICTURE_SIDE).toComposeImageBitmap() }, { coreDecode(picture.file.path, sourceBox) }),
     Triple("its preview, ${preview.length} characters", { masterPreview(preview) }, { coreDecode(preview, pictureBox) }),
   ).map { (shownAs, master, core) ->
