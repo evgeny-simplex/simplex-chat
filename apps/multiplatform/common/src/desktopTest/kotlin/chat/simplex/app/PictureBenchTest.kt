@@ -46,11 +46,17 @@ class PictureBenchTest {
       lines += "|---|---|---|---|---|---|"
       for (row in displayRows(pictures)) lines += row
       lines += ""
-      lines += "Peak RSS of a process that shows every picture above once, as the chat, the full screen and the previews do:"
+      lines += "A picture's size, read before its chat decode: chat_image_open of its file in a box of 0 x 0, median of 7:"
+      lines += ""
+      lines += "| Picture | ms | Size |"
+      lines += "|---|---|---|"
+      lines += headerRows(pictures)
+      lines += ""
+      lines += "Peak RSS of a process that shows every picture above once, as the chat, the full screen and the previews do; the core's chat box from the size, or with core-chat-preview from the preview:"
       lines += ""
       lines += "| Decoder | Peak RSS, MB |"
       lines += "|---|---|"
-      for (variant in listOf("master", "core")) lines += "| $variant | ${child(dir, "display", variant)} |"
+      for (variant in listOf("master", "core", "core-chat-preview")) lines += "| $variant | ${child(dir, "display", variant)} |"
       lines += ""
       lines += "### A preview decoded, as base64ToBitmap decodes it in composition, while the core's host threads are busy"
       lines += ""
@@ -164,8 +170,10 @@ private fun displayRows(pictures: List<BenchPicture>): List<String> = pictures.f
   val bytes = picture.file.readBytes()
   val preview = previewUri(picture)
   val shown = if (picture.landscape) IntSize(2, 1) else IntSize(1, 2)
+  val sizeBox = chatPictureBox(headerSize(picture.file.path), shown)
   listOf(
-    Triple("chat", { masterDecode(bytes, 1000).toComposeImageBitmap() }, { coreDecode(picture.file.path, chatPictureBox(shown)) }),
+    Triple("chat, box from its size", { masterDecode(bytes, 1000).toComposeImageBitmap() }, { coreDecode(picture.file.path, sizeBox) }),
+    Triple("chat, box of its preview", { masterDecode(bytes, 1000).toComposeImageBitmap() }, { coreDecode(picture.file.path, chatPictureBox(null, shown)) }),
     Triple("full screen", { masterDecode(bytes, MAX_PICTURE_SIDE).toComposeImageBitmap() }, { coreDecode(picture.file.path, sourceBox) }),
     Triple("its preview, ${preview.length} characters", { masterPreview(preview) }, { coreDecode(preview, pictureBox) }),
   ).map { (shownAs, master, core) ->
@@ -173,6 +181,24 @@ private fun displayRows(pictures: List<BenchPicture>): List<String> = pictures.f
     val (coreMs, coreImage) = timed(core)
     "| ${picture.name} | $shownAs | ${"%.1f".format(masterMs)} | ${"%.1f".format(coreMs)} | ${masterImage.width} x ${masterImage.height} | ${coreImage.width} x ${coreImage.height} |"
   }
+}
+
+private fun headerSize(path: String): IntSize {
+  val info = IntArray(7)
+  chatImageOpen(path, null, null, 0, 0, 0, info)
+  check(info[0] in listOf(0, 3, 4)) { "$path: status ${info[0]}" }
+  return IntSize(info[1], info[2])
+}
+
+private fun headerRows(pictures: List<BenchPicture>): List<String> = pictures.map { picture ->
+  repeat(2) { headerSize(picture.file.path) }
+  val times = List(7) {
+    val start = System.nanoTime()
+    headerSize(picture.file.path)
+    (System.nanoTime() - start) / 1e6
+  }
+  val size = headerSize(picture.file.path)
+  "| ${picture.name} | ${"%.2f".format(times.sorted()[times.size / 2])} | ${size.width} x ${size.height} |"
 }
 
 object PictureBenchCheck {
@@ -202,7 +228,7 @@ object PictureBenchCheck {
         kept += masterPreview(preview)
       } else {
         val shown = if (picture.landscape) IntSize(2, 1) else IntSize(1, 2)
-        kept += coreDecode(picture.file.path, chatPictureBox(shown))
+        kept += coreDecode(picture.file.path, chatPictureBox(if (variant == "core-chat-preview") null else headerSize(picture.file.path), shown))
         kept += coreDecode(picture.file.path, sourceBox)
         kept += coreDecode(preview, pictureBox)
       }

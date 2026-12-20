@@ -67,7 +67,12 @@ private val iconBox = IntSize(NOTIFICATION_ICON_SIDE, NOTIFICATION_ICON_SIDE)
 fun coverBox(side: Int, shown: IntSize): IntSize =
   if (shown.width >= shown.height) IntSize(MAX_SOURCE_SIDE, side) else IntSize(side, MAX_SOURCE_SIDE)
 
-fun chatPictureBox(preview: IntSize): IntSize = coverBox(MAX_THUMBNAIL_DIMENSION, preview)
+fun chatPictureBox(picture: IntSize?, preview: IntSize): IntSize {
+  if (picture == null) return coverBox(MAX_THUMBNAIL_DIMENSION, preview)
+  var scale = 1
+  while (picture.width / 2 / scale >= MAX_THUMBNAIL_DIMENSION && picture.height / 2 / scale >= MAX_THUMBNAIL_DIMENSION) scale *= 2
+  return IntSize((picture.width + scale - 1) / scale, (picture.height + scale - 1) / scale)
+}
 
 internal expect fun writeFrame(image: Long, frame: ImageBitmap): Int
 
@@ -120,12 +125,12 @@ fun openPicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, bo
   }
 
 fun pictureSize(source: String): IntSize? =
-  (readPictureSize(source) as? PictureResult.Opened)?.value
+  (readPictureSize(source, null) as? PictureResult.Opened)?.value
 
-private fun readPictureSize(source: String): PictureResult<IntSize> =
+private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?): PictureResult<IntSize> =
   try {
     val info = IntArray(7)
-    chatImageOpen(source, null, null, 0, 0, 0, info)
+    chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, 0, 0, 0, info)
     when (info[0]) {
       0, 3, 4 -> PictureResult.Opened(IntSize(info[1], info[2]))
       1 -> PictureResult.Unsupported
@@ -334,7 +339,7 @@ fun previewSize(dataUri: String, scope: PictureScope): IntSize {
   val refusal = "size $dataUri"
   if (scope.isRefused(refusal)) return unknownPreviewSize
   val wakes = pictureWakes.get()
-  return when (val size = readPictureSize(dataUri)) {
+  return when (val size = readPictureSize(dataUri, null)) {
     is PictureResult.Opened -> size.value.also { previewSizes[dataUri] = it }
     PictureResult.Unsupported -> unknownPreviewSize.also { previewSizes[dataUri] = it }
     PictureResult.Refused -> unknownPreviewSize.also { scope.refuse(refusal, wakes) }
@@ -347,6 +352,19 @@ fun rememberPreviewSize(dataUri: String, preview: ImageBitmap?): IntSize {
   val scope = LocalPictureScope.current
   val read = remember(dataUri) { previewSize(dataUri, scope) }
   return if (preview == null || preview === errorPicture) read else IntSize(preview.width, preview.height)
+}
+
+private val receivedSizes: MutableMap<String, IntSize?> = Collections.synchronizedMap(object : LinkedHashMap<String, IntSize?>(1000, 0.75f, true) {
+  override fun removeEldestEntry(eldest: Map.Entry<String, IntSize?>): Boolean = size > 1000
+})
+
+fun receivedPictureSize(path: String, cryptoArgs: CryptoFileArgs?): IntSize? {
+  if (receivedSizes.containsKey(path)) return receivedSizes[path]
+  return when (val size = readPictureSize(path, cryptoArgs)) {
+    is PictureResult.Opened -> size.value.also { receivedSizes[path] = it }
+    PictureResult.Unsupported, PictureResult.Refused -> null.also { receivedSizes[path] = it }
+    PictureResult.Failed -> null
+  }
 }
 
 const val DIB_EXTENSION = "dib"

@@ -192,7 +192,10 @@ private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, preview: Stri
   LaunchedEffect(file) {
     ciFile?.loadRemoteFile(false)
     val decoded = PictureDecoder.decoded(PictureDecoder.pictures, "full ${file.filePath}", scope) { pictureScope ->
-      shown?.takeIf { chatPictureBox(previewSize(preview, pictureScope)).let { box -> it.first.width < box.width && it.first.height < box.height } }
+      shown?.takeIf { (bitmap) ->
+        receivedPictureSize(file.filePath, file.cryptoArgs)?.let { it.width == bitmap.width && it.height == bitmap.height }
+          ?: chatPictureBox(null, previewSize(preview, pictureScope)).let { box -> bitmap.width < box.width && bitmap.height < box.height }
+      }
         ?: decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, sourceBox, pictureScope)
     }
     if (decoded != null) picture.value = decoded else onFailed()

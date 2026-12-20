@@ -97,15 +97,18 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun aChatPictureIsDecodedWithinTheBoxOfItsPreviewWithoutReadingItsHeader() {
+  fun aChatPictureIsReducedFromItsHeadersSizeByThePowerOfTwoOfMastersDecodeElseFitsItsPreviewsBox() {
     val headers = Collections.synchronizedList(mutableListOf<String>())
     val open = chatImageOpen
+    var sizeRead = true
     fun decoded(width: Int, height: Int): Pair<Int, Int>? {
       val name = "chat-${width}x$height-${UUID.randomUUID()}.jpg"
       val jpeg = ByteArrayOutputStream().also { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
       val picture = File(getAppFilePath(name)).also { it.parentFile?.mkdirs(); it.writeBytes(jpeg) }
       val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
       return try {
+        runBlocking { getLoadedImage(file, IntSize(width / 20, height / 20), PictureScope()) }
+        clearImageCaches()
         runBlocking { getLoadedImage(file, IntSize(width / 20, height / 20), PictureScope()) }?.first?.let { it.width to it.height }
       } finally {
         clearImageCaches()
@@ -114,15 +117,25 @@ class PictureSandboxTest {
     }
     try {
       chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
-        if (maxWidth == 0 && maxHeight == 0) headers += source
-        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+        if (maxWidth == 0 && maxHeight == 0) {
+          headers += source
+          if (!sizeRead) info[0] = 2
+        }
+        if (maxWidth == 0 && maxHeight == 0 && !sizeRead) 0L else open(source, key, nonce, picked, maxWidth, maxHeight, info)
       }
-      assertEquals(1333 to 1000, decoded(1600, 1200))
-      assertEquals(1000 to 1201, decoded(1999, 2400))
+      assertEquals(1600 to 1200, decoded(1600, 1200))
+      assertEquals(1999 to 2400, decoded(1999, 2400))
       assertEquals(1200 to 1000, decoded(2400, 2000))
       assertEquals(1000 to 1500, decoded(2000, 3000))
+      assertEquals(2016 to 1512, decoded(4032, 3024))
       assertEquals(800 to 600, decoded(800, 600))
-      assertEquals(listOf<String>(), headers)
+      assertEquals(6, headers.size)
+      assertEquals(headers.size, headers.toSet().size)
+      sizeRead = false
+      assertEquals(1333 to 1000, decoded(1600, 1200))
+      assertEquals(1000 to 1201, decoded(1999, 2400))
+      assertEquals(800 to 600, decoded(800, 600))
+      assertEquals(9, headers.size)
     } finally {
       chatImageOpen = open
     }
@@ -306,7 +319,7 @@ class PictureSandboxTest {
   fun theFullScreenShowsTheChatsPictureThenItsOwnDecodedOffTheMainThread() {
     val name = "full-${UUID.randomUUID()}.png"
     val path = getAppFilePath(name)
-    val picture = File(path).also { it.parentFile?.mkdirs(); it.writeBytes(solid(android.graphics.Color.RED, 2400, 1200)) }
+    val picture = File(path).also { it.parentFile?.mkdirs(); it.writeBytes(solid(android.graphics.Color.RED, 4200, 2100)) }
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
     val preview = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.GREEN), Base64.NO_WRAP)
     val fullDecode = CountDownLatch(1)

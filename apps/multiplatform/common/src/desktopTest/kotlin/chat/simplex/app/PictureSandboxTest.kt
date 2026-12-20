@@ -120,17 +120,25 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun chatPicturesAreFittedToMastersSmallerSideOf1000AndFullScreenAtFullSize() = withTempDir { dir ->
+  fun chatPicturesAreDecodedAtMastersSizesFromTheirReadSizeElseWithinTheBoxOfTheirPreviewAndFullScreenAtFullSize() = withTempDir { dir ->
     fun jpeg(width: Int, height: Int) = File(dir.toFile(), "${width}x$height.jpg").apply { ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "jpg", this) }.path
     fun size(path: String, box: IntSize) = assertNotNull(decodeReceivedPicture(path, path, null, box, PictureScope())).first.let { it.width to it.height }
+    fun read(path: String) = size(path, chatPictureBox(assertNotNull(receivedPictureSize(path, null)), IntSize(1, 1)))
     val landscape = IntSize(4, 3)
     val portrait = IntSize(3, 4)
-    assertEquals(1333 to 1000, size(jpeg(4000, 3000), chatPictureBox(landscape)))
-    assertEquals(1000 to 1333, size(jpeg(3000, 4000), chatPictureBox(portrait)))
-    assertEquals(1000 to 2168, size(jpeg(1179, 2556), chatPictureBox(portrait)))
-    assertEquals(1000 to 1000, size(jpeg(4320, 4320), chatPictureBox(landscape)))
-    assertEquals(1333 to 1000, size(jpeg(1600, 1200), chatPictureBox(landscape)))
-    assertEquals(800 to 600, size(jpeg(800, 600), chatPictureBox(landscape)))
+    assertEquals(2000 to 1500, read(jpeg(4000, 3000)))
+    assertEquals(1500 to 2000, read(jpeg(3000, 4000)))
+    assertEquals(2016 to 1512, read(jpeg(4031, 3023)))
+    assertEquals(1179 to 2556, read(jpeg(1179, 2556)))
+    assertEquals(1080 to 1080, read(jpeg(4320, 4320)))
+    assertEquals(1600 to 1200, read(jpeg(1600, 1200)))
+    assertEquals(800 to 600, read(jpeg(800, 600)))
+    assertEquals(1333 to 1000, size(jpeg(4000, 3000), chatPictureBox(null, landscape)))
+    assertEquals(1000 to 1333, size(jpeg(3000, 4000), chatPictureBox(null, portrait)))
+    assertEquals(1000 to 2168, size(jpeg(1179, 2556), chatPictureBox(null, portrait)))
+    assertEquals(1000 to 1000, size(jpeg(4320, 4320), chatPictureBox(null, landscape)))
+    assertEquals(1333 to 1000, size(jpeg(1600, 1200), chatPictureBox(null, landscape)))
+    assertEquals(800 to 600, size(jpeg(800, 600), chatPictureBox(null, landscape)))
     assertEquals(4000 to 3000, size(jpeg(4000, 3000), sourceBox))
   }
 
