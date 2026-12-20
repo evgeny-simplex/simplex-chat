@@ -49,6 +49,7 @@ typedef struct {
   Size largest_size;
   const uint8_t *rgba;
   uint8_t *premultiplied;
+  uint8_t *rgbx;
 } Fit;
 
 static size_t channels(uint32_t layout)
@@ -631,16 +632,29 @@ static int same_size(Size a, Size b)
   return a.width == b.width && a.height == b.height;
 }
 
-static uint8_t *scale_rgb8(const uint8_t *rgb, Size from, Size to)
+static uint8_t *scale_rgb8(Fit *fit, Size to)
 {
-  uint8_t *output = malloc((size_t)to.width * to.height * 3 + 1);
+  const size_t count = (size_t)fit->size.width * fit->size.height, resized = (size_t)to.width * to.height;
+  uint8_t *rgbx, *output;
+  size_t i;
 
-  if (!output)
+  if (!fit->rgbx) {
+    if (!(fit->rgbx = malloc(count * 4 + 1)))
+      return NULL;
+    for (i = 0; i < count; i++) {
+      memcpy(fit->rgbx + i * 4, fit->rgb + i * 3, 3);
+      fit->rgbx[i * 4 + 3] = 255;
+    }
+  }
+  if (!(rgbx = malloc(resized * 4 + 1)))
     return NULL;
-  if (!resize(rgb, from, output, to, STBIR_RGB, STBIR_FILTER_CATMULLROM) || !sharpen(output, to, 3)) {
-    free(output);
+  if (!resize(fit->rgbx, fit->size, rgbx, to, STBIR_4CHANNEL, STBIR_FILTER_CATMULLROM) || !sharpen(rgbx, to, 4) || !(output = malloc(resized * 3 + 1))) {
+    free(rgbx);
     return NULL;
   }
+  for (i = 0; i < resized; i++)
+    memcpy(output + i * 3, rgbx + i * 4, 3);
+  free(rgbx);
   return output;
 }
 
@@ -745,7 +759,7 @@ static void forget(Encoded *encoded)
 static const uint8_t *largest_rgb(Fit *fit)
 {
   if (!fit->largest)
-    fit->largest = same_size(fit->largest_size, fit->size) ? fit->rgb : scale_rgb8(fit->rgb, fit->size, fit->largest_size);
+    fit->largest = same_size(fit->largest_size, fit->size) ? fit->rgb : scale_rgb8(fit, fit->largest_size);
   return fit->largest;
 }
 
@@ -761,7 +775,7 @@ static const char *encode_at(Fit *fit, uint32_t format, Size size, Encoded *enco
       return (largest = largest_rgb(fit)) ? encode_jpeg(fit, largest, size, fit->quality, encoded) : "out of memory";
     if (same_size(size, fit->size))
       return encode_jpeg(fit, fit->rgb, size, fit->quality, encoded);
-    if (!(pixels = scale_rgb8(fit->rgb, fit->size, size)))
+    if (!(pixels = scale_rgb8(fit, size)))
       return "out of memory";
     error = encode_jpeg(fit, pixels, size, fit->quality, encoded);
     free(pixels);
@@ -1023,6 +1037,7 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
       error = bisect(&fit, max_size, &encoded, 96);
     if (fit.largest != fit.rgb)
       free((uint8_t *)fit.largest);
+    free(fit.rgbx);
     if (fit.rgb != image->pixels)
       free((uint8_t *)fit.rgb);
   } else {
