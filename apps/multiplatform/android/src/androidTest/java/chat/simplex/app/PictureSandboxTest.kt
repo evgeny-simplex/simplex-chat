@@ -90,10 +90,10 @@ class PictureSandboxTest {
   @Test
   fun aPicturesSizeIsReadFromItsHeader() {
     val jpeg = compressed(Bitmap.CompressFormat.JPEG, 64, 32)
-    assertEquals(IntSize(64, 32), pictureSize("data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP), null))
+    assertEquals(IntSize(64, 32), pictureSize("data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP)))
     val png = compressed(Bitmap.CompressFormat.PNG, 16, 8)
-    assertEquals(IntSize(16, 8), pictureSize("data:image/png;base64," + Base64.encodeToString(png, Base64.NO_WRAP), null))
-    assertEquals(null, pictureSize(File(context.cacheDir, "missing.jpg").path, null))
+    assertEquals(IntSize(16, 8), pictureSize("data:image/png;base64," + Base64.encodeToString(png, Base64.NO_WRAP)))
+    assertEquals(null, pictureSize(File(context.cacheDir, "missing.jpg").path))
   }
 
   @Test

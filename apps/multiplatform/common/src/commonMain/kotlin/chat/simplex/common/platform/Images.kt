@@ -119,10 +119,10 @@ fun openPicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, bo
     PictureResult.Failed
   }
 
-fun pictureSize(source: String, cryptoArgs: CryptoFileArgs?): IntSize? =
+fun pictureSize(source: String): IntSize? =
   try {
     val info = IntArray(7)
-    chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, 0, 0, 0, info)
+    chatImageOpen(source, null, null, 0, 0, 0, info)
     when (info[0]) {
       0, 3, 4 -> IntSize(info[1], info[2])
       else -> null
@@ -315,7 +315,7 @@ private val previewSizes: MutableMap<String, IntSize> = Collections.synchronized
 })
 
 fun previewSize(dataUri: String): IntSize =
-  cachedBase64Bitmap(dataUri)?.let { IntSize(it.width, it.height) } ?: previewSizes.getOrPut(dataUri) { pictureSize(dataUri, null) ?: IntSize(1, 1) }
+  cachedBase64Bitmap(dataUri)?.let { IntSize(it.width, it.height) } ?: previewSizes.getOrPut(dataUri) { pictureSize(dataUri) ?: IntSize(1, 1) }
 
 const val DIB_EXTENSION = "dib"
 

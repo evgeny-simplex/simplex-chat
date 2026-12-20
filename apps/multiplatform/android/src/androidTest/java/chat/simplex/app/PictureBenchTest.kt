@@ -132,7 +132,7 @@ class PictureBenchTest {
 
   private fun headerRows(): List<String> = pictures().map { picture ->
     val preview = previewUri(picture)
-    val (ms, size) = timed { pictureSize(preview, null)!!.let { it.width to it.height } }
+    val (ms, size) = timed { pictureSize(preview)!!.let { it.width to it.height } }
     "| ${picture.name} | ${preview.length} | ${"%.1f".format(ms)} | ${size.first} x ${size.second} |"
   }
 
