@@ -117,6 +117,7 @@ fun benchPictures(dir: Path): List<BenchPicture> {
     BenchPicture("test.jpg 1280 x 720 JPEG", fixtures.resolve("test.jpg"), true),
     BenchPicture("screenshot 1179 x 2556 PNG", written("screenshot.png", screenshot(1179, 2556), "png"), false),
     BenchPicture("logo-large-rgba.png 1630 x 466 PNG", fixtures.resolve("logo-large-rgba.png"), true),
+    BenchPicture("photo 1600 x 1200 JPEG", written("chat-photo.jpg", photo(1600, 1200), "jpg"), true),
   )
 }
 
@@ -164,7 +165,7 @@ private fun displayRows(pictures: List<BenchPicture>): List<String> = pictures.f
   val preview = previewUri(picture)
   val shown = if (picture.landscape) IntSize(2, 1) else IntSize(1, 2)
   listOf(
-    Triple("chat", { masterDecode(bytes, 1000).toComposeImageBitmap() }, { coreDecode(picture.file.path, coverBox(1000, shown)) }),
+    Triple("chat", { masterDecode(bytes, 1000).toComposeImageBitmap() }, { coreDecode(picture.file.path, chatPictureBox(shown)) }),
     Triple("full screen", { masterDecode(bytes, MAX_PICTURE_SIDE).toComposeImageBitmap() }, { coreDecode(picture.file.path, sourceBox) }),
     Triple("its preview, ${preview.length} characters", { masterPreview(preview) }, { coreDecode(preview, pictureBox) }),
   ).map { (shownAs, master, core) ->
@@ -201,7 +202,7 @@ object PictureBenchCheck {
         kept += masterPreview(preview)
       } else {
         val shown = if (picture.landscape) IntSize(2, 1) else IntSize(1, 2)
-        kept += coreDecode(picture.file.path, coverBox(1000, shown))
+        kept += coreDecode(picture.file.path, chatPictureBox(shown))
         kept += coreDecode(picture.file.path, sourceBox)
         kept += coreDecode(preview, pictureBox)
       }
