@@ -5,10 +5,11 @@
 
 module Main where
 
-import Codec.Picture (DynamicImage, Image, Pixel8, PixelRGB8 (..), PixelRGBA8 (..), generateImage)
+import Codec.Picture (DynamicImage, Image, Pixel8, PixelRGB8 (..), PixelRGBA8 (..), generateImage, pixelMap)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
+import qualified Codec.Picture.Spng as Spng
 import Codec.Picture.Types (convertImage)
 import Control.Exception (IOException, try)
 import Control.Monad (forM, replicateM, replicateM_, unless, when)
@@ -56,7 +57,8 @@ benchmark report = do
     displays <- replicateM rounds $ timed (branchShow file)
     [masterPeak, branchPeak] <- mapM (`childPeak` file) ["master", "branch"]
     row w (map fst sends) (map snd sends) displays masterPeak branchPeak
-  shownRows <- forM shownOnly $ \Workload {picture, file} -> do
+  shown <- shownOnly dir
+  shownRows <- forM shown $ \Workload {picture, file} -> do
     replicateM_ warmups $ branchShow file
     displays <- replicateM rounds $ timed (branchShow file)
     size <- getFileSize file
@@ -138,8 +140,16 @@ generated dir = do
     pure Workload {picture = name, file = path}
   pure $ written <> [Workload name ("tests/fixtures" </> name) | name <- ["test.jpg", "logo-large-rgba.png", "preview-issue1.png"]]
 
-shownOnly :: [Workload]
-shownOnly = [Workload "lossless WebP, 2048 x 396" "cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp"]
+shownOnly :: FilePath -> IO [Workload]
+shownOnly dir = do
+  let image = pixelMap (\(PixelRGB8 r g b) -> PixelRGBA8 r g b 255) $ photo 1000 1800
+  adobe <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/AdobeCompat-v4.icc"
+  profiled <- forM [("untagged", Nothing), ("adobe", Just adobe)] $ \(name, profile) -> do
+    bytes <- either fail pure =<< Spng.encodePng (Spng.EncodeOptions 6 False profile) image
+    let path = dir </> ("photo-" <> name <> ".png")
+    B.writeFile path bytes
+    pure Workload {picture = "photo PNG 1000 x 1800, " <> name, file = path}
+  pure $ Workload "lossless WebP, 2048 x 396" "cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp" : profiled
 
 photo :: Int -> Int -> Image PixelRGB8
 photo w h = generateImage pixel w h
