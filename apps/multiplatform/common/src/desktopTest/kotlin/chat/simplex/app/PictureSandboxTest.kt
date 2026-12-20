@@ -62,7 +62,8 @@ class PictureSandboxTest {
 
   @Test
   fun aPicturesSizeIsReadFromItsHeader() {
-    assertEquals(IntSize(1280, 720), pictureSize(dataUri(TEST_JPG)))
+    val jpeg = ByteArrayOutputStream().also { ImageIO.write(BufferedImage(640, 360, BufferedImage.TYPE_INT_RGB), "jpg", it) }.toByteArray()
+    assertEquals(IntSize(640, 360), pictureSize("data:image/jpg;base64," + Base64.getEncoder().encodeToString(jpeg)))
     assertEquals(IntSize(160, 128), pictureSize(dataUri("$GIFS/animated.gif")))
   }
 
