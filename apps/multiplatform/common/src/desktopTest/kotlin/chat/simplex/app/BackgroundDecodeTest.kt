@@ -426,6 +426,48 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aPictureAPixelShorterThanItsPreviewFillsThePreviewsBubble() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED, 40, 31))
+    val name = "picture-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE, 400, 300)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val pictureDecode = CountDownLatch(1)
+    val blurRadius = appPrefs.privacyMediaBlurRadius.get()
+    val pictures = FakePictures()
+    try {
+      appPrefs.privacyMediaBlurRadius.set(0)
+      recordDecodes(mapOf(path to pictureDecode))
+      var size = IntSize.Zero
+      ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        Box(Modifier.width(402.dp).background(Color.White)) {
+          Box(Modifier.onSizeChanged { size = it }) {
+            CIImageView(preview, file, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+          }
+        }
+      }.use { scene ->
+        scene.render(0)
+        until { cachedBase64Bitmap(preview) != null }
+        awaitDecodes(listOf(PictureDecoder.previews))
+        assertEquals("red", scene.shown(200, 308))
+        assertEquals(IntSize(402, 312), size)
+        pictureDecode.countDown()
+        until { cachedLoadedImage(file) != null }
+        awaitDecodes()
+        assertEquals("blue", scene.shown(200, 308))
+        assertEquals(IntSize(402, 312), size)
+      }
+    } finally {
+      pictureDecode.countDown()
+      pictures.close()
+      appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
   fun aNotificationIconIsDecodedOnceOffItsCallersThreadAtTheSizeOfAnIconAndItsRefusalKept() {
     awaitDecodes()
     val icon = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED, 600, 400))

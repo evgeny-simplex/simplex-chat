@@ -111,6 +111,7 @@ fun CIImageView(
 
   @Composable
   fun imageView(imageBitmap: ImageBitmap, onClick: () -> Unit) {
+    val fitted = !smallView && imageBitmap === errorPicture
     Image(
       imageBitmap,
       contentDescription = stringResource(MR.strings.image_descr),
@@ -118,13 +119,14 @@ fun CIImageView(
       // if text is short and take all available width if text is long
       modifier = Modifier
         .mediaContentWidth(fixedMediaWidth(tall = isTallMedia(shownSize.width, shownSize.height)))
+        .then(if (smallView || fitted) Modifier else Modifier.fillMaxHeight())
         .combinedClickable(
           onLongClick = { showMenu.value = true },
           onClick = onClick
         )
         .onRightClick { showMenu.value = true }
         .privacyBlur(!smallView, imageBitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
-      contentScale = if (smallView) ContentScale.Crop else if (imageBitmap === errorPicture) ContentScale.Fit else ContentScale.FillWidth,
+      contentScale = if (fitted) ContentScale.Fit else ContentScale.Crop,
     )
   }
 
@@ -141,14 +143,15 @@ fun CIImageView(
         // .width(DEFAULT_MAX_IMAGE_WIDTH) is a hack for image to increase IntrinsicSize of FramedItemView
         // if text is short and take all available width if text is long
         modifier = Modifier
-          .mediaContentWidth(fixedMediaWidth(tall = isTallMedia(painter.intrinsicSize.width, painter.intrinsicSize.height)))
+          .mediaContentWidth(fixedMediaWidth(tall = isTallMedia(shownSize.width, shownSize.height)))
+          .then(if (smallView) Modifier else Modifier.fillMaxHeight())
           .combinedClickable(
             onLongClick = { showMenu.value = true },
             onClick = onClick
           )
           .onRightClick { showMenu.value = true }
           .privacyBlur(!smallView, previewBitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
-        contentScale = if (smallView) ContentScale.Crop else ContentScale.FillWidth,
+        contentScale = ContentScale.Crop,
       )
     } else {
       Box(Modifier
