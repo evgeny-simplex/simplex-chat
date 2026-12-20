@@ -38,6 +38,19 @@ while read -r patches; do
   build cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md
   { echo "#### Patches: \`$patches\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
 done <<< "${VARIANTS:-*}"
+profile() {
+  local bin perf variant
+  bin=$PWD/$(find dist-newstyle -type f -name picture-bench -perm -u+x | head -n 1)
+  ldd "$bin"
+  sudo apt-get install -y -qq "linux-tools-$(uname -r)" > /dev/null || sudo apt-get install -y -qq linux-tools-generic > /dev/null
+  perf=$(ls /usr/lib/linux-tools-*/perf /usr/lib/linux-tools/*/perf 2> /dev/null | head -n 1)
+  sudo sysctl -q -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+  for variant in branch master; do
+    "$perf" record -q -F 20000 -o "perf.$variant" -- sh -c "for i in 1 2 3 4 5; do '$bin' --memory $variant tests/fixtures/preview-issue1.png; done"
+    { echo "#### perf, the $variant send of preview-issue1, 5 runs"; echo '```'; "$perf" report -i "perf.$variant" --no-children --sort dso,symbol --stdio 2> /dev/null | grep -v '^#' | grep -v '^$' | head -n 60; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+  done
+}
+profile || echo "::warning::the profile of preview-issue1 failed"
 if [ -n "${BENCH_CC:-}" ]; then
   sizes "before the C options"
   printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
