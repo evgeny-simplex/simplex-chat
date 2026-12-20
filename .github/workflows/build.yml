@@ -496,6 +496,16 @@ jobs:
           echo "package direct-sqlcipher" >> cabal.project.local
           echo "    flags: +openssl"      >> cabal.project.local
 
+      - name: Count SIMDe operations of the module
+        if: matrix.should_run == true
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          cbits/media-sandbox/tools/prepare.sh
+          ls -l cbits/media-sandbox/generated
+          for op in simde_wasm_u32x4_trunc_sat_f32x4 simde_wasm_i32x4_trunc_sat_f32x4 simde_wasm_i64x2_all_true; do
+            echo "COUNT $op $(grep -o "$op(" cbits/media-sandbox/generated/image-wasm.c | wc -l)"
+          done
+
       - name: Build CLI
         id: build-cli
         if: matrix.should_run == true
