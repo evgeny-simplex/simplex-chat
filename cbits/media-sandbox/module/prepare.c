@@ -1070,7 +1070,7 @@ const char *prepare_bench(Image *image, uint32_t width, uint32_t height, uint32_
   uint8_t *resized = malloc((size_t)to_width * to_height * 3 + 1);
   uint32_t i;
 
-  if (!rgb || !resized || !resize(rgb, from, resized, to, STBIR_RGB, STBIR_FILTER_CATMULLROM) || !sharpen(resized, to, 3))
+  if (!rgb || !resized || (part <= 2 && (!resize(rgb, from, resized, to, STBIR_RGB, STBIR_FILTER_CATMULLROM) || !sharpen(resized, to, 3))))
     error = "out of memory";
   for (i = 0; !error && i < repeats; i++) {
     switch (part) {
