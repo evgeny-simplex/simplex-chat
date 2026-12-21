@@ -104,10 +104,6 @@ on:
         description: Commit of this repository whose iOS core and app the media job builds and measures, the NSE receiving an image with media sizes off (mediaoff) and on (mediaon)
         type: string
         default: ""
-      media_rounds:
-        description: Measurement rounds of the media job
-        type: string
-        default: "8"
       media_core_runner:
         description: Runner label of the job that builds the core with media sizes, an arm64 macOS
         type: string
@@ -427,7 +423,7 @@ jobs:
           NSE_KINDS: image
           NSE_IMAGE: ${{ github.workspace }}/core-src/tests/fixtures/test.jpg
           MEDIA_LABELS: mediaon
-          ROUNDS: ${{ inputs.media_rounds }}
+          ROUNDS: ${{ inputs.rounds }}
         run: scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" "$ROUNDS" "mediaoff=$RUNNER_TEMP/apps/media/SimpleX.app" "mediaon=$RUNNER_TEMP/apps/media/SimpleX.app"
 
       - name: Upload results
