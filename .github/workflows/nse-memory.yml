@@ -108,6 +108,10 @@ on:
         description: Measurement rounds of the media job
         type: string
         default: "8"
+      media_core_runner:
+        description: Runner label of the job that builds the core with media sizes, an arm64 macOS
+        type: string
+        default: macos-26
 
 permissions:
   contents: read
@@ -337,7 +341,7 @@ jobs:
     name: iOS core with media sizes
     needs: find
     if: inputs.media_core_ref != '' && needs.find.outputs.runmedia == ''
-    runs-on: macos-26
+    runs-on: ${{ inputs.media_core_runner }}
     timeout-minutes: 360
     steps:
       - name: Checkout code
