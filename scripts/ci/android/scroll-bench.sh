@@ -1,9 +1,9 @@
 #!/bin/bash
 
-# Runs ScrollBenchTest of android/src/androidTest for the branch's app and master's, alternating, in one emulator,
-# and writes its tables and those of scroll-decodes.py to the given file and to the job summary,
+# Runs ScrollBenchTest of android/src/androidTest for the branch's app, master's and #8538's of 19 Dec, alternating,
+# in one emulator, and writes its tables and those of scroll-decodes.py to the given file and to the job summary,
 # and its lines to <report file>.lines. The branch's app and its tests stay installed.
-# Usage: scripts/ci/android/scroll-bench.sh <report file> <branch app> <branch tests> <master app> <master tests>
+# Usage: scripts/ci/android/scroll-bench.sh <report file> <branch app> <branch tests> <master app> <master tests> <19 Dec app> <19 Dec tests>
 
 set -euo pipefail
 
@@ -37,15 +37,17 @@ measure() {
 
 for pass in 1 2; do
   measure "$2" "$3" "media-$pass"
+  measure "$6" "$7" "dec19-$pass"
   measure "$4" "$5" "master-$pass"
 done
 install_apps "$2" "$3"
 
 {
-  echo "## Scrolling a chat of 200 rows: items with media and master, in one emulator"
+  echo "## Scrolling a chat of 200 rows: items with media, #8538 of 19 Dec and master, in one emulator"
   echo
   echo "Down and back up, 3 rounds at 1500 dp/s, twice per app, alternating; debug builds, as the test APK drives only an app without R8."
-  echo "media: items with the size the core measures, the file's for pictures and the preview's for links; master: Dec 19 master."
+  echo "media: items with the size the core measures, the file's for pictures and the preview's for links;"
+  echo "dec19: #8538's app of 19 Dec (run 50451642740), measured on the Galaxy A34 that day; master: Dec 19 master."
   echo "A time ends at the end of the frame that first draws the image,"
   echo "and starts at the row's first composition, or at the end of the frame that first draws the row."
   echo

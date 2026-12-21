@@ -568,6 +568,8 @@ jobs:
           done
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n android-scroll-master -D "$RUNNER_TEMP/android-scroll-master"
           ls -la "$RUNNER_TEMP/android-scroll-master"
+          gh run download 50451642740 -R "$GITHUB_REPOSITORY" -n android-scroll-branch -D "$RUNNER_TEMP/android-scroll-dec19"
+          ls -la "$RUNNER_TEMP/android-scroll-dec19"
 
       - name: Run Android scroll benchmark
         if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' && inputs.bench }}
@@ -575,7 +577,8 @@ jobs:
         run: |
           scripts/ci/android/scroll-bench.sh "$RUNNER_TEMP/android-smoke-test/scroll-bench.md" \
             "$RUNNER_TEMP/apk/$DEBUG_APK" "$RUNNER_TEMP/apk/picture-sandbox-tests.apk" \
-            "$RUNNER_TEMP/android-scroll-master/$DEBUG_APK" "$RUNNER_TEMP/android-scroll-master/scroll-bench-tests.apk"
+            "$RUNNER_TEMP/android-scroll-master/$DEBUG_APK" "$RUNNER_TEMP/android-scroll-master/scroll-bench-tests.apk" \
+            "$RUNNER_TEMP/android-scroll-dec19/$DEBUG_APK" "$RUNNER_TEMP/android-scroll-dec19/picture-sandbox-tests.apk"
 
       - name: Run Android picture benchmark
         if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' && inputs.bench }}
