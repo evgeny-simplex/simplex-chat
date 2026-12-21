@@ -227,7 +227,18 @@ fun CIImageView(
       } else {
         LaunchedEffect(file) {
           if (res.value == null || res.value!!.third != getLoadedFilePath(file)) {
-            res.value = withContext(Dispatchers.IO) { imageAndFilePath(file) }
+            val picture = "${file?.fileId} ${getLoadedFilePath(file)}"
+            val requested = System.nanoTime()
+            var started = 0L
+            try {
+              res.value = withContext(Dispatchers.IO) {
+                started = System.nanoTime()
+                imageAndFilePath(file).also { pictureDecodeProbe("pictures", picture, requested, started, System.nanoTime()) }
+              }
+            } catch (e: CancellationException) {
+              if (started == 0L) pictureDecodeProbe("pictures", picture, requested, 0L, System.nanoTime())
+              throw e
+            }
           }
         }
       }

@@ -1,6 +1,8 @@
 package chat.simplex.app
 
+import android.app.ActivityManager
 import android.app.Instrumentation
+import android.content.Context
 import android.graphics.*
 import android.os.Build
 import android.os.Bundle
@@ -30,6 +32,7 @@ import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.model.LinkPreview
 import chat.simplex.common.platform.LocalPictureProbe
 import chat.simplex.common.platform.getAppFilePath
+import chat.simplex.common.platform.pictureDecodeProbe
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.helpers.ChatItemLinkView
 import chat.simplex.common.views.helpers.ProfileImage
@@ -38,6 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -66,7 +70,9 @@ class ScrollBenchTest {
       "scroll" -> scroll(variant)
       else -> error("unknown case $case")
     }
-    instrumentation.sendStatus(0, Bundle().apply { putString(Instrumentation.REPORT_KEY_STREAMRESULT, lines.joinToString("") { "SCROLL $it\n" }) })
+    lines.chunked(200).forEach { chunk ->
+      instrumentation.sendStatus(0, Bundle().apply { putString(Instrumentation.REPORT_KEY_STREAMRESULT, chunk.joinToString("") { "SCROLL $it\n" }) })
+    }
   }
 
   private class ChatRow(val kind: String, val avatar: String, val preview: String, val fileName: String)
@@ -111,6 +117,9 @@ class ScrollBenchTest {
     var window = 0L to 0L
     val blurRadius = appPrefs.privacyMediaBlurRadius.get()
     appPrefs.privacyMediaBlurRadius.set(0)
+    val decodes = Collections.synchronizedList(mutableListOf<Decode>())
+    val decodeProbe = pictureDecodeProbe
+    pictureDecodeProbe = { lane, picture, requested, started, ended -> decodes += Decode(lane, picture, requested, started, ended) }
     try {
       ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
         scenario.onActivity { activity ->
@@ -122,6 +131,7 @@ class ScrollBenchTest {
               items(rows.size, key = { it }, contentType = { rows[it].kind }) { index ->
                 val row = rows[index]
                 val appearance = remember { Appearance(index, row.kind).also { appearances += it } }
+                DisposableEffect(appearance) { onDispose { appearance.left = System.nanoTime() } }
                 val probe = remember { { shown: String -> appearance.draw(shown) } }
                 CompositionLocalProvider(LocalPictureProbe provides probe) {
                   Box(Modifier.drawBehind { appearance.draw("row") }) { RowView(row) }
@@ -155,6 +165,7 @@ class ScrollBenchTest {
         scenario.onActivity { frames.stop() }
       }
     } finally {
+      pictureDecodeProbe = decodeProbe
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
     }
     val shownAt = { time: Long -> frames.endOfFrameAt(time) ?: time }
@@ -174,6 +185,19 @@ class ScrollBenchTest {
     val durations = inWindow.map { it.total / 1e6 }.sorted()
     val steps = inWindow.zipWithNext { a, b -> (b.end - a.end) / 1e6 }.sorted()
     val janky = inWindow.count { it.total > it.deadline }
+    val rowOfFile = rows.indices.associateBy { rows[it].fileName.hashCode().toLong() }
+    val rowOfPreview = rows.indices.associateBy { rows[it].preview }
+    fun at(time: Long?): String = time?.let { "%.1f".format((it - start) / 1e6) } ?: "-"
+    val memoryClass = (instrumentation.targetContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
+    val details = listOf("WINDOW | $variant | ${at(end)} | $memoryClass | ${Runtime.getRuntime().availableProcessors()} |") +
+      appearances.map { a ->
+        "APPEAR | $variant | ${a.row} | ${a.kind} | ${at(a.composed)} | ${at(a.drawn["row"]?.let(shownAt))} | ${at(a.drawn["preview"]?.let(shownAt))} | " +
+          "${at(a.drawn["picture"]?.let(shownAt))} | ${at(a.drawn["link"]?.let(shownAt))} | ${at(a.left.takeIf { it != 0L })} |"
+      } +
+      synchronized(decodes) { decodes.toList() }.map { d ->
+        val row = if (d.lane == "pictures") d.picture.substringBefore(' ').toLongOrNull()?.let { rowOfFile[it] } else rowOfPreview[d.picture]
+        "DECODE | $variant | ${d.lane} | ${row ?: -1} | ${at(d.requested)} | ${at(d.started.takeIf { it != 0L })} | ${at(d.ended)} |"
+      }
     return listOf(
       rowLine("avatar", { true }) { it.drawn["avatar"] },
       rowLine("link preview", { !pictureRow(it) }) { it.drawn["link"] },
@@ -183,14 +207,17 @@ class ScrollBenchTest {
       rowLine("picture row, first appearance: its picture", { pictureRow(it) && it in firsts }) { it.drawn["picture"] },
       "FRAMES | $variant | ${inWindow.size} | ${"%.1f".format((end - start) / 1e9)} | ${percentile(durations, 50)} | ${percentile(durations, 95)} | ${maximum(durations)} | " +
         "${percentile(steps, 50)} | ${percentile(steps, 95)} | ${maximum(steps)} | $janky | ${frames.dropped} | ${statusMB("VmHWM")} | ${statusMB("VmRSS")} |",
-    )
+    ) + details
   }
+
+  private class Decode(val lane: String, val picture: String, val requested: Long, val started: Long, val ended: Long)
 
   private fun maximum(sorted: List<Double>): String = sorted.lastOrNull()?.let { "%.1f".format(it) } ?: "-"
 
   private class Appearance(val row: Int, val kind: String) {
     val composed = System.nanoTime()
     val drawn = HashMap<String, Long>()
+    var left = 0L
 
     fun draw(shown: String) {
       if (shown !in drawn) drawn[shown] = System.nanoTime()
