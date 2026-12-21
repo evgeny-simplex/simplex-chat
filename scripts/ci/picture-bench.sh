@@ -36,9 +36,13 @@ fi
 if [ "${BENCH_PREVIEWS:-}" = true ]; then
   quality=$RUNNER_TEMP/picture-quality
   python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"
+  rm -rf dist-newstyle/libwebp
+  mkdir -p dist-newstyle
+  cp -R cbits/media-sandbox/libwebp dist-newstyle/libwebp
+  build make -C dist-newstyle/libwebp -f makefile.unix examples/cwebp EXTRA_FLAGS=-DWEBP_USE_THREAD CWEBP_LIBS=
   build cbits/media-sandbox/tools/prepare.sh
   status=0
-  build cabal bench picture-bench --enable-tests "--benchmark-options=--previews $quality/corpus picture-previews.md" || status=$?
+  build env CWEBP=dist-newstyle/libwebp/examples/cwebp cabal bench picture-bench --enable-tests "--benchmark-options=--previews $quality/corpus picture-previews.md" || status=$?
   cat picture-previews.md >> "$GITHUB_STEP_SUMMARY"
   exit "$status"
 fi

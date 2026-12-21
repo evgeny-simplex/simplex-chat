@@ -5,37 +5,51 @@
 
 module Main where
 
-import Codec.Picture (DynamicImage, Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), generateImage)
+import Codec.Picture (DynamicImage, Image (..), Pixel8, PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), generateImage)
+import Codec.Picture.Gif (GifDisposalMethod (..), GifEncode (..), GifFrame (..), GifLooping (..), encodeComplexGifImage, encodeGifImage, greyPalette)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage)
+import qualified Codec.Compression.Zlib as Z
 import Control.Exception (IOException, try)
 import Control.Monad (forM, forM_, replicateM, replicateM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
-import Data.Bits (shiftR, xor, (.&.))
+import Control.Monad.IO.Class (liftIO)
+import Data.Bits (complement, shiftR, xor, (.&.))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
+import qualified Data.ByteString.Builder as BB
+import qualified Data.ByteString.Char8 as B8
 import qualified Data.ByteString.Lazy as LB
 import Data.List (intercalate, sort)
+import Data.Maybe (fromMaybe)
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Storable.Mutable as VSM
-import Foreign (Ptr, Word8, allocaArray, allocaBytes, free, nullPtr, peekArray, peekByteOff)
-import Foreign.C (CInt (..), CLong, withCString)
+import Foreign (Ptr, Word32, Word64, Word8, allocaArray, allocaBytes, castPtr, finalizeForeignPtr, free, nullPtr, peekArray, peekByteOff, with, withForeignPtr)
+import Foreign.C (CInt (..), CLong, CSize (..), withCString)
 import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
-import Simplex.Chat.Picture (Failure, ImageHeader (ImageHeader), Input (..), Limits, PixelFormat (..), PrepareFormat (..), PrepareOutput (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, pickedLimits, prepare, prepareOne, previewLimits)
+import Simplex.Chat.Picture (CallKind (..), Failure (..), ImageHeader (ImageHeader), Input (..), Limits (..), PixelFormat (..), PrepareFormat (..), PrepareOutput (..), TimeLimit (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, pickedLimits, prepare, prepareOne, previewLimits, sandboxNowNs, withSession)
 import System.Exit (exitFailure)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
-import System.Environment (getArgs, getExecutablePath)
+import System.Environment (getArgs, getExecutablePath, lookupEnv)
 import System.FilePath (takeBaseName, (</>))
 import System.Info (arch, os)
 import System.Process (readProcess)
 import Text.Printf (printf)
 
 foreign import ccall unsafe "getrusage" c_getrusage :: CInt -> Ptr Word8 -> IO CInt
+
+foreign import ccall safe "sandbox_start" sandboxStart :: Ptr () -> Word32 -> Word32 -> Word32 -> Word64 -> Ptr () -> IO CInt
+
+foreign import ccall safe "sandbox_next" sandboxNext :: Ptr () -> Word64 -> Word32 -> Ptr Word8 -> CSize -> Word32 -> Ptr Word32 -> IO CInt
+
+foreign import ccall unsafe "sandbox_memory_bytes" sandboxMemoryBytes :: Ptr () -> IO Word64
+
+foreign import ccall unsafe "sandbox_initial_memory" sandboxInitialMemory :: IO Word64
 
 data Workload = Workload {picture :: String, file :: FilePath}
 
@@ -145,20 +159,35 @@ generated dir = do
 previews :: FilePath -> FilePath -> IO ()
 previews corpus report = do
   names <- sort <$> listDirectory corpus
-  corpusRows <- forM names \source -> previewRow (takeBaseName source) =<< B.readFile (corpus </> source)
-  generatedRows <- forM generatedPreviewSources $ uncurry previewRow
+  initial <- sandboxInitialMemory
+  corpusRows <- forM names \source -> previewRow initial (takeBaseName source) =<< B.readFile (corpus </> source)
+  generatedRows <- forM generatedPreviewSources $ uncurry (previewRow initial)
+  cwebp <- fromMaybe "cwebp" <$> lookupEnv "CWEBP"
+  dir <- (</> "picture-previews") <$> getTemporaryDirectory
+  createDirectoryIfMissing True dir
+  webp <- losslessWebp cwebp dir 2048 2048
+  edgeRows <- forM (edgePreviews webp) (edgeRow initial)
   let rows = corpusRows <> generatedRows
       refused = [name | (name, False, _) <- rows]
       table =
         [ "### Previews within previewLimits, " <> os <> " " <> arch,
           "",
-          printf "Each picture prepared as a send with picked limits (its preview within 14000 characters), then its preview opened as received with previewLimits, %d rounds; times in ms, median (max), or the first failure and its time; open is the probe and the start, frame and open in a box of 4320 x 4320." previewRounds,
+          printf "Each picture prepared as a send with picked limits (its preview within 14000 characters), then its preview opened as received with previewLimits, %d rounds; times in ms, median (max), or the first failure and its time; open is the probe and the start, frame and open in a box of 4320 x 4320. Memory: the module's linear memory after a header read, and after the open, the start and the frame of a display, in KiB above its initial %d KiB, with 64 KiB of input, 512 MiB of memory and 10 s allowed." previewRounds (initial `div` 1024),
           "",
-          "| Picture | Preview | Header read | Open | Frame |",
-          "|---|---|---|---|---|"
+          "| Picture | Preview | Header read | Open | Frame | Memory: header; open, start, frame |",
+          "|---|---|---|---|---|---|"
         ]
           <> [cells | (_, _, cells) <- rows]
           <> ["", printf "%d previews, %d refused: %s" (length rows) (length refused) (intercalate ", " refused)]
+          <> [ "",
+               "### Previews at the edges of 64 KiB and 2048 x 2048 pixels, " <> os <> " " <> arch,
+               "",
+               printf "Memory as above, in KiB above the initial %d KiB, and the peak in MiB with the initial memory; an animation's frames are 3 calls of next. Times with previewLimits and 64 KiB of input, one round." (initial `div` 1024),
+               "",
+               "| Input | Size | Bytes | Memory: header; open, start, frames | Peak, MiB | Header read | Open | Frame |",
+               "|---|---|---|---|---|---|---|---|"
+             ]
+          <> edgeRows
   writeFile report $ unlines table
   putStr $ unlines table
   unless (null refused) exitFailure
@@ -166,20 +195,70 @@ previews corpus report = do
 previewRounds :: Int
 previewRounds = 3
 
-previewRow :: String -> B.ByteString -> IO (String, Bool, String)
-previewRow name input =
+previewRow :: Word64 -> String -> B.ByteString -> IO (String, Bool, String)
+previewRow initial name input =
   prepare pickedLimits (InputBytes input) displayBox False (const [PrepareDataUri 14000]) >>= \case
     Right (_, [Right uri]) -> do
       let preview = either (const B.empty) id $ B64.decode $ B.drop 1 $ snd $ B.breakSubstring "," uri
       headers <- replicateM previewRounds $ called $ openHeader previewLimits (InputBytes preview)
-      size <- either (const "no header") (\(_, ImageHeader _ w h _ _ _) -> printf "%d x %d" w h) <$> openHeader previewLimits (InputBytes preview)
+      size <- headerSize previewLimits (InputBytes preview)
       shown <- replicateM previewRounds $ displayedIn previewLimits (InputBytes preview)
+      memory <- memoryCell initial (InputBytes preview) 0 1
       let frames = concatMap snd shown
           passed = all (either (const False) (const True) . snd) (headers <> map fst shown <> frames) && length frames == previewRounds
-      pure (name, passed, printf "| %s | %s, %d characters, %d bytes | %s | %s | %s |" name (size :: String) (B.length uri) (B.length preview) (cellOf headers) (cellOf $ map fst shown) (cellOf frames))
+      pure (name, passed, printf "| %s | %s, %d characters, %d bytes | %s | %s | %s | %s |" name size (B.length uri) (B.length preview) (cellOf headers) (cellOf $ map fst shown) (cellOf frames) (fst memory))
     Right (_, [Left e]) -> pure (name, False, printf "| %s | not prepared: %s |" name e)
     Right _ -> pure (name, False, printf "| %s | not prepared as one preview |" name)
     Left e -> pure (name, False, printf "| %s | not prepared: %s |" name (show e))
+
+headerSize :: Limits -> Input -> IO String
+headerSize limits input = either (const "no header") (\(_, ImageHeader _ w h _ _ _) -> printf "%d x %d" w h) <$> openHeader limits input
+
+edgeRow :: Word64 -> (String, B.ByteString, Word32, Int) -> IO String
+edgeRow initial (name, input, playback, frameCount) = do
+  let timedLimits = previewLimits {maxFileBytes = 65536}
+  size <- headerSize memoryLimits (InputBytes input)
+  memory <- memoryCell initial (InputBytes input) playback frameCount
+  headers <- called $ openHeader timedLimits (InputBytes input)
+  shown <- displayedIn timedLimits (InputBytes input)
+  pure $ printf "| %s | %s | %d | %s | %s | %s | %s | %s |" name size (B.length input) (fst memory) (snd memory) (cellOf [headers]) (cellOf [fst shown]) (cellOf $ snd shown)
+
+memoryLimits :: Limits
+memoryLimits = previewLimits {maxFileBytes = 65536, memoryMB = 512, displayTime = TimeLimit 10000 0 10000}
+
+memoryCell :: Word64 -> Input -> Word32 -> Int -> IO (String, String)
+memoryCell initial input playback frameCount = do
+  headerBytes <- headerMemory input
+  shownBytes <- displayMemory input playback frameCount
+  let above bytes = show ((toInteger bytes - toInteger initial) `div` 1024)
+      cell = either show above headerBytes <> "; " <> either show (intercalate ", " . map above) shownBytes
+      peak = either (const "-") (\bytes -> printf "%.1f" (fromIntegral (maximum bytes) / 1048576 :: Double)) shownBytes
+  pure (cell, peak)
+
+headerMemory :: Input -> IO (Either Failure Word64)
+headerMemory input = withSession CallHeader memoryLimits input \session _ _ _ _ _ ->
+  liftIO $ withForeignPtr session (sandboxMemoryBytes . castPtr) <* finalizeForeignPtr session
+
+displayMemory :: Input -> Word32 -> Int -> IO (Either Failure [Word64])
+displayMemory input playback frameCount = withSession CallDisplay memoryLimits input \session _ _ stepMs _ _ -> do
+  r <- liftIO $ withForeignPtr session \s -> allocaBytes 16 \framesRecord -> do
+    deadline <- (+ fromIntegral stepMs * 1000000) <$> sandboxNowNs
+    opened <- sandboxMemoryBytes (castPtr s)
+    started <- sandboxStart (castPtr s) 4320 4320 playback deadline framesRecord
+    if started /= 0
+      then pure $ Left $ FRefused $ "start: status " <> show started
+      else do
+        w <- peekByteOff framesRecord 8 :: IO Word32
+        h <- peekByteOff framesRecord 12 :: IO Word32
+        afterStart <- sandboxMemoryBytes (castPtr s)
+        statuses <- allocaBytes (fromIntegral w * fromIntegral h * 4) \pixels -> with 0 \duration ->
+          replicateM frameCount $ sandboxNext (castPtr s) deadline 0 pixels (fromIntegral w * 4) h duration
+        afterFrames <- sandboxMemoryBytes (castPtr s)
+        pure $ case filter (/= 0) statuses of
+          status : _ -> Left $ FRefused $ "frame: status " <> show status
+          [] -> Right [opened, afterStart, afterFrames]
+  liftIO $ finalizeForeignPtr session
+  ExceptT $ pure r
 
 displayedIn :: Limits -> Input -> IO ((Double, Either Failure ()), [(Double, Either Failure ())])
 displayedIn limits input = do
@@ -219,6 +298,106 @@ generatedPreviewSources =
     ("photo 4032 x 3024 JPEG", LB.toStrict $ encodeJpegAtQuality 90 $ convertImage $ ellipses 4032 3024),
     ("photo 4320 x 4320 JPEG", LB.toStrict $ encodeJpegAtQuality 92 $ convertImage $ photo 4320 4320)
   ]
+
+edgePreviews :: B.ByteString -> [(String, B.ByteString, Word32, Int)]
+edgePreviews webp =
+  [ ("JPEG progressive 4:4:4, one DC scan", progressiveJpeg 2048 2048, 0, 1),
+    ("PNG RGBA 16-bit", LB.toStrict $ encodePng (generateImage (\_ _ -> PixelRGBA16 0 0 0 0) 2048 2048 :: Image PixelRGBA16), 0, 1),
+    ("PNG RGBA 16-bit interlaced", interlacedPng 2048 2048, 0, 1),
+    ("BMP RLE8", rleBmp 2048 2048, 0, 1),
+    ("GIF", LB.toStrict $ encodeGifImage (generateImage (\_ _ -> 0) 2048 2048 :: Image Pixel8), 0, 1),
+    ("GIF animation, 2 frames restoring the previous", animatedGif 1920 1920, 1, 3),
+    ("WebP lossless", webp, 0, 1),
+    ("TIFF RGBA 16-bit Deflate, one strip", stripTiff 2048 2048, 0, 1)
+  ]
+
+losslessWebp :: FilePath -> FilePath -> Int -> Int -> IO B.ByteString
+losslessWebp cwebp dir w h = do
+  let ppm = dir </> "flat.ppm"
+      webp = dir </> "flat.webp"
+  B.writeFile ppm $ B8.pack (printf "P6\n%d %d\n255\n" w h) <> B.replicate (w * h * 3) 128
+  _ <- readProcess cwebp ["-quiet", "-lossless", ppm, "-o", webp] ""
+  B.readFile webp
+
+progressiveJpeg :: Int -> Int -> B.ByteString
+progressiveJpeg w h =
+  LB.toStrict $ BB.toLazyByteString $
+    marker 0xD8
+      <> segment 0xDB (BB.word8 0 <> BB.byteString (B.replicate 64 1))
+      <> segment 0xC2 (BB.word8 8 <> BB.word16BE (fromIntegral h) <> BB.word16BE (fromIntegral w) <> BB.word8 3 <> foldMap (\c -> BB.word8 c <> BB.word8 0x11 <> BB.word8 0) [1, 2, 3])
+      <> segment 0xC4 (BB.word8 0 <> BB.word8 1 <> BB.byteString (B.replicate 16 0))
+      <> segment 0xDA (BB.word8 3 <> foldMap (\c -> BB.word8 c <> BB.word8 0) [1, 2, 3] <> BB.word8 0 <> BB.word8 0 <> BB.word8 0)
+      <> BB.byteString (B.replicate ((3 * blocks + 7) `div` 8) 0)
+      <> marker 0xD9
+  where
+    blocks = ((w + 7) `div` 8) * ((h + 7) `div` 8)
+    marker m = BB.word8 0xFF <> BB.word8 m
+    segment m body = let bytes = LB.toStrict $ BB.toLazyByteString body in marker m <> BB.word16BE (fromIntegral $ B.length bytes + 2) <> BB.byteString bytes
+
+interlacedPng :: Int -> Int -> B.ByteString
+interlacedPng w h = LB.toStrict $ BB.toLazyByteString $ BB.byteString (B.pack [137, 80, 78, 71, 13, 10, 26, 10]) <> pngChunk "IHDR" ihdr <> pngChunk "IDAT" idat <> pngChunk "IEND" LB.empty
+  where
+    ihdr = BB.toLazyByteString $ BB.word32BE (fromIntegral w) <> BB.word32BE (fromIntegral h) <> BB.word8 16 <> BB.word8 6 <> BB.word8 0 <> BB.word8 0 <> BB.word8 1
+    idat = Z.compressWith Z.defaultCompressParams {Z.compressLevel = Z.bestCompression} $ LB.replicate (sum passBytes) 0
+    passBytes = [fromIntegral $ rows * (1 + columns * 8) | (x0, y0, dx, dy) <- adam7, let columns = passSide w x0 dx, let rows = passSide h y0 dy, columns > 0, rows > 0]
+    passSide side start step = max 0 $ (side - start + step - 1) `div` step
+    adam7 = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)] :: [(Int, Int, Int, Int)]
+
+pngChunk :: B.ByteString -> LB.ByteString -> BB.Builder
+pngChunk name body = BB.word32BE (fromIntegral $ LB.length body) <> BB.lazyByteString typed <> BB.word32BE (crc32 typed)
+  where
+    typed = LB.fromStrict name <> body
+
+crc32 :: LB.ByteString -> Word32
+crc32 = complement . LB.foldl' step 0xFFFFFFFF
+  where
+    step c byte = crcTable VS.! fromIntegral ((c `xor` fromIntegral byte) .&. 0xFF) `xor` (c `shiftR` 8)
+
+crcTable :: VS.Vector Word32
+crcTable = VS.generate 256 \n -> iterate (\c -> if c .&. 1 == 1 then 0xEDB88320 `xor` (c `shiftR` 1) else c `shiftR` 1) (fromIntegral n) !! 8
+
+rleBmp :: Int -> Int -> B.ByteString
+rleBmp w h = LB.toStrict $ BB.toLazyByteString $ fileHeader <> infoHeader <> palette <> pixels
+  where
+    runs = runLengths w
+    rowRuns = foldMap (\n -> BB.word8 (fromIntegral n) <> BB.word8 0) runs
+    pixels = mconcat (replicate (h - 1) (rowRuns <> BB.word8 0 <> BB.word8 0)) <> rowRuns <> BB.word8 0 <> BB.word8 1
+    pixelBytes = h * (2 * length runs + 2)
+    offset = 14 + 40 + 1024
+    fileHeader = BB.string7 "BM" <> BB.word32LE (fromIntegral $ offset + pixelBytes) <> BB.word32LE 0 <> BB.word32LE (fromIntegral offset)
+    infoHeader = BB.word32LE 40 <> BB.int32LE (fromIntegral w) <> BB.int32LE (fromIntegral h) <> BB.word16LE 1 <> BB.word16LE 8 <> BB.word32LE 1 <> BB.word32LE (fromIntegral pixelBytes) <> BB.word32LE 2835 <> BB.word32LE 2835 <> BB.word32LE 256 <> BB.word32LE 0
+    palette = foldMap (\i -> BB.word8 i <> BB.word8 i <> BB.word8 i <> BB.word8 0) [0 .. 255]
+    runLengths n = if n > 255 then 255 : runLengths (n - 255) else [n]
+
+animatedGif :: Int -> Int -> B.ByteString
+animatedGif w h = either error LB.toStrict $ encodeComplexGifImage GifEncode {geWidth = w, geHeight = h, gePalette = Just greyPalette, geBackground = Nothing, geLooping = LoopingForever, geFrames = replicate 2 restoring}
+  where
+    restoring = GifFrame {gfXOffset = 0, gfYOffset = 0, gfPalette = Nothing, gfTransparent = Nothing, gfDelay = 10, gfDisposal = DisposalRestorePrevious, gfPixels = generateImage (\_ _ -> 0) w h}
+
+stripTiff :: Int -> Int -> B.ByteString
+stripTiff w h = LB.toStrict $ BB.toLazyByteString $ BB.string7 "II" <> BB.word16LE 42 <> BB.word32LE ifdAt <> BB.lazyByteString strip <> padding <> mconcat (replicate 4 $ BB.word16LE 16) <> ifd
+  where
+    strip = Z.compressWith Z.defaultCompressParams {Z.compressLevel = Z.bestCompression} $ LB.replicate (fromIntegral $ w * h * 8) 0
+    stripEnd = 8 + fromIntegral (LB.length strip) :: Word32
+    padding = if odd stripEnd then BB.word8 0 else mempty
+    bitsAt = stripEnd + if odd stripEnd then 1 else 0
+    ifdAt = bitsAt + 8
+    short tag value = BB.word16LE tag <> BB.word16LE 3 <> BB.word32LE 1 <> BB.word16LE value <> BB.word16LE 0
+    long tag value = BB.word16LE tag <> BB.word16LE 4 <> BB.word32LE 1 <> BB.word32LE value
+    ifd =
+      BB.word16LE 11
+        <> long 256 (fromIntegral w)
+        <> long 257 (fromIntegral h)
+        <> (BB.word16LE 258 <> BB.word16LE 3 <> BB.word32LE 4 <> BB.word32LE bitsAt)
+        <> short 259 8
+        <> short 262 2
+        <> long 273 8
+        <> short 277 4
+        <> long 278 (fromIntegral h)
+        <> long 279 (fromIntegral $ LB.length strip)
+        <> short 284 1
+        <> short 338 2
+        <> BB.word32LE 0
 
 ellipses :: Int -> Int -> Image PixelRGB8
 ellipses w h = Image w h $ VS.create do
