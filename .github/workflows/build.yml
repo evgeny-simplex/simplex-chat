@@ -44,7 +44,7 @@ on:
         type: boolean
         default: false
       bench_previews:
-        description: "with bench_arm: picture-bench opens the previews of scripts/ci/picture-quality.tsv's pictures and of 7 generated ones as received, with previewLimits, and 8 previews at the edges of 64 KiB and 2048 x 2048 pixels, with their memory, in place of its sends; it fails when a preview of a picture is refused"
+        description: "with bench_arm: picture-bench opens the previews of scripts/ci/picture-quality.tsv's pictures and of 7 generated ones as received, with previewLimits, and 9 previews at the edges of 64 KiB and 2048 x 2048 pixels, with their memory, in place of its sends; it fails when a preview of a picture is refused"
         type: boolean
         default: false
 
