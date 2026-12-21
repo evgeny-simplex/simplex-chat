@@ -23,7 +23,7 @@ import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Builder as BB
 import qualified Data.ByteString.Char8 as B8
 import qualified Data.ByteString.Lazy as LB
-import Data.List (intercalate, sort)
+import Data.List (intercalate, sort, sortOn)
 import Data.Maybe (fromMaybe)
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Storable.Mutable as VSM
@@ -308,7 +308,8 @@ edgePreviews webp =
     ("GIF", LB.toStrict $ encodeGifImage (generateImage (\_ _ -> 0) 2048 2048 :: Image Pixel8), 0, 1),
     ("GIF animation, 2 frames restoring the previous", animatedGif 1920 1920, 1, 3),
     ("WebP lossless", webp, 0, 1),
-    ("TIFF RGBA 16-bit Deflate, one strip", stripTiff 2048 2048, 0, 1)
+    ("TIFF RGBA 16-bit Deflate, one strip", tiff16 False 2048 2048, 0, 1),
+    ("TIFF RGBA 16-bit Deflate, one tile", tiff16 True 2048 2048, 0, 1)
   ]
 
 losslessWebp :: FilePath -> FilePath -> Int -> Int -> IO B.ByteString
@@ -374,30 +375,31 @@ animatedGif w h = either error LB.toStrict $ encodeComplexGifImage GifEncode {ge
   where
     restoring = GifFrame {gfXOffset = 0, gfYOffset = 0, gfPalette = Nothing, gfTransparent = Nothing, gfDelay = 10, gfDisposal = DisposalRestorePrevious, gfPixels = generateImage (\_ _ -> 0) w h}
 
-stripTiff :: Int -> Int -> B.ByteString
-stripTiff w h = LB.toStrict $ BB.toLazyByteString $ BB.string7 "II" <> BB.word16LE 42 <> BB.word32LE ifdAt <> BB.lazyByteString strip <> padding <> mconcat (replicate 4 $ BB.word16LE 16) <> ifd
+tiff16 :: Bool -> Int -> Int -> B.ByteString
+tiff16 tiled w h = LB.toStrict $ BB.toLazyByteString $ BB.string7 "II" <> BB.word16LE 42 <> BB.word32LE ifdAt <> BB.lazyByteString chunk <> padding <> mconcat (replicate 4 $ BB.word16LE 16) <> ifd
   where
-    strip = Z.compressWith Z.defaultCompressParams {Z.compressLevel = Z.bestCompression} $ LB.replicate (fromIntegral $ w * h * 8) 0
-    stripEnd = 8 + fromIntegral (LB.length strip) :: Word32
-    padding = if odd stripEnd then BB.word8 0 else mempty
-    bitsAt = stripEnd + if odd stripEnd then 1 else 0
+    chunk = Z.compressWith Z.defaultCompressParams {Z.compressLevel = Z.bestCompression} $ LB.replicate (fromIntegral $ w * h * 8) 0
+    chunkEnd = 8 + fromIntegral (LB.length chunk) :: Word32
+    padding = if odd chunkEnd then BB.word8 0 else mempty
+    bitsAt = chunkEnd + if odd chunkEnd then 1 else 0
     ifdAt = bitsAt + 8
-    short tag value = BB.word16LE tag <> BB.word16LE 3 <> BB.word32LE 1 <> BB.word16LE value <> BB.word16LE 0
-    long tag value = BB.word16LE tag <> BB.word16LE 4 <> BB.word32LE 1 <> BB.word32LE value
-    ifd =
-      BB.word16LE 11
-        <> long 256 (fromIntegral w)
-        <> long 257 (fromIntegral h)
-        <> (BB.word16LE 258 <> BB.word16LE 3 <> BB.word32LE 4 <> BB.word32LE bitsAt)
-        <> short 259 8
-        <> short 262 2
-        <> long 273 8
-        <> short 277 4
-        <> long 278 (fromIntegral h)
-        <> long 279 (fromIntegral $ LB.length strip)
-        <> short 284 1
-        <> short 338 2
-        <> BB.word32LE 0
+    short value = BB.word16LE 3 <> BB.word32LE 1 <> BB.word16LE value <> BB.word16LE 0
+    long value = BB.word16LE 4 <> BB.word32LE 1 <> BB.word32LE value
+    placement
+      | tiled = [(322, long $ fromIntegral w), (323, long $ fromIntegral h), (324, long 8), (325, long $ fromIntegral $ LB.length chunk)]
+      | otherwise = [(273, long 8), (278, long $ fromIntegral h), (279, long $ fromIntegral $ LB.length chunk)]
+    entries =
+      [ (256, long $ fromIntegral w),
+        (257, long $ fromIntegral h),
+        (258, BB.word16LE 3 <> BB.word32LE 4 <> BB.word32LE bitsAt),
+        (259, short 8),
+        (262, short 2),
+        (277, short 4),
+        (284, short 1),
+        (338, short 2)
+      ]
+        <> placement
+    ifd = BB.word16LE (fromIntegral $ length entries) <> foldMap (\(tag, value) -> BB.word16LE tag <> value) (sortOn fst entries) <> BB.word32LE 0
 
 ellipses :: Int -> Int -> Image PixelRGB8
 ellipses w h = Image w h $ VS.create do
