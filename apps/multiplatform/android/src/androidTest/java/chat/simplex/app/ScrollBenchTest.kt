@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.util.Base64
 import android.view.FrameMetrics
 import android.view.Window
@@ -29,6 +30,7 @@ import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.model.LinkPreview
 import chat.simplex.common.platform.LocalPictureProbe
+import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.helpers.ChatItemLinkView
@@ -38,6 +40,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -111,6 +114,18 @@ class ScrollBenchTest {
     var window = 0L to 0L
     val blurRadius = appPrefs.privacyMediaBlurRadius.get()
     appPrefs.privacyMediaBlurRadius.set(0)
+    val reads = Collections.synchronizedList(mutableListOf<Read>())
+    val open = chatImageOpen
+    chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+      if (maxWidth == 0 && maxHeight == 0) {
+        val readStart = System.nanoTime()
+        open(source, key, nonce, picked, maxWidth, maxHeight, info).also {
+          reads += Read(if (source.startsWith("data:")) "previews" else "files", System.nanoTime() - readStart, Looper.myLooper() == Looper.getMainLooper())
+        }
+      } else {
+        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+      }
+    }
     try {
       ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
         scenario.onActivity { activity ->
@@ -155,7 +170,16 @@ class ScrollBenchTest {
         scenario.onActivity { frames.stop() }
       }
     } finally {
+      chatImageOpen = open
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
+    }
+    fun ms(value: Double?): String = value?.let { "%.2f".format(it) } ?: "-"
+    fun readLine(source: String): String {
+      val chosen = synchronized(reads) { reads.filter { it.source == source } }
+      val times = chosen.map { it.nanos / 1e6 }
+      val sorted = times.sorted()
+      return "READS | $variant | $source | ${times.size} | ${chosen.count { it.main }} | ${ms(times.firstOrNull())} | ${ms(sorted.getOrNull((sorted.size - 1) / 2))} | " +
+        "${ms(sorted.getOrNull(((sorted.size - 1) * 95 + 50) / 100))} | ${ms(sorted.lastOrNull())} | - |"
     }
     val shownAt = { time: Long -> frames.endOfFrameAt(time) ?: time }
     val firsts = appearances.groupBy { it.row }.mapValues { (_, list) -> list.minBy { it.composed } }.values.toSet()
@@ -183,8 +207,12 @@ class ScrollBenchTest {
       rowLine("picture row, first appearance: its picture", { pictureRow(it) && it in firsts }) { it.drawn["picture"] },
       "FRAMES | $variant | ${inWindow.size} | ${"%.1f".format((end - start) / 1e9)} | ${percentile(durations, 50)} | ${percentile(durations, 95)} | ${maximum(durations)} | " +
         "${percentile(steps, 50)} | ${percentile(steps, 95)} | ${maximum(steps)} | $janky | ${frames.dropped} | ${statusMB("VmHWM")} | ${statusMB("VmRSS")} |",
+      readLine("files"),
+      readLine("previews"),
     )
   }
+
+  private class Read(val source: String, val nanos: Long, val main: Boolean)
 
   private fun maximum(sorted: List<Double>): String = sorted.lastOrNull()?.let { "%.1f".format(it) } ?: "-"
 
