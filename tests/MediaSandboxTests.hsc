@@ -1067,7 +1067,7 @@ testStillPeaks = do
 stillPeak :: ByteString -> (Int, Int) -> IO (Either Failure ((Int, Int), Word64))
 stillPeak input (boxWidth, boxHeight) = withSession CallDisplay defaultLimits (InputBytes input) \session _ _ stepMs _ _ -> do
   r <- liftIO $ withForeignPtr session \s -> allocaBytes #{size sandbox_frames} \frames -> do
-    let timeout = fromIntegral stepMs * 1000000
+    timeout <- (+ fromIntegral stepMs * 1000000) <$> sandboxNowNs
     started <- startStill (castPtr s) (fromIntegral boxWidth) (fromIntegral boxHeight) #{const PLAYBACK_STILL} timeout frames
     w <- fromIntegral <$> (#{peek sandbox_frames, width} frames :: IO Word32)
     h <- fromIntegral <$> (#{peek sandbox_frames, height} frames :: IO Word32)
