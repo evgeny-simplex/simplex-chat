@@ -27,6 +27,7 @@ import chat.simplex.common.model.ChatItem
 import chat.simplex.common.model.Contact
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
+import chat.simplex.common.model.LinkPreview
 import chat.simplex.common.model.MsgContent
 import chat.simplex.common.model.NotificationPreviewMode
 import chat.simplex.common.model.User
@@ -191,7 +192,7 @@ class BackgroundDecodeTest {
   }
 
   @Test
-  fun aReceivedPicturesItemHasTheRatioOfItsSizeReadAheadElseOfItsPreview() {
+  fun aReceivedPicturesItemHasTheRatioOfItsSizeReadAheadElseOfItsPreviewAndPreviewsSizesAreReadAhead() {
     awaitDecodes()
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN, 40, 30))
     val name = "picture-${UUID.randomUUID()}.png"
@@ -218,9 +219,19 @@ class BackgroundDecodeTest {
       appPrefs.privacyMediaBlurRadius.set(20)
       val unread = itemSize(fromReadSize = true)
       assertEquals((unread.width * (30f / 40f)).roundToInt(), unread.height)
-      readReceivedPictureSizes(listOf(item(MsgContent.MCText("")), item(MsgContent.MCFile(""))))
+      val linkPreview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.BLUE, 31, 17))
+      val videoPreview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.YELLOW, 17, 31))
+      readPictureSizes(listOf(
+        item(MsgContent.MCText("")),
+        item(MsgContent.MCFile("")),
+        item(MsgContent.MCLink("", LinkPreview("https://simplex.chat", "", "", linkPreview))),
+        item(MsgContent.MCVideo("", videoPreview, 1))
+      ))
       assertEquals(0, pictures.opened.count { it == path })
-      readReceivedPictureSizes(listOf(item(MsgContent.MCImage("", preview))))
+      assertEquals(listOf(1, 1), listOf(linkPreview, videoPreview).map { uri -> pictures.opened.count { it == uri } })
+      assertEquals(listOf(IntSize(31, 17), IntSize(17, 31)), listOf(linkPreview, videoPreview).map { previewSize(it, PictureScope()) })
+      assertEquals(listOf(1, 1), listOf(linkPreview, videoPreview).map { uri -> pictures.opened.count { it == uri } })
+      readPictureSizes(listOf(item(MsgContent.MCImage("", preview))))
       assertEquals(1, pictures.opened.count { it == path })
       val read = itemSize(fromReadSize = true)
       assertEquals(unread.width, read.width)

@@ -3,7 +3,7 @@ package chat.simplex.common.views.chat
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.chatModel
-import chat.simplex.common.platform.readReceivedPictureSizes
+import chat.simplex.common.platform.readPictureSizes
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.datetime.Instant
@@ -34,7 +34,7 @@ suspend fun apiLoadMessages(
   visibleItemIndexesNonReversed: () -> IntRange = { 0 .. 0 }
 ) = coroutineScope {
   val (chat, navInfo) = chatModel.controller.apiGetChat(rhId, chatType, apiId, chatsCtx.groupScopeInfo?.toChatScope(), contentTag ?: chatsCtx.contentTag, pagination, search) ?: return@coroutineScope
-  withContext(Dispatchers.IO) { readReceivedPictureSizes(chat.chatItems) }
+  withContext(Dispatchers.IO) { readPictureSizes(chat.chatItems) }
   // For .initial allow the chatItems to be empty, as well as for .last that is used for searching
   val allowEmptyItems = pagination is ChatPagination.Initial || pagination is ChatPagination.Last || openAroundItemId != null
   if (chatWasSwitched(chat, pagination, openAroundItemId)

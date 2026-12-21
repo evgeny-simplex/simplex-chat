@@ -3462,7 +3462,7 @@ object ChatController {
       is CR.RcvFileStart ->
         chatItemSimpleUpdate(rhId, r.user, r.chatItem)
       is CR.RcvFileComplete -> {
-        readReceivedPictureSizes(listOf(r.chatItem.chatItem))
+        readPictureSizes(listOf(r.chatItem.chatItem))
         chatItemSimpleUpdate(rhId, r.user, r.chatItem)
       }
       is CR.RcvFileSndCancelled -> {

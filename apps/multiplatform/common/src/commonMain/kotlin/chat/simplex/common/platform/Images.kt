@@ -370,10 +370,18 @@ fun receivedPictureSize(path: String, cryptoArgs: CryptoFileArgs?): IntSize? {
   }
 }
 
-fun readReceivedPictureSizes(items: List<ChatItem>) {
+fun readPictureSizes(items: List<ChatItem>) {
+  val scope = PictureScope()
   items.forEach { item ->
-    val file = item.file
-    if (item.content.msgContent is MsgContent.MCImage) getLoadedFilePath(file)?.let { receivedPictureSize(it, file?.fileSource?.cryptoArgs) }
+    when (val mc = item.content.msgContent) {
+      is MsgContent.MCImage -> {
+        previewSize(mc.image, scope)
+        getLoadedFilePath(item.file)?.let { receivedPictureSize(it, item.file?.fileSource?.cryptoArgs) }
+      }
+      is MsgContent.MCVideo -> previewSize(mc.image, scope)
+      is MsgContent.MCLink -> previewSize(mc.preview.image, scope)
+      else -> {}
+    }
   }
 }
 
