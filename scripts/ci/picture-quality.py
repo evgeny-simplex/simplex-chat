@@ -148,15 +148,16 @@ def score(tool, corpus, out):
                         flattened(source, size, Image.LANCZOS, background).save(reference)
                     path = os.path.join(work, f"{o['pipeline']}-{o['kind']}-{model}-{background_name}.png")
                     flattened(candidate, size, Image.BILINEAR, background).save(path)
-                    jobs.append((o["kind"], o["pipeline"], model, reference, path))
+                    jobs.append((o["kind"], o["pipeline"], model, reference, path, background_name))
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 4) as pool:
             values = list(pool.map(lambda job: ssimulacra2(tool, job[3], job[4]), jobs))
-        for (kind, pipeline, model, _, _), value in zip(jobs, values):
+        for (kind, pipeline, model, _, _, background_name), value in zip(jobs, values):
             if isinstance(value, str):
                 rows[kind][pipeline]["error"] = value
                 continue
             scores = rows[kind][pipeline].setdefault("scores", {})
             scores[model] = min(value, scores.get(model, value))
+            rows[kind][pipeline].setdefault("backgrounds", {})[f"{model} {background_name}"] = value
         results.append((name, source.size, rows))
         print(name, rows, file=sys.stderr, flush=True)
     sends = os.path.join(out, "sends.tsv")
