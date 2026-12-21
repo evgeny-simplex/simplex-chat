@@ -23,17 +23,20 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import chat.simplex.common.model.CIContent
+import chat.simplex.common.model.CIDirection
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.model.ChatItem
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.model.LinkPreview
+import chat.simplex.common.model.MsgContent
 import chat.simplex.common.platform.LocalPictureProbe
-import chat.simplex.common.platform.bubbleFromReadSize
-import chat.simplex.common.platform.bubbleSizeReadAhead
 import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.getAppFilePath
+import chat.simplex.common.platform.readPictureSizes
 import chat.simplex.common.platform.receivedPictureSize
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.helpers.ChatItemLinkView
@@ -75,7 +78,15 @@ class ScrollBenchTest {
     instrumentation.sendStatus(0, Bundle().apply { putString(Instrumentation.REPORT_KEY_STREAMRESULT, lines.joinToString("") { "SCROLL $it\n" }) })
   }
 
-  private class ChatRow(val kind: String, val avatar: String, val preview: String, val fileName: String)
+  private class ChatRow(val kind: String, val avatar: String, val preview: String, val fileName: String) {
+    fun file(): CIFile = CIFile(fileId = fileName.hashCode().toLong(), fileName = fileName, fileSize = 1, fileSource = CryptoFile(fileName, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+
+    fun linkPreview(): LinkPreview = LinkPreview("https://simplex.chat/blog/${preview.length}", "SimpleX Chat: private and secure messenger without any user IDs", "", preview)
+
+    fun item(): ChatItem =
+      if (fileName.isEmpty()) ChatItem.getSampleData(dir = CIDirection.DirectRcv()).copy(content = CIContent.RcvMsgContent(MsgContent.MCLink("", linkPreview())))
+      else ChatItem.getSampleData(dir = CIDirection.DirectRcv(), file = file()).copy(content = CIContent.RcvMsgContent(MsgContent.MCImage("", preview)))
+  }
 
   private fun kindOf(index: Int): String = when (index % 10) {
     4, 5 -> "screenshot 1179 x 2556 PNG"
@@ -119,8 +130,6 @@ class ScrollBenchTest {
     appPrefs.privacyMediaBlurRadius.set(0)
     val reads = Collections.synchronizedList(mutableListOf<Read>())
     val open = chatImageOpen
-    bubbleFromReadSize = !variant.startsWith("branch-preview")
-    bubbleSizeReadAhead = variant.startsWith("branch-ahead")
     chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
       if (maxWidth == 0 && maxHeight == 0) {
         val readStart = System.nanoTime()
@@ -133,9 +142,13 @@ class ScrollBenchTest {
     }
     var ahead: Double? = null
     try {
-      if (bubbleSizeReadAhead) {
+      if (variant.startsWith("branch-ahead")) {
         val aheadStart = System.nanoTime()
-        rows.filter { it.fileName.isNotEmpty() }.forEach { receivedPictureSize(getAppFilePath(it.fileName), null) }
+        if (variant.startsWith("branch-ahead-files")) {
+          rows.filter { it.fileName.isNotEmpty() }.forEach { receivedPictureSize(getAppFilePath(it.fileName), null) }
+        } else {
+          readPictureSizes(rows.map { it.item() })
+        }
         ahead = (System.nanoTime() - aheadStart) / 1e6
       }
       ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
@@ -182,8 +195,6 @@ class ScrollBenchTest {
       }
     } finally {
       chatImageOpen = open
-      bubbleFromReadSize = true
-      bubbleSizeReadAhead = false
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
     }
     fun ms(value: Double?): String = value?.let { "%.2f".format(it) } ?: "-"
@@ -283,9 +294,9 @@ class ScrollBenchTest {
       ProfileImage(31.dp, row.avatar)
       Spacer(Modifier.width(8.dp))
       if (row.fileName.isEmpty()) {
-        ChatItemLinkView(LinkPreview("https://simplex.chat/blog/${row.preview.length}", "SimpleX Chat: private and secure messenger without any user IDs", "", row.preview), showMenu) {}
+        ChatItemLinkView(row.linkPreview(), showMenu) {}
       } else {
-        val file = remember { CIFile(fileId = row.fileName.hashCode().toLong(), fileName = row.fileName, fileSize = 1, fileSource = CryptoFile(row.fileName, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP) }
+        val file = remember { row.file() }
         CIImageView(row.preview, file, imageProvider = { error("not opened") }, showMenu = showMenu, smallView = false, receiveFile = {})
       }
     }

@@ -37,12 +37,10 @@ measure() {
 }
 
 for pass in 1 2; do
-  measure "$2" "$3" "branch-size-$pass"
-  measure "$2" "$3" "branch-ahead-$pass"
-  measure "$2" "$3" "branch-preview-$pass"
+  measure "$2" "$3" "branch-ahead-all-$pass"
+  measure "$2" "$3" "branch-ahead-files-$pass"
   measure "$4" "$5" "master-$pass"
-  measure "$2" "$3" "branch-size-cold-$pass"
-  measure "$2" "$3" "branch-ahead-cold-$pass"
+  measure "$2" "$3" "branch-ahead-all-cold-$pass"
   measure "$4" "$5" "master-cold-$pass"
 done
 
@@ -63,8 +61,8 @@ done
   sed -n 's/^FRAMES //p' "$lines"
   echo
   echo "Size reads in a box of 0 x 0: of received files, once per file, and of previews' data URIs."
-  echo "branch-size reads a file's size in composition; branch-ahead reads all files' sizes on the test thread before the chat is shown"
-  echo "and sizes items from those reads only; branch-preview sizes items by their previews, and the files' sizes are read only for the chat's decode."
+  echo "Items are sized from sizes read before only; branch-ahead-all reads the files' and the previews' sizes with readPictureSizes on the test thread"
+  echo "before the chat is shown; branch-ahead-files reads only the files' sizes there, and the previews' sizes are read in composition."
   echo
   echo "| App | Source | Reads | On the main thread | First, ms | Median, ms | p95, ms | Max, ms | All read ahead, ms |"
   echo "|---|---|---|---|---|---|---|---|---|"
