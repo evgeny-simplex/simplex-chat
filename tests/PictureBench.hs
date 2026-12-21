@@ -106,9 +106,13 @@ quality corpus out = do
   writeFile (out </> "outputs.tsv") $ unlines rows
   sends <- forM (filter ((== ".png") . takeExtension) names) \source -> do
     let path = corpus </> source
+        thumbnails = takeDirectory corpus </> "thumbnails"
+    thumbnail <- listToMaybe <$> filterM doesFileExist [thumbnails </> takeBaseName source <> ".png", thumbnails </> takeBaseName source <> ".jpg"]
+    mastered <- maybe (pure Nothing) (\t -> either (const Nothing) (Just . median) <$> tryIO (replicateM 5 $ timed $ masterSend t)) thumbnail
+    masterPeak <- maybe (pure Nothing) (\t -> either (const Nothing) Just <$> tryIO (childPeak "master" t)) thumbnail
     shared <- either (const Nothing) (Just . median) <$> tryIO (replicateM 5 $ timed $ shareSend path)
     peak <- either (const Nothing) Just <$> tryIO (childPeak "share" path)
-    pure $ intercalate "\t" [takeBaseName source, "", maybe "" (printf "%.0f") shared, "", maybe "" mib peak, ""]
+    pure $ intercalate "\t" [takeBaseName source, maybe "" (printf "%.0f") mastered, maybe "" (printf "%.0f") shared, maybe "" mib masterPeak, maybe "" mib peak, ""]
   writeFile (out </> "sends.tsv") $ unlines sends
   where
     tryIO :: IO a -> IO (Either IOException a)
