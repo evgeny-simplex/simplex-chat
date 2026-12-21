@@ -190,8 +190,8 @@ class ReceivedPicturesTest {
   fun aChatPictureRefusedInTheChatIsOpenedAgainAtTheFullScreenSize() = withChatFile { file, path ->
     status = { 2 }
     assertNull(runBlocking { getLoadedImage(file, landscape, scope) })
-    assertNull(decodeReceivedPicture(path, path, null, sourceBox, scope))
-    assertNull(decodeReceivedPicture(path, path, null, sourceBox, scope))
+    assertNull(decodeReceivedPicture(path, path, null, PictureOrigin.Others, sourceBox, scope))
+    assertNull(decodeReceivedPicture(path, path, null, PictureOrigin.Others, sourceBox, scope))
     assertEquals(listOf(IntSize(0, 0), IntSize(16384, 1000), sourceBox), boxes)
   }
 

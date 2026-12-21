@@ -196,7 +196,7 @@ private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, preview: Stri
         receivedPictureSize(file.filePath, file.cryptoArgs)?.let { it.width == bitmap.width && it.height == bitmap.height }
           ?: chatPictureBox(null, previewSize(preview, pictureScope)).let { box -> bitmap.width < box.width && bitmap.height < box.height }
       }
-        ?: decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, sourceBox, pictureScope)
+        ?: decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, PictureOrigin.Others, sourceBox, pictureScope)
     }
     if (decoded != null) picture.value = decoded else onFailed()
   }

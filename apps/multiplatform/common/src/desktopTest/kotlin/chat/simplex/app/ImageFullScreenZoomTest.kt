@@ -175,12 +175,12 @@ class ImageFullScreenZoomTest {
         assertEquals(2100 to 1050, cachedLoadedImage(ciFile)?.first?.let { it.width to it.height })
         picture.writeBytes(quadrants(4200, 2100, listOf(java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.YELLOW, java.awt.Color.GREEN)))
         val open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+        chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
           if (source == path && IntSize(maxWidth, maxHeight) == sourceBox) {
             started.countDown()
             full.await(10, TimeUnit.SECONDS)
           }
-          open(source, key, nonce, picked, maxWidth, maxHeight, info)
+          open(source, key, nonce, origin, maxWidth, maxHeight, info)
         }
         runBlocking(Dispatchers.Swing) {
           ImageComposeScene(800, 600, Density(1f), coroutineContext = Dispatchers.Unconfined) {
@@ -240,12 +240,12 @@ class ImageFullScreenZoomTest {
       FakePictures().use { pictures ->
         if (!sizeRead) {
           val open = chatImageOpen
-          chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+          chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
             if (source == path && maxWidth == 0 && maxHeight == 0) {
               info[0] = 2
               0L
             } else {
-              open(source, key, nonce, picked, maxWidth, maxHeight, info)
+              open(source, key, nonce, origin, maxWidth, maxHeight, info)
             }
           }
         }
@@ -316,9 +316,9 @@ class ImageFullScreenZoomTest {
     val decodes = CountDownLatch(1)
     clickedPictureOpens(quadrants(2400, 1200, listOf(java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.YELLOW, java.awt.Color.GREEN))) { download ->
       val open = chatImageOpen
-      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+      chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
         if (!source.startsWith("data:") && (maxWidth != 0 || maxHeight != 0)) decodes.await(10, TimeUnit.SECONDS)
-        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+        open(source, key, nonce, origin, maxWidth, maxHeight, info)
       }
       download()
       val previews = (2..10).map { pictureFrame(it * 16_000_000L) }

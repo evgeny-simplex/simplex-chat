@@ -260,9 +260,9 @@ class BackgroundDecodeTest {
     val pictures = FakePictures { source -> if (source == preview) 2 else null }
     try {
       val open = chatImageOpen
-      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+      chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
         if (maxWidth != 0 || maxHeight != 0) decoded += source
-        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+        open(source, key, nonce, origin, maxWidth, maxHeight, info)
       }
       ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
         CompositionLocalProvider(LocalPictureScope provides remember(chat.value) { PictureScope() }) {
@@ -303,9 +303,9 @@ class BackgroundDecodeTest {
     val pictures = FakePictures { source -> if (source == preview) 2 else null }
     try {
       val open = chatImageOpen
-      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+      chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
         if (maxWidth != 0 || maxHeight != 0) decoded += source
-        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+        open(source, key, nonce, origin, maxWidth, maxHeight, info)
       }
       chatModel.currentUser.value = User.sampleData.copy(userId = 1)
       ImageComposeScene(width = 100, height = 100, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
@@ -350,12 +350,12 @@ class BackgroundDecodeTest {
     val pictures = FakePictures { source -> if (source == preview) 2 else null }
     try {
       val open = chatImageOpen
-      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+      chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
         if (maxWidth != 0 || maxHeight != 0) {
           decoded += source
           requested.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
         }
-        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+        open(source, key, nonce, origin, maxWidth, maxHeight, info)
       }
       ImageComposeScene(width = 100, height = 100, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
         if (shown.value) {
@@ -386,13 +386,13 @@ class BackgroundDecodeTest {
     val picture = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
     FakePictures { 5 }.use { pictures ->
       val recurring = PictureScope(failuresRecur = true)
-      repeat(3) { assertNull(decodeReceivedPicture(picture, picture, null, pictureBox, recurring)) }
+      repeat(3) { assertNull(decodeReceivedPicture(picture, picture, null, PictureOrigin.OthersPreview, pictureBox, recurring)) }
       assertEquals(2, pictures.opened.size, "not refused after its second failure")
       val desktop = PictureScope()
-      repeat(3) { assertNull(decodeReceivedPicture(picture, picture, null, pictureBox, desktop)) }
+      repeat(3) { assertNull(decodeReceivedPicture(picture, picture, null, PictureOrigin.OthersPreview, pictureBox, desktop)) }
       assertEquals(5, pictures.opened.size, "refused on desktop")
       clearRefusedPictures()
-      assertNull(decodeReceivedPicture(picture, picture, null, pictureBox, recurring))
+      assertNull(decodeReceivedPicture(picture, picture, null, PictureOrigin.OthersPreview, pictureBox, recurring))
       assertEquals(6, pictures.opened.size, "kept after a wake")
     }
   }
@@ -425,13 +425,13 @@ class BackgroundDecodeTest {
     val pictures = FakePictures { source -> if (source == failed) 2 else null }
     try {
       val open = chatImageOpen
-      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+      chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
         if (maxWidth == 0 && maxHeight == 0 && source == decoded) {
           info[0] = 2
           0L
         } else {
           if (maxWidth != 0 || maxHeight != 0) decode.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
-          open(source, key, nonce, picked, maxWidth, maxHeight, info)
+          open(source, key, nonce, origin, maxWidth, maxHeight, info)
         }
       }
       fun ratios(preview: String): Pair<Float, Float> {
@@ -474,9 +474,9 @@ class BackgroundDecodeTest {
     try {
       val decodes = recordDecodes(emptyMap())
       val open = chatImageOpen
-      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+      chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
         opens += source to IntSize(maxWidth, maxHeight)
-        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+        open(source, key, nonce, origin, maxWidth, maxHeight, info)
       }
       val scope = PictureScope()
       val (decoded, caller) = runBlocking { notificationIcon(icon, scope) to Thread.currentThread() }
@@ -707,12 +707,12 @@ class BackgroundDecodeTest {
     val decodes = Collections.synchronizedList(mutableListOf<Thread>())
     val open = chatImageOpen
     val nextFrame = chatImageNextFrame
-    chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+    chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
       if (maxWidth != 0 || maxHeight != 0) {
         decodes += Thread.currentThread()
         gates[source]?.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
       }
-      open(source, key, nonce, picked, maxWidth, maxHeight, info)
+      open(source, key, nonce, origin, maxWidth, maxHeight, info)
     }
     chatImageNextFrame = { image, frame ->
       decodes += Thread.currentThread()
