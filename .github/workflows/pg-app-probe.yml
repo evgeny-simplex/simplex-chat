@@ -1,0 +1,54 @@
+name: pg-app-probe
+
+on:
+  push:
+    branches:
+      - ep/pg-app-crash-probe
+
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - name: Install the app from 7.2-183
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/app.dmg" https://github.com/simplex-chat/simplex-chat-test/releases/download/7.2-183/simplex-desktop-macos-aarch64-postgres.dmg
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/app.dmg"
+          cp -R "$RUNNER_TEMP/dmg/SimpleX.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          ls /Applications/SimpleX.app/Contents/MacOS
+
+      - name: Signatures
+        run: |
+          codesign --verify --deep --strict -vv /Applications/SimpleX.app 2>&1 | tail -5 || true
+          codesign -dv /Applications/SimpleX.app/Contents/app/resources/libpq.5.dylib 2>&1 || true
+          codesign -d --entitlements - /Applications/SimpleX.app 2>&1 || true
+          spctl -a -vv /Applications/SimpleX.app 2>&1 || true
+
+      - name: Start without a database
+        run: |
+          set +e
+          /Applications/SimpleX.app/Contents/MacOS/SimpleX > "$RUNNER_TEMP/no-db.log" 2>&1 &
+          pid=$!
+          sleep 60
+          if kill -0 $pid 2>/dev/null; then echo "PROBE running after 60 s"; kill $pid; else wait $pid; echo "PROBE exited with $?"; fi
+          cat "$RUNNER_TEMP/no-db.log"
+          ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -3
+          ls ~/hs_err_pid*.log /tmp/hs_err_pid*.log 2>/dev/null
+
+      - name: Start with the database
+        run: |
+          set +e
+          brew install postgresql@17
+          pg="$(brew --prefix postgresql@17)/bin"
+          "$pg/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres -A trust
+          "$pg/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/pg.log" -w start
+          "$pg/psql" -U postgres -d postgres -c "CREATE USER simplex" -c "CREATE DATABASE simplex_v1 OWNER simplex"
+          /Applications/SimpleX.app/Contents/MacOS/SimpleX > "$RUNNER_TEMP/db.log" 2>&1 &
+          pid=$!
+          sleep 90
+          if kill -0 $pid 2>/dev/null; then echo "PROBE running after 90 s"; kill $pid; else wait $pid; echo "PROBE exited with $?"; fi
+          cat "$RUNNER_TEMP/db.log"
+          "$pg/psql" -U postgres -d simplex_v1 -c '\dn'
+          ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head -3
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/SimpleX* 2>/dev/null | head -1); do head -c 6000 "$f"; done
