@@ -2,17 +2,31 @@ name: ios-share-thumbnails
 
 on:
   push:
-    branches: [ep/picture-sandbox-ios-thumbs]
+    branches: [ep/picture-sandbox-ios-thumbs, ep/picture-sandbox-ios-thumbs-cost]
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner label
+        type: string
+        default: macos-26
 
 jobs:
   thumbnails:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     steps:
       - uses: actions/checkout@v3
       - name: Fetch the quality corpus
         run: python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$RUNNER_TEMP/corpus"
-      - name: Thumbnails as master's share extension makes them
-        run: swift scripts/ci/ios-share-thumbnails.swift "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/thumbnails"
+      - name: Thumbnails as master's share extension makes them, each in its own process with its time and peak memory
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.memsize
+          swiftc -O -o "$RUNNER_TEMP/thumbnail" scripts/ci/ios-share-thumbnail.swift
+          mkdir -p "$RUNNER_TEMP/thumbnails"
+          for f in "$RUNNER_TEMP"/corpus/*.png; do
+            /usr/bin/time -l "$RUNNER_TEMP/thumbnail" "$f" "$RUNNER_TEMP/thumbnails" 2> "$RUNNER_TEMP/time.txt"
+            echo "  $(grep -E 'real|peak memory footprint|maximum resident set size' "$RUNNER_TEMP/time.txt" | tr -s ' ' | tr '\n' ';')"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: ios-share-thumbnails
