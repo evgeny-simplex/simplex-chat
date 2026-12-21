@@ -52,7 +52,7 @@ run_harness() {
   if [ -f "$(dirname "$harness")/native" ]; then
     "$harness" "$@"
   else
-    SIMCTL_CHILD_NSE_PAGES="${NSE_PAGES:-}" SIMCTL_CHILD_NSE_DUMP="${NSE_DUMP:-}" SIMCTL_CHILD_NSE_NOTIFICATIONS="$notifications" SIMCTL_CHILD_NSE_KINDS="${NSE_KINDS:-}" xcrun simctl spawn "$SIM_UDID" "$harness" "$@"
+    SIMCTL_CHILD_NSE_PAGES="${NSE_PAGES:-}" SIMCTL_CHILD_NSE_DUMP="${NSE_DUMP:-}" SIMCTL_CHILD_NSE_NOTIFICATIONS="$notifications" SIMCTL_CHILD_NSE_KINDS="${NSE_KINDS:-}" SIMCTL_CHILD_NSE_IMAGE="${NSE_IMAGE:-}" SIMCTL_CHILD_NSE_MEDIA_SIZES="${NSE_MEDIA_SIZES:-}" xcrun simctl spawn "$SIM_UDID" "$harness" "$@"
   fi
 }
 
@@ -91,12 +91,13 @@ snapshot() {
 }
 
 measure() {
-  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler harness db_a status=ok full=summary run seen= dump= received cache=
+  local label=$1 app=$2 rts=$3 round=$4 dir pid sampler harness db_a status=ok full=summary run seen= dump= received cache= media=
   dir=$out/runs/$label/$round
   mkdir -p "$dir"
   [ "$round" = 1 ] && full=full
   [ -f "$app/nse-sqlite-cache" ] && cache=$(cat "$app/nse-sqlite-cache")
   [[ " ${DUMP_LABELS:-} " == *" $label "* ]] && dump=1
+  [[ " ${MEDIA_LABELS:-} " == *" $label "* ]] && media=1
   harness=$bin/harness-$label/nse-harness
   if ((round > rounds - stats_rounds)); then
     [ -f "$app/nse-rts" ] && [ -z "$rts" ] && rts=$(cat "$app/nse-rts")
@@ -107,7 +108,7 @@ measure() {
   run_harness "$harness" send "$data/$label/b/simplex_v1" "round $round $label" "$notifications" > "$dir/send.log" 2>&1 || status="message not sent"
   "$sample" "harness-$label/" "/nse-harness" 40 300 "$dir/samples.csv" > "$dir/pid" 2> "$dir/sample.err" &
   sampler=$!
-  NSE_SQLITE_CACHE=$cache NSE_PAGES=$dir NSE_DUMP=$dump NSE_NOTIFICATIONS=$notifications run_harness "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
+  NSE_SQLITE_CACHE=$cache NSE_PAGES=$dir NSE_DUMP=$dump NSE_MEDIA_SIZES=$media NSE_NOTIFICATIONS=$notifications run_harness "$harness" nse "$db_a" "$pause" $rts > "$dir/harness.log" 2>&1 &
   run=$!
   local deadline=$((SECONDS + 40))
   until [ -s "$dir/pid" ]; do

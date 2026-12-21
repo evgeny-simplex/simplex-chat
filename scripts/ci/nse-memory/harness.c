@@ -370,6 +370,11 @@ static int send_messages(const char *db_b, const char *text, int count) {
             fclose(f);
             snprintf(command, sizeof(command), "/f @alice %s", file);
             files++;
+        } else if (strcmp(kind, "image") == 0) {
+            const char *image = getenv("NSE_IMAGE");
+            if (!image || !*image) fail("no NSE_IMAGE");
+            snprintf(command, sizeof(command), "/image @alice %s", image);
+            files++;
         } else {
             snprintf(command, sizeof(command), "@alice %s %d", text, i);
         }
@@ -438,7 +443,8 @@ static int nse(const char *db, int pause_s, int rts_argc, char **rts_argv) {
     cmd_(c, "/u");
     file_paths(c, db);
     cmd_(c, "/_files_encrypt on");
-    cmd_(c, "/_start main=off snd_files=off");
+    const char *media = getenv("NSE_MEDIA_SIZES");
+    cmd_(c, media && *media ? "/_start main=off snd_files=off media_sizes=on" : "/_start main=off snd_files=off");
     receiver r;
     start_receiver(&r, c, "nse");
     mark("started", pause_s, 0);

@@ -100,6 +100,14 @@ on:
         description: SQLite page cache of each database, KiB, in the keep-cafs macOS harness mackcq
         type: string
         default: "256"
+      media_core_ref:
+        description: Commit of this repository whose iOS core and app the media job builds and measures, the NSE receiving an image with media sizes off (mediaoff) and on (mediaon)
+        type: string
+        default: ""
+      media_rounds:
+        description: Measurement rounds of the media job
+        type: string
+        default: "8"
 
 permissions:
   contents: read
@@ -130,6 +138,7 @@ jobs:
       runkc: ${{ steps.ckc.outputs.run-id }}
       runkcghc: ${{ steps.gkc.outputs.run-id }}
       runkcghcx: ${{ steps.gkcx.outputs.run-id }}
+      runmedia: ${{ steps.cmedia.outputs.run-id }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -169,6 +178,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/ios-sim/earlier-run.sh "nse-kc-ghc-x86_64-$KC_GHC"
+
+      - name: Core with media sizes
+        id: cmedia
+        if: inputs.media_core_ref != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/ios-sim/earlier-run.sh "nse-core-media-${{ inputs.media_core_ref }}"
 
   core-963:
     name: GHC 9.6.3 iOS core, as released
@@ -316,6 +332,108 @@ jobs:
           compression-level: 0
           retention-days: 30
           if-no-files-found: error
+
+  core-media:
+    name: iOS core with media sizes
+    needs: find
+    if: inputs.media_core_ref != '' && needs.find.outputs.runmedia == ''
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.media_core_ref }}
+          path: core-src
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: ${{ env.CACHES }}
+
+      - name: Build core library
+        run: scripts/ci/nse-memory/build-core.sh core-src "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip"
+
+      - name: Upload core library
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-core-media-${{ inputs.media_core_ref }}
+          path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  media:
+    name: NSE footprint with an image, media sizes off and on
+    needs: [find, core-media]
+    if: ${{ !cancelled() && inputs.media_core_ref != '' && needs.core-media.result != 'failure' }}
+    runs-on: macos-26
+    timeout-minutes: 300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Checkout core source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.media_core_ref }}
+          path: core-src
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize hw.pagesize
+          df -h /
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download core with media sizes
+        uses: actions/download-artifact@v8
+        with:
+          name: nse-core-media-${{ inputs.media_core_ref }}
+          path: ${{ runner.temp }}/cores/media
+          run-id: ${{ needs.find.outputs.runmedia || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Build app with media sizes
+        working-directory: core-src
+        run: ../scripts/ci/nse-memory/build-app.sh "$RUNNER_TEMP/cores/media/pkg-ios-aarch64-swift-json.zip" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/apps/media"
+
+      - name: Measure
+        env:
+          STATS_ROUNDS: ${{ inputs.stats_rounds }}
+          NSE_NOTIFICATIONS: ${{ inputs.notifications }}
+          NSE_KINDS: image
+          NSE_IMAGE: ${{ github.workspace }}/core-src/tests/fixtures/test.jpg
+          MEDIA_LABELS: mediaon
+          ROUNDS: ${{ inputs.media_rounds }}
+        run: scripts/ci/nse-memory/measure.sh "$RUNNER_TEMP/nse-memory" "$ROUNDS" "mediaoff=$RUNNER_TEMP/apps/media/SimpleX.app" "mediaon=$RUNNER_TEMP/apps/media/SimpleX.app"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nse-memory-media
+          path: ${{ runner.temp }}/nse-memory
+          retention-days: 14
+          if-no-files-found: warn
 
   measure:
     name: NSE footprint with both cores
