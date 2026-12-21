@@ -1,0 +1,109 @@
+name: pg-libpq-probe
+
+on:
+  push:
+    branches:
+      - ep/pg-libpq-probe
+
+env:
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+
+jobs:
+  core:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Install OpenSSL
+        run: brew install openssl@3.0
+
+      - name: Prepare cabal.project.local
+        env:
+          OPENSSL: /opt/homebrew/opt/openssl@3.0
+        run: |
+          printf 'ignore-project: False\npackage simplexmq\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n\npackage direct-sqlcipher\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n    flags: +openssl\n' \
+            "$OPENSSL" "$OPENSSL" "$OPENSSL" "$OPENSSL" > cabal.project.local
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Build core library with PostgreSQL
+        env:
+          DATABASE_BACKEND: postgres
+        run: scripts/ci/internal-release/build-core.sh mac aarch64
+
+      - name: libpq of the core
+        run: |
+          mkdir libs
+          tar -C libs -xzf core/desktop-core.tar.gz
+          otool -l libs/libpq.5.dylib | grep -A4 LC_BUILD_VERSION
+          otool -L libs/libpq.5.dylib
+          nm -u libs/libpq.5.dylib | grep -c strchrnul || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: core-postgres
+          path: core/desktop-core.tar.gz
+          compression-level: 0
+
+  load:
+    needs: core
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: core-postgres
+          path: core
+
+      - name: PostgreSQL with role simplex and database simplex_v1
+        run: |
+          sw_vers
+          brew install postgresql@17
+          pg="$(brew --prefix postgresql@17)/bin"
+          "$pg/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres -A trust
+          "$pg/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/pg.log" -w start
+          "$pg/psql" -U postgres -d postgres -c "CREATE USER simplex" -c "CREATE DATABASE simplex_v1 OWNER simplex"
+
+      - name: Loader
+        run: |
+          cat > load.c << 'EOF'
+          #include <dlfcn.h>
+          #include <stdio.h>
+          int main(int argc, char **argv) {
+            void *lib = dlopen(argv[1], RTLD_NOW);
+            if (!lib) { printf("PROBE dlopen: %s\n", dlerror()); return 1; }
+            void (*hs_init)(int *, char ***) = (void (*)(int *, char ***))dlsym(lib, "hs_init_with_rtsopts");
+            int c = 1; char *a[] = {"load", NULL}; char **pa = a;
+            hs_init(&c, &pa);
+            char *(*migrate_init)(const char *, const char *, const char *, void **) = (char *(*)(const char *, const char *, const char *, void **))dlsym(lib, "chat_migrate_init");
+            void *ctrl = NULL;
+            printf("PROBE chat_migrate_init: %s\n", migrate_init(argv[2], argv[3], "yesUp", &ctrl));
+            return 0;
+          }
+          EOF
+          clang -o load load.c
+
+      - name: The new core on macOS 14
+        run: |
+          mkdir libs
+          tar -C libs -xzf core/desktop-core.tar.gz
+          otool -l libs/libpq.5.dylib | grep -A4 LC_BUILD_VERSION
+          ./load "$PWD/libs/libsimplex.dylib" simplex_v1 "postgresql://simplex@/simplex_v1"
+          "$(brew --prefix postgresql@17)/bin/psql" -U postgres -d simplex_v1 -c '\dn'
+
+      - name: The core of 7.2-183 on macOS 14
+        run: |
+          set +e
+          curl -fsSL -o app.dmg https://github.com/simplex-chat/simplex-chat-test/releases/download/7.2-183/simplex-desktop-macos-aarch64-postgres.dmg
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" app.dmg
+          ./load "$RUNNER_TEMP/dmg/SimpleX.app/Contents/app/resources/libsimplex.dylib" simplex_v2 "postgresql://simplex@/simplex_v1"
+          echo "PROBE exit $?"
