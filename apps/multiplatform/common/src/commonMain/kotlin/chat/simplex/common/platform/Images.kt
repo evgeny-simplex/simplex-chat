@@ -228,6 +228,8 @@ class PictureRequest<T> internal constructor(internal val key: PictureKey, priva
   internal val result = CompletableDeferred<T>()
   internal var requesters = 1
   internal var started = false
+  internal val requestedAt = System.nanoTime()
+  internal var startedAt = 0L
 
   internal suspend fun run() {
     try {
@@ -250,10 +252,14 @@ object PictureDecoder {
         while (true) {
           queued.receive()
           val (lane, request) = synchronized(this@PictureDecoder) {
-            listOf(previews, pictures).firstNotNullOfOrNull { lane -> lane.waiting.removeFirstOrNull()?.let { lane to it } }?.also { it.second.started = true }
+            listOf(previews, pictures).firstNotNullOfOrNull { lane -> lane.waiting.removeFirstOrNull()?.let { lane to it } }?.also {
+              it.second.started = true
+              it.second.startedAt = System.nanoTime()
+            }
           } ?: continue
           request.run()
           synchronized(this@PictureDecoder) { lane.requests.remove(request.key) }
+          pictureDecodeProbe(laneName(lane), request.key.picture, request.requestedAt, request.startedAt, System.nanoTime())
         }
       }
     }
@@ -275,11 +281,14 @@ object PictureDecoder {
         if (--request.requesters == 0 && !request.started) {
           lane.waiting.remove(request)
           lane.requests.remove(key)
+          pictureDecodeProbe(laneName(lane), picture, request.requestedAt, 0L, System.nanoTime())
         }
       }
       throw e
     }
   }
+
+  private fun laneName(lane: PictureLane<*>): String = if (lane === previews) "previews" else "pictures"
 }
 
 val emptyPicture: ImageBitmap by lazy { ImageBitmap(1, 1) }
