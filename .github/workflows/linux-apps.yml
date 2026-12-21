@@ -430,18 +430,6 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Upload Android scroll benchmark apps
-        if: ${{ !cancelled() && steps.android-build.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: android-scroll-base
-          path: |
-            ${{ runner.temp }}/apk/${{ env.DEBUG_APK }}
-            ${{ runner.temp }}/apk/picture-sandbox-tests.apk
-          compression-level: 0
-          retention-days: 7
-          if-no-files-found: error
-
       - name: Check Android core imports
         if: ${{ !cancelled() && steps.android-build.outcome == 'success' }}
         run: python3 scripts/ci/android/check-imports.py "$RUNNER_TEMP/apk/$APK" arm64-v8a "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26"
@@ -554,6 +542,30 @@ jobs:
           adb logcat -b crash -d > "$RUNNER_TEMP/android-smoke-test/crash-logcat.txt" || true
           adb shell dumpsys dropbox --print data_app_native_crash > "$RUNNER_TEMP/android-smoke-test/crash-dropbox.txt" || true
           adb pull /data/tombstones "$RUNNER_TEMP/android-smoke-test/tombstones" || true
+
+      - name: Download the scroll benchmark apps of master and #8538's head
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' && inputs.bench }}
+        timeout-minutes: 120
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for name in android-scroll-master android-scroll-base; do
+            query='[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty'
+            until run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq "$query") && [ -n "$run" ]; do
+              sleep 60
+            done
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$name" -D "$RUNNER_TEMP/$name"
+            ls -la "$RUNNER_TEMP/$name"
+          done
+
+      - name: Run Android scroll benchmark
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' && inputs.bench }}
+        timeout-minutes: 150
+        run: |
+          scripts/ci/android/scroll-bench.sh "$RUNNER_TEMP/android-smoke-test/scroll-bench.md" \
+            "$RUNNER_TEMP/apk/$DEBUG_APK" "$RUNNER_TEMP/apk/picture-sandbox-tests.apk" \
+            "$RUNNER_TEMP/android-scroll-base/$DEBUG_APK" "$RUNNER_TEMP/android-scroll-base/picture-sandbox-tests.apk" \
+            "$RUNNER_TEMP/android-scroll-master/$DEBUG_APK" "$RUNNER_TEMP/android-scroll-master/scroll-bench-tests.apk"
 
       - name: Run Android picture benchmark
         if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' && inputs.bench }}

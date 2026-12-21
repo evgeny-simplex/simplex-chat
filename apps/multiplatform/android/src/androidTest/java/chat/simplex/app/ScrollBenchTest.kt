@@ -25,6 +25,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
+import chat.simplex.common.model.CIMedia
+import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
@@ -270,12 +272,19 @@ class ScrollBenchTest {
       ProfileImage(31.dp, row.avatar)
       Spacer(Modifier.width(8.dp))
       if (row.fileName.isEmpty()) {
-        ChatItemLinkView(LinkPreview("https://simplex.chat/blog/${row.preview.length}", "SimpleX Chat: private and secure messenger without any user IDs", "", row.preview), showMenu) {}
+        ChatItemLinkView(LinkPreview("https://simplex.chat/blog/${row.preview.length}", "SimpleX Chat: private and secure messenger without any user IDs", "", row.preview), mediaOf(row.kind), showMenu) {}
       } else {
         val file = remember { CIFile(fileId = row.fileName.hashCode().toLong(), fileName = row.fileName, fileSize = 1, fileSource = CryptoFile(row.fileName, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP) }
-        CIImageView(row.preview, file, imageProvider = { error("not opened") }, showMenu = showMenu, smallView = false, receiveFile = {})
+        CIImageView(row.preview, file, mediaOf(row.kind), imageProvider = { error("not opened") }, showMenu = showMenu, smallView = false, receiveFile = {})
       }
     }
+  }
+
+  private fun mediaOf(kind: String): CIMedia = when (kind) {
+    "screenshot 1179 x 2556 PNG" -> CIMedia(1179, 2556, CIMediaSize.File)
+    "photo 4032 x 3024 JPEG" -> CIMedia(4032, 3024, CIMediaSize.File)
+    "link preview" -> CIMedia(450, 236, CIMediaSize.Preview)
+    else -> CIMedia(1600, 1200, CIMediaSize.File)
   }
 
   private fun photo(width: Int, height: Int, seed: Int): Bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
