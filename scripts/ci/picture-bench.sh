@@ -33,13 +33,21 @@ if [ "${BENCH_QUALITY:-}" = true ]; then
   exit 0
 fi
 
+with_cc() {
+  printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
+  build cbits/media-sandbox/tools/prepare.sh
+  touch cbits/media-sandbox/module.c cbits/media-sandbox/host.c
+  build cabal build lib:simplex-chat --enable-tests -v2 > bench-cc.log || { tail -n 60 bench-cc.log; exit 1; }
+  for file in module host; do
+    grep -m1 -E -- "-optc-O.*cbits/media-sandbox/$file\.c|cbits/media-sandbox/$file\.c.*-optc-O" bench-cc.log | tr ' ' '\n' | grep -- "^-optc-O" || { echo "::error::no compile of $file.c with the C options"; tail -n 60 bench-cc.log; exit 1; }
+  done
+}
+
 if [ "${BENCH_PREVIEWS:-}" = true ]; then
   quality=$RUNNER_TEMP/picture-quality
   python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"
-  if [ -n "${BENCH_CC:-}" ]; then
-    printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
-  fi
   build cbits/media-sandbox/tools/prepare.sh
+  [ -z "${BENCH_CC:-}" ] || with_cc
   status=0
   build cabal bench picture-bench --enable-tests "--benchmark-options=--previews $quality/corpus picture-previews.md" || status=$?
   cat picture-previews.md >> "$GITHUB_STEP_SUMMARY"
@@ -51,11 +59,7 @@ build cabal bench picture-bench --enable-tests --benchmark-options=picture-bench
 cat picture-bench.md >> "$GITHUB_STEP_SUMMARY"
 if [ -n "${BENCH_CC:-}" ]; then
   sizes "before the C options"
-  printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
-  build cbits/media-sandbox/tools/prepare.sh
-  touch cbits/media-sandbox/module.c
-  build cabal build lib:simplex-chat --enable-tests -v2 > bench-cc.log || { tail -n 60 bench-cc.log; exit 1; }
-  grep -m1 -E -- "-optc-O.*cbits/media-sandbox/module\.c|cbits/media-sandbox/module\.c.*-optc-O" bench-cc.log | tr ' ' '\n' | grep -- "^-optc-O" || { echo "::error::no compile of module.c with the C options"; tail -n 60 bench-cc.log; exit 1; }
+  with_cc
   sizes "with $BENCH_CC"
   build cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md
   { echo "#### C options: \`$BENCH_CC\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
