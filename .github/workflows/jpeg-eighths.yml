@@ -6,6 +6,7 @@ on:
       - ep/picture-jpeg-ports-bench
     paths:
       - scripts/ci/jpeg-split/eighths.sh
+      - scripts/ci/jpeg-split/patches/eighths.patch
 
 jobs:
   measure:
