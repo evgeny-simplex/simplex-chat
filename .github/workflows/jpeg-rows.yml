@@ -1,0 +1,31 @@
+name: jpeg-rows
+
+on:
+  push:
+    branches:
+      - ep/picture-jpeg-ports-bench
+    paths:
+      - scripts/ci/jpeg-split/rows.sh
+
+jobs:
+  measure:
+    name: Rows' quality
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Measure
+        run: bash scripts/ci/jpeg-split/rows.sh "$RUNNER_TEMP/jpeg-rows"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jpeg-rows
+          path: ${{ runner.temp }}/jpeg-rows/results
+          retention-days: 7
