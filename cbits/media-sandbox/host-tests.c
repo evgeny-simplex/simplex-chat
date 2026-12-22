@@ -266,11 +266,11 @@ int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char 
   (void)replaced;
   return run_test(limits, 0, load, &test, message);
 #else
-  const int signal = replaced == 0 ? DEADLINE_SIGNAL : replaced == 1 ? SIGSEGV : SIGBUS;
+  const int signal = replaced == 0 ? SIGSEGV : SIGBUS;
   struct sigaction other, saved;
   int status;
 
-  if (!host_run_watchdog() || !host_handle_faults())
+  if (!host_handle_faults())
     return SANDBOX_OUT_OF_MEMORY;
   memset(&other, 0, sizeof(other));
   other.sa_handler = SIG_IGN;

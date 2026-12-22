@@ -85,7 +85,7 @@ Some files that use CPP language extension cannot be formatted as a whole, so in
 
 ```bash
 # The module of the picture sandbox (cbits/media-sandbox), generated before the first build and after a change of its
-# sources: it downloads wasi-sdk and builds wasm2c, with cmake, a C++ compiler, curl and python3;
+# sources: it downloads wasi-sdk and builds wabt's wasm2c, wasm2wat and wat2wasm, with cmake, a C++ compiler, curl and python3;
 # it generates nothing when the committed sources and the tools are those of the last generation
 cbits/media-sandbox/tools/prepare.sh
 

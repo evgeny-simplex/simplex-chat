@@ -44,8 +44,8 @@ let
     '' + "/wabt";
     nativeBuildInputs = [ pkgs.cmake pkgs.python3 ];
     cmakeFlags = [ "-DBUILD_TESTS=OFF" "-DBUILD_LIBWASM=OFF" "-DWITH_WASI=OFF" ];
-    buildPhase = "cmake --build . --target wasm2c --parallel $NIX_BUILD_CORES";
-    installPhase = "mkdir -p $out/bin && cp wasm2c $out/bin/";
+    buildPhase = "cmake --build . --target wasm2c wasm2wat wat2wasm --parallel $NIX_BUILD_CORES";
+    installPhase = "mkdir -p $out/bin && cp wasm2c wasm2wat wat2wasm $out/bin/";
   };
 
   generated = pkgs.runCommand "media-sandbox-module" { nativeBuildInputs = [ pkgs.python3 ]; } ''

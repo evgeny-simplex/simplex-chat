@@ -121,7 +121,7 @@ flowchart LR
   end
   subgraph Package["Sandbox, cbits/media-sandbox"]
     API["Haskell API"]
-    H["Host: instance, input callback,<br>output checks, guard pages,<br>watchdog, call threads"]
+    H["Host: instance, input callback,<br>output checks, guard pages,<br>deadline checks, call threads"]
     M["Module, generated during the build:<br>decoders, master's pipeline in C,<br>frames"]
   end
   FN --> EX
