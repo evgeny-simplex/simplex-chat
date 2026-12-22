@@ -137,6 +137,7 @@ mobileTests = do
       it "should open pictures and write their frames via C API" testImageOpenCApi
       it "should open animations by their bounds and limits via C API" testImageOpenAnimationsCApi
       it "should return -2 for a frame whose input read failed via C API" testImageTransientFrameCApi
+      it "should refuse the frame of a preview from others needing more than 16 MiB, and show the same picture from a file, via C API" testPreviewMemoryCApi
       it "should read only the header of a picture opened in a box of 0 x 0, of a preview within the preview limits, refusing one over 64 KiB unread, and of another data URI up to 64 KiB within them and above with others' limits, via C API" testImageHeaderCApi
       it "should prepare a DIB as its BMP file via C API" testPrepareDibCApi
 
@@ -728,6 +729,17 @@ testImageOpenCApi ps = do
   forM_ [(heic, (4320, 4320), 1), (broken, (4320, 4320), 2), ("./tests/fixtures/missing.jpg", (4320, 4320), 5), ("./tests/fixtures/test.jpg", (0, 4320), 2), ("./tests/fixtures/test.jpg", (4320, 0), 2), ("data:image/jpg;base64,!", (4320, 4320), 2)] $ \(source, box, status) -> do
     (info', image') <- imageOpen source Nothing 1 box
     (source, take 1 info', image' == nullPtr) `shouldBe` (source, [status :: Int], True)
+
+testPreviewMemoryCApi :: TestParams -> IO ()
+testPreviewMemoryCApi ps = do
+  let flatGif = LB.toStrict $ encodeGifImage (generateImage (\_ _ -> 0) 2048 2048 :: Image Pixel8)
+  (0 : 2048 : 2048 : _, previewImage) <- imageOpen ("data:image/gif;base64," <> BS.unpack (B64.encode flatGif)) Nothing 2 (4320, 4320)
+  fst <$> nextImageFrame previewImage (2048, 2048) 0 `shouldReturn` (-1)
+  cChatImageClose previewImage
+  gifPath <- writeTmp ps "flat.gif" flatGif
+  (0 : 2048 : 2048 : _, fileImage) <- imageOpen gifPath Nothing 0 (4320, 4320)
+  fst <$> nextImageFrame fileImage (2048, 2048) 0 `shouldReturn` 0
+  cChatImageClose fileImage
 
 testImageHeaderCApi :: TestParams -> IO ()
 testImageHeaderCApi ps = do
