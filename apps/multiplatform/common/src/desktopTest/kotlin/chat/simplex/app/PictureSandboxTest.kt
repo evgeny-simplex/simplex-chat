@@ -16,10 +16,6 @@ import chat.simplex.common.views.helpers.MAX_IMAGE_SIZE
 import chat.simplex.common.views.helpers.UploadContent
 import chat.simplex.common.views.helpers.removeWallpaperFile
 import chat.simplex.common.views.helpers.savePickedWallpaper
-import com.sun.jna.Memory
-import com.sun.jna.NativeLibrary
-import com.sun.jna.Platform
-import com.sun.jna.Pointer
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -221,41 +217,6 @@ class PictureSandboxTest {
     assertTrue(pixel.red > 240 && pixel.green < 16 && pixel.blue < 16, "the sent JPEG's pixel is $pixel")
   }
 
-  @Test
-  fun replacedSignalHandler() {
-    assertEquals(0, statusWithIgnored(null))
-    assertEquals(5, statusWithIgnored(SIGSEGV))
-    assertEquals(5, statusWithIgnored(deadlineSignal()))
-    assertEquals(0, statusWithIgnored(null))
-  }
-
-  private fun deadlineSignal(): Int {
-    val installed = Memory(SIGACTION_BYTES)
-    val info = Memory(DL_INFO_BYTES)
-    val first = libc.getFunction("__libc_current_sigrtmin").invokeInt(arrayOf<Any>())
-    val last = libc.getFunction("__libc_current_sigrtmax").invokeInt(arrayOf<Any>())
-    return (first..last).first { signal ->
-      sigaction(signal, null, installed) == 0 && libc.getFunction("dladdr").invokeInt(arrayOf<Any?>(installed.getPointer(0), info)) != 0 &&
-        info.getPointer(0)?.getString(0)?.contains("libsimplex") == true
-    }
-  }
-
-  private fun statusWithIgnored(signal: Int?): Int {
-    val ignore = Memory(SIGACTION_BYTES).apply { clear(); setPointer(0, Pointer.createConstant(1)) }
-    val saved = Memory(SIGACTION_BYTES)
-    if (signal != null) assertEquals(0, sigaction(signal, ignore, saved))
-    val (info, image) = try {
-      open(TEST_JPG, PictureOrigin.Own)
-    } finally {
-      if (signal != null) assertEquals(0, sigaction(signal, saved, null))
-    }
-    if (image != 0L) chatImageClose(image)
-    return info[0]
-  }
-
-  private fun sigaction(signal: Int, action: Pointer?, previous: Pointer?): Int =
-    libc.getFunction("sigaction").invokeInt(arrayOf<Any?>(signal, action, previous))
-
   private fun pickMedia(picked: File, transferred: Boolean = false): Pair<List<String>, List<UploadContent>> {
     val state = mutableStateOf(ComposeState(useLinkPreviews = false))
     runBlocking { state.processPickedMedia(listOf(picked.toURI()), null, transferred) }
@@ -273,10 +234,6 @@ class PictureSandboxTest {
   private companion object {
     const val TEST_JPG = "../../../tests/fixtures/test.jpg"
     const val GIFS = "../../../tests/fixtures/gif"
-    const val SIGSEGV = 11
-    const val SIGACTION_BYTES = 256L
-    const val DL_INFO_BYTES = 32L
-    val libc: NativeLibrary = NativeLibrary.getInstance(Platform.C_LIBRARY_NAME)
     var loaded = false
   }
 }

@@ -10,6 +10,7 @@
 #include <windows.h>
 #else
 #include <pthread.h>
+#include <signal.h>
 #include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
@@ -20,13 +21,6 @@
 #endif
 #ifdef __ANDROID__
 #include <linux/sched.h>
-#endif
-#ifdef __APPLE__
-#include <sys/event.h>
-#endif
-
-#if defined(_WIN32) && !defined(_M_X64) && !defined(__x86_64__)
-#error "the sandbox stops calls at the deadline on Windows only on x86-64"
 #endif
 
 #if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
@@ -42,7 +36,7 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define WEBP_MAX_SCALE_DOWN 256
 #define MAX_LOOPS (1u << 16)
 #define MAX_DURATION_MS ((1u << 24) - 1)
-#define INTERRUPT_INTERVAL_NS 50000000u
+#define BUDGET 16384u
 #define WORKER_STACK ((size_t)8 << 20)
 #define MAX_WORKERS 5
 #define MAX_DECODING 4
@@ -51,12 +45,9 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define LARGE_INPUT ((uint32_t)64 << 10)
 #define HEADER_GROWTH_PAGES 256
 #define HEADER_DEADLINE_NS ((uint64_t)50000000)
-#if WASM_RT_MEMCHECK_GUARD_PAGES
-#define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
-#endif
 
 struct worker {
-  sandbox *volatile session;
+  sandbox *session;
   Call call;
   void *argument;
   int status;
@@ -67,7 +58,6 @@ struct worker {
   HANDLE thread;
   SRWLOCK lock;
   CONDITION_VARIABLE changed;
-  volatile sig_atomic_t stepping;
 #else
   pthread_t thread;
   pthread_mutex_t lock;
@@ -75,10 +65,7 @@ struct worker {
 #endif
 #ifdef __APPLE__
   qos_class_t qos;
-  atomic_uint sent;
-  atomic_int sending;
 #elif defined(__linux__)
-  pid_t tid;
   int nice;
 #endif
 };
@@ -103,11 +90,7 @@ static int init_key(void)
 
 static worker *this_worker(void)
 {
-  const DWORD error = GetLastError();
-  worker *w = TlsGetValue(key);
-
-  SetLastError(error);
-  return w;
+  return TlsGetValue(key);
 }
 
 static int set_worker(worker *w)
@@ -147,20 +130,12 @@ static sandbox *current(void)
   return w ? w->session : NULL;
 }
 
-
-void host_leave_module(sandbox *session)
-{
-  session->in_module = 0;
-  atomic_signal_fence(memory_order_seq_cst);
-}
-
 void wasm_rt_trap(wasm_rt_trap_t code)
 {
   sandbox *session = current();
 
   if (!session)
     abort();
-  host_leave_module(session);
   session->trap = (uint32_t)code;
   JUMP(session->jump);
 }
@@ -181,24 +156,27 @@ static void stop(struct w2c_env *env, int reason)
   wasm_rt_trap(WASM_RT_TRAP_UNREACHABLE);
 }
 
-void host_enter_module(sandbox *session)
+static void check_deadline(sandbox *session)
 {
-  session->in_module = 1;
-  atomic_signal_fence(memory_order_seq_cst);
-  if (session->expired)
+  if (sandbox_now_ns() >= session->interrupt_ns)
     stop(&session->env, SANDBOX_DEADLINE);
+}
+
+u32 w2c_env_budget(struct w2c_env *env)
+{
+  check_deadline((sandbox *)env);
+  return BUDGET;
 }
 
 void wasm_rt_allocate_funcref_table(wasm_rt_funcref_table_t *table, uint32_t elements, uint32_t max_elements)
 {
   sandbox *session = current();
 
-  host_leave_module(session);
   table->size = elements;
   table->max_size = max_elements;
   if (!(table->data = calloc(elements, sizeof(*table->data))))
     stop(&session->env, SANDBOX_OUT_OF_MEMORY);
-  host_enter_module(session);
+  check_deadline(session);
 }
 
 void wasm_rt_free_funcref_table(wasm_rt_funcref_table_t *table)
@@ -212,11 +190,10 @@ uint64_t sandbox_grow_memory(wasm_rt_memory_t *memory, uint64_t delta)
   const int beyond_limit = delta > memory->max_pages - memory->pages;
   uint64_t pages;
 
-  host_leave_module(session);
   pages = wasm_rt_grow_memory(memory, delta);
   if (pages == (uint64_t)-1)
     session->grow_failed = beyond_limit ? SANDBOX_MEMORY_LIMIT : SANDBOX_OUT_OF_MEMORY;
-  host_enter_module(session);
+  check_deadline(session);
   return pages;
 }
 
@@ -229,7 +206,6 @@ void w2c_env_read(struct w2c_env *env, u64 offset, u32 destination, u32 length)
   sandbox *session = (sandbox *)env;
   int failed;
 
-  host_leave_module(session);
   if ((uint64_t)destination + length > env->memory.size || offset > session->size || length > session->size - offset)
     wasm_rt_trap(WASM_RT_TRAP_OOB);
   if (session->module_deadline_ns)
@@ -239,7 +215,7 @@ void w2c_env_read(struct w2c_env *env, u64 offset, u32 destination, u32 length)
     resume_module_clock(session);
   if (failed)
     stop(env, SANDBOX_INPUT);
-  host_enter_module(session);
+  check_deadline(session);
 }
 
 static void copy_row(uint8_t *destination, const uint8_t *source, uint32_t width, uint32_t order);
@@ -280,13 +256,12 @@ void w2c_env_rows(struct w2c_env *env, u32 address, u32 y, u32 count)
   const int swapped = session->header.orientation >= 5;
   const uint32_t width = swapped ? session->frame_height : session->frame_width, height = swapped ? session->frame_width : session->frame_height;
 
-  host_leave_module(session);
   if (!session->rows_target || y != session->rows_written || count == 0 || count > height - y ||
       !host_in_memory(session, address, (uint64_t)count * width * 4))
     stop(env, SANDBOX_INVALID_OUTPUT);
   write_rows(session, env->memory.data + address, y, count);
   session->rows_written += count;
-  host_enter_module(session);
+  check_deadline(session);
 }
 
 #define WASI_EBADF 8
@@ -345,11 +320,7 @@ static int allocate_memory(wasm_rt_memory_t *memory, uint64_t initial_pages, uin
   if (!data)
     return 0;
 #else
-#if WASM_RT_MEMCHECK_GUARD_PAGES
-  const size_t reserved = GUARDED_BYTES;
-#else
   const size_t reserved = (size_t)max_pages * WASM_DEFAULT_PAGE_SIZE;
-#endif
   uint8_t *data;
 
 #ifdef _WIN32
@@ -441,8 +412,6 @@ const char *sandbox_status_message(int status)
     return "invalid sandbox output";
   case SANDBOX_INPUT:
     return "input read error";
-  case SANDBOX_SIGNAL_HANDLER:
-    return "signal handler replaced";
   default:
     return "sandbox failure";
   }
@@ -506,126 +475,6 @@ uint64_t sandbox_now_ns(void)
 }
 
 #ifdef _WIN32
-#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
-#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
-#endif
-
-static struct {
-  SRWLOCK lock;
-  HANDLE changed;
-  HANDLE timer;
-  sandbox *armed;
-  uint64_t wake_ns;
-  int started;
-} watchdog = {SRWLOCK_INIT, NULL, NULL, NULL, UINT64_MAX, 0};
-
-static INIT_ONCE watchdog_once = INIT_ONCE_STATIC_INIT;
-
-static void lock_watchdog(void)
-{
-  AcquireSRWLockExclusive(&watchdog.lock);
-}
-
-static void unlock_watchdog(void)
-{
-  ReleaseSRWLockExclusive(&watchdog.lock);
-}
-
-static void wake_watchdog(void)
-{
-  SetEvent(watchdog.changed);
-}
-
-static void wait_until(uint64_t ns)
-{
-  const HANDLE events[2] = {watchdog.changed, watchdog.timer};
-  const uint64_t now = sandbox_now_ns(), ms = ns <= now ? 0 : (ns - now) / 1000000u + 1;
-  LARGE_INTEGER due;
-
-  if (ns != UINT64_MAX && ns <= now)
-    return;
-  unlock_watchdog();
-  if (ns == UINT64_MAX) {
-    WaitForSingleObject(watchdog.changed, INFINITE);
-  } else {
-    due.QuadPart = -(LONGLONG)((ns - now + 99) / 100);
-    if (SetWaitableTimer(watchdog.timer, &due, 0, NULL, NULL, FALSE))
-      WaitForMultipleObjects(2, events, FALSE, INFINITE);
-    else
-      WaitForSingleObject(watchdog.changed, ms < INFINITE ? (DWORD)ms : INFINITE - 1);
-  }
-  lock_watchdog();
-}
-
-static void interrupt(sandbox *session)
-{
-  worker *w = session->worker;
-  CONTEXT context;
-
-  if (SuspendThread(w->thread) == (DWORD)-1)
-    return;
-  memset(&context, 0, sizeof(context));
-  context.ContextFlags = CONTEXT_CONTROL;
-  if (GetThreadContext(w->thread, &context) && session->in_module) {
-    w->stepping = 1;
-    context.EFlags |= 0x100;
-    if (!SetThreadContext(w->thread, &context))
-      w->stepping = 0;
-  }
-  ResumeThread(w->thread);
-}
-
-static LONG CALLBACK deadline_exception(PEXCEPTION_POINTERS exception)
-{
-  worker *w;
-  sandbox *session;
-
-  if (exception->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !(w = this_worker()) || !w->stepping)
-    return EXCEPTION_CONTINUE_SEARCH;
-  w->stepping = 0;
-  if ((session = w->session) && session->in_module)
-    stop(&session->env, SANDBOX_DEADLINE);
-  return EXCEPTION_CONTINUE_EXECUTION;
-}
-
-static int deadline_handled(void)
-{
-  return 1;
-}
-
-static void watch_deadlines(void);
-
-static DWORD WINAPI watch(LPVOID argument)
-{
-  (void)argument;
-  watch_deadlines();
-  return 0;
-}
-
-static BOOL CALLBACK start_watchdog(PINIT_ONCE once, PVOID parameter, PVOID *context)
-{
-  HANDLE thread;
-
-  (void)once;
-  (void)parameter;
-  (void)context;
-  watchdog.changed = CreateEventW(NULL, FALSE, FALSE, NULL);
-  watchdog.timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-  if (!watchdog.timer)
-    watchdog.timer = CreateWaitableTimerW(NULL, FALSE, NULL);
-  if (watchdog.changed && watchdog.timer && AddVectoredExceptionHandler(1, deadline_exception) &&
-      (thread = CreateThread(NULL, 0, watch, NULL, 0, NULL))) {
-    CloseHandle(thread);
-    watchdog.started = 1;
-  }
-  return TRUE;
-}
-
-int host_run_watchdog(void)
-{
-  return InitOnceExecuteOnce(&watchdog_once, start_watchdog, NULL, NULL) && watchdog.started;
-}
-
 static SRWLOCK pool_lock = SRWLOCK_INIT;
 
 static CONDITION_VARIABLE pool_changed = CONDITION_VARIABLE_INIT;
@@ -696,173 +545,6 @@ static void unblock_signals(void)
 {
 }
 #else
-static struct {
-  pthread_mutex_t lock;
-#ifdef __APPLE__
-  int queue;
-#else
-  pthread_cond_t changed;
-#endif
-  sandbox *armed;
-  uint64_t wake_ns;
-  int started;
-} watchdog = {.lock = PTHREAD_MUTEX_INITIALIZER, .wake_ns = UINT64_MAX};
-
-static pthread_once_t watchdog_once = PTHREAD_ONCE_INIT;
-
-static struct sigaction previous_deadline;
-
-static void lock_watchdog(void)
-{
-  pthread_mutex_lock(&watchdog.lock);
-}
-
-static void unlock_watchdog(void)
-{
-  pthread_mutex_unlock(&watchdog.lock);
-}
-
-#ifdef __APPLE__
-static int prepare_wait(void)
-{
-  struct kevent wake;
-
-  EV_SET(&wake, 0, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, NULL);
-  return (watchdog.queue = kqueue()) >= 0 && kevent(watchdog.queue, &wake, 1, NULL, 0, NULL) == 0;
-}
-
-static void wake_watchdog(void)
-{
-  struct kevent wake;
-
-  EV_SET(&wake, 0, EVFILT_USER, 0, NOTE_TRIGGER, 0, NULL);
-  kevent(watchdog.queue, &wake, 1, NULL, 0, NULL);
-}
-
-static void wait_until(uint64_t ns)
-{
-  const uint64_t now = sandbox_now_ns();
-  struct kevent timer, event;
-
-  if (ns != UINT64_MAX && ns <= now)
-    return;
-  EV_SET(&timer, 1, EVFILT_TIMER, EV_ADD | EV_ONESHOT, NOTE_NSECONDS | NOTE_CRITICAL, (intptr_t)(ns - now), NULL);
-  unlock_watchdog();
-  kevent(watchdog.queue, &timer, ns == UINT64_MAX ? 0 : 1, &event, 1, NULL);
-  lock_watchdog();
-}
-#else
-static int prepare_wait(void)
-{
-  pthread_condattr_t condition;
-  int ready;
-
-  if (pthread_condattr_init(&condition) != 0)
-    return 0;
-  ready = pthread_condattr_setclock(&condition, CLOCK_MONOTONIC) == 0 && pthread_cond_init(&watchdog.changed, &condition) == 0;
-  pthread_condattr_destroy(&condition);
-  return ready;
-}
-
-static void wake_watchdog(void)
-{
-  pthread_cond_signal(&watchdog.changed);
-}
-
-static void wait_until(uint64_t ns)
-{
-  struct timespec t;
-
-  if (ns == UINT64_MAX) {
-    pthread_cond_wait(&watchdog.changed, &watchdog.lock);
-    return;
-  }
-  t.tv_sec = (time_t)(ns / 1000000000u);
-  t.tv_nsec = (long)(ns % 1000000000u);
-  pthread_cond_timedwait(&watchdog.changed, &watchdog.lock, &t);
-}
-#endif
-
-#ifdef __APPLE__
-static void interrupt(sandbox *session)
-{
-  worker *w = session->worker;
-
-  atomic_store(&w->sending, 1);
-  atomic_fetch_add(&w->sent, 1);
-  if (pthread_kill(w->thread, DEADLINE_SIGNAL) != 0)
-    atomic_fetch_sub(&w->sent, 1);
-  atomic_store(&w->sending, 0);
-}
-
-static int sent_by_watchdog(worker *w, const siginfo_t *info)
-{
-  unsigned int sent;
-  sigset_t pending;
-
-  (void)info;
-  do {
-    while (atomic_load(&w->sending))
-      ;
-    sent = atomic_load(&w->sent);
-  } while (atomic_load(&w->sending));
-  if (!sent)
-    return 0;
-  if (sigpending(&pending) == 0 && !sigismember(&pending, DEADLINE_SIGNAL))
-    atomic_fetch_sub(&w->sent, sent);
-  return 1;
-}
-#else
-static void interrupt(sandbox *session)
-{
-  siginfo_t info;
-
-  memset(&info, 0, sizeof(info));
-  info.si_signo = DEADLINE_SIGNAL;
-  info.si_code = SI_QUEUE;
-  info.si_pid = getpid();
-  info.si_uid = getuid();
-  info.si_value.sival_ptr = &watchdog;
-  syscall(SYS_rt_tgsigqueueinfo, getpid(), session->worker->tid, DEADLINE_SIGNAL, &info);
-}
-
-static int sent_by_watchdog(worker *w, const siginfo_t *info)
-{
-  (void)w;
-  return info->si_code == SI_QUEUE && info->si_pid == getpid() && info->si_value.sival_ptr == &watchdog;
-}
-#endif
-
-static void chain(const struct sigaction *previous, int signal, siginfo_t *info, void *context)
-{
-  if (previous->sa_handler == SIG_DFL || previous->sa_handler == SIG_IGN)
-    return;
-  if (previous->sa_flags & SA_SIGINFO)
-    previous->sa_sigaction(signal, info, context);
-  else
-    previous->sa_handler(signal);
-}
-
-static void deadline_signal(int signal, siginfo_t *info, void *context)
-{
-  worker *w = this_worker();
-  sandbox *session;
-
-  if (!w || !sent_by_watchdog(w, info))
-    chain(&previous_deadline, signal, info, context);
-  else if ((session = w->session) && session->expired && session->in_module)
-    stop(&session->env, SANDBOX_DEADLINE);
-}
-
-static int deadline_handled(void)
-{
-  struct sigaction installed;
-
-  return sigaction(DEADLINE_SIGNAL, NULL, &installed) == 0 && (installed.sa_flags & SA_SIGINFO) && installed.sa_sigaction == deadline_signal;
-}
-
-static void watch_deadlines(void);
-
 static void name_thread(const char *name)
 {
 #ifdef __APPLE__
@@ -870,14 +552,6 @@ static void name_thread(const char *name)
 #else
   pthread_setname_np(pthread_self(), name);
 #endif
-}
-
-static void *watch(void *argument)
-{
-  (void)argument;
-  name_thread("sandbox-watch");
-  watch_deadlines();
-  return NULL;
 }
 
 #if defined(__ANDROID__) && !defined(__LP64__)
@@ -893,11 +567,6 @@ static void block_signals(Mask *previous)
   syscall(__NR_rt_sigprocmask, SIG_SETMASK, &all, previous, sizeof(all));
 }
 
-static void save_signals(Mask *mask)
-{
-  syscall(__NR_rt_sigprocmask, SIG_BLOCK, NULL, mask, sizeof(*mask));
-}
-
 static void restore_signals(const Mask *previous)
 {
   syscall(__NR_rt_sigprocmask, SIG_SETMASK, previous, NULL, sizeof(*previous));
@@ -905,7 +574,7 @@ static void restore_signals(const Mask *previous)
 
 static void unblock_signals(void)
 {
-  const uint64_t signals = 1ull << (DEADLINE_SIGNAL - 1) | 1ull << (SIGSEGV - 1) | 1ull << (SIGBUS - 1);
+  const uint64_t signals = 1ull << (SIGSEGV - 1) | 1ull << (SIGBUS - 1);
 
   syscall(__NR_rt_sigprocmask, SIG_UNBLOCK, &signals, NULL, sizeof(signals));
 }
@@ -920,11 +589,6 @@ static void block_signals(Mask *previous)
   pthread_sigmask(SIG_SETMASK, &all, previous);
 }
 
-static void save_signals(Mask *mask)
-{
-  pthread_sigmask(SIG_BLOCK, NULL, mask);
-}
-
 static void restore_signals(const Mask *previous)
 {
   pthread_sigmask(SIG_SETMASK, previous, NULL);
@@ -935,39 +599,11 @@ static void unblock_signals(void)
   sigset_t signals;
 
   sigemptyset(&signals);
-  sigaddset(&signals, DEADLINE_SIGNAL);
   sigaddset(&signals, SIGSEGV);
   sigaddset(&signals, SIGBUS);
   pthread_sigmask(SIG_UNBLOCK, &signals, NULL);
 }
 #endif
-
-static void start_watchdog(void)
-{
-  pthread_attr_t attributes;
-  struct sigaction action;
-  Mask mask;
-  pthread_t thread;
-
-  memset(&action, 0, sizeof(action));
-  action.sa_sigaction = deadline_signal;
-  action.sa_flags = SA_SIGINFO | SA_RESTART;
-  sigemptyset(&action.sa_mask);
-  if (!prepare_wait() || sigaction(DEADLINE_SIGNAL, &action, &previous_deadline) != 0 || pthread_attr_init(&attributes) != 0)
-    return;
-#ifdef __APPLE__
-  pthread_attr_set_qos_class_np(&attributes, QOS_CLASS_USER_INTERACTIVE, 0);
-#endif
-  block_signals(&mask);
-  watchdog.started = pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED) == 0 && pthread_create(&thread, &attributes, watch, NULL) == 0;
-  restore_signals(&mask);
-  pthread_attr_destroy(&attributes);
-}
-
-int host_run_watchdog(void)
-{
-  return pthread_once(&watchdog_once, start_watchdog) == 0 && watchdog.started;
-}
 
 static pthread_mutex_t pool_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -1055,197 +691,26 @@ static int start_worker(worker *w)
 
 #endif
 
-#if !WASM_RT_MEMCHECK_GUARD_PAGES
-int host_handle_faults(void)
-{
-  return 1;
-}
-
-static int faults_kept(void)
-{
-  return 1;
-}
-#elif defined(_WIN32)
-static INIT_ONCE faults_once = INIT_ONCE_STATIC_INIT;
-static int faults_handled;
-
-static LONG CALLBACK fault_exception(PEXCEPTION_POINTERS exception)
-{
-  const EXCEPTION_RECORD *record = exception->ExceptionRecord;
-  const uint8_t *address;
-  sandbox *session;
-
-  if (record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || record->NumberParameters < 2)
-    return EXCEPTION_CONTINUE_SEARCH;
-  session = current();
-  address = (const uint8_t *)record->ExceptionInformation[1];
-  if (session && session->in_module && address >= session->env.memory.data && address < session->env.memory.data_end)
-    wasm_rt_trap(WASM_RT_TRAP_OOB);
-  return EXCEPTION_CONTINUE_SEARCH;
-}
-
-static BOOL CALLBACK install_fault_handler(PINIT_ONCE once, PVOID parameter, PVOID *context)
-{
-  (void)once;
-  (void)parameter;
-  (void)context;
-  faults_handled = AddVectoredExceptionHandler(1, fault_exception) != NULL;
-  return TRUE;
-}
-
-int host_handle_faults(void)
-{
-  return InitOnceExecuteOnce(&faults_once, install_fault_handler, NULL, NULL) && faults_handled;
-}
-
-static int faults_kept(void)
-{
-  return 1;
-}
-#else
-static pthread_once_t faults_once = PTHREAD_ONCE_INIT;
-static struct sigaction previous_segv, previous_bus;
-static int faults_handled;
-
-static void fault_signal(int signal, siginfo_t *info, void *context)
-{
-  const struct sigaction *previous = signal == SIGBUS ? &previous_bus : &previous_segv;
-  const uint8_t *address = info->si_addr;
-  sandbox *session = current();
-  struct sigaction fallback;
-
-  if (session && session->in_module && address >= session->env.memory.data && address < session->env.memory.data_end)
-    wasm_rt_trap(WASM_RT_TRAP_OOB);
-  if (previous->sa_handler != SIG_DFL && previous->sa_handler != SIG_IGN) {
-    chain(previous, signal, info, context);
-    return;
-  }
-  memset(&fallback, 0, sizeof(fallback));
-  fallback.sa_handler = SIG_DFL;
-  sigemptyset(&fallback.sa_mask);
-  sigaction(signal, &fallback, NULL);
-}
-
-static int install_fault_signal(int signal, struct sigaction *previous)
-{
-  struct sigaction action;
-
-  if (sigaction(signal, NULL, previous) != 0)
-    return 0;
-  memset(&action, 0, sizeof(action));
-  action.sa_sigaction = fault_signal;
-  action.sa_flags = SA_SIGINFO | (previous->sa_flags & SA_ONSTACK);
-  sigemptyset(&action.sa_mask);
-  return sigaction(signal, &action, NULL) == 0;
-}
-
-static void install_fault_handlers(void)
-{
-  faults_handled = install_fault_signal(SIGSEGV, &previous_segv) && install_fault_signal(SIGBUS, &previous_bus);
-}
-
-int host_handle_faults(void)
-{
-  return pthread_once(&faults_once, install_fault_handlers) == 0 && faults_handled;
-}
-
-static int fault_handled(int signal)
-{
-  struct sigaction installed;
-
-  return sigaction(signal, NULL, &installed) == 0 && (installed.sa_flags & SA_SIGINFO) && installed.sa_sigaction == fault_signal;
-}
-
-static int faults_kept(void)
-{
-  return fault_handled(SIGSEGV) && fault_handled(SIGBUS);
-}
-#endif
-
-static void watch_deadlines(void)
-{
-  sandbox *session;
-  uint64_t now, next;
-
-  lock_watchdog();
-  for (;;) {
-    now = sandbox_now_ns();
-    next = UINT64_MAX;
-    for (session = watchdog.armed; session; session = session->next_armed) {
-      if (session->interrupt_ns <= now) {
-        session->expired = 1;
-        interrupt(session);
-        session->interrupt_ns = now + INTERRUPT_INTERVAL_NS;
-      }
-      if (session->interrupt_ns < next)
-        next = session->interrupt_ns;
-    }
-    watchdog.wake_ns = next;
-    wait_until(next);
-  }
-}
-
 static void set_interrupt(sandbox *session)
 {
   session->interrupt_ns = session->module_deadline_ns < session->env.deadline_ns ? session->module_deadline_ns : session->env.deadline_ns;
-  if (session->interrupt_ns < watchdog.wake_ns)
-    wake_watchdog();
 }
 
 static void start_module_clock(sandbox *session)
 {
-  host_leave_module(session);
-  lock_watchdog();
   session->module_deadline_ns = sandbox_now_ns() + HEADER_DEADLINE_NS;
   set_interrupt(session);
-  unlock_watchdog();
-  host_enter_module(session);
 }
 
 static void pause_module_clock(sandbox *session)
 {
-  lock_watchdog();
   session->paused_ns = sandbox_now_ns();
-  session->interrupt_ns = session->env.deadline_ns;
-  unlock_watchdog();
 }
 
 static void resume_module_clock(sandbox *session)
 {
-  lock_watchdog();
   session->module_deadline_ns += sandbox_now_ns() - session->paused_ns;
   set_interrupt(session);
-  unlock_watchdog();
-}
-
-static int arm(sandbox *session, worker *w)
-{
-  session->expired = 0;
-  session->module_deadline_ns = 0;
-  session->worker = w;
-  if (!host_run_watchdog())
-    return SANDBOX_OUT_OF_MEMORY;
-  if (!deadline_handled() || !faults_kept())
-    return SANDBOX_SIGNAL_HANDLER;
-  session->interrupt_ns = session->env.deadline_ns;
-  lock_watchdog();
-  session->next_armed = watchdog.armed;
-  watchdog.armed = session;
-  if (session->interrupt_ns < watchdog.wake_ns)
-    wake_watchdog();
-  unlock_watchdog();
-  return 0;
-}
-
-static void disarm(sandbox *session)
-{
-  sandbox **armed;
-
-  lock_watchdog();
-  for (armed = &watchdog.armed; *armed != session; armed = &(*armed)->next_armed)
-    ;
-  *armed = session->next_armed;
-  unlock_watchdog();
 }
 
 static int execute(worker *w)
@@ -1256,20 +721,16 @@ static int execute(worker *w)
   session->grow_failed = 0;
   session->env.stopped = 0;
   session->env.depth = 0;
+  session->module_deadline_ns = 0;
+  session->interrupt_ns = session->env.deadline_ns;
   if (session->message_address != 0 && host_in_memory(session, session->message_address, 1))
     session->env.memory.data[session->message_address] = 0;
-  unblock_signals();
-  if ((status = arm(session, w)) != 0)
-    return failure(session, status);
   if (SET_JUMP(session->jump) == 0) {
-    host_enter_module(session);
+    check_deadline(session);
     w->call(session, w->argument);
-    host_leave_module(session);
   } else {
-    unblock_signals();
     status = trapped(session);
   }
-  disarm(session);
   return status;
 }
 
@@ -1304,9 +765,7 @@ static void serve(worker *w)
 {
   const int set = !atomic_exchange(&fail_next_set, 0) && set_worker(w);
 
-#if defined(__linux__)
-  w->tid = (pid_t)syscall(SYS_gettid);
-#endif
+  unblock_signals();
   lock_worker(w);
   w->started = set ? 1 : -1;
   wake_worker(w);
@@ -1457,7 +916,7 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
     return SANDBOX_INVALID_ARGUMENT;
   if (max_pages < wasm2c_image_min_env_memory)
     return SANDBOX_MEMORY_LIMIT;
-  if (!init_key() || !host_handle_faults() || !(session = calloc(1, sizeof(*session))))
+  if (!init_key() || !(session = calloc(1, sizeof(*session))))
     return SANDBOX_OUT_OF_MEMORY;
   *result = session;
   session->timeout_ns = limits->timeout_ns;

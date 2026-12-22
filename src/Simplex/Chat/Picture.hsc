@@ -475,7 +475,6 @@ statusFailure status message = case status of
   #{const SANDBOX_UNSUPPORTED} -> FUnsupported
   #{const SANDBOX_MEMORY_LIMIT} -> FTooLarge
   #{const SANDBOX_OUT_OF_MEMORY} -> FTransient message
-  #{const SANDBOX_SIGNAL_HANDLER} -> FTransient message
   #{const SANDBOX_INPUT} -> FTransient message
   _ -> FRefused message
 

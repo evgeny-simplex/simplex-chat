@@ -383,7 +383,7 @@ library
       cbits/media-sandbox/generated
       cbits/media-sandbox/wabt/wasm2c
       cbits/media-sandbox/wabt/third_party/simde
-  cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128
+  cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128 -DWASM_RT_MEMCHECK_BOUNDS_CHECK=1
   if os(linux) && arch(x86_64)
     cc-options: -O3
   c-sources:
@@ -914,7 +914,7 @@ test-suite simplex-chat-test
       cbits/media-sandbox/generated
       cbits/media-sandbox/wabt/wasm2c
       cbits/media-sandbox/wabt/third_party/simde
-  cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128
+  cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128 -DWASM_RT_MEMCHECK_BOUNDS_CHECK=1
   c-sources:
       cbits/media-sandbox/host-tests.c
   build-depends:

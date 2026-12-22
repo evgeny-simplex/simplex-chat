@@ -63,7 +63,11 @@ python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$g
 } > "$work/objects.txt"
 echo "$(wc -l < "$work/objects.txt") objects"
 $cc $(cat "$work/objects.txt") $link -o "$work/image.wasm"
-"$WASM2C" --module-name=image -o "$work/image-wasm.c" "$work/image.wasm"
+wabt=$(dirname "$WASM2C")
+"$wabt/wasm2wat" --disable-annotations --generate-names "$work/image.wasm" -o "$work/image.wat"
+python3 -I "$root/tools/budget.py" "$work/image.wat" "$work/budget.wat"
+"$wabt/wat2wasm" --debug-names "$work/budget.wat" -o "$work/budget.wasm"
+"$WASM2C" --module-name=image -o "$work/image-wasm.c" "$work/budget.wasm"
 python3 -I "$root/tools/check.py" "$work/image-wasm.c" "$work/image-wasm.h" "$root/module.c"
 changed=
 for file in image-wasm.c image-wasm.h; do

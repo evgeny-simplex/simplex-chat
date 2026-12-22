@@ -174,14 +174,12 @@ static void read_placed_frame(sandbox *session, void *argument)
   uint8_t *pixels;
   uint32_t duration;
 
-  host_leave_module(session);
   pixels = malloc((size_t)placed->width * placed->height * 4 + 1);
   place(session, placed);
   session->frame_width = placed->width;
   session->frame_height = placed->height;
   placed->status = pixels ? host_read_frame(session, placed->address, placed->format, pixels, (size_t)placed->width * 4, &duration) : SANDBOX_OUT_OF_MEMORY;
   free(pixels);
-  host_enter_module(session);
 }
 
 int sandbox_read_frame(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t address, const uint8_t *data, uint32_t length,
@@ -221,9 +219,7 @@ static void write_placed_rows(sandbox *session, void *argument)
   }
   for (i = 0; i < rows->count; i++)
     w2c_env_rows(&session->env, rows->strips[3 * i], rows->strips[3 * i + 1], rows->strips[3 * i + 2]);
-  host_leave_module(session);
   rows->placed.status = host_read_frame(session, rows->placed.address, rows->placed.format, rows->pixels, rows->row_bytes, &duration);
-  host_enter_module(session);
 }
 
 int sandbox_write_rows(const sandbox_limits *limits, uint32_t width, uint32_t height, uint32_t orientation, uint32_t order, int still, uint32_t address,
@@ -257,30 +253,6 @@ int sandbox_read_prepared(const sandbox_limits *limits, uint32_t count, uint32_t
   *size = prepared[0].size;
   memcpy(output_message, prepared[0].message, SANDBOX_MESSAGE_SIZE);
   return status ? status : placed.status;
-}
-
-int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char *message)
-{
-  Test test = {0, 0};
-#ifdef _WIN32
-  (void)replaced;
-  return run_test(limits, 0, load, &test, message);
-#else
-  const int signal = replaced == 0 ? DEADLINE_SIGNAL : replaced == 1 ? SIGSEGV : SIGBUS;
-  struct sigaction other, saved;
-  int status;
-
-  if (!host_run_watchdog() || !host_handle_faults())
-    return SANDBOX_OUT_OF_MEMORY;
-  memset(&other, 0, sizeof(other));
-  other.sa_handler = SIG_IGN;
-  sigemptyset(&other.sa_mask);
-  if (sigaction(signal, &other, &saved) != 0)
-    return SANDBOX_INVALID_ARGUMENT;
-  status = run_test(limits, 0, load, &test, message);
-  sigaction(signal, &saved, NULL);
-  return status;
-#endif
 }
 
 typedef struct {

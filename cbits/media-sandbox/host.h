@@ -2,15 +2,8 @@
 #define HOST_H
 
 #include <setjmp.h>
-#include <signal.h>
 #include "env.h"
 #include "sandbox.h"
-
-#ifdef __APPLE__
-#define DEADLINE_SIGNAL SIGUSR1
-#elif !defined(_WIN32)
-#define DEADLINE_SIGNAL (SIGRTMAX - 4)
-#endif
 
 #ifdef _WIN32
 typedef jmp_buf Jump;
@@ -53,14 +46,10 @@ struct sandbox {
   int frame_read;
   int frames_failure;
   char message[SANDBOX_MESSAGE_SIZE];
-  volatile sig_atomic_t in_module;
-  volatile sig_atomic_t expired;
   uint64_t timeout_ns;
   uint64_t interrupt_ns;
   uint64_t module_deadline_ns;
   uint64_t paused_ns;
-  sandbox *next_armed;
-  worker *worker;
 };
 
 typedef void (*Call)(sandbox *session, void *argument);
@@ -71,15 +60,7 @@ typedef struct {
 
 SANDBOX_HIDDEN uint64_t sandbox_grow_memory(wasm_rt_memory_t *memory, uint64_t delta);
 
-SANDBOX_HIDDEN void host_leave_module(sandbox *session);
-
-SANDBOX_HIDDEN void host_enter_module(sandbox *session);
-
 SANDBOX_HIDDEN int host_in_memory(const sandbox *session, uint64_t address, uint64_t length);
-
-SANDBOX_HIDDEN int host_run_watchdog(void);
-
-SANDBOX_HIDDEN int host_handle_faults(void);
 
 SANDBOX_HIDDEN void host_fail_next_worker_set(void);
 

@@ -3782,14 +3782,6 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(opens, 100)
     }
 
-    func testReplacedSignalHandler() throws {
-        let jpeg = try file("handler.jpg", XCTUnwrap(picture(CGSize(width: 8, height: 8), .red).jpegData(compressionQuality: 0.9)))
-        XCTAssertEqual(statusWithIgnored(nil, jpeg), 0)
-        XCTAssertEqual(statusWithIgnored(SIGSEGV, jpeg), 5)
-        XCTAssertEqual(statusWithIgnored(SIGUSR1, jpeg), 5)
-        XCTAssertEqual(statusWithIgnored(nil, jpeg), 0)
-    }
-
     func testSharedPictureOverMemoryLeft() async throws {
         try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
@@ -4012,18 +4004,6 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertFalse(animationStops(debt: 0, costMs: 0, lastFrame: false, loopsLeft: 1))
         XCTAssertFalse(animationStops(debt: 0, costMs: 0, lastFrame: true, loopsLeft: 2))
         XCTAssertFalse(animationStops(debt: 0, costMs: 0, lastFrame: true, loopsLeft: 0))
-    }
-
-    private func statusWithIgnored(_ signal: Int32?, _ jpeg: URL) -> Int32 {
-        var ignore = sigaction()
-        ignore.__sigaction_u.__sa_handler = SIG_IGN
-        var saved = sigaction()
-        if let signal { XCTAssertEqual(sigaction(signal, &ignore, &saved), 0) }
-        var info = chat_image_info()
-        let image = open(jpeg.path, origin: 1, &info)
-        if let signal { XCTAssertEqual(sigaction(signal, &saved, nil), 0) }
-        if let image { chat_image_close(image) }
-        return info.status
     }
 
     private func shownImage(_ view: AnimatedImageView) -> UIImage? {

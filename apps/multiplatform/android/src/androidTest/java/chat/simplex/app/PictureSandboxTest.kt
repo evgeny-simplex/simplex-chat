@@ -52,7 +52,6 @@ import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.errorBitmap
 import chat.simplex.common.views.helpers.getLoadedImage
 import chat.simplex.common.views.helpers.removeWallpaperFile
-import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -63,8 +62,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -246,17 +243,7 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun replacedSignalHandler() {
-    val jpeg = file("handler.jpg", compressed(Bitmap.CompressFormat.JPEG, 8, 8))
-    assertEquals(0, statusWithIgnored(null, jpeg))
-    assertEquals(if (Process.is64Bit()) 5 else 0, statusWithIgnored(OsConstants.SIGSEGV, jpeg))
-    assertEquals(5, statusWithIgnored(SignalHandlers.deadlineSignal(), jpeg))
-    assertEquals(0, statusWithIgnored(null, jpeg))
-  }
-
-  @Test
   fun headerReadsOfStarvedCallersStopAtTheirDeadlineWhileDecodesComplete() {
-    assumeTrue(Process.is64Bit())
     val frames = 2800
     val gif = "data:image/gif;base64," + Base64.encodeToString(gifOfFrames(frames), Base64.NO_WRAP)
     val jpeg = file("beside-headers.jpg", compressed(Bitmap.CompressFormat.JPEG, 640, 480))
@@ -293,34 +280,6 @@ class PictureSandboxTest {
     assertEquals(List(2) { listOf(2, 2) }, headers)
     assertEquals(List(2) { listOf(0, 0) }, decodes)
     assertArrayEquals(intArrayOf(3, 1, 1, frames), open(gif, PictureOrigin.Others, box = 0).first.copyOf(4))
-  }
-
-  @Ignore
-  @Test
-  fun decodesCompleteWhileTheirWorkersReceiveTheDeadlineSignalFromElsewhere() {
-    val jpeg = file("signalled.jpg", compressed(Bitmap.CompressFormat.JPEG, 640, 480))
-    val pool = Executors.newFixedThreadPool(4)
-    List(4) { pool.submit<Int> { firstFrame(jpeg.path) } }.forEach { assertEquals(0, it.get(60, TimeUnit.SECONDS)) }
-    val workers = threadsNamed("sandbox-worker")
-    val signal = SignalHandlers.deadlineSignal()
-    val sending = AtomicBoolean(true)
-    var sent = 0
-    val sender = thread {
-      while (sending.get()) {
-        sent += workers.count { SignalHandlers.send(it, signal) }
-        Thread.sleep(1)
-      }
-    }
-    val decodes = try {
-      List(32) { pool.submit<Int> { firstFrame(jpeg.path) } }.map { it.get(60, TimeUnit.SECONDS) }
-    } finally {
-      sending.set(false)
-      sender.join()
-      pool.shutdown()
-    }
-    assertTrue(workers.isNotEmpty())
-    assertTrue(sent > 0)
-    assertEquals(List(32) { 0 }, decodes)
   }
 
   @Test
@@ -500,22 +459,8 @@ class PictureSandboxTest {
 
   private fun anyClamped(threads: List<Int>, minimum: Int): Boolean = threads.any { ThreadClamps.minimum(it) == minimum }
 
-  private fun threadsNamed(name: String): List<Int> =
-    File("/proc/self/task").list().orEmpty().filter { runCatching { File("/proc/self/task/$it/comm").readText().trim() }.getOrNull() == name }.map { it.toInt() }
-
   private fun report(line: String) =
     InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString(Instrumentation.REPORT_KEY_STREAMRESULT, "$line\n") })
-
-  private fun statusWithIgnored(signal: Int?, jpeg: File): Int {
-    if (signal != null) assertTrue(SignalHandlers.ignore(signal))
-    val (info, image) = try {
-      open(jpeg.path, PictureOrigin.Own)
-    } finally {
-      if (signal != null) assertTrue(SignalHandlers.restore(signal))
-    }
-    if (image != 0L) chatImageClose(image)
-    return info[0]
-  }
 
   private fun open(source: String, origin: PictureOrigin, box: Int = 4320, key: String? = null, nonce: String? = null): Pair<IntArray, Long> {
     val info = IntArray(7)
