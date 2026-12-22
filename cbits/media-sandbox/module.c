@@ -12,6 +12,7 @@
 #endif
 
 #ifdef SANDBOX_BUDGET
+__attribute__((cold)) u32 w2c_env_budget(struct w2c_env *);
 #include "budget/image-wasm.c"
 #else
 #include "image-wasm.c"
