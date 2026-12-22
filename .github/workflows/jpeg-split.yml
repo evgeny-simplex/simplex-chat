@@ -1,0 +1,29 @@
+name: jpeg-split
+
+on:
+  push:
+    branches:
+      - ep/picture-jpeg-split
+
+jobs:
+  split:
+    name: JPEG decode split on ubuntu-24.04-arm
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Measure
+        run: bash scripts/ci/jpeg-split/run.sh "$RUNNER_TEMP/jpeg-split"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jpeg-split
+          path: ${{ runner.temp }}/jpeg-split/results
+          retention-days: 7

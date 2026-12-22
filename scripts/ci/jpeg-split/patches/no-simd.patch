@@ -1,0 +1,15 @@
+diff --git a/cbits/media-sandbox/tools/generate.sh b/cbits/media-sandbox/tools/generate.sh
+index 0c09cb7f61..3943c2ee56 100755
+--- a/cbits/media-sandbox/tools/generate.sh
++++ b/cbits/media-sandbox/tools/generate.sh
+@@ -50,9 +50,7 @@ python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$g
+ {
+   compile "$webp_flags" $(sources libwebp.txt) "$module/webp.c" "$module/frames.c"
+   compile "$png_flags" $(sources libpng.txt) "$module/decode.c" "$module/png.c"
+-  compile "$jpeg_flags" $(sources mozjpeg.txt) "$jpeg"/wrapper/j*.c "$module/jpeg.c" "$jpeg/encode.c" \
+-    "$module/jsimd.c" "$module/jccolor-wasm.c" "$module/jcsample-wasm.c" "$module/jfdctint-wasm.c" "$module/jquanti-wasm.c" "$module/jdcolor-wasm.c" \
+-    "$module/jdsample-wasm.c" "$module/jidctint-wasm.c"
++  compile "$jpeg_flags -mno-simd128" $(sources mozjpeg.txt) "$jpeg"/wrapper/j*.c "$module/jpeg.c" "$jpeg/encode.c" "$module/jsimd.c"
+   compile "$tiff_flags" $(sources libtiff.txt) "$module/tiff.c"
+   compile "-DNO_GZIP -DZ_UNALIGNED_FAST -DZ_REG64" $(sources zlib.txt)
+   compile "$skcms_flags" $(sources skcms.txt)
