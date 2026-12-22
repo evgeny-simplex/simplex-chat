@@ -32,7 +32,7 @@ import Foreign.C (CInt (..), CLong, CSize (..), withCString)
 import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
-import Simplex.Chat.Picture (CallKind (..), Failure (..), ImageHeader (ImageHeader), Input (..), Limits (..), PixelFormat (..), PrepareFormat (..), PrepareOutput (..), TimeLimit (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, pickedLimits, prepare, prepareOne, previewLimits, sandboxNowNs, withSession)
+import Simplex.Chat.Picture (CallKind (..), Failure (..), ImageHeader (ImageHeader), Input (..), Limits (..), PixelFormat (..), PrepareFormat (..), PrepareOutput (..), TimeLimit (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, pickedLimits, prepare, prepareOne, previewLimits, withSession)
 import System.Exit (exitFailure)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
 import System.Environment (getArgs, getExecutablePath, lookupEnv)
@@ -242,9 +242,9 @@ headerMemory input = withSession CallHeader memoryLimits input \session _ _ _ _ 
 displayMemory :: Input -> Word32 -> Int -> IO (Either Failure [Word64])
 displayMemory input playback frameCount = withSession CallDisplay memoryLimits input \session _ _ stepMs _ _ -> do
   r <- liftIO $ withForeignPtr session \s -> allocaBytes 16 \framesRecord -> do
-    deadline <- (+ fromIntegral stepMs * 1000000) <$> sandboxNowNs
+    let timeout = round $ stepMs * 1000000
     opened <- sandboxMemoryBytes (castPtr s)
-    started <- sandboxStart (castPtr s) 4320 4320 playback deadline framesRecord
+    started <- sandboxStart (castPtr s) 4320 4320 playback timeout framesRecord
     if started /= 0
       then pure $ Left $ FRefused $ "start: status " <> show started
       else do
@@ -252,7 +252,7 @@ displayMemory input playback frameCount = withSession CallDisplay memoryLimits i
         h <- peekByteOff framesRecord 12 :: IO Word32
         afterStart <- sandboxMemoryBytes (castPtr s)
         statuses <- allocaBytes (fromIntegral w * fromIntegral h * 4) \pixels -> with 0 \duration ->
-          replicateM frameCount $ sandboxNext (castPtr s) deadline 0 pixels (fromIntegral w * 4) h duration
+          replicateM frameCount $ sandboxNext (castPtr s) timeout 0 pixels (fromIntegral w * 4) h duration
         afterFrames <- sandboxMemoryBytes (castPtr s)
         pure $ case filter (/= 0) statuses of
           status : _ -> Left $ FRefused $ "frame: status " <> show status
