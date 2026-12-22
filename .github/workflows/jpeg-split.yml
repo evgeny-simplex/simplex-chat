@@ -18,7 +18,7 @@ jobs:
         run: scripts/ci/submodules.sh --depth 1
 
       - name: Measure
-        run: bash scripts/ci/jpeg-split/run.sh "$RUNNER_TEMP/jpeg-split"
+        run: bash scripts/ci/jpeg-split/neon.sh "$RUNNER_TEMP/jpeg-split"
 
       - name: Upload results
         if: always()
