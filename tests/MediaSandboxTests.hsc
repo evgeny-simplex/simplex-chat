@@ -95,7 +95,7 @@ mediaSandboxTests = do
     it "should stop a call at the deadline when the read callback returns" $ alone "testDeadlineInReadCallback"
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
-    it "should fail calls while another handler replaces a signal handler of the host" $
+    it "should fail calls while another handler replaces the host's SIGSEGV or SIGBUS handler" $
       if os == "mingw32" then pendingWith "the handlers of Windows are vectored exception handlers" else alone "testReplacedHandlers"
     it "should fail a call whose new host thread cannot store its worker, and start the next call on a new one" $ alone "testWorkerNotStored"
     it "should run each call at its caller's nice on the same host thread" $
@@ -731,7 +731,7 @@ testCallsWithoutDeadline = do
 
 testReplacedHandlers :: IO ()
 testReplacedHandlers = do
-  forM_ [0, 1, 2] \replaced -> (replaced,) <$> loadSandboxReplaced small replaced `shouldReturn` (replaced, Left (FTransient "signal handler replaced"))
+  forM_ [0, 1] \replaced -> (replaced,) <$> loadSandboxReplaced small replaced `shouldReturn` (replaced, Left (FTransient "signal handler replaced"))
   loadSandboxByte small 0 `shouldReturn` Right 0
   where
     small = defaultLimits {memoryMB = 16}

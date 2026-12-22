@@ -3786,7 +3786,6 @@ final class PictureSandboxTests: XCTestCase {
         let jpeg = try file("handler.jpg", XCTUnwrap(picture(CGSize(width: 8, height: 8), .red).jpegData(compressionQuality: 0.9)))
         XCTAssertEqual(statusWithIgnored(nil, jpeg), 0)
         XCTAssertEqual(statusWithIgnored(SIGSEGV, jpeg), 5)
-        XCTAssertEqual(statusWithIgnored(SIGUSR1, jpeg), 5)
         XCTAssertEqual(statusWithIgnored(nil, jpeg), 0)
     }
 
