@@ -21,7 +21,7 @@ if [ -z "${WASI_SDK:-}" ]; then
   [ -x "$WASI_SDK/bin/clang" ] || "$root/tools/wasi-sdk.sh" "$WASI_SDK"
 fi
 if [ -z "${WASM2C:-}" ]; then
-  wasm2c=$root/generated/wasm2c-$(grep '"wabt' "$root/tools/sources.json" | sha256 | cut -c1-16)-$host
+  wasm2c=$root/generated/wabt-$(grep '"wabt' "$root/tools/sources.json" | sha256 | cut -c1-16)-$host
   export WASM2C=$wasm2c/out/wasm2c
   [ -x "$WASM2C" ] || "$root/tools/wasm2c.sh" "$wasm2c"
 fi

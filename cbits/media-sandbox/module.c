@@ -11,4 +11,6 @@
 #define simde_wasm_u32x4_trunc_sat_f32x4 sandbox_u32x4_trunc_sat_f32x4
 #endif
 
+__attribute__((cold)) u32 w2c_env_budget(struct w2c_env *);
+
 #include "image-wasm.c"
