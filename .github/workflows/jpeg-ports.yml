@@ -1,0 +1,43 @@
+name: jpeg-ports
+
+on:
+  push:
+    branches:
+      - ep/picture-jpeg-ports-bench
+
+jobs:
+  measure:
+    name: JPEG ports on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Checkout today's code
+        uses: actions/checkout@v4
+        with:
+          ref: e967b37949094f019d142d8718058d12806c1af4
+          path: today
+
+      - name: Checkout today's submodules
+        working-directory: today
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Measure
+        run: bash scripts/ci/jpeg-split/ports.sh "$RUNNER_TEMP/jpeg-ports" today
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jpeg-ports-${{ matrix.runner }}
+          path: ${{ runner.temp }}/jpeg-ports/results
+          retention-days: 7
