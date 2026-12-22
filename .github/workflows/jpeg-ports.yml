@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - ep/picture-jpeg-ports-bench
+    paths:
+      - scripts/ci/jpeg-split/ports.sh
 
 jobs:
   measure:

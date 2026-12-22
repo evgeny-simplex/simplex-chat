@@ -1,0 +1,35 @@
+name: jpeg-eighths
+
+on:
+  push:
+    branches:
+      - ep/picture-jpeg-ports-bench
+    paths:
+      - scripts/ci/jpeg-split/eighths.sh
+
+jobs:
+  measure:
+    name: Row decodes with DCT eighths on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Measure
+        run: bash scripts/ci/jpeg-split/eighths.sh "$RUNNER_TEMP/jpeg-eighths"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jpeg-eighths-${{ matrix.runner }}
+          path: ${{ runner.temp }}/jpeg-eighths/results
+          retention-days: 7
