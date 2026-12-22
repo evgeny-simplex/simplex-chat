@@ -11,4 +11,8 @@
 #define simde_wasm_u32x4_trunc_sat_f32x4 sandbox_u32x4_trunc_sat_f32x4
 #endif
 
+#ifdef SANDBOX_BUDGET
+#include "budget/image-wasm.c"
+#else
 #include "image-wasm.c"
+#endif

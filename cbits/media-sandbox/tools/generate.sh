@@ -65,8 +65,15 @@ echo "$(wc -l < "$work/objects.txt") objects"
 $cc $(cat "$work/objects.txt") $link -o "$work/image.wasm"
 "$WASM2C" --module-name=image -o "$work/image-wasm.c" "$work/image.wasm"
 python3 -I "$root/tools/check.py" "$work/image-wasm.c" "$work/image-wasm.h" "$root/module.c"
+wabt=$(dirname "$WASM2C")
+"$wabt/wasm2wat" --disable-annotations --generate-names "$work/image.wasm" -o "$work/image.wat"
+python3 -I "$root/tools/budget.py" "$work/image.wat" "$work/image-budget.wat"
+"$wabt/wat2wasm" --debug-names "$work/image-budget.wat" -o "$work/image-budget.wasm"
+mkdir -p "$work/budget" "$gen/budget"
+"$WASM2C" --module-name=image -o "$work/budget/image-wasm.c" "$work/image-budget.wasm"
+python3 -I "$root/tools/check.py" --budget "$work/budget/image-wasm.c" "$work/budget/image-wasm.h" "$root/module.c"
 changed=
-for file in image-wasm.c image-wasm.h; do
+for file in image-wasm.c image-wasm.h budget/image-wasm.c budget/image-wasm.h; do
   if ! cmp -s "$work/$file" "$gen/$file"; then
     mv "$work/$file" "$gen/$file"
     changed=1

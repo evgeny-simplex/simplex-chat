@@ -189,6 +189,17 @@ void host_enter_module(sandbox *session)
     stop(&session->env, SANDBOX_DEADLINE);
 }
 
+#ifdef SANDBOX_BUDGET
+#define BUDGET 16384u
+
+u32 w2c_env_budget(struct w2c_env *env)
+{
+  if (sandbox_now_ns() >= ((sandbox *)env)->interrupt_ns)
+    stop(env, SANDBOX_DEADLINE);
+  return BUDGET;
+}
+#endif
+
 void wasm_rt_allocate_funcref_table(wasm_rt_funcref_table_t *table, uint32_t elements, uint32_t max_elements)
 {
   sandbox *session = current();

@@ -19,7 +19,8 @@ IMPORTS = {
 
 
 def main():
-    source, header, host = sys.argv[1:]
+    budget = sys.argv[1] == "--budget"
+    source, header, host = sys.argv[2:] if budget else sys.argv[1:]
     guarded, checked = [], 0
     replaced = {name: 0 for name in REPLACED.findall(open(host).read())}
     for line in open(source):
@@ -40,8 +41,9 @@ def main():
     if max(guarded) + LARGEST_ACCESS > GUARD:
         sys.exit(f"an access checked by the guard pages can end beyond {GUARD} bytes past 4 GiB, the reserved region")
     imports = set(IMPORT.findall(open(header).read()))
-    if imports != IMPORTS:
-        sys.exit(f"the module imports {sorted(imports - IMPORTS)} and lacks {sorted(IMPORTS - imports)}")
+    expected = IMPORTS | {("w2c_env", "budget")} if budget else IMPORTS
+    if imports != expected:
+        sys.exit(f"the module imports {sorted(imports - expected)} and lacks {sorted(expected - imports)}")
 
 
 main()

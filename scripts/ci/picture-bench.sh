@@ -36,6 +36,9 @@ fi
 if [ "${BENCH_PREVIEWS:-}" = true ]; then
   quality=$RUNNER_TEMP/picture-quality
   python3 -I scripts/ci/picture-quality.py fetch scripts/ci/picture-quality.tsv "$quality/corpus"
+  if [ -n "${BENCH_CC:-}" ]; then
+    printf 'package simplex-chat\n    ghc-options:%s\n' "$(printf ' -optc%s' $BENCH_CC)" >> cabal.project.local
+  fi
   build cbits/media-sandbox/tools/prepare.sh
   status=0
   build cabal bench picture-bench --enable-tests "--benchmark-options=--previews $quality/corpus picture-previews.md" || status=$?

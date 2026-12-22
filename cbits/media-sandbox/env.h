@@ -17,6 +17,10 @@ struct w2c_wasi__snapshot__preview1 {
   int unused;
 };
 
+#ifdef SANDBOX_BUDGET
+#include "budget/image-wasm.h"
+#else
 #include "image-wasm.h"
+#endif
 
 #endif
