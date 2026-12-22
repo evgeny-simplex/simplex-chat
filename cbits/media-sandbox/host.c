@@ -44,6 +44,7 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define LARGE_INPUT ((uint32_t)64 << 10)
 #define HEADER_GROWTH_PAGES 256
 #define HEADER_DEADLINE_NS ((uint64_t)50000000)
+#define HEADER_BUDGET 1024u
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
@@ -185,8 +186,10 @@ void host_enter_module(sandbox *session)
 
 u32 w2c_env_budget(struct w2c_env *env)
 {
-  check_deadline((sandbox *)env);
-  return BUDGET;
+  sandbox *session = (sandbox *)env;
+
+  check_deadline(session);
+  return session->module_deadline_ns ? HEADER_BUDGET : BUDGET;
 }
 
 void wasm_rt_allocate_funcref_table(wasm_rt_funcref_table_t *table, uint32_t elements, uint32_t max_elements)
@@ -848,6 +851,7 @@ static void start_module_clock(sandbox *session)
 {
   session->module_deadline_ns = sandbox_now_ns() + HEADER_DEADLINE_NS;
   set_interrupt(session);
+  *w2c_image_budget(&session->instance) = 0;
 }
 
 static void pause_module_clock(sandbox *session)

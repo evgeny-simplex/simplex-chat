@@ -196,6 +196,7 @@ def main():
     lines = instrument(lines, functions, recursive, counted, touches, any(touches[name] for name in table), counts)
     lines.insert(last_index(lines, "  (import ") + 1, '  (import "env" "budget" (func $__check (result i32)))')
     lines.insert(last_index(lines, "  (global ") + 1, "  (global $__budget (mut i32) (i32.const 0))")
+    lines.insert(last_index(lines, "  (global ") + 1, '  (export "budget" (global $__budget))')
     open(target, "w").write("\n".join(lines))
     print(
         f"{len(functions)} functions, {len(table)} in the table, {len(recursive)} recursive; the counter in {counts.functions}, "
