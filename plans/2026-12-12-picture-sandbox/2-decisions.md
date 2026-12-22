@@ -32,9 +32,11 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 - Shapes: R1, R10
 
 ### D6 (S1; 20 Dec). Time limits by call, limit set and pixels
-- Decision: a call's time is bounded, without a count of work in the module, by a limit for its kind of call and
+- Decision: a call's time is bounded by a limit for its kind of call and
   limit set: a base, a part per megapixel and a maximum, for a normal phone, applied 1.5 times for slow phones;
   a rare legitimate picture beyond its limit is refused.
+- The module counts its loop iterations and calls of recursive functions, and after every 16384 the host reads the
+  clock and stops a call past its limit, without a signal (changed 22 Dec: ep asked for the crash fix).
 - Words (20 Dec): "I'd use 1.5x for "slow" phones (what's defined as slow), and rough limits for everything else …
   apply slow phone factor to all caps"; "I'd not try to optimize caps for max, but rather for 95-99%..."; "others
   pictures - I think 0.5-1s for images is low, we need to be ready for high res, and they run off main thread."
