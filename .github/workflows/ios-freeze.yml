@@ -1,0 +1,140 @@
+name: ios-freeze
+
+on:
+  workflow_dispatch:
+    inputs:
+      variants:
+        description: JSON list of stripped (the project's Dead Code Stripping) and unstripped (off for SimpleXChat)
+        default: '["stripped", "unstripped"]'
+      attempts:
+        description: Smoke test attempts per variant
+        default: '20'
+      cases:
+        description: Smoke test cases after the chat list (empty or images)
+        default: ''
+      core-artifact:
+        description: Artifact id of ios-core-nix in simplex-chat/simplex-chat
+        default: '17331190500'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CORE_PKG: pkg-ios-aarch64-swift-json.zip
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+
+jobs:
+  loop:
+    name: app loop, ${{ matrix.variant }}
+    runs-on: macos-26
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(inputs.variants) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n hw.ncpu hw.memsize
+          df -h /
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Download core library
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ inputs.core-artifact }}
+        run: |
+          mkdir -p ~/Downloads "$RUNNER_TEMP/core"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o "$RUNNER_TEMP/core/artifact.zip" "https://api.github.com/repos/simplex-chat/simplex-chat/actions/artifacts/$ARTIFACT/zip"
+          unzip -o "$RUNNER_TEMP/core/artifact.zip" -d "$RUNNER_TEMP/core"
+          cp "$RUNNER_TEMP/core/$CORE_PKG" ~/Downloads/
+          shasum -a 256 ~/Downloads/$CORE_PKG
+          unzip -l ~/Downloads/$CORE_PKG
+
+      - name: Prepare libraries
+        run: |
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+
+      - name: Dead Code Stripping off for SimpleXChat
+        if: matrix.variant == 'unstripped'
+        run: python3 -I scripts/ci/ios-freeze/no-dead-strip.py apps/ios/SimpleX.xcodeproj/project.pbxproj
+
+      - name: Build app
+        run: |
+          xcodebuild build \
+            -project apps/ios/SimpleX.xcodeproj \
+            -scheme "SimpleX (iOS)" \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            ARCHS=arm64 \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER= > "$RUNNER_TEMP/build.log" 2>&1 || {
+            tail -n 300 "$RUNNER_TEMP/build.log"
+            exit 1
+          }
+
+      - name: Framework link
+        run: |
+          grep -A 3 '^Ld .*/SimpleXChat.framework/SimpleXChat normal' "$RUNNER_TEMP/build.log" | tee "$RUNNER_TEMP/framework-link.txt" | cut -c1-300
+          echo "-dead_strip in the SimpleXChat link: $(grep -o -- ' -dead_strip' "$RUNNER_TEMP/framework-link.txt" | wc -l)"
+          framework=$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/SimpleX.app/Frameworks/SimpleXChat.framework/SimpleXChat
+          stat -f '%z bytes %N' "$framework"
+          xcrun size -m "$framework" | grep -E 'Section __text|Segment __DATA:|total' || true
+
+      # a tarball keeps the app's file modes, which an artifact drops
+      - name: Pack app
+        run: |
+          tar -czf "$RUNNER_TEMP/SimpleX.app.tar.gz" -C "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator" SimpleX.app
+          mkdir -p "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP/SimpleX.app.tar.gz" -C "$RUNNER_TEMP/app"
+
+      - name: Upload app
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-freeze-app-${{ matrix.variant }}
+          path: |
+            ${{ runner.temp }}/SimpleX.app.tar.gz
+            ${{ runner.temp }}/framework-link.txt
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Install AXe
+        run: scripts/ci/ios-sim/install-axe.sh
+
+      - name: Allow debugging
+        run: sudo DevToolsSecurity -enable
+
+      - name: Run the app loop
+        timeout-minutes: 290
+        env:
+          LOOP_SECONDS: 16200
+        run: scripts/ci/ios-freeze/loop.sh "$RUNNER_TEMP/app/SimpleX.app" "$RUNNER_TEMP/freeze" "${{ inputs.attempts }}" "${{ inputs.cases }}"
+
+      - name: Upload loop results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-freeze-${{ matrix.variant }}
+          path: ${{ runner.temp }}/freeze
+          retention-days: 7
+          if-no-files-found: warn
