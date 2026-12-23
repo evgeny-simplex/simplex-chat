@@ -1,0 +1,31 @@
+name: jpeg-avatars
+
+on:
+  push:
+    branches:
+      - ep/picture-jpeg-ports-bench
+    paths:
+      - scripts/ci/jpeg-split/avatars.sh
+
+jobs:
+  measure:
+    name: Avatars' decodes
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Measure
+        run: bash scripts/ci/jpeg-split/avatars.sh "$RUNNER_TEMP/jpeg-avatars"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jpeg-avatars
+          path: ${{ runner.temp }}/jpeg-avatars/results
+          retention-days: 7
