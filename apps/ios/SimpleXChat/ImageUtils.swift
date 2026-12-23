@@ -522,22 +522,27 @@ private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
 }()
 
 private func loadPicture(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope) -> LoadedPicture? {
-    openedPicture(source, key: key, box: box, scope: scope) { frames in
+    openedPicture(source, key: key, box: box, scope: scope, attempts: source.requestOrigin == .othersPreview ? 2 : 1) { frames in
         frames.nextFrame().map { LoadedPicture(image: UIImage(cgImage: $0.image), source: source, frameCount: frames.frameCount, animated: frames.animated) }
     }
 }
 
-private func openedPicture<T>(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope, _ use: (PictureFrames) -> T?) -> T? {
+private func openedPicture<T>(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope, attempts: Int = 1, _ use: (PictureFrames) -> T?) -> T? {
     let wakes = currentPictureWakes()
     if scope.isRefused(key) { return nil }
-    switch openPicture(source, origin: source.requestOrigin, box: box) {
-    case let .opened(frames):
-        if let value = use(frames) {
-            return value
+    var left = attempts
+    while left > 0 {
+        left -= 1
+        switch openPicture(source, origin: source.requestOrigin, box: box) {
+        case let .opened(frames):
+            if let value = use(frames) {
+                return value
+            }
+            if frames.failedTransiently { return nil }
+        case .refused: ()
+        case .unsupported: left = 0
+        case .failed: return nil
         }
-        if frames.failedTransiently { return nil }
-    case .unsupported, .refused: ()
-    case .failed: return nil
     }
     scope.refuse(key, wakesBefore: wakes)
     return nil
