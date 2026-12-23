@@ -3,7 +3,7 @@ name: jpeg-sharpest
 on:
   push:
     branches:
-      - ep/picture-rows-merged-bench
+      - ep/picture-batch10-bench
 
 jobs:
   measure:
