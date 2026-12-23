@@ -1,0 +1,29 @@
+name: jpeg-sharpest
+
+on:
+  push:
+    branches:
+      - ep/picture-rows-merged-bench
+
+jobs:
+  measure:
+    name: Sharpest rows
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Measure
+        run: bash scripts/ci/jpeg-split/sharpest.sh "$RUNNER_TEMP/jpeg-sharpest"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jpeg-sharpest
+          path: ${{ runner.temp }}/jpeg-sharpest/results/report.md
+          retention-days: 7
