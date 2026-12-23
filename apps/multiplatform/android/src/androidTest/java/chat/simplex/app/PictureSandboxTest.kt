@@ -36,6 +36,7 @@ import chat.simplex.common.platform.chatPrepareImage
 import chat.simplex.common.platform.PictureOrigin
 import chat.simplex.common.platform.PictureScope
 import chat.simplex.common.platform.chatPictureBox
+import chat.simplex.common.platform.chatSandboxTrace
 import chat.simplex.common.platform.decodeBase64Image
 import chat.simplex.common.platform.decodeReceivedPicture
 import chat.simplex.common.platform.filePictureSize
@@ -123,8 +124,9 @@ class PictureSandboxTest {
   @Test
   fun previewOpensAreTimed() {
     val preview = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.RED), Base64.NO_WRAP)
+    chatSandboxTrace()
     val shown = List(10) { base64ToBitmap(preview, PictureScope()).let { it.width to it.height } }
-    report("timing: preview shown as $shown")
+    report("timing: preview shown as $shown\n${chatSandboxTrace()}")
   }
 
   @Test
@@ -310,6 +312,7 @@ class PictureSandboxTest {
       }
     }
     started.await()
+    chatSandboxTrace()
     val pool = Executors.newFixedThreadPool(4)
     val (headers, decodes) = try {
       val headers = List(2) {
@@ -324,6 +327,7 @@ class PictureSandboxTest {
       busy.set(false)
       hogs.forEach { it.join() }
       pool.shutdown()
+      report("trace: $count hogs\n${chatSandboxTrace()}")
     }
     assertEquals(List(2) { listOf(2, 2) }, headers)
     assertEquals(List(2) { listOf(0, 0) }, decodes)

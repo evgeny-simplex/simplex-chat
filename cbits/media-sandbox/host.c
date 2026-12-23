@@ -232,6 +232,7 @@ void w2c_env_read(struct w2c_env *env, u64 offset, u32 destination, u32 length)
   host_leave_module(session);
   if ((uint64_t)destination + length > env->memory.size || offset > session->size || length > session->size - offset)
     wasm_rt_trap(WASM_RT_TRAP_OOB);
+  session->trace_reads++;
   if (session->module_deadline_ns)
     pause_module_clock(session);
   failed = length && (!session->reader || session->reader(session->context, offset, env->memory.data + destination, length));
@@ -503,6 +504,65 @@ uint64_t sandbox_now_ns(void)
   clock_gettime(CLOCK_MONOTONIC, &t);
   return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
 #endif
+}
+
+static uint64_t thread_cpu_ns(void)
+{
+#ifdef _WIN32
+  return 0;
+#else
+  struct timespec t;
+
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+  return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
+#endif
+}
+
+#define TRACE_TEXT 16384
+
+static char trace_text[TRACE_TEXT];
+
+static size_t trace_used;
+
+static atomic_flag trace_lock = ATOMIC_FLAG_INIT;
+
+static double trace_ms(uint64_t ns)
+{
+  return (double)ns / 1000000.0;
+}
+
+static void trace_call(const sandbox *session, int status)
+{
+  const uint64_t module = session->trace_clock_ns ? session->trace_end_ns - session->trace_clock_ns - session->trace_paused_ns : 0;
+  int n;
+
+  while (atomic_flag_test_and_set(&trace_lock))
+    ;
+  if (trace_used < TRACE_TEXT) {
+    n = snprintf(trace_text + trace_used, TRACE_TEXT - trace_used,
+                 "call %u size %u status %d: wait %.1f, to run %.1f, run %.1f, to clock %.1f, module %.1f (paused %.1f, reads %u), cpu %.1f, expired %d, "
+                 "interrupts %u (first late %.1f), signals %d (in module %d)\n",
+                 session->call, session->size, status, trace_ms(session->trace_worker_ns - session->trace_called_ns),
+                 trace_ms(session->trace_run_ns - session->trace_worker_ns), trace_ms(session->trace_end_ns - session->trace_run_ns),
+                 trace_ms(session->trace_clock_ns ? session->trace_clock_ns - session->trace_run_ns : 0), trace_ms(module),
+                 trace_ms(session->trace_paused_ns), session->trace_reads, trace_ms(session->trace_cpu_ns), (int)session->expired,
+                 session->trace_interrupts, trace_ms(session->trace_late_ns), (int)session->trace_signals, (int)session->trace_signals_in_module);
+    if (n > 0)
+      trace_used = trace_used + (size_t)n < TRACE_TEXT ? trace_used + (size_t)n : TRACE_TEXT;
+  }
+  atomic_flag_clear(&trace_lock);
+}
+
+int chat_sandbox_trace(char *text, int size)
+{
+  int n;
+
+  while (atomic_flag_test_and_set(&trace_lock))
+    ;
+  n = snprintf(text, (size_t)size, "%.*s", (int)trace_used, trace_text);
+  trace_used = 0;
+  atomic_flag_clear(&trace_lock);
+  return n;
 }
 
 #ifdef _WIN32
@@ -850,8 +910,12 @@ static void deadline_signal(int signal, siginfo_t *info, void *context)
 
   if (!w || !sent_by_watchdog(w, info))
     chain(&previous_deadline, signal, info, context);
-  else if ((session = w->session) && session->expired && session->in_module)
-    stop(&session->env, SANDBOX_DEADLINE);
+  else if ((session = w->session)) {
+    session->trace_signals++;
+    session->trace_signals_in_module += session->in_module != 0;
+    if (session->expired && session->in_module)
+      stop(&session->env, SANDBOX_DEADLINE);
+  }
 }
 
 static int deadline_handled(void)
@@ -1173,6 +1237,8 @@ static void watch_deadlines(void)
     next = UINT64_MAX;
     for (session = watchdog.armed; session; session = session->next_armed) {
       if (session->interrupt_ns <= now) {
+        if (!session->trace_interrupts++)
+          session->trace_late_ns = now - session->interrupt_ns;
         session->expired = 1;
         interrupt(session);
         session->interrupt_ns = now + INTERRUPT_INTERVAL_NS;
@@ -1196,6 +1262,7 @@ static void start_module_clock(sandbox *session)
 {
   host_leave_module(session);
   lock_watchdog();
+  session->trace_clock_ns = sandbox_now_ns();
   session->module_deadline_ns = sandbox_now_ns() + HEADER_DEADLINE_NS;
   set_interrupt(session);
   unlock_watchdog();
@@ -1213,6 +1280,7 @@ static void pause_module_clock(sandbox *session)
 static void resume_module_clock(sandbox *session)
 {
   lock_watchdog();
+  session->trace_paused_ns += sandbox_now_ns() - session->paused_ns;
   session->module_deadline_ns += sandbox_now_ns() - session->paused_ns;
   set_interrupt(session);
   unlock_watchdog();
@@ -1258,6 +1326,8 @@ static int execute(worker *w)
   session->env.depth = 0;
   if (session->message_address != 0 && host_in_memory(session, session->message_address, 1))
     session->env.memory.data[session->message_address] = 0;
+  session->trace_run_ns = sandbox_now_ns();
+  session->trace_cpu_ns = thread_cpu_ns();
   unblock_signals();
   if ((status = arm(session, w)) != 0)
     return failure(session, status);
@@ -1270,6 +1340,8 @@ static int execute(worker *w)
     status = trapped(session);
   }
   disarm(session);
+  session->trace_end_ns = sandbox_now_ns();
+  session->trace_cpu_ns = thread_cpu_ns() - session->trace_cpu_ns;
   return status;
 }
 
@@ -1404,8 +1476,17 @@ int host_guarded(sandbox *session, Call call, void *argument)
   worker *w;
   int status;
 
+  session->trace_called_ns = sandbox_now_ns();
+  session->trace_clock_ns = 0;
+  session->trace_paused_ns = 0;
+  session->trace_late_ns = 0;
+  session->trace_reads = 0;
+  session->trace_interrupts = 0;
+  session->trace_signals = 0;
+  session->trace_signals_in_module = 0;
   if (!(w = take_worker(session)))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
+  session->trace_worker_ns = sandbox_now_ns();
   session->env.deadline_ns = sandbox_now_ns() + session->timeout_ns;
   lock_worker(w);
   w->session = session;
@@ -1423,6 +1504,7 @@ int host_guarded(sandbox *session, Call call, void *argument)
   status = w->status;
   unlock_worker(w);
   give_back(w, session);
+  trace_call(session, status);
   return status;
 }
 

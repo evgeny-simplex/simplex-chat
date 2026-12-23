@@ -367,3 +367,12 @@ Java_chat_simplex_common_platform_CoreKt_chatSetTempDirectory(JNIEnv *env, jclas
     chat_set_temp_directory(_path);
     (*env)->ReleaseStringUTFChars(env, path, _path);
 }
+
+extern int chat_sandbox_trace(char *text, int size);
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatSandboxTrace(JNIEnv *env, jclass clazz) {
+    static char text[16384];
+    chat_sandbox_trace(text, sizeof(text));
+    return (*env)->NewStringUTF(env, text);
+}

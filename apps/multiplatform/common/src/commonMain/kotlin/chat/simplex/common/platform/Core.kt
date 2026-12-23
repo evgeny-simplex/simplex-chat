@@ -47,6 +47,7 @@ external fun chatImageNextFramePixels(image: Long, pixels: Long, rowBytes: Int, 
 external fun chatImageNextFrameBitmap(image: Long, bitmap: Any): Int
 @JvmName("chatImageClose") external fun nativeChatImageClose(image: Long)
 external fun chatSetTempDirectory(path: String)
+external fun chatSandboxTrace(): String
 var chatSendCmdRetry: (ChatCtrl, String, Int) -> String = ::nativeChatSendCmdRetry
 var chatParseMarkdown: (String) -> String = ::nativeChatParseMarkdown
 var chatParseUri: (String, Int) -> String = ::nativeChatParseUri

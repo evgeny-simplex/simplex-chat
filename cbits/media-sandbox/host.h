@@ -65,6 +65,18 @@ struct sandbox {
   uint64_t paused_ns;
   sandbox *next_armed;
   worker *worker;
+  uint64_t trace_called_ns;
+  uint64_t trace_worker_ns;
+  uint64_t trace_run_ns;
+  uint64_t trace_clock_ns;
+  uint64_t trace_end_ns;
+  uint64_t trace_paused_ns;
+  uint64_t trace_cpu_ns;
+  uint64_t trace_late_ns;
+  uint32_t trace_reads;
+  uint32_t trace_interrupts;
+  volatile sig_atomic_t trace_signals;
+  volatile sig_atomic_t trace_signals_in_module;
 };
 
 typedef void (*Call)(sandbox *session, void *argument);
