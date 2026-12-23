@@ -71,7 +71,7 @@ val sourceBox = IntSize(MAX_SOURCE_SIDE, MAX_SOURCE_SIDE)
 
 private val iconBox = IntSize(NOTIFICATION_ICON_SIDE, NOTIFICATION_ICON_SIDE)
 
-fun chatPictureBox(shownWidth: Int): IntSize = IntSize(shownWidth.coerceIn(1, MAX_PICTURE_SIDE), MAX_PICTURE_SIDE)
+fun chatPictureBox(shownWidth: Int): IntSize = IntSize(shownWidth.coerceIn(1, MAX_PICTURE_SIDE), MAX_SOURCE_SIDE)
 
 fun pictureCovers(picture: ImageBitmap, box: IntSize): Boolean =
   picture.width >= minOf(box.width.toLong(), box.height.toLong() * picture.width / picture.height)
