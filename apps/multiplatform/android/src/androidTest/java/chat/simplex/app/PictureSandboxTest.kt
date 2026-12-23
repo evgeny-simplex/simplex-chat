@@ -587,9 +587,9 @@ class PictureSandboxTest {
     }
     chatImageNextFrame = { image, frame ->
       val started = System.nanoTime()
-      Log.d("NTFDIAG", "frame called $image on ${Thread.currentThread().name}, sandbox workers ${threadsNamed("sandbox-worker").size}")
+      Log.d("NTFDIAG", "frame called $image on ${Thread.currentThread().name}")
       nextFrame(image, frame).also {
-        Log.d("NTFDIAG", "frame returned $image on ${Thread.currentThread().name} result $it after ${(System.nanoTime() - started) / 1_000_000} ms, sandbox workers ${threadsNamed("sandbox-worker").size}")
+        Log.d("NTFDIAG", "frame returned $image on ${Thread.currentThread().name} result $it after ${(System.nanoTime() - started) / 1_000_000} ms")
       }
     }
   }
