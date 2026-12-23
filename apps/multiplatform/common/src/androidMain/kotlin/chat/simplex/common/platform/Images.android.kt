@@ -22,8 +22,6 @@ import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 import kotlin.math.min
 
@@ -43,16 +41,26 @@ private val warmsUpPreviews = !android.os.Process.is64Bit()
 
 private val previewWarmUp: Unit by lazy {
   if (warmsUpPreviews) {
-    val decoders = Executors.newFixedThreadPool(1)
+    val start = System.nanoTime()
+    val threadCpuStart = android.os.Debug.threadCpuTimeNanos()
+    val workerTicksStart = sandboxWorkerTicks()
+    var inputsNanos = 0L
+    var decodes = 0
+    var decodeTotal = 0L
     try {
-      previewWarmUpInputs().flatMap { listOf(it to pictureBox, it to warmUpBox) }.forEach { (input, box) ->
-        (1..WARM_UP_ROUNDS).any { decodesNanos(decoders, input, box) < WARM_DECODE_NANOS }
+      val inputs = previewWarmUpInputs()
+      inputsNanos = System.nanoTime() - start
+      inputs.flatMap { listOf(it to pictureBox, it to warmUpBox) }.forEach { (input, box) ->
+        (1..WARM_UP_ROUNDS).any { decodes++; decodeNanos(input, box).also { decodeTotal += it } < WARM_DECODE_NANOS }
       }
     } catch (e: Throwable) {
       Log.e(TAG, "previewWarmUp error: $e")
     } finally {
-      decoders.shutdown()
-      android.util.Log.d("NTFDIAG", "warm-up total ${(System.nanoTime() - warmUpStart) / 1_000_000} ms")
+      val total = System.nanoTime() - start
+      val threadCpu = android.os.Debug.threadCpuTimeNanos() - threadCpuStart
+      val workerTicks = sandboxWorkerTicks()
+      val tickMs = 1000 / android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK)
+      android.util.Log.d("NTFDIAG", "warm-up total ${total / 1_000_000} ms from ${(start - warmUpStart) / 1_000_000} ms: inputs ${inputsNanos / 1_000_000} ms, $decodes decodes ${decodeTotal / 1_000_000} ms; CPU: warm-up thread ${threadCpu / 1_000_000} ms, sandbox workers ${(workerTicks.second - workerTicksStart.second) * tickMs} ms (workers ${workerTicksStart.first} -> ${workerTicks.first})")
     }
   }
 }
@@ -86,25 +94,20 @@ fun previewWarmUpInputs(): List<String> {
 
 private val warmUpStart = System.nanoTime()
 
-private fun sandboxWorkers(): Int =
-  java.io.File("/proc/self/task").list().orEmpty().count { runCatching { java.io.File("/proc/self/task/$it/comm").readText().trim() }.getOrNull() == "sandbox-worker" }
+private fun sandboxWorkerTicks(): Pair<Int, Long> {
+  val ticks = java.io.File("/proc/self/task").list().orEmpty().mapNotNull { task ->
+    runCatching {
+      if (java.io.File("/proc/self/task/$task/comm").readText().trim() != "sandbox-worker") null
+      else java.io.File("/proc/self/task/$task/stat").readText().substringAfterLast(") ").split(" ").let { it[11].toLong() + it[12].toLong() }
+    }.getOrNull()
+  }
+  return ticks.size to ticks.sum()
+}
 
-private fun decodesNanos(decoders: ExecutorService, dataUri: String, box: IntSize): Long {
+private fun decodeNanos(dataUri: String, box: IntSize): Long {
   val start = System.nanoTime()
-  val workers = sandboxWorkers()
-  val decodes = List(1) {
-    decoders.submit<String> {
-      val openStart = System.nanoTime()
-      val opened = openPicture(dataUri, null, PictureOrigin.Others, box)
-      val open = System.nanoTime() - openStart
-      val frameStart = System.nanoTime()
-      val result = (opened as? PictureResult.Opened)?.value?.use { it.nextFrame(it.newFrame()) }
-      "${Thread.currentThread().name} open ${open / 100_000 / 10.0} frame ${(System.nanoTime() - frameStart) / 100_000 / 10.0} result $result"
-    }
-  }.map { it.get() }
-  val nanos = System.nanoTime() - start
-  android.util.Log.d("NTFDIAG", "warm-up ${dataUri.substringAfter("/").substringBefore(";")} box ${box.width}x${box.height}: round ${nanos / 100_000 / 10.0} ms, workers $workers -> ${sandboxWorkers()}, at ${(System.nanoTime() - warmUpStart) / 1_000_000} ms; ${decodes.joinToString("; ")}")
-  return nanos
+  (openPicture(dataUri, null, PictureOrigin.Others, box) as? PictureResult.Opened)?.value?.use { it.nextFrame(it.newFrame()) }
+  return System.nanoTime() - start
 }
 
 internal actual val errorPicture: ImageBitmap by lazy { errorBitmap.asImageBitmap() }
