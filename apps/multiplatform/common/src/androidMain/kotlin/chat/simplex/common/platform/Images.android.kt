@@ -43,7 +43,7 @@ private val warmsUpPreviews = !android.os.Process.is64Bit()
 
 private val previewWarmUp: Unit by lazy {
   if (warmsUpPreviews) {
-    val decoders = Executors.newFixedThreadPool(PictureDecoder.SLOTS)
+    val decoders = Executors.newFixedThreadPool(1)
     try {
       previewWarmUpInputs().flatMap { listOf(it to pictureBox, it to warmUpBox) }.forEach { (input, box) ->
         (1..WARM_UP_ROUNDS).any { decodesNanos(decoders, input, box) < WARM_DECODE_NANOS }
@@ -92,7 +92,7 @@ private fun sandboxWorkers(): Int =
 private fun decodesNanos(decoders: ExecutorService, dataUri: String, box: IntSize): Long {
   val start = System.nanoTime()
   val workers = sandboxWorkers()
-  val decodes = List(PictureDecoder.SLOTS) {
+  val decodes = List(1) {
     decoders.submit<String> {
       val openStart = System.nanoTime()
       val opened = openPicture(dataUri, null, PictureOrigin.Others, box)
