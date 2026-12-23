@@ -10,7 +10,8 @@ COUNT = 50
 
 
 def largest_within(square):
-    side = square.width
+    side = min(square.width, 640)
+    square = square.resize((side, side), Image.LANCZOS)
     while side > 16:
         data = io.BytesIO()
         square.resize((side, side), Image.LANCZOS).save(data, "JPEG", quality=20)

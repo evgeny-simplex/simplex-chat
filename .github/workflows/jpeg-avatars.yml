@@ -6,6 +6,7 @@ on:
       - ep/picture-jpeg-ports-bench
     paths:
       - scripts/ci/jpeg-split/avatars.sh
+      - scripts/ci/jpeg-split/avatars.py
 
 jobs:
   measure:
