@@ -32,9 +32,11 @@ private const val WARM_UP_ROUNDS = 5
 
 private const val WARM_DECODE_NANOS = 20_000_000L
 
-private const val WARM_UP_SIDE = 16
+private const val WARM_UP_WIDTH = 64
 
-private val warmUpBox = IntSize(WARM_UP_SIDE * 3 / 4, WARM_UP_SIDE * 3 / 4)
+private const val WARM_UP_HEIGHT = 48
+
+private val warmUpBox = IntSize(WARM_UP_WIDTH * 5 / 8, WARM_UP_HEIGHT * 5 / 8)
 
 private val warmsUpPreviews = !android.os.Process.is64Bit()
 
@@ -61,8 +63,8 @@ fun startPreviewWarmUp() {
 }
 
 fun previewWarmUpInputs(): List<String> {
-  val bitmap = Bitmap.createBitmap(WARM_UP_SIDE, WARM_UP_SIDE, Bitmap.Config.ARGB_8888).apply {
-    for (y in 0 until WARM_UP_SIDE) for (x in 0 until WARM_UP_SIDE) setPixel(x, y, android.graphics.Color.rgb(x * 256 / WARM_UP_SIDE, y * 256 / WARM_UP_SIDE, 128))
+  val bitmap = Bitmap.createBitmap(WARM_UP_WIDTH, WARM_UP_HEIGHT, Bitmap.Config.ARGB_8888).apply {
+    for (y in 0 until WARM_UP_HEIGHT) for (x in 0 until WARM_UP_WIDTH) setPixel(x, y, android.graphics.Color.rgb(x * 256 / WARM_UP_WIDTH, y * 256 / WARM_UP_HEIGHT, (x * y) % 256))
   }
   @Suppress("DEPRECATION") val webp = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
   val encoded = listOf("jpeg" to Bitmap.CompressFormat.JPEG, "png" to Bitmap.CompressFormat.PNG, "webp" to webp).map { (type, format) ->
