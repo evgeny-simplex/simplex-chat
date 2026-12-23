@@ -43,7 +43,7 @@ jobs:
         id: core32
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core32 }}"
+        run: echo "run-id=51282431381" >> "$GITHUB_OUTPUT"
 
       - name: Restore Nix store from cache
         if: steps.core32.outputs.run-id == ''

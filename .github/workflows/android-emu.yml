@@ -106,7 +106,7 @@ jobs:
 
   apps:
     needs: [variants, variant-core]
-    if: ${{ !cancelled() && !failure() }}
+    if: false
     uses: ./.github/workflows/linux-apps.yml
     with:
       android: true

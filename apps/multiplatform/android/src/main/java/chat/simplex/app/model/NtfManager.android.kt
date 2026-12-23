@@ -230,9 +230,12 @@ object NtfManager {
   }
 
   private fun updateLargeIcon(id: Int, builder: NotificationCompat.Builder, image: String) {
+    Log.d(TAG, "NTFDIAG updateLargeIcon queued $id")
     withBGApi {
+      Log.d(TAG, "NTFDIAG updateLargeIcon started $id")
       val icon = notificationIcon(image, appPictureScope)
       synchronized(iconUpdates) {
+        Log.d(TAG, "NTFDIAG updateLargeIcon $id icon ${icon != null} current ${iconUpdates[id] === builder} active ${manager.activeNotifications.any { it.id == id }}")
         if (iconUpdates.remove(id, builder) && icon != null && manager.activeNotifications.any { it.id == id } && ActivityCompat.checkSelfPermission(SimplexApp.context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
           NotificationManagerCompat.from(context).notify(id, builder.setLargeIcon(icon.asAndroidBitmap()).setOnlyAlertOnce(true).build())
         }

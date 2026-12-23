@@ -12,6 +12,7 @@ import android.os.Process
 import android.service.notification.StatusBarNotification
 import android.system.OsConstants
 import android.util.Base64
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +78,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
@@ -539,19 +541,55 @@ class PictureSandboxTest {
 
   @Test
   fun aReplacedMessageNotificationIsPostedAgainOnlyAsTheNewOne() = withNotifications { manager ->
-    val chatId = "@${UUID.randomUUID()}"
-    val first = uniqueIcon()
-    val second = uniqueIcon()
-    withDecodesHeld(listOf(first, second)) { release ->
-      notifyMessage(chatId, "first", first)
-      notifyMessage(chatId, "second", second)
-      waitFor { text(manager, chatId) == "second" }
-      release()
-      waitFor { cachedNotificationIcon(first) != null && cachedNotificationIcon(second) != null && alertOnce(manager, chatId) != 0 }
-      Thread.sleep(500)
-      assertEquals("second", text(manager, chatId))
+    repeat(25) { iteration ->
+      if (iteration > 0) Thread.sleep(1500)
+      val chatId = "@${UUID.randomUUID()}"
+      val first = uniqueIcon()
+      val second = uniqueIcon()
+      withDecodesHeld(listOf(first, second)) { release ->
+        logCoreCalls(mapOf(first to "first", second to "second"))
+        notifyMessage(chatId, "first", first)
+        notifyMessage(chatId, "second", second)
+        waitFor { text(manager, chatId) == "second" }
+        Log.d("NTFDIAG", "iteration $iteration release")
+        release()
+        val deadline = System.currentTimeMillis() + DECODE_WAIT_MILLIS
+        while (!(cachedNotificationIcon(first) != null && cachedNotificationIcon(second) != null && alertOnce(manager, chatId) != 0)) {
+          if (System.currentTimeMillis() >= deadline) {
+            val state = "iteration $iteration: first cached ${cachedNotificationIcon(first) != null}, second cached ${cachedNotificationIcon(second) != null}, posted ${posted(manager, chatId.hashCode()) != null}, alertOnce ${alertOnce(manager, chatId)}, text ${text(manager, chatId)}"
+            Log.e("NTFDIAG", state)
+            report(state)
+            Thread.getAllStackTraces().forEach { (thread, stack) -> Log.e("NTFDIAG", "thread ${thread.name} ${thread.state}\n" + stack.joinToString("\n") { "  at $it" }) }
+            fail(state)
+          }
+          Thread.sleep(50)
+        }
+        Log.d("NTFDIAG", "iteration $iteration passed")
+        Thread.sleep(500)
+        assertEquals("second", text(manager, chatId))
+      }
+      NtfManager.cancelNotificationsForChat(chatId)
     }
-    NtfManager.cancelNotificationsForChat(chatId)
+  }
+
+  private fun logCoreCalls(names: Map<String, String>) {
+    val open = chatImageOpen
+    val nextFrame = chatImageNextFrame
+    chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
+      val name = names[source] ?: "other ${source.hashCode()}"
+      val started = System.nanoTime()
+      Log.d("NTFDIAG", "open called $name on ${Thread.currentThread().name} box $maxWidth x $maxHeight")
+      open(source, key, nonce, origin, maxWidth, maxHeight, info).also {
+        Log.d("NTFDIAG", "open returned $name on ${Thread.currentThread().name} image $it status ${info[0]} after ${(System.nanoTime() - started) / 1_000_000} ms")
+      }
+    }
+    chatImageNextFrame = { image, frame ->
+      val started = System.nanoTime()
+      Log.d("NTFDIAG", "frame called $image on ${Thread.currentThread().name}")
+      nextFrame(image, frame).also {
+        Log.d("NTFDIAG", "frame returned $image on ${Thread.currentThread().name} result $it after ${(System.nanoTime() - started) / 1_000_000} ms")
+      }
+    }
   }
 
   @Test
