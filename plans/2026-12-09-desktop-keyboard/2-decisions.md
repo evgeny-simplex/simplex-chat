@@ -95,7 +95,7 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
   - Every list is reached from the keyboard, also beyond the ninth.
 - Date: 2026-12-13
 - Place: the plan's page on pagehost, option A of Q16 with a note, saved at 14:23 UTC
-- Shapes: R3; the keys of the other lists: Q20
+- Shapes: R3; the keys of the other lists: D26
 
 ### D18 (Q18). The next mention of you includes replies to your messages
 - Decision:
@@ -128,7 +128,38 @@ The owner's decisions. An entry without a place was made in the SimpleX group of
   - The two keys are separate because a found message can also quote one.
 - Date: 2026-12-13
 - Place: the plan's page on pagehost, a note on Q21, saved at 23:30 UTC
-- Shapes: R6, R16; ⌘Q on a selected message: Q23
+- Shapes: R6, R16; ⌘Q on a selected message: D24
+
+### D24 (Q23). ⌘Q on a selected message acts as Q
+- Decision:
+  - ⌘Q on a selected message goes to the quoted message, as Q (D23).
+  - On macOS the app cancels the quit that this key press requests.
+  - These quit the app, as today:
+    - ⌘Q with no message selected
+    - Quit in the menu and in the Dock
+  - On Windows and Linux, Ctrl+Q on a selected message acts as Q.
+- Date: 2026-12-23
+- Place: the cc open-questions page, option A of Q23, saved at 23:07 UTC
+- Shapes: R6
+
+### D25 (Q22). ⌘⇧ arrows: the previous, next list and profile
+- Decision:
+  - ⌘⇧← ⌘⇧→ / Ctrl+Shift+← → choose the previous, next list.
+  - ⌘⇧↑ ⌘⇧↓ / Ctrl+Shift+↑ ↓ choose the previous, next profile.
+  - They act in an empty message box or on a selected message, as ⌘← ⌘→ (D21).
+  - With text in the box they select text, as today.
+- Date: 2026-12-23
+- Place: the cc open-questions page, option A of Q22, saved at 23:10 UTC
+- Shapes: R3
+
+### D26 (Q20). The other lists by name with ⌘K
+- Decision:
+  - ⌘1 to ⌘9 / Ctrl+1 to Ctrl+9 choose your own lists 1 to 9 (D17).
+  - The preset lists and your lists after the ninth are chosen by name with ⌘K, after the chats.
+  - Reports, for example, is ⌘K, “rep”, Enter.
+- Date: 2026-12-23
+- Place: the cc open-questions page, option B of Q20, saved at 23:11 UTC
+- Shapes: R3
 
 ### D6 (Q6). Replaced by D7 to D11
 - The answer to Q6, the shortcuts of the area design, was replaced on the same day by D7 to D11; its text is in the history of this file.
