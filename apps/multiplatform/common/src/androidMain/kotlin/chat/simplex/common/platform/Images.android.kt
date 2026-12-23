@@ -49,6 +49,7 @@ private val previewWarmUp: Unit by lazy {
       Log.e(TAG, "previewWarmUp error: $e")
     } finally {
       decoders.shutdown()
+      android.util.Log.d("NTFDIAG", "warm-up total ${(System.nanoTime() - warmUpStart) / 1_000_000} ms")
     }
   }
 }
@@ -80,12 +81,27 @@ fun previewWarmUpInputs(): List<String> {
   return listOfNotNull(preview) + (encoded + listOf("gif" to gif, "bmp" to bmp, "tiff" to tiff)).map { (type, bytes) -> "data:image/$type;base64," + Base64.getEncoder().encodeToString(bytes) }
 }
 
+private val warmUpStart = System.nanoTime()
+
+private fun sandboxWorkers(): Int =
+  java.io.File("/proc/self/task").list().orEmpty().count { runCatching { java.io.File("/proc/self/task/$it/comm").readText().trim() }.getOrNull() == "sandbox-worker" }
+
 private fun decodesNanos(decoders: ExecutorService, dataUri: String, box: IntSize): Long {
   val start = System.nanoTime()
-  List(PictureDecoder.SLOTS) {
-    decoders.submit { (openPicture(dataUri, null, PictureOrigin.Others, box) as? PictureResult.Opened)?.value?.use { it.nextFrame(it.newFrame()) } }
-  }.forEach { it.get() }
-  return System.nanoTime() - start
+  val workers = sandboxWorkers()
+  val decodes = List(PictureDecoder.SLOTS) {
+    decoders.submit<String> {
+      val openStart = System.nanoTime()
+      val opened = openPicture(dataUri, null, PictureOrigin.Others, box)
+      val open = System.nanoTime() - openStart
+      val frameStart = System.nanoTime()
+      val result = (opened as? PictureResult.Opened)?.value?.use { it.nextFrame(it.newFrame()) }
+      "${Thread.currentThread().name} open ${open / 100_000 / 10.0} frame ${(System.nanoTime() - frameStart) / 100_000 / 10.0} result $result"
+    }
+  }.map { it.get() }
+  val nanos = System.nanoTime() - start
+  android.util.Log.d("NTFDIAG", "warm-up ${dataUri.substringAfter("/").substringBefore(";")} box ${box.width}x${box.height}: round ${nanos / 100_000 / 10.0} ms, workers $workers -> ${sandboxWorkers()}, at ${(System.nanoTime() - warmUpStart) / 1_000_000} ms; ${decodes.joinToString("; ")}")
+  return nanos
 }
 
 internal actual val errorPicture: ImageBitmap by lazy { errorBitmap.asImageBitmap() }
