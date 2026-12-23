@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.LruCache
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.scale
