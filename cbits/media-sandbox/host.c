@@ -84,7 +84,7 @@ struct worker {
   volatile int phase;
 };
 
-static atomic_uint interrupts_sent, watchdog_signals, other_signals, pool_waits, worker_waits, registered;
+static atomic_uint interrupts_sent, interrupts_failed, watchdog_signals, other_signals, pool_waits, worker_waits, registered;
 
 static worker *registry[32];
 
@@ -855,8 +855,10 @@ static void interrupt(sandbox *session)
 
   atomic_store(&w->sending, 1);
   atomic_fetch_add(&w->sent, 1);
-  if (pthread_kill(w->thread, DEADLINE_SIGNAL) != 0)
+  if (pthread_kill(w->thread, DEADLINE_SIGNAL) != 0) {
     atomic_fetch_sub(&w->sent, 1);
+    atomic_fetch_add(&interrupts_failed, 1);
+  }
   atomic_store(&w->sending, 0);
 }
 
@@ -888,7 +890,8 @@ static void interrupt(sandbox *session)
   info.si_pid = getpid();
   info.si_uid = getuid();
   info.si_value.sival_ptr = &watchdog;
-  syscall(SYS_rt_tgsigqueueinfo, getpid(), session->worker->tid, DEADLINE_SIGNAL, &info);
+  if (syscall(SYS_rt_tgsigqueueinfo, getpid(), session->worker->tid, DEADLINE_SIGNAL, &info) != 0)
+    atomic_fetch_add(&interrupts_failed, 1);
 }
 
 static int sent_by_watchdog(worker *w, const siginfo_t *info)
@@ -1543,9 +1546,9 @@ int chat_sandbox_state(char *text, int size)
   for (w = idle_workers; w && idle < 64; w = w->next_idle)
     idle++;
   used = snprintf(text, (size_t)size,
-                  "interrupts sent %u, watchdog signals %u, other signals %u, callers waiting for a worker %u, callers waiting for their call %u; workers %u, "
-                  "decoding %u, preparing %u, large %u, idle %u\n",
-                  atomic_load(&interrupts_sent), atomic_load(&watchdog_signals), atomic_load(&other_signals), atomic_load(&pool_waits),
+                  "interrupts sent %u, failed %u, watchdog signals %u, other signals %u, callers waiting for a worker %u, callers waiting for their call %u; "
+                  "workers %u, decoding %u, preparing %u, large %u, idle %u\n",
+                  atomic_load(&interrupts_sent), atomic_load(&interrupts_failed), atomic_load(&watchdog_signals), atomic_load(&other_signals), atomic_load(&pool_waits),
                   atomic_load(&worker_waits), workers, decoding, preparing, large_inputs, idle);
   for (i = 0; i < count && i < sizeof(registry) / sizeof(registry[0]) && used >= 0 && used < size; i++) {
     w = registry[i];

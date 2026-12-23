@@ -122,7 +122,7 @@ class PictureSandboxTest {
   }
 
   private fun signalCounts(): Pair<Int, Int> {
-    val match = Regex("interrupts sent (\\d+), watchdog signals (\\d+)").find(chatSandboxState())!!
+    val match = Regex("interrupts sent (\\d+), failed \\d+, watchdog signals (\\d+)").find(chatSandboxState())!!
     return match.groupValues[1].toInt() to match.groupValues[2].toInt()
   }
 
