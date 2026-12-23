@@ -62,7 +62,7 @@ cmake -S "$quality/libjxl" -B "$quality/build" -G Ninja -DCMAKE_BUILD_TYPE=Relea
   -DJPEGXL_ENABLE_SJPEG=OFF -DJPEGXL_ENABLE_JPEGLI=OFF -DJPEGXL_ENABLE_OPENEXR=OFF -DJPEGXL_ENABLE_JNI=OFF -DJPEGXL_ENABLE_DOXYGEN=OFF > "$out/libjxl.log" 2>&1
 cmake --build "$quality/build" --target ssimulacra2 >> "$out/libjxl.log" 2>&1
 {
-  echo "### Rows of the merged module $(git -C "$repo" rev-parse --short HEAD~3): SSIMULACRA 2 against Lanczos, and the module's total ms (median of 40), $(lscpu | sed -n 's/^Model name: *//p')"
+  echo "### Rows of the merged module $(git -C "$repo" rev-parse --short HEAD~4): SSIMULACRA 2 against Lanczos, and the module's total ms (median of 40), $(lscpu | sed -n 's/^Model name: *//p')"
   echo
   python3 -I "$here/sharpest.py" "$quality/build/tools/ssimulacra2" "$work/dumps" "$work/times.txt" "$out/scored" $variants
   echo
