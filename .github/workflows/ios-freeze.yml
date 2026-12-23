@@ -15,6 +15,9 @@ on:
       core-artifact:
         description: Artifact id of ios-core-nix in simplex-chat/simplex-chat
         default: '17331190500'
+  push:
+    branches:
+      - ep/ios-freeze-sim
 
 permissions:
   contents: read
@@ -33,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ fromJSON(inputs.variants) }}
+        variant: ${{ fromJSON(inputs.variants || '["stripped", "unstripped"]') }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -54,7 +57,7 @@ jobs:
       - name: Download core library
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ inputs.core-artifact }}
+          ARTIFACT: ${{ inputs.core-artifact || '17331190500' }}
         run: |
           mkdir -p ~/Downloads "$RUNNER_TEMP/core"
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o "$RUNNER_TEMP/core/artifact.zip" "https://api.github.com/repos/simplex-chat/simplex-chat/actions/artifacts/$ARTIFACT/zip"
@@ -128,7 +131,7 @@ jobs:
         timeout-minutes: 290
         env:
           LOOP_SECONDS: 16200
-        run: scripts/ci/ios-freeze/loop.sh "$RUNNER_TEMP/app/SimpleX.app" "$RUNNER_TEMP/freeze" "${{ inputs.attempts }}" "${{ inputs.cases }}"
+        run: scripts/ci/ios-freeze/loop.sh "$RUNNER_TEMP/app/SimpleX.app" "$RUNNER_TEMP/freeze" "${{ inputs.attempts || '20' }}" "${{ inputs.cases }}"
 
       - name: Upload loop results
         if: ${{ !cancelled() }}
