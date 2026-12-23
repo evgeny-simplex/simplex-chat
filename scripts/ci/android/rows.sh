@@ -9,7 +9,8 @@ set -euo pipefail
 work=$1
 out=$work/results
 mkdir -p "$out" "$work/corpus" "$work/shots"
-sudo apt-get install -y -qq python3-pil python3-numpy cmake ninja-build > "$out/apt.log" 2>&1
+sudo apt-get update -qq > /dev/null
+sudo apt-get install -y -qq python3-pil python3-numpy cmake ninja-build libpng-dev > "$out/apt.log" 2>&1
 grep -P "^(set|jpeg)\t" scripts/ci/picture-quality.tsv | grep -P "^set|\t(harbour|chamois|gorge)\t" > "$work/jpeg.tsv"
 python3 -I scripts/ci/picture-quality.py fetch "$work/jpeg.tsv" "$work/corpus" > "$out/fetch.log" 2>&1
 python3 -I scripts/ci/android/rows.py pictures "$work/corpus" "$work/pictures"
