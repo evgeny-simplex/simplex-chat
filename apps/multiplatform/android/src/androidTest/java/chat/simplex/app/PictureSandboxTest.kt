@@ -63,7 +63,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
@@ -76,12 +78,15 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
 private const val MAX_UTILIZATION = 1024
 
 private const val DECODE_WAIT_MILLIS = 60_000L
+
+private val calls = AtomicInteger()
 
 @RunWith(AndroidJUnit4::class)
 class PictureSandboxTest {
@@ -90,6 +95,31 @@ class PictureSandboxTest {
 
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
   private val testAssets = InstrumentationRegistry.getInstrumentation().context.assets
+  private val untimedOpen = chatImageOpen
+  private val untimedNextFrame = chatImageNextFrame
+
+  @Before
+  fun timeCalls() {
+    chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
+      val start = System.nanoTime()
+      untimedOpen(source, key, nonce, origin, maxWidth, maxHeight, info).also {
+        val kind = if (source.startsWith("data:")) "data URI of ${source.length} chars" else "file"
+        report("timing: open #${calls.incrementAndGet()} $kind, origin $origin, box ${maxWidth}x$maxHeight, ${Thread.currentThread().name}: status ${info[0]} in ${(System.nanoTime() - start) / 100_000 / 10.0} ms")
+      }
+    }
+    chatImageNextFrame = { image, frame ->
+      val start = System.nanoTime()
+      untimedNextFrame(image, frame).also {
+        report("timing: frame #${calls.incrementAndGet()} ${frame.width}x${frame.height}, ${Thread.currentThread().name}: result $it in ${(System.nanoTime() - start) / 100_000 / 10.0} ms")
+      }
+    }
+  }
+
+  @After
+  fun untimeCalls() {
+    chatImageOpen = untimedOpen
+    chatImageNextFrame = untimedNextFrame
+  }
 
   @Test
   fun stillFromFileAndDataUri() {
