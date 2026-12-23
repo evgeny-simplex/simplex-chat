@@ -15,7 +15,7 @@ report() {
 }
 
 sudo apt-get update -qq > /dev/null
-sudo apt-get install -y -qq clang python3-pil python3-numpy cmake ninja-build > "$out/apt.log" 2>&1
+sudo apt-get install -y -qq clang python3-pil python3-numpy cmake ninja-build libpng-dev > "$out/apt.log" 2>&1
 
 "$sandbox/tools/prepare.sh" > "$out/prepare.log" 2>&1
 host=$(uname -sm | tr ' ' -)

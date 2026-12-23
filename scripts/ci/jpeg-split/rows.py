@@ -39,8 +39,10 @@ def png(pixels, path):
 
 
 def score(tool, reference, candidate):
-    out = subprocess.run([tool, reference, candidate], capture_output=True, text=True, check=True).stdout
-    return float(out.split()[-1])
+    process = subprocess.run([tool, reference, candidate], capture_output=True, text=True)
+    if process.returncode:
+        sys.exit(f"ssimulacra2 exit {process.returncode}: {(process.stderr or process.stdout).strip()[:300]}")
+    return float(process.stdout.split()[-1])
 
 
 def shown(pixels, width, height):
