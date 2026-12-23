@@ -47,6 +47,13 @@ for name in synthetic harbour chamois gorge; do
   done
 done
 
+: > "$work/screen.txt"
+for name in synthetic harbour chamois gorge; do
+  for box in "1080 2400" "2400 1080" "65535 65535"; do
+    SPLIT_MEMORY_MB=512 "$work/bin/split-merged" "$name-4032 in ${box/ /x}" "$work/pictures/$name-4032.jpg" $box 20 >> "$work/screen.txt"
+  done
+done
+
 quality=$work/ssimulacra2
 git clone --quiet --depth 1 --branch v0.11.1 https://github.com/libjxl/libjxl "$quality/libjxl"
 git -C "$quality/libjxl" submodule update --init --quiet third_party/brotli third_party/highway third_party/skcms
@@ -55,8 +62,14 @@ cmake -S "$quality/libjxl" -B "$quality/build" -G Ninja -DCMAKE_BUILD_TYPE=Relea
   -DJPEGXL_ENABLE_SJPEG=OFF -DJPEGXL_ENABLE_JPEGLI=OFF -DJPEGXL_ENABLE_OPENEXR=OFF -DJPEGXL_ENABLE_JNI=OFF -DJPEGXL_ENABLE_DOXYGEN=OFF > "$out/libjxl.log" 2>&1
 cmake --build "$quality/build" --target ssimulacra2 >> "$out/libjxl.log" 2>&1
 {
-  echo "### Rows of the merged module $(git -C "$repo" rev-parse --short HEAD): SSIMULACRA 2 against Lanczos, and the module's total ms (median of 40), $(lscpu | sed -n 's/^Model name: *//p')"
+  echo "### Rows of the merged module $(git -C "$repo" rev-parse --short HEAD^): SSIMULACRA 2 against Lanczos, and the module's total ms (median of 40), $(lscpu | sed -n 's/^Model name: *//p')"
   echo
   python3 -I "$here/sharpest.py" "$quality/build/tools/ssimulacra2" "$work/dumps" "$work/times.txt" "$out/scored" $variants
+  echo
+  echo "### Full screen of 12 MP JPEGs (4032 x 3024) in the merged module: the frame, its RGBA MB, and the module's ms (median and p90 of 20)"
+  echo
+  echo "| Picture, box | frame | MB | open | start | next | close | total | p90 |"
+  echo "|---|---|---|---|---|---|---|---|---|"
+  awk -F'|' '{ split($3, s, " x "); printf "|%s|%s| %.1f |%s|%s|%s|%s|%s|%s|\n", $2, $3, s[1] * s[2] * 4 / 1e6, $4, $5, $6, $7, $8, $9 }' "$work/screen.txt"
 } | tee "$out/report.md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 cat "$out/report.md"
