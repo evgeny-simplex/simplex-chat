@@ -1,0 +1,33 @@
+name: jpeg-anim
+
+on:
+  push:
+    branches:
+      - ep/picture-jpeg-ports-bench
+    paths:
+      - scripts/ci/jpeg-split/anim.sh
+      - scripts/ci/jpeg-split/anim.py
+      - scripts/ci/jpeg-split/anim.c
+
+jobs:
+  measure:
+    name: Animations' frames
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Measure
+        run: bash scripts/ci/jpeg-split/anim.sh "$RUNNER_TEMP/jpeg-anim"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jpeg-anim
+          path: ${{ runner.temp }}/jpeg-anim/results
+          retention-days: 7
