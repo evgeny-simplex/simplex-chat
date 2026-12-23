@@ -209,16 +209,18 @@ testLibraryImages = do
 testJpegScales :: IO ()
 testJpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
   jpeg <- encodeRGB 100 Nothing (generateImage (\_ _ -> PixelRGB8 200 100 50) w h)
-  forM_ [1, 2, 3, 4, 6, 8] \eighths -> do
-    let size = ((w * eighths + 7) `div` 8, (h * eighths + 7) `div` 8)
+  forM_ (map (\eighths -> (scaled w eighths, scaled h eighths)) [1, 2, 3, 4, 6, 8] <> [(50, 50), (4300, 4300)]) \size ->
     framesOf defaultLimits size (InputBytes jpeg) >>= \case
       Right (_, frameSize, pixels) -> do
-        frameSize `shouldBe` shown size (fittedTo size (w, h))
+        (size, frameSize) `shouldBe` (size, shown (w, h) (fittedTo size (w, h)))
         and (zipWith closeEnough (V.toList pixels) (cycle [200, 100, 50, 255])) `shouldBe` True
       Left e -> expectationFailure $ show e
   where
     closeEnough a b = abs (fromIntegral a - b :: Int) <= 2
-    shown decoded@(dw, dh) fitted@(fw, fh) = if covering dw fw && covering dh fh then decoded else fitted
+    scaled side eighths = (side * eighths + 7) `div` 8
+    shown (w, h) fitted@(fw, fh) = case [(scaled w e, scaled h e) | e <- [1 .. 7], scaled w e >= fw, scaled h e >= fh] <> [(w, h)] of
+      decoded@(dw, dh) : _ | covering dw fw && covering dh fh -> decoded
+      _ -> fitted
     covering side fitted = side <= 2 * fitted && side <= 4320
     fittedTo (bw, bh) (pw, ph) =
       let scale = minimum [1, fromIntegral bw / fromIntegral pw, fromIntegral bh / fromIntegral ph] :: Double
