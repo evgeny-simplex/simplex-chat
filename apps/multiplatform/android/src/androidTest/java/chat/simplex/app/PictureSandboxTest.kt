@@ -156,7 +156,9 @@ class PictureSandboxTest {
 
   @Test
   fun stillsOfTheSixPreviewFormatsWarmUpTheirDecoders() {
-    assertEquals(List(6) { 0 }, previewWarmUpInputs().map { firstFrame(it) })
+    val inputs = previewWarmUpInputs()
+    assertTrue(inputs.first().startsWith("data:image/jpg;base64,"))
+    assertEquals(List(7) { 0 }, inputs.map { firstFrame(it) })
   }
 
   @Test

@@ -137,9 +137,10 @@ An animation's playback keeps its own key (its data URI or file) in the same set
 a frame, or the picture is not animated; the picture then shows its first frame without opening again.
 On 32-bit Android, a key that fails transiently twice in a set is kept in it as refused.
 A 32-bit Android process, from its start, decodes in the background a still of each format of previews,
-built by the app: JPEG, PNG and WebP of 8 × 8 by Android's encoders, GIF, BMP and TIFF of 1 × 1,
-each with the limits of pictures from others until a decode ends within 20 ms, at most five times;
-the first decode of a preview waits for this warm-up.
+built by the app: a JPEG preview of 16 × 16 by the core's encoder, as the app makes previews, JPEG, PNG and WebP
+of 16 × 16 by Android's encoders, GIF, BMP and TIFF of 1 × 1, each in a box of 4320 and in one of 12 × 12,
+with the limits of pictures from others, in rounds of as many decodes at once as `PictureDecoder` has slots (2),
+until a round ends within 20 ms, at most five rounds; the first decode of a preview waits for this warm-up.
 Each chat and screen has its own set, new when it opens: a chat's, each time the chat opens;
 the chat list's, new for each profile; each modal screen's, the full screen included;
 on Android also the ongoing call's notification's; notifications of messages and call invitations,

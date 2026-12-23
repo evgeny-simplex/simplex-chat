@@ -255,7 +255,7 @@ class PictureRequest<T> internal constructor(internal val key: PictureKey, priva
 }
 
 object PictureDecoder {
-  private const val SLOTS = 2
+  internal const val SLOTS = 2
   val previews = PictureLane<ImageBitmap>()
   val pictures = PictureLane<Pair<ImageBitmap, Boolean>?>()
   private val queued = Channel<Unit>(Channel.UNLIMITED)

@@ -21,23 +21,34 @@ import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 import kotlin.math.min
 
 internal actual val transientFailuresRecur: Boolean = !android.os.Process.is64Bit()
 
-private const val WARM_UP_DECODES = 5
+private const val WARM_UP_ROUNDS = 5
 
 private const val WARM_DECODE_NANOS = 20_000_000L
+
+private const val WARM_UP_SIDE = 16
+
+private val warmUpBox = IntSize(WARM_UP_SIDE * 3 / 4, WARM_UP_SIDE * 3 / 4)
 
 private val warmsUpPreviews = !android.os.Process.is64Bit()
 
 private val previewWarmUp: Unit by lazy {
   if (warmsUpPreviews) {
+    val decoders = Executors.newFixedThreadPool(PictureDecoder.SLOTS)
     try {
-      previewWarmUpInputs().forEach { input -> (1..WARM_UP_DECODES).any { decodeNanos(input) < WARM_DECODE_NANOS } }
+      previewWarmUpInputs().flatMap { listOf(it to pictureBox, it to warmUpBox) }.forEach { (input, box) ->
+        (1..WARM_UP_ROUNDS).any { decodesNanos(decoders, input, box) < WARM_DECODE_NANOS }
+      }
     } catch (e: Throwable) {
       Log.e(TAG, "previewWarmUp error: $e")
+    } finally {
+      decoders.shutdown()
     }
   }
 }
@@ -49,7 +60,9 @@ fun startPreviewWarmUp() {
 }
 
 fun previewWarmUpInputs(): List<String> {
-  val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { for (y in 0 until 8) for (x in 0 until 8) setPixel(x, y, android.graphics.Color.rgb(x * 32, y * 32, 128)) }
+  val bitmap = Bitmap.createBitmap(WARM_UP_SIDE, WARM_UP_SIDE, Bitmap.Config.ARGB_8888).apply {
+    for (y in 0 until WARM_UP_SIDE) for (x in 0 until WARM_UP_SIDE) setPixel(x, y, android.graphics.Color.rgb(x * 256 / WARM_UP_SIDE, y * 256 / WARM_UP_SIDE, 128))
+  }
   @Suppress("DEPRECATION") val webp = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
   val encoded = listOf("jpeg" to Bitmap.CompressFormat.JPEG, "png" to Bitmap.CompressFormat.PNG, "webp" to webp).map { (type, format) ->
     type to ByteArrayOutputStream().also { bitmap.compress(format, 90, it) }.toByteArray()
@@ -63,12 +76,15 @@ fun previewWarmUpInputs(): List<String> {
       putShort(tag.toShort()).putShort((if (tag == 273 || tag == 279) 4 else 3).toShort()).putInt(1).putInt(value)
     }
   }.putInt(0).put(byteArrayOf(0xC0.toByte(), 0x80.toByte(), 0x40)).array()
-  return (encoded + listOf("gif" to gif, "bmp" to bmp, "tiff" to tiff)).map { (type, bytes) -> "data:image/$type;base64," + Base64.getEncoder().encodeToString(bytes) }
+  val preview = runCatching { resizeImageToStrSize(bitmap.asImageBitmap(), 14000) }.getOrNull()
+  return listOfNotNull(preview) + (encoded + listOf("gif" to gif, "bmp" to bmp, "tiff" to tiff)).map { (type, bytes) -> "data:image/$type;base64," + Base64.getEncoder().encodeToString(bytes) }
 }
 
-private fun decodeNanos(dataUri: String): Long {
+private fun decodesNanos(decoders: ExecutorService, dataUri: String, box: IntSize): Long {
   val start = System.nanoTime()
-  (openPicture(dataUri, null, PictureOrigin.Others, pictureBox) as? PictureResult.Opened)?.value?.use { it.nextFrame(it.newFrame()) }
+  List(PictureDecoder.SLOTS) {
+    decoders.submit { (openPicture(dataUri, null, PictureOrigin.Others, box) as? PictureResult.Opened)?.value?.use { it.nextFrame(it.newFrame()) } }
+  }.forEach { it.get() }
   return System.nanoTime() - start
 }
 
