@@ -536,6 +536,19 @@ jobs:
           adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
           grep -q "^OK (" "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
 
+      - name: Screenshot rows of photos
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' }}
+        timeout-minutes: 40
+        run: bash scripts/ci/android/rows.sh "$RUNNER_TEMP/rows"
+
+      - name: Upload rows of photos
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-rows
+          path: ${{ runner.temp }}/rows/results
+          retention-days: 7
+
       - name: Crash reports after failed Android picture sandbox tests
         if: ${{ !cancelled() && steps.android-sandbox.outcome == 'failure' }}
         run: |
