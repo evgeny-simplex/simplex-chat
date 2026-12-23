@@ -21,14 +21,18 @@ sudo apt-get install -y -qq clang python3-pil python3-numpy cmake ninja-build li
 host=$(uname -sm | tr ' ' -)
 export WASI_SDK=$sandbox/generated/wasi-sdk-$(sed -n 1p "$sandbox/tools/wasi-sdk.txt")-$host
 export WASM2C=$sandbox/generated/wasm2c-$(grep '"wabt' "$sandbox/tools/sources.json" | sha256sum | cut -c1-16)-$host/out/wasm2c
-mkdir -p "$work/variants/powers" "$work/variants/d2"
+mkdir -p "$work/variants/powers" "$work/variants/d2" "$work/variants/remedy"
 cp "$sandbox/generated/image-wasm.c" "$sandbox/generated/image-wasm.h" "$sandbox/host.c" "$work/variants/powers/"
 git -C "$repo" apply "$here/patches/d2.patch"
 "$sandbox/tools/generate.sh" > "$work/variants/generate-d2.log" 2>&1
 cp "$sandbox/generated/image-wasm.c" "$sandbox/generated/image-wasm.h" "$sandbox/host.c" "$work/variants/d2/"
+git -C "$repo" apply "$here/patches/remedy.patch"
+"$sandbox/tools/generate.sh" > "$work/variants/generate-remedy.log" 2>&1
+cp "$sandbox/generated/image-wasm.c" "$sandbox/generated/image-wasm.h" "$sandbox/host.c" "$work/variants/remedy/"
+git -C "$repo" apply -R "$here/patches/remedy.patch"
 git -C "$repo" apply -R "$here/patches/d2.patch"
 
-for name in powers d2; do
+for name in powers d2 remedy; do
   clang -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128 -pthread \
     -I "$work/variants/$name" -I "$sandbox" -I "$sandbox/wabt/wasm2c" -I "$sandbox/wabt/third_party/simde" \
     "$here/split.c" "$work/variants/$name/host.c" "$sandbox/module.c" "$sandbox/aeabi.c" "$sandbox/wabt/wasm2c/wasm-rt-mem-impl.c" -lm -o "$work/bin/split-$name" &
@@ -38,6 +42,10 @@ wait
 grep -P "^(set|jpeg)\t" "$repo/scripts/ci/picture-quality.tsv" | grep -P "^set|\t(harbour|chamois|gorge)\t" > "$work/jpeg.tsv"
 python3 -I "$repo/scripts/ci/picture-quality.py" fetch "$work/jpeg.tsv" "$work/corpus" > "$out/fetch.log" 2>&1
 python3 -I "$here/images.py" "$work/corpus" "$work/pictures" "$sandbox/compact-icc-profiles/profiles/AdobeCompat-v4.icc" > "$out/images.log"
+mkdir -p "$out/pictures"
+for name in synthetic harbour chamois gorge; do
+  cp "$work/pictures/$name-1600.jpg" "$work/pictures/$name-4032.jpg" "$out/pictures/"
+done
 
 dump() {
   local variant=$1 file=$2 width=$3 height=$4 output=$5
@@ -52,6 +60,7 @@ for name in synthetic harbour chamois gorge; do
     for width in 930 816; do
       dump powers "$file" "$width" 4320 "$work/dumps/$name-$size-ios-$width.rgba"
       dump d2 "$file" "$width" 4320 "$work/dumps/$name-$size-d2-$width.rgba"
+      dump remedy "$file" "$width" 4320 "$work/dumps/$name-$size-remedy-$width.rgba"
     done
   done
 done
@@ -71,4 +80,21 @@ cmake --build "$quality/build" --target ssimulacra2 >> "$out/libjxl.log" 2>&1
   echo "- D2: the row's width as the box, the DCT eighths that cover it, unresized, scaled to the row"
   echo
   python3 -I "$here/rows.py" "$quality/build/tools/ssimulacra2" "$work/dumps" "$out/rows"
+} | report
+
+{
+  echo
+  echo "### The module's calls for a row's box, ms, median of 60 rounds after 3 warm-up rounds, $(lscpu | sed -n 's/^Model name: *//p')"
+  echo
+  echo "| Variant | Picture, row | Frame | Open | Start | Next | Close | Total | Total, 90th percentile |"
+  echo "|---|---|---|---|---|---|---|---|---|"
+  for name in synthetic harbour chamois gorge; do
+    for size in 1600 4032; do
+      for width in 930 816; do
+        for variant in powers d2 remedy; do
+          SPLIT_MEMORY_MB=512 "$work/bin/split-$variant" "$name-$size, $width px" "$work/pictures/$name-$size.jpg" "$width" 4320 60 | sed "s/^SPLIT | /| $variant | /"
+        done
+      done
+    done
+  done
 } | report

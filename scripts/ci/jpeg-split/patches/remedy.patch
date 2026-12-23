@@ -1,0 +1,13 @@
+diff --git a/cbits/media-sandbox/module/guest.c b/cbits/media-sandbox/module/guest.c
+index eb86c29638..2f1d26837d 100644
+--- a/cbits/media-sandbox/module/guest.c
++++ b/cbits/media-sandbox/module/guest.c
+@@ -250,7 +250,7 @@ static void fit_within(uint32_t box_width, uint32_t box_height, uint32_t *width,
+
+ static int covering_side(uint32_t side, uint32_t fitted)
+ {
+-  return side <= 2 * (uint64_t)fitted && side <= SANDBOX_DISPLAY_SIDE;
++  return 4 * (uint64_t)side > 5 * (uint64_t)fitted && side <= 2 * (uint64_t)fitted && side <= SANDBOX_DISPLAY_SIDE;
+ }
+
+ static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t playback, uint32_t *width, uint32_t *height, uint32_t *decode_width,

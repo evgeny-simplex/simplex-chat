@@ -52,12 +52,13 @@ def shown(pixels, width, height):
 def main():
     tool, dumps, out = sys.argv[1:]
     os.makedirs(out, exist_ok=True)
-    print("| Picture | Shown at | Android today: halved, then the GPU | iOS today: resized in the module | D2: DCT eighths, then the GPU | D2's frame |")
-    print("|---|---|---|---|---|---|")
+    print("| Picture | Shown at | Android today: halved, then the GPU | iOS today: resized in the module | D2: DCT eighths, then the GPU | D2's frame | Remedy: resized in the module within 1.25 times the row | Remedy's frame |")
+    print("|---|---|---|---|---|---|---|---|")
     for stem in ["synthetic", "harbour", "chamois", "gorge"]:
         for size in ["1600", "4032"]:
             name = f"{stem}-{size}"
             full = load(os.path.join(dumps, f"{name}-full.rgba"))
+            png(full, os.path.join(out, f"{name}-full.png"))
             for width in WIDTHS:
                 height = round(full.shape[0] * width / full.shape[1])
                 reference = png(lanczos(full, width, height), os.path.join(out, f"{name}-{width}-reference.png"))
@@ -66,8 +67,12 @@ def main():
                 ios = png(shown(load(ios_path), width, height), os.path.join(out, f"{name}-{width}-ios.png"))
                 d2_pixels = load(os.path.join(dumps, f"{name}-d2-{width}.rgba"))
                 d2 = png(shown(d2_pixels, width, height), os.path.join(out, f"{name}-{width}-d2.png"))
+                remedy_pixels = load(os.path.join(dumps, f"{name}-remedy-{width}.rgba"))
+                png(remedy_pixels, os.path.join(out, f"{name}-{width}-remedy-frame.png"))
+                remedy = png(shown(remedy_pixels, width, height), os.path.join(out, f"{name}-{width}-remedy.png"))
                 scores = [score(tool, reference, candidate) for candidate in [android, ios, d2]]
-                print(f"| {name} | {width} x {height} | " + " | ".join(f"{s:.2f}" for s in scores) + f" | {d2_pixels.shape[1]} x {d2_pixels.shape[0]} |")
+                remedy_score = score(tool, reference, remedy)
+                print(f"| {name} | {width} x {height} | " + " | ".join(f"{s:.2f}" for s in scores) + f" | {d2_pixels.shape[1]} x {d2_pixels.shape[0]} | {remedy_score:.2f} | {remedy_pixels.shape[1]} x {remedy_pixels.shape[0]} |")
 
 
 main()
