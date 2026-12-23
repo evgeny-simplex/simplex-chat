@@ -36,6 +36,7 @@ import chat.simplex.common.platform.chatPrepareImage
 import chat.simplex.common.platform.PictureOrigin
 import chat.simplex.common.platform.PictureScope
 import chat.simplex.common.platform.chatPictureBox
+import chat.simplex.common.platform.chatSandboxState
 import chat.simplex.common.platform.chatSandboxTrace
 import chat.simplex.common.platform.decodeBase64Image
 import chat.simplex.common.platform.decodeReceivedPicture
@@ -64,9 +65,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.After
-import org.junit.Before
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,16 +75,14 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
 private const val MAX_UTILIZATION = 1024
 
 private const val DECODE_WAIT_MILLIS = 60_000L
-
-private val calls = AtomicInteger()
 
 @RunWith(AndroidJUnit4::class)
 class PictureSandboxTest {
@@ -95,38 +91,51 @@ class PictureSandboxTest {
 
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
   private val testAssets = InstrumentationRegistry.getInstrumentation().context.assets
-  private val untimedOpen = chatImageOpen
-  private val untimedNextFrame = chatImageNextFrame
-
-  @Before
-  fun timeCalls() {
-    chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
-      val start = System.nanoTime()
-      untimedOpen(source, key, nonce, origin, maxWidth, maxHeight, info).also {
-        val kind = if (source.startsWith("data:")) "data URI of ${source.length} chars" else "file"
-        report("timing: open #${calls.incrementAndGet()} $kind, origin $origin, box ${maxWidth}x$maxHeight, ${Thread.currentThread().name}: status ${info[0]} in ${(System.nanoTime() - start) / 100_000 / 10.0} ms")
-      }
-    }
-    chatImageNextFrame = { image, frame ->
-      val start = System.nanoTime()
-      untimedNextFrame(image, frame).also {
-        report("timing: frame #${calls.incrementAndGet()} ${frame.width}x${frame.height}, ${Thread.currentThread().name}: result $it in ${(System.nanoTime() - start) / 100_000 / 10.0} ms")
-      }
-    }
-  }
-
-  @After
-  fun untimeCalls() {
-    chatImageOpen = untimedOpen
-    chatImageNextFrame = untimedNextFrame
-  }
-
   @Test
-  fun previewOpensAreTimed() {
-    val preview = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.RED), Base64.NO_WRAP)
-    chatSandboxTrace()
-    val shown = List(10) { base64ToBitmap(preview, PictureScope()).let { it.width to it.height } }
-    report("timing: preview shown as $shown\n${chatSandboxTrace()}")
+  fun deadlineSignalsOfRows() {
+    val sizes = listOf(1280 to 960, 1600 to 1200, 2048 to 1536, 4032 to 3024)
+    val start = signalCounts()
+    var refusedPreviews = 0
+    var refusedPictures = 0
+    var afterFirst = start
+    val began = System.nanoTime()
+    for (row in 0 until 40) {
+      val (width, height) = sizes[row % sizes.size]
+      val picture = photo(width, height, row)
+      val path = file("row-$row.jpg", ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()).path
+      val preview = "data:image/jpg;base64," + Base64.encodeToString(
+        ByteArrayOutputStream().also { Bitmap.createScaledBitmap(picture, 64, 48, true).compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray(), Base64.NO_WRAP
+      )
+      picture.recycle()
+      val scope = PictureScope()
+      if (base64ToBitmap(preview, scope).asAndroidBitmap() === errorBitmap) refusedPreviews++
+      val size = pictureSize(path, null)
+      if (decodeReceivedPicture(path, path, null, PictureOrigin.Others, chatPictureBox(size, IntSize(width, height)), scope) == null) refusedPictures++
+      File(path).delete()
+      if (row == 9) afterFirst = signalCounts()
+    }
+    val end = signalCounts()
+    report(
+      "rows: 40 rows in ${(System.nanoTime() - began) / 1_000_000} ms, refused previews $refusedPreviews, refused pictures $refusedPictures; " +
+        "interrupts and watchdog signals: rows 1-10 ${afterFirst.first - start.first}, ${afterFirst.second - start.second}; rows 11-40 ${end.first - afterFirst.first}, ${end.second - afterFirst.second}\n${chatSandboxState()}"
+    )
+  }
+
+  private fun signalCounts(): Pair<Int, Int> {
+    val match = Regex("interrupts sent (\\d+), watchdog signals (\\d+)").find(chatSandboxState())!!
+    return match.groupValues[1].toInt() to match.groupValues[2].toInt()
+  }
+
+  private fun photo(width: Int, height: Int, seed: Int): Bitmap {
+    val random = Random(seed)
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(random.nextInt(256), random.nextInt(256), random.nextInt(256))) }
+    val canvas = android.graphics.Canvas(bitmap)
+    val paint = android.graphics.Paint()
+    repeat(200) {
+      paint.color = android.graphics.Color.rgb(random.nextInt(256), random.nextInt(256), random.nextInt(256))
+      canvas.drawCircle(random.nextFloat() * width, random.nextFloat() * height, random.nextFloat() * width / 8, paint)
+    }
+    return bitmap
   }
 
   @Test
@@ -334,10 +343,16 @@ class PictureSandboxTest {
     assertArrayEquals(intArrayOf(3, 1, 1, frames), open(gif, PictureOrigin.Others, box = 0).first.copyOf(4))
   }
 
-  @Ignore
   @Test
   fun decodesCompleteWhileTheirWorkersReceiveTheDeadlineSignalFromElsewhere() {
     val jpeg = file("signalled.jpg", compressed(Bitmap.CompressFormat.JPEG, 640, 480))
+    var total = 0
+    val began = System.nanoTime()
+    repeat(60) { total += signalledDecodes(jpeg, it, total) }
+    report("storm: $total signals in 60 iterations, ${(System.nanoTime() - began) / 1_000_000} ms, no stall\n${chatSandboxState()}")
+  }
+
+  private fun signalledDecodes(jpeg: File, iteration: Int, before: Int): Int {
     val pool = Executors.newFixedThreadPool(4)
     List(4) { pool.submit<Int> { firstFrame(jpeg.path) } }.forEach { assertEquals(0, it.get(60, TimeUnit.SECONDS)) }
     val workers = threadsNamed("sandbox-worker")
@@ -351,15 +366,29 @@ class PictureSandboxTest {
       }
     }
     val decodes = try {
-      List(32) { pool.submit<Int> { firstFrame(jpeg.path) } }.map { it.get(60, TimeUnit.SECONDS) }
+      List(32) { pool.submit<Int> { firstFrame(jpeg.path) } }.map {
+        try {
+          it.get(60, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+          sending.set(false)
+          sender.join()
+          report("stall: iteration $iteration, ${before + sent} signals to ${workers.size} workers ${workers.joinToString()} before it\n${chatSandboxState()}")
+          Thread.sleep(45_000)
+          report("stall: after the dump\n${chatSandboxState()}")
+          Process.killProcess(Process.myPid())
+          throw e
+        }
+      }
     } finally {
       sending.set(false)
       sender.join()
       pool.shutdown()
     }
+    report("signalled iteration $iteration: $sent signals to ${workers.size} workers")
     assertTrue(workers.isNotEmpty())
     assertTrue(sent > 0)
     assertEquals(List(32) { 0 }, decodes)
+    return sent
   }
 
   @Test

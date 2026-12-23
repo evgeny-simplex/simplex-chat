@@ -158,8 +158,7 @@ jobs:
         run: |
           adb install -r -t "$RUNNER_TEMP/apk/$APK32"
           adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
-          adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
-          grep -q "^OK (" "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
+          scripts/ci/android/stall-dump.sh chat.simplex.app.debug.test/androidx.test.runner.AndroidJUnitRunner "$RUNNER_TEMP/smoke-test"
 
       - name: Crash reports after failed picture sandbox tests
         if: ${{ !cancelled() && steps.sandbox.outcome == 'failure' }}

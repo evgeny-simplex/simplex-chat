@@ -376,3 +376,12 @@ Java_chat_simplex_common_platform_CoreKt_chatSandboxTrace(JNIEnv *env, jclass cl
     chat_sandbox_trace(text, sizeof(text));
     return (*env)->NewStringUTF(env, text);
 }
+
+extern int chat_sandbox_state(char *text, int size);
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatSandboxState(JNIEnv *env, jclass clazz) {
+    char text[4096];
+    chat_sandbox_state(text, sizeof(text));
+    return (*env)->NewStringUTF(env, text);
+}

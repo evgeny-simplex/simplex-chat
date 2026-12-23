@@ -81,7 +81,12 @@ struct worker {
   pid_t tid;
   int nice;
 #endif
+  volatile int phase;
 };
+
+static atomic_uint interrupts_sent, watchdog_signals, other_signals, pool_waits, worker_waits, registered;
+
+static worker *registry[32];
 
 #ifdef _WIN32
 static INIT_ONCE key_once = INIT_ONCE_STATIC_INIT;
@@ -908,9 +913,11 @@ static void deadline_signal(int signal, siginfo_t *info, void *context)
   worker *w = this_worker();
   sandbox *session;
 
-  if (!w || !sent_by_watchdog(w, info))
+  if (!w || !sent_by_watchdog(w, info)) {
+    atomic_fetch_add(&other_signals, 1);
     chain(&previous_deadline, signal, info, context);
-  else if ((session = w->session)) {
+  } else if ((session = w->session)) {
+    atomic_fetch_add(&watchdog_signals, 1);
     session->trace_signals++;
     session->trace_signals_in_module += session->in_module != 0;
     if (session->expired && session->in_module)
@@ -1240,6 +1247,7 @@ static void watch_deadlines(void)
         if (!session->trace_interrupts++)
           session->trace_late_ns = now - session->interrupt_ns;
         session->expired = 1;
+        atomic_fetch_add(&interrupts_sent, 1);
         interrupt(session);
         session->interrupt_ns = now + INTERRUPT_INTERVAL_NS;
       }
@@ -1386,9 +1394,17 @@ static void serve(worker *w)
     unlock_worker(w);
     return;
   }
+  {
+    const unsigned int n = atomic_fetch_add(&registered, 1);
+
+    if (n < sizeof(registry) / sizeof(registry[0]))
+      registry[n] = w;
+  }
   for (;;) {
+    w->phase = 1;
     while (!w->running)
       wait_worker(w);
+    w->phase = 2;
     unlock_worker(w);
 #ifdef __APPLE__
     pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0);
@@ -1398,9 +1414,12 @@ static void serve(worker *w)
 #ifdef __ANDROID__
     clamp_utilization(w->session->call != CALL_PREPARE && !w->session->frame_read ? MAX_UTILIZATION : 0);
 #endif
+    w->phase = 3;
     w->status = execute(w);
+    w->phase = 4;
     w->session = NULL;
     lock_worker(w);
+    w->phase = 5;
     w->running = 0;
     wake_worker(w);
   }
@@ -1484,7 +1503,10 @@ int host_guarded(sandbox *session, Call call, void *argument)
   session->trace_interrupts = 0;
   session->trace_signals = 0;
   session->trace_signals_in_module = 0;
-  if (!(w = take_worker(session)))
+  atomic_fetch_add(&pool_waits, 1);
+  w = take_worker(session);
+  atomic_fetch_sub(&pool_waits, 1);
+  if (!w)
     return failure(session, SANDBOX_OUT_OF_MEMORY);
   session->trace_worker_ns = sandbox_now_ns();
   session->env.deadline_ns = sandbox_now_ns() + session->timeout_ns;
@@ -1499,13 +1521,51 @@ int host_guarded(sandbox *session, Call call, void *argument)
 #endif
   w->running = 1;
   wake_worker(w);
+  atomic_fetch_add(&worker_waits, 1);
   while (w->running)
     wait_worker(w);
+  atomic_fetch_sub(&worker_waits, 1);
   status = w->status;
   unlock_worker(w);
   give_back(w, session);
   trace_call(session, status);
   return status;
+}
+
+int chat_sandbox_state(char *text, int size)
+{
+  const unsigned int count = atomic_load(&registered);
+  unsigned int i, idle = 0;
+  const worker *w;
+  const sandbox *session;
+  int n, used;
+
+  for (w = idle_workers; w && idle < 64; w = w->next_idle)
+    idle++;
+  used = snprintf(text, (size_t)size,
+                  "interrupts sent %u, watchdog signals %u, other signals %u, callers waiting for a worker %u, callers waiting for their call %u; workers %u, "
+                  "decoding %u, preparing %u, large %u, idle %u\n",
+                  atomic_load(&interrupts_sent), atomic_load(&watchdog_signals), atomic_load(&other_signals), atomic_load(&pool_waits),
+                  atomic_load(&worker_waits), workers, decoding, preparing, large_inputs, idle);
+  for (i = 0; i < count && i < sizeof(registry) / sizeof(registry[0]) && used >= 0 && used < size; i++) {
+    w = registry[i];
+    session = w->session;
+#if defined(__linux__)
+    n = snprintf(text + used, (size_t)(size - used), "worker %u tid %d: phase %d, running %d", i, (int)w->tid, w->phase, w->running);
+#else
+    n = snprintf(text + used, (size_t)(size - used), "worker %u: phase %d, running %d", i, w->phase, w->running);
+#endif
+    if (n < 0 || n >= size - used)
+      break;
+    used += n;
+    n = session ? snprintf(text + used, (size_t)(size - used), ", call %u, in module %d, expired %d, stopped %d, signals %d\n", session->call, (int)session->in_module,
+                           (int)session->expired, session->env.stopped, (int)session->trace_signals)
+                : snprintf(text + used, (size_t)(size - used), ", no call\n");
+    if (n < 0 || n >= size - used)
+      break;
+    used += n;
+  }
+  return used;
 }
 
 typedef struct {

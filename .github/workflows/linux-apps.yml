@@ -533,8 +533,7 @@ jobs:
           adb uninstall chat.simplex.app || true
           adb install -r -t "$RUNNER_TEMP/apk/$DEBUG_APK"
           adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
-          adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
-          grep -q "^OK (" "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
+          scripts/ci/android/stall-dump.sh chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner "$RUNNER_TEMP/android-smoke-test"
 
       - name: Crash reports after failed Android picture sandbox tests
         if: ${{ !cancelled() && steps.android-sandbox.outcome == 'failure' }}
