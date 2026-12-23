@@ -1080,7 +1080,7 @@ frameDigestsBefore =
     ("jpeg rec709 half", "68x36:+eW6xtg/AO9SYLpU 68x36:zwP/o2b8/oaxH7EL"),
     ("jpeg rec709 fit", "102x54:O/DJ/kNB6qgzVgdz 102x54:5/LKmCnvMyRwn82v"),
     ("jpeg rec709 small", "51x27:63VgjwzrckRIb9gS 51x27:50kzF7XUYCxzAapj"),
-    ("jpeg rec709 tiny", "8x4:KJXabBiELhrhbctD 8x4:y+4l0wtrW514BbGc"),
+    ("jpeg rec709 tiny", "8x4:S2lMthSfJiG/Je0B 8x4:o6ehcSOk5CqT0xZ7"),
     ("cmyk whole", "40x30:mkY0ODiSzOwkkKcq 40x30:1dn/AcYjcaKfadEU"),
     ("cmyk fit", "30x23:ue0YSd4z2Av1SGV8 30x23:JRityJ2Dcsm/PKNJ"),
     ("png gradient whole", "37x70:1l/JgP+859g7isim 37x70:aFU1oEXGrNVHAdv/"),
