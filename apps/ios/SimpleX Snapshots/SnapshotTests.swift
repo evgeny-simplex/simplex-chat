@@ -72,6 +72,65 @@ final class SnapshotTests: XCTestCase {
     }
 
     @MainActor
+    func testRowsOfPhotosAsTheScreenShowsThem() throws {
+        guard let dir = ProcessInfo.processInfo.environment["ROWS_DIR"] else { throw XCTSkip("ROWS_DIR is not set") }
+        let input = URL(fileURLWithPath: dir, isDirectory: true)
+        let output = input.appendingPathComponent("shots", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scale = windowScene.screen.scale
+        let names = try FileManager.default.contentsOfDirectory(atPath: input.appendingPathComponent("pictures").path).filter { $0.hasSuffix(".jpg") }.sorted()
+        XCTAssertEqual(names.count, 8)
+        for (i, name) in names.enumerated() {
+            let stem = (name as NSString).deletingPathExtension
+            let copy = "rows-\(UUID().uuidString).jpg"
+            try FileManager.default.copyItem(at: input.appendingPathComponent("pictures").appendingPathComponent(name), to: getAppFilePath(copy))
+            defer { removeFile(copy) }
+            let file = CIFile.getSample(fileId: Int64(9500 + i), fileName: copy, filePath: copy)
+            for width in [310, 272] as [CGFloat] {
+                let pixels = Int(width * scale)
+                let d2 = try XCTUnwrap(getLoadedPicture(file, box: CGSize(width: width * scale, height: .infinity))).image
+                func frame(_ suffix: String) throws -> UIImage {
+                    try XCTUnwrap(UIImage(contentsOfFile: input.appendingPathComponent("rows").appendingPathComponent("\(stem)-\(pixels)-\(suffix).png").path))
+                }
+                let frames = [("today", try frame("ios")), ("remedy", try frame("remedy-frame")), ("d2", d2)]
+                for (variant, image) in frames {
+                    let shot = rowShot(image, width: width, in: windowScene)
+                    try XCTUnwrap(shot.pngData()).write(to: output.appendingPathComponent("\(stem)-\(pixels)-\(variant).png"))
+                    print("ROWS | \(stem) | \(pixels) | \(variant) | \(Int(image.size.width)) x \(Int(image.size.height)) | \(Int(shot.size.width * shot.scale)) x \(Int(shot.size.height * shot.scale)) | scale \(scale)")
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func rowShot(_ image: UIImage, width: CGFloat, in windowScene: UIWindowScene) -> UIImage {
+        let height = width * heightRatio(image.size)
+        let window = UIWindow(windowScene: windowScene)
+        window.overrideUserInterfaceStyle = .light
+        window.rootViewController = UIHostingController(rootView:
+            Image(uiImage: image).resizable().scaledToFill().frame(width: width, height: height).clipped()
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).ignoresSafeArea()
+        )
+        window.frame = windowScene.screen.bounds
+        window.isHidden = false
+        settle()
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = windowScene.screen.scale
+        format.preferredRange = .standard
+        format.opaque = true
+        var drawn = false
+        let shot = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { _ in
+            drawn = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        window.isHidden = true
+        window.rootViewController = nil
+        XCTAssertTrue(drawn)
+        return shot
+    }
+
+    @MainActor
     func testFirstLayout() throws {
         NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: "UTC"))
         let env = ProcessInfo.processInfo.environment

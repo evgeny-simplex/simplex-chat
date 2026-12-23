@@ -15,6 +15,10 @@ on:
         description: Also render the previews with stub libraries
         type: boolean
         default: false
+      rows_run:
+        description: The jpeg-rows run whose photos and frames the simulator shows as rows
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -32,3 +36,24 @@ jobs:
       core: true
       claude: ${{ inputs.claude }}
       backend: ${{ inputs.backend }}
+      rows_run: ${{ inputs.rows_run }}
+
+  rows:
+    name: Rows' scores
+    needs: ios
+    if: ${{ !cancelled() && inputs.rows_run != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download rows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ inputs.rows_run }}" -R "$GITHUB_REPOSITORY" -n jpeg-rows -D "$RUNNER_TEMP/rows"
+          gh run download "${{ github.run_id }}" -R "$GITHUB_REPOSITORY" -n ios-rows -D "$RUNNER_TEMP/rows/ios"
+
+      - name: Score rows
+        run: bash scripts/ci/ios-sim/rows-score.sh "$RUNNER_TEMP/rows"
