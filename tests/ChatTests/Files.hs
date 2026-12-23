@@ -12,8 +12,11 @@ import ChatTests.Groups (agentSendBody, contactAgentConnId, itemSharedMsgId, rel
 import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, issueTestBadgeType, testBadgeKeys)
 import ChatTests.Utils
 import Codec.Picture.Png (encodePng)
-import Control.Concurrent (isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar)
-import Control.Concurrent.Async (concurrently_)
+import Control.Concurrent (getNumCapabilities, isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar)
+import Control.Concurrent.Async (async, concurrently_, wait)
+import Control.Exception (evaluate)
+import GHC.Clock (getMonotonicTimeNSec)
+import Simplex.Chat.Picture (Input (..), openHeader)
 import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
 import Control.Logger.Simple
 import Control.Monad (forM_, forever, void, when)
@@ -51,7 +54,7 @@ import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
 import Simplex.Messaging.Encoding.String
 import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, getFileSize)
 import System.FilePath ((</>))
-import System.IO (IOMode (..), hClose)
+import System.IO (IOMode (..), hClose, hPutStrLn, stderr)
 import System.Timeout (timeout)
 import Test.Hspec hiding (it)
 
@@ -127,6 +130,7 @@ chatFileTests = do
   describe "file handles" $ do
     it "should stop closing a file at its time limit" testCloseFileTimeLimit
   describe "media sizes" $ do
+    it "diagnostic: size reads of a 16 KB prefix, idle and under load" $ const testMediaReadsUnderLoad
     it "image, video and link items have their preview's size; an image has its file's size when sent, forwarded or received" testMediaSizes
     it "encrypted image files have their size from their first 16 KB, in their orientation" testMediaSizesEncrypted
     it "an image file received in SMP chunks has its size when its last chunk is saved" testMediaSizeSMPFile
@@ -1972,6 +1976,34 @@ testCloseFileTimeLimit ps =
     r <- holdDuring (withHandle_ "testCloseFileTimeLimit" h . const) (timeout 100000 $ runReaderT (closeFileHandle 1 rcvFiles) cc)
     hClose h
     r `shouldBe` Nothing
+
+testMediaReadsUnderLoad :: IO ()
+testMediaReadsUnderLoad = do
+  prefix <- B.take 16384 <$> B.readFile "./tests/fixtures/test.jpg"
+  idle <- readAll prefix
+  report "idle" idle
+  capabilities <- getNumCapabilities
+  stopFlag <- newTVarIO False
+  spinners <- mapM (const $ async $ spin stopFlag 0) [1 .. 2 * capabilities]
+  loaded <- readAll prefix
+  atomically $ writeTVar stopFlag True
+  mapM_ wait spinners
+  report ("loaded by " <> show (2 * capabilities) <> " busy threads") loaded
+  [e | (Just e, _) <- idle <> loaded] `shouldBe` []
+  where
+    readAll prefix = mapM (const $ readOnce prefix) [1 .. 300 :: Int]
+    readOnce prefix = do
+      started <- getMonotonicTimeNSec
+      r <- openHeader (mediaLimits $ fileMediaTimeoutMs testCfg) (InputBytes prefix)
+      ended <- getMonotonicTimeNSec
+      pure (either (Just . show) (const Nothing) r, (ended - started) `div` 1000)
+    report name results = do
+      let failed = [(e, us) | (Just e, us) <- results]
+          micros = map snd results
+      hPutStrLn stderr $ "size reads " <> name <> ": " <> show (length failed) <> " of " <> show (length results) <> " failed; max " <> show (maximum micros) <> " us, mean " <> show (sum micros `div` fromIntegral (length micros)) <> " us; failures (reason, us): " <> show (take 10 failed)
+    spin stopFlag i = do
+      stopped <- readTVarIO stopFlag
+      if stopped then pure () else evaluate (sum [i .. i + 100000 :: Int]) >> spin stopFlag (i + 1)
 
 testMediaSizes :: HasCallStack => TestParams -> IO ()
 testMediaSizes =
