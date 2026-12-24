@@ -6,36 +6,12 @@ on:
       - ep/update-install-probe
 
 jobs:
-  jspawnhelper:
-    runs-on: macos-14
-    timeout-minutes: 30
-    steps:
-      - name: The runtime and jspawnhelper of the alpha and public apps
-        run: |
-          sw_vers
-          check() {
-            echo "=== PROBE $1"
-            curl -fsSL -o app.dmg "$2"
-            hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/m" app.dmg > /dev/null
-            home="$RUNNER_TEMP/m/SimpleX.app/Contents/runtime/Contents/Home"
-            grep -E "IMPLEMENTOR=|JAVA_RUNTIME_VERSION=|JAVA_VERSION=" "$home/release"
-            ls -l "$home/lib/jspawnhelper"
-            codesign -dvv --entitlements - "$home/lib/jspawnhelper" 2>&1 | grep -E "Identifier|Authority=Developer|flags|TeamIdentifier|entitlements|<key>" || true
-            codesign --verify --strict --verbose=2 "$home/lib/jspawnhelper" 2>&1 || true
-            "$home/lib/jspawnhelper"; echo "PROBE jspawnhelper exit $?"
-            grep -n -E "launchMechanism|^java-options" "$RUNNER_TEMP/m/SimpleX.app/Contents/app/SimpleX.cfg" || true
-            hdiutil detach "$RUNNER_TEMP/m" > /dev/null
-          }
-          check "alpha 7.2-185 PostgreSQL" https://github.com/simplex-chat/simplex-chat-test/releases/download/7.2-185/simplex-desktop-macos-aarch64-postgres.dmg
-          check "alpha 7.2-185 SQLite" https://github.com/simplex-chat/simplex-chat-test/releases/download/7.2-185/simplex-desktop-macos-aarch64.dmg
-          check "public latest" https://github.com/simplex-chat/simplex-chat/releases/latest/download/simplex-desktop-macos-aarch64.dmg
-
   macos:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-14, dmg: simplex-desktop-macos-aarch64-postgres.dmg }
+          - { runner: macos-15, dmg: simplex-desktop-macos-aarch64-postgres.dmg }
           - { runner: macos-15-intel, dmg: simplex-desktop-macos-x86_64.dmg }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -47,33 +23,40 @@ jobs:
           distribution: corretto
           java-version: 17
 
-      - name: The app of 7.2-184 in /Applications
+      - name: The dmgs of 7.2-184 and 7.2-185, downloaded where the app downloads them
         run: |
           sw_vers
-          curl -fsSL -o "$RUNNER_TEMP/old.dmg" "https://github.com/simplex-chat/simplex-chat-test/releases/download/7.2-184/${{ matrix.dmg }}"
-          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/old" "$RUNNER_TEMP/old.dmg"
-          cp -R "$RUNNER_TEMP/old/SimpleX.app" /Applications/
-          hdiutil detach "$RUNNER_TEMP/old"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" /Applications/SimpleX.app/Contents/Info.plist
-
-      - name: The dmg of 7.2-185, downloaded where the app downloads it
-        run: |
           tmp=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.io.tmpdir = //p')
-          echo "java.io.tmpdir: $tmp"
           mkdir -p "$tmp/simplex"
+          curl -fsSL -o "$RUNNER_TEMP/old.dmg" "https://github.com/simplex-chat/simplex-chat-test/releases/download/7.2-184/${{ matrix.dmg }}"
           curl -fsSL -o "$tmp/simplex/${{ matrix.dmg }}" "https://github.com/simplex-chat/simplex-chat-test/releases/download/7.2-185/${{ matrix.dmg }}"
           echo "DMG=$tmp/simplex/${{ matrix.dmg }}" >> "$GITHUB_ENV"
 
-      - name: The app's install step
-        timeout-minutes: 10
-        run: java scripts/ci/probe/Install.java "$DMG"
-
-      - name: The app in /Applications after the install
-        if: always()
+      - name: The current order, with Java running from the app's bundle
         run: |
-          ls -la /Applications | grep -i simplex || true
-          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" /Applications/SimpleX.app/Contents/Info.plist || true
-          hdiutil info | grep -i -A2 simplex || true
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/old" "$RUNNER_TEMP/old.dmg"
+          cp -R "$RUNNER_TEMP/old/SimpleX.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/old"
+          cp -R "$JAVA_HOME" /Applications/SimpleX.app/Contents/probe-jdk
+          /Applications/SimpleX.app/Contents/probe-jdk/bin/java scripts/ci/probe/Install.java current "$DMG" || echo "PROBE java exit $?"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" /Applications/SimpleX.app/Contents/Info.plist
+          ls /Applications | grep -i simplex
+          hdiutil info | grep -i "/Volumes/SimpleX" || true
+
+      - name: The fixed order, with Java running from the app's bundle
+        run: |
+          for v in /Volumes/SimpleX*; do hdiutil detach "$v" || true; done
+          rm -rf /Applications/SimpleX.app /Applications/SimpleX-old.app /Applications/SimpleX-new.app
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/old" "$RUNNER_TEMP/old.dmg"
+          cp -R "$RUNNER_TEMP/old/SimpleX.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/old"
+          cp -R "$JAVA_HOME" /Applications/SimpleX.app/Contents/probe-jdk
+          /Applications/SimpleX.app/Contents/probe-jdk/bin/java scripts/ci/probe/Install.java fixed "$DMG"
+          version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" /Applications/SimpleX.app/Contents/Info.plist)
+          echo "PROBE installed $version"
+          ls /Applications | grep -i simplex
+          hdiutil info | grep -i "/Volumes/SimpleX" && exit 1
+          test "$version" = 185
 
   windows:
     runs-on: windows-latest
@@ -85,10 +68,13 @@ jobs:
           $base = "https://github.com/simplex-chat/simplex-chat-test/releases/download"
           Invoke-WebRequest "$base/7.2-184/simplex-desktop-windows-x86_64.msi" -OutFile old.msi
           Invoke-WebRequest "$base/7.2-185/simplex-desktop-windows-x86_64.msi" -OutFile new.msi
+          function installed { Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object DisplayName -like "*SimpleX*" | Select-Object DisplayName, DisplayVersion, InstallLocation | Format-List }
           $p = Start-Process msiexec -ArgumentList "/i", "old.msi", "/qn", "/l*v", "old.log" -Wait -PassThru
           "PROBE old install exit $($p.ExitCode)"
-          Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like "*SimpleX*" | Select-Object DisplayName, DisplayVersion, InstallLocation | Format-List
+          installed
           $p = Start-Process msiexec -ArgumentList "/i", "new.msi", "/qn", "/l*v", "new.log" -Wait -PassThru
           "PROBE new install exit $($p.ExitCode)"
-          Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like "*SimpleX*" | Select-Object DisplayName, DisplayVersion, InstallLocation | Format-List
+          installed
           Select-String -Path new.log -Pattern "Product Version|MainEngineThread is returning|RemoveExistingProducts|Installation success or error status" | ForEach-Object { $_.Line }
+          (Get-Item "C:\Program Files\SimpleX\SimpleX.exe").VersionInfo | Format-List FileVersion, ProductVersion
+          Get-ChildItem "C:\Program Files\SimpleX\app" -Filter *.cfg | Get-Content | Select-String "version"
