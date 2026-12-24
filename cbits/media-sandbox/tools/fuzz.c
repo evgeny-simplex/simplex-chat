@@ -61,6 +61,7 @@ static int decode(const uint8_t *data, size_t size, const Limits *limits, uint32
   sandbox_frames frames;
   uint8_t *pixels = NULL;
   uint32_t playback = PLAYBACK_STILL, duration, frame = 0, count = 0;
+  const uint64_t started = sandbox_now_ns();
 
   if (open_input(data, size, limits, CALL_DISPLAY, &session, &header) == 0) {
     playback = animated(&header, size) ? PLAYBACK_ANIMATION : PLAYBACK_STILL;
@@ -70,6 +71,8 @@ static int decode(const uint8_t *data, size_t size, const Limits *limits, uint32
          frame++)
       ;
   }
+  printf("probe decode %u in %u MiB: %u of %u frames after %.2f s\n", box, (unsigned)limits->memory_mb, frame, count,
+         (double)(sandbox_now_ns() - started) / 1e9);
   free(pixels);
   sandbox_close(session);
   return count > 0 && frame == count;
@@ -81,10 +84,13 @@ static int prepare(const uint8_t *data, size_t size, const Limits *limits, uint3
   sandbox *session;
   sandbox_header header;
   sandbox_prepared prepared[SANDBOX_MAX_PREPARED];
+  const uint64_t started = sandbox_now_ns();
   int status = open_input(data, size, limits, CALL_PREPARE, &session, &header);
 
   if (status == 0)
     status = sandbox_prepare(session, max_side, options, SANDBOX_MAX_PREPARED, requests, TIMEOUT_NS, prepared);
+  printf("probe prepare %u in %u MiB: status %d after %.2f s, %ux%u\n", max_side, (unsigned)limits->memory_mb, status,
+         (double)(sandbox_now_ns() - started) / 1e9, header.width, header.height);
   sandbox_close(session);
   return status == 0;
 }
