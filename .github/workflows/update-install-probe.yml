@@ -6,6 +6,30 @@ on:
       - ep/update-install-probe
 
 jobs:
+  jspawnhelper:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - name: The runtime and jspawnhelper of the alpha and public apps
+        run: |
+          sw_vers
+          check() {
+            echo "=== PROBE $1"
+            curl -fsSL -o app.dmg "$2"
+            hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/m" app.dmg > /dev/null
+            home="$RUNNER_TEMP/m/SimpleX.app/Contents/runtime/Contents/Home"
+            grep -E "IMPLEMENTOR=|JAVA_RUNTIME_VERSION=|JAVA_VERSION=" "$home/release"
+            ls -l "$home/lib/jspawnhelper"
+            codesign -dvv --entitlements - "$home/lib/jspawnhelper" 2>&1 | grep -E "Identifier|Authority=Developer|flags|TeamIdentifier|entitlements|<key>" || true
+            codesign --verify --strict --verbose=2 "$home/lib/jspawnhelper" 2>&1 || true
+            "$home/lib/jspawnhelper"; echo "PROBE jspawnhelper exit $?"
+            grep -n -E "launchMechanism|^java-options" "$RUNNER_TEMP/m/SimpleX.app/Contents/app/SimpleX.cfg" || true
+            hdiutil detach "$RUNNER_TEMP/m" > /dev/null
+          }
+          check "alpha 7.2-185 PostgreSQL" https://github.com/simplex-chat/simplex-chat-test/releases/download/7.2-185/simplex-desktop-macos-aarch64-postgres.dmg
+          check "alpha 7.2-185 SQLite" https://github.com/simplex-chat/simplex-chat-test/releases/download/7.2-185/simplex-desktop-macos-aarch64.dmg
+          check "public latest" https://github.com/simplex-chat/simplex-chat/releases/latest/download/simplex-desktop-macos-aarch64.dmg
+
   macos:
     strategy:
       fail-fast: false
