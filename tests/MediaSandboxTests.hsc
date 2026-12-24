@@ -465,6 +465,7 @@ testLargeProgressive444 =
       end <- getMonotonicTime
       putStrLn $ "P42 " <> name <> ", " <> show (B.length jpeg) <> " bytes, box " <> show box <> ", " <> show (round ((end - start) * 1000) :: Int) <> " ms: " <> either show (\(_, size, _) -> "decoded at " <> show size) r
   where
+    progressive444 :: Image PixelRGB8 -> IO ByteString
     progressive444 Image {imageWidth, imageHeight, imageData} =
       bracket TJ2.tjInitCompress TJ2.tjDestroy \compressor -> V.unsafeWith imageData \pixels -> with nullPtr \buffer -> with 0 \size -> do
         0 <- TJ2.tjCompress2 compressor (castPtr pixels) (fromIntegral imageWidth) 0 (fromIntegral imageHeight) TJ2.TJPF_RGB buffer size TJ2.TJSAMP_444 90 TJ2.TJFLAG_PROGRESSIVE
