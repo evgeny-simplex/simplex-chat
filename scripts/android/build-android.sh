@@ -47,9 +47,10 @@ git_setup() {
     git clone "$repo" "$folder"
   fi
 
-  if [ -z ${git_skip+x} ]; then 
+  if [ -z ${git_skip+x} ]; then
     git -C "$folder" checkout "$commit"
   fi
+  git -C "$folder" submodule update --init --recursive
 }
 
 checks() {
@@ -105,7 +106,7 @@ build() {
   sed -i.bak "s/android.version_code=.*/android.version_code=${vercode}/" "$folder/apps/multiplatform/gradle.properties"
 
   for arch in $arches; do
-    android_simplex_lib="${folder}#hydraJobs.x86_64-linux.${arch}-android:lib:simplex-chat"
+    android_simplex_lib="${folder}?submodules=1#hydraJobs.x86_64-linux.${arch}-android:lib:simplex-chat"
 
     android_simplex_lib_output="${PWD}/result/pkg-${arch}-android-libsimplex.zip"
 

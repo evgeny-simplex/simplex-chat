@@ -39,7 +39,7 @@ It runs on `pull_request_target` with `actions: write` and checks out no code;
 
 The jobs that build the core check out the submodules recursively with scripts/ci/submodules.sh,
 without wabt's testsuite, gtest, ply, wasm-c-api and uvwasi and simde's munit, which the module's build does not use,
-and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them:
+and the Nix builds check out every submodule recursively and build the flake as `.?submodules=1`, which reads them from the checkout:
 libtiff from gitlab.com and skcms from skia.googlesource.com, the others from GitHub,
 libwebp, wabt and mozjpeg from their forks in simplex-chat, which hold our changes as commits,
 and mozjpeg as the submodule of hs-jpeg-turbo;
