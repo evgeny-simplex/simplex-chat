@@ -1,0 +1,15 @@
+name: ci-scripts-probe
+
+on:
+  push:
+    branches:
+      - ep/picture-r9-harness-probe-ci
+
+jobs:
+  ci-scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v3
+
+      - run: scripts/ci/scope-tests.sh ci-scripts
