@@ -274,6 +274,7 @@ private actor PictureDecoder {
     func decode(_ request: PictureRequest, _ scope: PictureScope) async -> LoadedPicture? {
         let key = DecodeKey(request: request, scope: ObjectIdentifier(scope))
         let task = join(key, scope)
+        if request.key.contains("queued-2") { NSLog("r9diag join \(request.key.suffix(12)) cancelled \(Task.isCancelled) decoding \(decoding)") }
         return await withTaskCancellationHandler {
             await task.value
         } onCancel: {
@@ -296,6 +297,7 @@ private actor PictureDecoder {
     }
 
     private func leave(_ key: DecodeKey, _ task: Task<LoadedPicture?, Never>) {
+        if key.request.key.contains("queued-2") { NSLog("r9diag leave \(key.request.key.suffix(12)) found \(decodes[key]?.task == task) waiters \(decodes[key]?.waiters ?? -1)") }
         guard var decode = decodes[key], decode.task == task else { return }
         decode.waiters -= 1
         if decode.waiters > 0 {
@@ -307,7 +309,9 @@ private actor PictureDecoder {
     }
 
     private func run(_ key: DecodeKey, _ scope: PictureScope, _ id: Int) async -> LoadedPicture? {
+        if key.request.key.contains("queued-") { NSLog("r9diag run \(key.request.key.suffix(12)) decoding \(decoding)") }
         await slot(preview: key.request.preview)
+        if key.request.key.contains("queued-") { NSLog("r9diag slot \(key.request.key.suffix(12)) cancelled \(Task.isCancelled)") }
         var picture: LoadedPicture?
         if !Task.isCancelled {
             let decodeTask = Task.detached(priority: .userInitiated) { decodePicture(key.request, scope) }
@@ -1047,7 +1051,10 @@ public func filePictureSize(_ media: CIMedia?, _ file: CIFile?) async -> CGSize?
     guard let fileSource = getLoadedFileSource(file) else { return nil }
     let path = getAppFilePath(fileSource.filePath).path
     let cryptoArgs = fileSource.cryptoArgs
-    return await Task.detached { pictureHeader(.file(path, cryptoArgs), .others).size }.value
+    return await Task.detached {
+        if path.contains("queued-") { NSLog("r9diag header start") }
+        return pictureHeader(.file(path, cryptoArgs), .others).size
+    }.value
 }
 
 public func previewSize(_ base64Encoded: String?, in scope: PictureScope) -> CGSize? {

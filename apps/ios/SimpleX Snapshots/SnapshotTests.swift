@@ -3712,6 +3712,7 @@ final class PictureSandboxTests: XCTestCase {
                     lock.unlock()
                     hold.wait()
                 } else if path == shownPath {
+                    NSLog("r9diag open \(width)")
                     lock.lock()
                     widths.append(width)
                     lock.unlock()
@@ -3724,11 +3725,13 @@ final class PictureSandboxTests: XCTestCase {
             hold.signal()
             hold.signal()
         }
+        NSLog("r9diag cpus \(ProcessInfo.processInfo.activeProcessorCount) chatRunning \(String(describing: ChatModel.shared.chatRunning)) pending \(pictureDecodesPending)")
         for file in files[0...1] {
             let request = try XCTUnwrap(pictureRequest(file, box: CGSize(width: 300, height: 300)))
             Task.detached { _ = await loadPicture(request) }
         }
         XCTAssertTrue(runLoopUntil(5) { state().holding == 2 })
+        NSLog("r9diag holding")
         var visible = true
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: preview, showView: Binding(get: { visible }, set: { visible = $0 })).environmentObject(ChatModel.shared))
@@ -3740,11 +3743,14 @@ final class PictureSandboxTests: XCTestCase {
         }
         RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
         XCTAssertEqual(state().widths, [])
+        NSLog("r9diag rotate")
         window.frame = CGRect(x: 0, y: 0, width: 380, height: 700)
         RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
+        NSLog("r9diag signal")
         hold.signal()
         hold.signal()
         XCTAssertTrue(runLoopUntil(5) { state().widths == [rotatedWidth] && !pictureDecodesPending }, "\(state().widths)")
+        NSLog("r9diag end \(state().widths) pending \(pictureDecodesPending)")
         RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
         XCTAssertTrue(visible)
     }

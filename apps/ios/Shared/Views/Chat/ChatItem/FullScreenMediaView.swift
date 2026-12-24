@@ -85,15 +85,19 @@ struct FullScreenMediaView: View {
         .task(id: ScreenRequest(item: chatItem.id, screen: screenBox(g))) {
             let id = chatItem.id
             let screen = screenBox(g)
+            NSLog("r9diag task start \(screen.width)x\(screen.height) fileSize \(fileSize?.item == id)")
             guard case .image = chatItem.content.msgContent else { return }
             if fileSize?.item != id {
                 let size = await filePictureSize(chatItem.media, chatItem.file)
+                NSLog("r9diag header done \(screen.width)x\(screen.height) cancelled \(Task.isCancelled)")
                 guard chatItem.id == id else { return }
                 fileSize = (id, size)
             }
             if screen.width > 0, screen.height > 0, !fills(showNext ? nextImage : image, screen),
                let request = pictureRequest(chatItem.file, box: screen) {
+                NSLog("r9diag load \(screen.width)x\(screen.height) cancelled \(Task.isCancelled)")
                 let full = await loadPicture(request, in: pictureScope)
+                NSLog("r9diag loaded \(screen.width)x\(screen.height) \(full != nil) cancelled \(Task.isCancelled)")
                 guard chatItem.id == id else { return }
                 if let full {
                     if undecodable == id {
