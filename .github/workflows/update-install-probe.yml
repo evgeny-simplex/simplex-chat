@@ -1,0 +1,70 @@
+name: update-install-probe
+
+on:
+  push:
+    branches:
+      - ep/update-install-probe
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-14, dmg: simplex-desktop-macos-aarch64-postgres.dmg }
+          - { runner: macos-15-intel, dmg: simplex-desktop-macos-x86_64.dmg }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: corretto
+          java-version: 17
+
+      - name: The app of 7.2-184 in /Applications
+        run: |
+          sw_vers
+          curl -fsSL -o "$RUNNER_TEMP/old.dmg" "https://github.com/simplex-chat/simplex-chat-test/releases/download/7.2-184/${{ matrix.dmg }}"
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/old" "$RUNNER_TEMP/old.dmg"
+          cp -R "$RUNNER_TEMP/old/SimpleX.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/old"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" /Applications/SimpleX.app/Contents/Info.plist
+
+      - name: The dmg of 7.2-185, downloaded where the app downloads it
+        run: |
+          tmp=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.io.tmpdir = //p')
+          echo "java.io.tmpdir: $tmp"
+          mkdir -p "$tmp/simplex"
+          curl -fsSL -o "$tmp/simplex/${{ matrix.dmg }}" "https://github.com/simplex-chat/simplex-chat-test/releases/download/7.2-185/${{ matrix.dmg }}"
+          echo "DMG=$tmp/simplex/${{ matrix.dmg }}" >> "$GITHUB_ENV"
+
+      - name: The app's install step
+        timeout-minutes: 10
+        run: java scripts/ci/probe/Install.java "$DMG"
+
+      - name: The app in /Applications after the install
+        if: always()
+        run: |
+          ls -la /Applications | grep -i simplex || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" /Applications/SimpleX.app/Contents/Info.plist || true
+          hdiutil info | grep -i -A2 simplex || true
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: The msi of 7.2-184 installed, then 7.2-185 over it
+        shell: pwsh
+        run: |
+          $base = "https://github.com/simplex-chat/simplex-chat-test/releases/download"
+          Invoke-WebRequest "$base/7.2-184/simplex-desktop-windows-x86_64.msi" -OutFile old.msi
+          Invoke-WebRequest "$base/7.2-185/simplex-desktop-windows-x86_64.msi" -OutFile new.msi
+          $p = Start-Process msiexec -ArgumentList "/i", "old.msi", "/qn", "/l*v", "old.log" -Wait -PassThru
+          "PROBE old install exit $($p.ExitCode)"
+          Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like "*SimpleX*" | Select-Object DisplayName, DisplayVersion, InstallLocation | Format-List
+          $p = Start-Process msiexec -ArgumentList "/i", "new.msi", "/qn", "/l*v", "new.log" -Wait -PassThru
+          "PROBE new install exit $($p.ExitCode)"
+          Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like "*SimpleX*" | Select-Object DisplayName, DisplayVersion, InstallLocation | Format-List
+          Select-String -Path new.log -Pattern "Product Version|MainEngineThread is returning|RemoveExistingProducts|Installation success or error status" | ForEach-Object { $_.Line }
