@@ -36,6 +36,7 @@ import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word32, Word64, Word8)
 import Foreign (Ptr, allocaArray, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, nullPtr, peek, peekArray, peekByteOff, with, withArrayLen, withForeignPtr)
 import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
+import GHC.Clock (getMonotonicTime)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
 import qualified Simplex.Messaging.Crypto as C
@@ -81,6 +82,7 @@ mediaSandboxTests = do
     it "should convert the colours of a TIFF shown smaller after its reduction" testTiffConvertedAfterReduction
     it "should convert the colours of a JPEG resized from its DCT scale after its reduction" testJpegConvertedAfterReduction
     it "should refuse a progressive JPEG of more than 500 scans" testScanLimit
+    it "should report a 4320 x 4320 progressive 4:4:4 JPEG under othersLimits at screen sizes and whole" testLargeProgressive444
   describe "host" $ do
     it "should refuse a decode over the memory limit or the pixel limit" testLimits
     it "should read the header of an input up to 64 KiB from an encoder within 320 KiB above the module's initial memory, and refuse one that needs more as too large" testHeaderMemory
@@ -450,6 +452,25 @@ testScanLimit = do
   void <$> pixelsOf (scans 600) `shouldReturn` Left (FRefused "Progressive JPEG image has more than 500 scans")
   where
     scanLength s = length $ takeWhile (\i -> not (B.index s i == 0xFF && B.index s (i + 1) /= 0 && (B.index s (i + 1) < 0xD0 || B.index s (i + 1) > 0xD7))) [0 .. B.length s - 2]
+
+testLargeProgressive444 :: IO ()
+testLargeProgressive444 =
+  forM_ [("photo" :: String, photo (4320, 4320)), ("noise", noise (4320, 4320))] \(name, image) -> do
+    jpeg <- progressive444 image
+    let sof = snd $ B.breakSubstring "\xFF\xC2" jpeg
+    (B.take 2 sof, [B.index sof (11 + 3 * c) | c <- [0 .. fromIntegral (B.index sof 9) - 1]]) `shouldBe` ("\xFF\xC2", [0x11, 0x11, 0x11])
+    forM_ [(1080, 2400), (1320, 2868), (4320, 4320), wholeBox] \box -> do
+      start <- getMonotonicTime
+      r <- framesOf othersLimits box (InputBytes jpeg)
+      end <- getMonotonicTime
+      putStrLn $ "P42 " <> name <> ", " <> show (B.length jpeg) <> " bytes, box " <> show box <> ", " <> show (round ((end - start) * 1000) :: Int) <> " ms: " <> either show (\(_, size, _) -> "decoded at " <> show size) r
+  where
+    progressive444 Image {imageWidth, imageHeight, imageData} =
+      bracket TJ2.tjInitCompress TJ2.tjDestroy \compressor -> V.unsafeWith imageData \pixels -> with nullPtr \buffer -> with 0 \size -> do
+        0 <- TJ2.tjCompress2 compressor (castPtr pixels) (fromIntegral imageWidth) 0 (fromIntegral imageHeight) TJ2.TJPF_RGB buffer size TJ2.TJSAMP_444 90 TJ2.TJFLAG_PROGRESSIVE
+        jpeg <- peek buffer
+        bytes <- peek size
+        B.packCStringLen (castPtr jpeg, fromIntegral bytes) <* TJ2.tjFree jpeg
 
 near :: [Int] -> V.Vector Word8 -> Bool
 near expected actual = length expected == V.length actual && and (zipWith (\e a -> abs (e - fromIntegral a) <= 4) expected (V.toList actual))
