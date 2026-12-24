@@ -1,0 +1,36 @@
+name: sanitizers-probe
+
+on:
+  push:
+    branches:
+      - ep/picture-r9-harness-probe3
+
+jobs:
+  sanitizers:
+    name: "Sanitizers probe, ${{ matrix.memory }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        memory: [bounds, guard]
+    steps:
+      - uses: actions/checkout@v3
+
+      - run: scripts/ci/submodules.sh --depth 1
+
+      - name: Replay
+        run: |
+          status=0
+          cbits/media-sandbox/tools/sanitize.sh 0 ${{ matrix.memory }} 2> "$RUNNER_TEMP/stderr" || status=$?
+          if [ "$status" -ne 0 ]; then
+            if grep -q -e Sanitizer -e 'runtime error' "$RUNNER_TEMP/stderr"; then
+              echo "a sanitizer reported an error; its report is kept off this log"
+            else
+              tail -n 80 "$RUNNER_TEMP/stderr"
+            fi
+          fi
+          echo "PROBE-LOG-START"
+          cat "cbits/media-sandbox/generated/sanitize/${{ matrix.memory }}-replay.log"
+          echo "PROBE-LOG-END"
+          exit "$status"
