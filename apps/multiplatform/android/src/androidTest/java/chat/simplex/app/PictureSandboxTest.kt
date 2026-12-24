@@ -73,7 +73,6 @@ import chat.simplex.common.views.helpers.removeWallpaperFile
 import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.decodeFromString
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
