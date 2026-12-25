@@ -81,6 +81,7 @@ private val previewScenes = listOf(
   SnapshotScene("ChatItemInfoView.PreviewChatItemInfoViewHighPriority") { PreviewChatItemInfoViewHighPriority() },
   SnapshotScene("ChatView.PreviewChatLayout") { PreviewChatLayout() },
   SnapshotScene("ChatView.PreviewGroupChatLayout") { PreviewGroupChatLayout() },
+  SnapshotScene("ChatView.PreviewChannelRelayBarAllSuspended") { PreviewChannelRelayBarAllSuspended() },
   SnapshotScene("ChatView.PreviewGroupChatLayoutTerminal", chatItemFontScales) { PreviewGroupChatLayoutTerminal() },
   SnapshotScene("ChatView.PreviewGroupChatLayoutTerminalMedia", chatItemFontScales) { PreviewGroupChatLayoutTerminalMedia() },
   SnapshotScene("ChatView.PreviewGroupChatLayoutHiddenItems") { PreviewGroupChatLayoutHiddenItems() },

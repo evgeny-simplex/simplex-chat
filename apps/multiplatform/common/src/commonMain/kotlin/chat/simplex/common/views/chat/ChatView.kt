@@ -4038,18 +4038,45 @@ fun PreviewGroupChatLayout() = GroupChatLayoutPreview(
   )
 )
 
+@Preview
 @Composable
-private fun GroupChatLayoutPreview(chatItems: List<ChatItem>) = BubblePreview {
+fun PreviewChannelRelayBarAllSuspended() {
+  val chat = Chat(remoteHostId = null, chatInfo = ChatInfo.Group(previewChannelInfo, groupChatScope = null), chatItems = listOf())
+  val saved = remember {
+    val state = Triple(ChannelRelaysModel.groupId.value, ChannelRelaysModel.groupRelays.toList(), ChatModel.groupMembers.value)
+    ChannelRelaysModel.set(previewChannelInfo.groupId, previewOwnerChannelRelays)
+    ChatModel.groupMembers.value = previewChannelRelayMembers
+    state
+  }
+  DisposableEffect(Unit) {
+    onDispose {
+      ChannelRelaysModel.groupId.value = saved.first
+      ChannelRelaysModel.groupRelays.clear()
+      ChannelRelaysModel.groupRelays.addAll(saved.second)
+      ChatModel.groupMembers.value = saved.third
+    }
+  }
+  GroupChatLayoutPreview(
+    listOf(ChatItem.getSampleData(1, CIDirection.GroupSnd(), previewDate, "hello")),
+    chat.chatInfo,
+    composeView = { _ ->
+      ComposeView(null, ChatModel, ChatModel.chatsContext, chat, remember { mutableStateOf(ComposeState(useLinkPreviews = false)) }, remember { mutableStateOf(false) }, remember { mutableStateOf(null) }, {}, null)
+    }
+  )
+}
+
+@Composable
+private fun GroupChatLayoutPreview(chatItems: List<ChatItem>, chatInfo: ChatInfo = ChatInfo.Group.sampleData, composeView: @Composable (FocusRequester?) -> Unit = { _ -> }) = BubblePreview {
   SimpleXTheme {
     val unreadCount = remember { mutableStateOf(chatItems.count { it.isRcvNew }) }
     val searchValue = remember { mutableStateOf("") }
     ChatLayout(
       chatsCtx = remember { ChatModel.ChatsContext(secondaryContextFilter = null).also { it.chatItems.replaceAll(chatItems) } },
       remoteHostId = remember { mutableStateOf(null) },
-      chat = remember { mutableStateOf(Chat.sampleData.copy(chatInfo = ChatInfo.Group.sampleData)) },
+      chat = remember { mutableStateOf(Chat.sampleData.copy(chatInfo = chatInfo)) },
       unreadCount = unreadCount,
       composeState = remember { mutableStateOf(ComposeState(useLinkPreviews = true)) },
-      composeView = { _ -> },
+      composeView = composeView,
       scrollToItemId = remember { mutableStateOf(null) },
       attachmentOption = remember { mutableStateOf<AttachmentOption?>(null) },
       attachmentBottomSheetState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden),

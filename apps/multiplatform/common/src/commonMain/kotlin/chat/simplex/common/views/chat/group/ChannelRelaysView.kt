@@ -207,7 +207,7 @@ fun relayConnStatus(member: GroupMember): Pair<String, Color> {
   }
 }
 
-private val previewOwnerChannelRelays = previewChannelRelayMembers.map { m ->
+val previewOwnerChannelRelays = previewChannelRelayMembers.map { m ->
   GroupRelay(
     groupRelayId = m.groupMemberId,
     groupMemberId = m.groupMemberId,
