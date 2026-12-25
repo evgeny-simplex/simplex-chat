@@ -207,6 +207,12 @@ fun ModalData.GroupChatInfoView(
             )
           }
       },
+      channelReport = null,
+      openChannelReport = {
+        ModalManager.end.showCustomModal { close ->
+          ReportChannelView(remember { mutableStateOf<ReportReason?>(null) }, remember { mutableStateOf("") }, send = {}, close = close)
+        }
+      },
       onSearchClicked = onSearchClicked,
       deletingItems = deletingItems
     )
@@ -632,6 +638,8 @@ fun ModalData.GroupChatInfoLayout(
   manageGroupLink: () -> Unit,
   manageWebPage: () -> Unit,
   setSimplexName: () -> Unit,
+  channelReport: PublicGroupReport?,
+  openChannelReport: () -> Unit,
   close: () -> Unit = { ModalManager.closeAllModalsEverywhere()},
   onSearchClicked: () -> Unit,
   deletingItems: State<Boolean>
@@ -915,6 +923,11 @@ fun ModalData.GroupChatInfoLayout(
       SectionView {
         if (groupInfo.useRelays && (groupInfo.isOwner || activeSortedMembers.any { it.memberRole == GroupMemberRole.Relay })) {
           ChannelRelaysButton(chat.remoteHostId, groupInfo, showMemberInfo)
+        }
+        if (channelReport != null) {
+          ChannelReportButton(MR.strings.you_reported_this_channel, openChannelReport)
+        } else if (groupInfo.useRelays && !groupInfo.isOwner && groupInfo.membership.memberCurrent && activeSortedMembers.any { it.memberRole == GroupMemberRole.Relay && it.sendMsgEnabled }) {
+          ChannelReportButton(MR.strings.report_channel_to_operators, openChannelReport)
         }
         ClearChatButton(clearChat)
         if (groupInfo.canDelete) {
@@ -1439,6 +1452,15 @@ private fun ChannelRelaysButton(rhId: Long?, groupInfo: GroupInfo, showMemberInf
 }
 
 @Composable
+private fun ChannelReportButton(titleId: StringResource, onClick: () -> Unit) {
+  SettingsActionItem(
+    painterResource(MR.images.ic_flag),
+    stringResource(titleId),
+    onClick
+  )
+}
+
+@Composable
 fun EditGroupProfileButton(titleId: StringResource = MR.strings.button_edit_group_profile, onClick: () -> Unit) {
   SettingsActionItem(
     painterResource(MR.images.ic_edit),
@@ -1583,8 +1605,19 @@ fun PreviewSubscriberChannelInfoLayout() {
   }
 }
 
+@Preview
 @Composable
-private fun ModalData.GroupChatInfoLayoutPreview(chat: Chat, groupInfo: GroupInfo, members: List<GroupMember>, deletingItems: Boolean = true) {
+fun PreviewSubscriberChannelInfoLayoutReported() {
+  val modalData = remember { ModalData().apply { appBarHandler.listState = LazyListState(Int.MAX_VALUE) } }
+  SimpleXTheme {
+    ModalView(close = {}, cardScreen = true) {
+      modalData.GroupChatInfoLayoutPreview(previewGroupChat(previewSubscriberChannelInfo), previewSubscriberChannelInfo, previewSubscriberChannelMembers, deletingItems = false, channelReport = previewChannelReport)
+    }
+  }
+}
+
+@Composable
+private fun ModalData.GroupChatInfoLayoutPreview(chat: Chat, groupInfo: GroupInfo, members: List<GroupMember>, deletingItems: Boolean = true, channelReport: PublicGroupReport? = null) {
   GroupChatInfoLayout(
     chat = chat,
     groupInfo = groupInfo,
@@ -1615,6 +1648,8 @@ private fun ModalData.GroupChatInfoLayoutPreview(chat: Chat, groupInfo: GroupInf
     manageWebPage = {},
     onSearchClicked = {},
     setSimplexName = {},
+    channelReport = channelReport,
+    openChannelReport = {},
     deletingItems = remember { mutableStateOf(deletingItems) }
   )
 }

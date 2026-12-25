@@ -5842,6 +5842,29 @@ object ReportReasonSerializer : KSerializer<ReportReason> {
 }
 
 @Serializable
+data class PublicGroupReport(
+  val reason: ReportReason,
+  val text: String,
+  val sentAt: Instant,
+  val relays: List<PublicGroupReportRelay>,
+  val reportAgain: Boolean
+)
+
+@Serializable
+data class PublicGroupReportRelay(
+  val relayMember: GroupMember,
+  val status: ReportRelayStatus
+)
+
+@Serializable
+enum class ReportRelayStatus {
+  @SerialName("new") New,
+  @SerialName("sent") Sent,
+  @SerialName("received") Received,
+  @SerialName("posted") Posted
+}
+
+@Serializable
 class SndFileTransfer() {}
 
 @Serializable

@@ -129,6 +129,8 @@ class LinkAlertsTest {
             manageGroupLink = {},
             manageWebPage = {},
             setSimplexName = {},
+            channelReport = null,
+            openChannelReport = {},
             onSearchClicked = {},
             deletingItems = remember { mutableStateOf(false) }
           )
