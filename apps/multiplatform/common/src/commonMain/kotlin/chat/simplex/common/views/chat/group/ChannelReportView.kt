@@ -63,15 +63,13 @@ private fun reportRelayStatusIcon(status: ReportRelayStatus): Pair<ImageResource
   ReportRelayStatus.New -> null
   ReportRelayStatus.Sent -> MR.images.ic_check_filled to MaterialTheme.colors.secondary
   ReportRelayStatus.Received -> MR.images.ic_double_check to MaterialTheme.colors.secondary
-  ReportRelayStatus.Posted -> MR.images.ic_double_check to MaterialTheme.colors.primary
 }
 
 @Composable
 private fun ReportStatusLegend() {
   val statuses = listOf(
     ReportRelayStatus.Sent to stringResource(MR.strings.channel_report_status_sent),
-    ReportRelayStatus.Received to stringResource(MR.strings.channel_report_status_received),
-    ReportRelayStatus.Posted to stringResource(MR.strings.channel_report_status_posted)
+    ReportRelayStatus.Received to stringResource(MR.strings.channel_report_status_received)
   )
   val text = buildAnnotatedString {
     statuses.forEachIndexed { i, (status, label) ->
@@ -101,7 +99,7 @@ val previewChannelReport = PublicGroupReport(
   text = "Repeated advertising posts.",
   sentAt = previewDate,
   relays = listOf(
-    PublicGroupReportRelay(previewChannelRelayMembers[0], ReportRelayStatus.Posted),
+    PublicGroupReportRelay(previewChannelRelayMembers[0], ReportRelayStatus.Received),
     PublicGroupReportRelay(previewChannelRelayMembers[1], ReportRelayStatus.Received),
     PublicGroupReportRelay(previewChannelRelayMembers[2], ReportRelayStatus.Sent)
   ),

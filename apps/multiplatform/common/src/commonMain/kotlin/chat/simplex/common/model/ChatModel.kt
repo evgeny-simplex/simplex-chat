@@ -5866,8 +5866,7 @@ data class PublicGroupReportRelay(
 enum class ReportRelayStatus {
   @SerialName("new") New,
   @SerialName("sent") Sent,
-  @SerialName("received") Received,
-  @SerialName("posted") Posted
+  @SerialName("received") Received
 }
 
 @Serializable

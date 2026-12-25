@@ -2058,8 +2058,7 @@
   <string name="channel_report_text_placeholder">Your report</string>
   <string name="channel_report_footer">The report is sent to chat relay operators.</string>
   <string name="channel_report_status_sent">sent</string>
-  <string name="channel_report_status_received">received by the relay</string>
-  <string name="channel_report_status_posted">sent to its operators</string>
+  <string name="channel_report_status_received">recorded by the relay</string>
   <string name="channel_report_not_received">No relay received the report in 24 hours.</string>
   <string name="channel_report_again">Report again</string>
   <string name="relay_notice_visibility">Only owners see it</string>
