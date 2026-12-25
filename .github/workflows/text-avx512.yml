@@ -1,0 +1,111 @@
+name: text-avx512
+run-name: "text AVX-512 selection: ${{ github.sha }}"
+
+on:
+  push:
+    branches: [ep/text-avx512-tests]
+
+permissions:
+  contents: read
+
+env:
+  TEXT_REF: d18cdc47b699f4d39bb3f4211a62d97a054eefdc
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - name: CPU and AVX-512 state
+        shell: pwsh
+        run: |
+          Add-Type 'using System; using System.Runtime.InteropServices; public static class X { [DllImport("kernel32.dll")] public static extern ulong GetEnabledXStateFeatures(); }'
+          (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          $x = [X]::GetEnabledXStateFeatures()
+          "XState features enabled by Windows: {0:X}; AVX-512 enabled: {1}" -f $x, (($x -band 0xE0) -eq 0xE0)
+
+      - name: Probes and text test suite
+        shell: bash
+        run: bash text-avx512/build.sh "$TEXT_REF"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probes-windows
+          path: |
+            w/out/*.exe
+            w/out/*.dll
+
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - name: CPU
+        run: |
+          uname -a
+          if [ "$RUNNER_OS" = macOS ]; then
+            sw_vers
+            sysctl machdep.cpu.brand_string machdep.cpu.features machdep.cpu.leaf7_features hw.optional.avx512f hw.optional.avx512bw hw.optional.avx512vl || true
+          else
+            grep -m1 'model name' /proc/cpuinfo
+            grep -m1 flags /proc/cpuinfo | tr ' ' '\n' | grep -E '^(xsave|osxsave|avx512(f|bw|vl))$' | tr '\n' ' '
+            echo
+          fi
+
+      - name: Probes and text test suite
+        run: bash text-avx512/build.sh "$TEXT_REF"
+
+  windows-vm:
+    needs: windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 2012r2
+            iso: https://go.microsoft.com/fwlink/p/?LinkID=2195443&clcid=0x409&culture=en-us&country=US
+            minutes: 60
+          - name: "2016"
+            iso: https://go.microsoft.com/fwlink/p/?LinkID=2195174&clcid=0x409&culture=en-us&country=US
+            minutes: 75
+    name: windows-vm (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils wimtools xorriso dosfstools socat > /dev/null
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: probes-windows
+          path: probes
+
+      - name: Windows VM
+        run: bash text-avx512/vm/run-vm.sh "${{ matrix.iso }}" probes ${{ matrix.minutes }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ matrix.name }}
+          path: evidence
