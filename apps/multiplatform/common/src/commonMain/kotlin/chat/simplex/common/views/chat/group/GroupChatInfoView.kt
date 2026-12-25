@@ -1572,8 +1572,19 @@ fun PreviewBusinessChatInfoLayout() {
   }
 }
 
+@Preview
 @Composable
-private fun ModalData.GroupChatInfoLayoutPreview(chat: Chat, groupInfo: GroupInfo, members: List<GroupMember>) {
+fun PreviewSubscriberChannelInfoLayout() {
+  val modalData = remember { ModalData().apply { appBarHandler.listState = LazyListState(Int.MAX_VALUE) } }
+  SimpleXTheme {
+    ModalView(close = {}, cardScreen = true) {
+      modalData.GroupChatInfoLayoutPreview(previewGroupChat(previewSubscriberChannelInfo), previewSubscriberChannelInfo, previewSubscriberChannelMembers, deletingItems = false)
+    }
+  }
+}
+
+@Composable
+private fun ModalData.GroupChatInfoLayoutPreview(chat: Chat, groupInfo: GroupInfo, members: List<GroupMember>, deletingItems: Boolean = true) {
   GroupChatInfoLayout(
     chat = chat,
     groupInfo = groupInfo,
@@ -1604,7 +1615,7 @@ private fun ModalData.GroupChatInfoLayoutPreview(chat: Chat, groupInfo: GroupInf
     manageWebPage = {},
     onSearchClicked = {},
     setSimplexName = {},
-    deletingItems = remember { mutableStateOf(true) }
+    deletingItems = remember { mutableStateOf(deletingItems) }
   )
 }
 
@@ -1621,6 +1632,22 @@ val previewChannelInfo = previewOwnerGroupInfo.copy(
   useRelays = true,
   groupProfile = GroupProfile.sampleData.copy(displayName = "news", fullName = "News", publicGroup = PublicGroupProfile(GroupType.Channel, groupLink = "", publicGroupId = "news"))
 )
+
+val previewSubscriberChannelInfo = previewChannelInfo.copy(
+  membership = GroupMember.sampleData.copy(memberRole = GroupMemberRole.Observer, memberProfile = LocalProfile.sampleData.copy(displayName = "bob", fullName = "Bob"))
+)
+
+val previewChannelRelayMembers = (1L..3L).map { i ->
+  GroupMember.sampleData.copy(
+    groupMemberId = 10 + i,
+    memberId = "relay$i",
+    memberRole = GroupMemberRole.Relay,
+    localDisplayName = "SimpleX Chat Relay $i",
+    memberProfile = LocalProfile.sampleData.copy(displayName = "SimpleX Chat Relay $i", fullName = "")
+  )
+}
+
+private val previewSubscriberChannelMembers = listOf(GroupMember.sampleData.copy(groupMemberId = 2, memberRole = GroupMemberRole.Owner)) + previewChannelRelayMembers
 
 val previewBanMember = GroupMember.sampleData.copy(groupMemberId = 2, activeConn = Connection.sampleData.copy(peerChatVRange = VersionRange(1, LINK_NOTICE_VERSION)))
 
