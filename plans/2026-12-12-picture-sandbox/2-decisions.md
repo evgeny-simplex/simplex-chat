@@ -1,7 +1,7 @@
 # Pictures decoded in a sandbox: decisions
 
-The user's decisions, made in the conversation of this work from 2026-11-24 to 2026-12-23 (changed 23 Dec: the end
-date of D31–D39). D20–D29 are the decisions
+The user's decisions, made in the conversation of this work from 2026-11-24 to 2026-12-24 (changed 25 Dec: the end
+date of D22's re-confirmation). D20–D29 are the decisions
 of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-28-core-image-sandbox.md and
 2026-11-29-image-sandbox-apps.md), with their identifiers there.
 
