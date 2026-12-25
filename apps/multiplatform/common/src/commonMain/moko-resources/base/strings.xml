@@ -2062,8 +2062,9 @@
   <string name="channel_report_not_received">No relay received the report in 24 hours.</string>
   <string name="channel_report_again">Report again</string>
   <string name="relay_notice_visibility">Only owners see it</string>
-  <string name="relay_notice_suspended">Delivery of this channel is suspended.</string>
-  <string name="relay_notice_resumed">Delivery of this channel is resumed.</string>
+  <string name="relay_notice_suspended">Delivery suspended</string>
+  <string name="relay_notice_resumed">Delivery resumed</string>
+  <string name="relay_notice_text">Notice: %s</string>
   <string name="relay_delivery_suspended">suspended</string>
 
   <!-- Chat / Chat item info -->

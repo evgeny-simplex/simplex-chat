@@ -38,6 +38,11 @@ fun ChannelReportView(report: PublicGroupReport, reportAgain: () -> Unit, close:
         SectionItemView(padding = PaddingValues(horizontal = 0.dp)) {
           Text("${channelReportReasonText(report.reason)} · ${localTimestamp(report.sentAt)}")
         }
+        if (report.text.isNotEmpty()) {
+          SectionItemView(padding = PaddingValues(horizontal = 0.dp)) {
+            Text(report.text)
+          }
+        }
         report.relays.forEach { r ->
           MemberDeliveryStatusView(r.relayMember, reportRelayStatusIcon(r.status), statusInfo = null, sentViaProxy = null)
         }

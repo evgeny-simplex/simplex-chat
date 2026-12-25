@@ -6019,7 +6019,7 @@ sealed class RcvGroupEvent() {
     is RelayNotice -> when (notice) {
       is ChatRelayNotice.Suspended -> generalGetString(MR.strings.relay_notice_suspended)
       is ChatRelayNotice.Resumed -> generalGetString(MR.strings.relay_notice_resumed)
-      is ChatRelayNotice.Text -> notice.text
+      is ChatRelayNotice.Text -> String.format(generalGetString(MR.strings.relay_notice_text), notice.text)
     }
   }
 
