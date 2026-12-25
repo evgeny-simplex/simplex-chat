@@ -4685,6 +4685,7 @@ sealed class CIContent: ItemContent {
       is RcvModerated -> true
       is RcvBlocked -> true
       is InvalidJSON -> true
+      is RcvGroupEventContent -> rcvGroupEvent is RcvGroupEvent.RelayNotice
       else -> false
     }
 

@@ -4045,6 +4045,7 @@ fun PreviewChannelRelayNotices() {
   fun notice(id: Long, notice: ChatRelayNotice) =
     ChatItem.getSampleData(id, CIDirection.GroupRcv(relay), previewDate, RcvGroupEvent.RelayNotice(notice).text, status = CIStatus.RcvRead())
       .copy(content = CIContent.RcvGroupEventContent(RcvGroupEvent.RelayNotice(notice)))
+  val chat = Chat(remoteHostId = null, chatInfo = ChatInfo.Group(previewChannelInfo, groupChatScope = null), chatItems = listOf())
   GroupChatLayoutPreview(
     listOf(
       ChatItem.getSampleData(1, CIDirection.GroupSnd(), previewDate, "hello"),
@@ -4052,7 +4053,10 @@ fun PreviewChannelRelayNotices() {
       notice(3, ChatRelayNotice.Text("Please review the channel rules.")),
       notice(4, ChatRelayNotice.Resumed)
     ),
-    ChatInfo.Group(previewChannelInfo, groupChatScope = null)
+    chat.chatInfo,
+    composeView = { _ ->
+      ComposeView(null, ChatModel, ChatModel.chatsContext, chat, remember { mutableStateOf(ComposeState(useLinkPreviews = false)) }, remember { mutableStateOf(false) }, remember { mutableStateOf(null) }, {}, null)
+    }
   )
 }
 
