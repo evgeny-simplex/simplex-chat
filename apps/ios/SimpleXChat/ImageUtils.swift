@@ -24,6 +24,7 @@ public struct PictureRequest: Hashable {
     fileprivate let key: String
     fileprivate let source: PictureSource
     fileprivate let box: PictureBox?
+    fileprivate let loadedFile: String?
 
     fileprivate var preview: Bool {
         source.requestOrigin == .othersPreview
@@ -48,7 +49,8 @@ public func pictureRequest(_ file: CIFile?, box: CGSize? = nil) -> PictureReques
     let path = getAppFilePath(fileSource.filePath).path
     let box = box.map(PictureBox.view) ?? .fullSize
     let (width, height) = pictureBox(box)
-    return PictureRequest(key: "\(file.fileId) \(path) \(width)x\(height)", source: .file(path, fileSource.cryptoArgs), box: box)
+    let loadedFile = "\(file.fileId) \(path)"
+    return PictureRequest(key: "\(loadedFile) \(width)x\(height)", source: .file(path, fileSource.cryptoArgs), box: box, loadedFile: loadedFile)
 }
 
 public func previewRequest(_ base64Encoded: String?, box: CGSize? = nil) -> PictureRequest? {
@@ -58,7 +60,7 @@ public func previewRequest(_ base64Encoded: String?, box: CGSize? = nil) -> Pict
             let (width, height) = pictureBox(box)
             return "\(width)x\(height) \(uri)"
         } ?? uri
-        return PictureRequest(key: key, source: previewSource(uri), box: box)
+        return PictureRequest(key: key, source: previewSource(uri), box: box, loadedFile: nil)
     }
 }
 
@@ -73,6 +75,10 @@ public func pictureCovers(_ size: CGSize, _ box: CGSize) -> Bool {
 
 public func cachedPicture(_ request: PictureRequest) -> LoadedPicture? {
     pictureCache(request).object(forKey: request.key as NSString)?.picture
+}
+
+public func largestCachedPicture(_ file: CIFile?) -> LoadedPicture? {
+    pictureRequest(file)?.loadedFile.flatMap(largestPicture)
 }
 
 public func loadPicture(_ request: PictureRequest, in scope: PictureScope = appPictureScope) async -> LoadedPicture? {
@@ -230,12 +236,19 @@ private func decodePicture(_ request: PictureRequest, _ scope: PictureScope) -> 
     let picture = decodeFirstFrame(request.source, key: request.key, box: request.box, scope: scope)
     if let picture, let frame = picture.image.cgImage {
         pictureCache(request).setObject(CachedPicture(picture), forKey: request.key as NSString, cost: frame.bytesPerRow * frame.height)
+        if let loadedFile = request.loadedFile, picture.image.size.width >= largestPicture(loadedFile)?.image.size.width ?? 0 {
+            largestPictureKeys.setObject(request.key as NSString, forKey: loadedFile as NSString)
+        }
     }
     return picture
 }
 
 private func pictureCache(_ request: PictureRequest) -> NSCache<NSString, CachedPicture> {
     request.preview ? imageCache : loadedPictureCache
+}
+
+private func largestPicture(_ loadedFile: String) -> LoadedPicture? {
+    largestPictureKeys.object(forKey: loadedFile as NSString).flatMap { loadedPictureCache.object(forKey: $0)?.picture }
 }
 
 private let MAX_PICTURE_DECODES = 2
@@ -594,6 +607,12 @@ final class CachedPicture {
 private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
     let cache = NSCache<NSString, CachedPicture>()
     cache.totalCostLimit = 128 << 20
+    return cache
+}()
+
+private let largestPictureKeys: NSCache<NSString, NSString> = {
+    let cache = NSCache<NSString, NSString>()
+    cache.countLimit = 1000
     return cache
 }()
 
