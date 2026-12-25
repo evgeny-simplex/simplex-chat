@@ -105,6 +105,7 @@ private val previewScenes = listOf(
   SnapshotScene("GroupChatInfoView.PreviewDeleteBusinessChatKeepConversationDialog") { PreviewDeleteBusinessChatKeepConversationDialog() },
   SnapshotScene("GroupChatInfoView.PreviewBusinessChatInfoLayout") { PreviewBusinessChatInfoLayout() },
   SnapshotScene("GroupChatInfoView.PreviewSubscriberChannelInfoLayout") { PreviewSubscriberChannelInfoLayout() },
+  SnapshotScene("ChannelRelaysView.PreviewChannelRelaysLayout") { PreviewChannelRelaysLayout() },
   SnapshotScene("GroupChatInfoView.PreviewDeleteAndBanCustomerDialog") { PreviewDeleteAndBanCustomerDialog() },
   SnapshotScene("GroupChatInfoView.PreviewCantBanCustomerAlert") { PreviewCantBanCustomerAlert() },
   SnapshotScene("GroupChatInfoView.PreviewRemoveMembersPreviousVersion") { PreviewRemoveMembersPreviousVersion() },

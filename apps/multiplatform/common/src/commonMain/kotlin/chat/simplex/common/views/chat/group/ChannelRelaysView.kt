@@ -5,6 +5,7 @@ import SectionItemView
 import SectionItemViewLongClickable
 import SectionTextFooter
 import SectionView
+import androidx.compose.desktop.ui.tooling.preview.Preview
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
 import androidx.compose.runtime.*
@@ -46,6 +47,8 @@ fun ChannelRelaysView(
     rhId = rhId,
     groupInfo = groupInfo,
     chatModel = chatModel,
+    relayMembers = remember { chatModel.groupMembers }.value
+      .filter { it.memberRole == GroupMemberRole.Relay && it.memberStatus != GroupMemberStatus.MemRemoved && it.memberStatus != GroupMemberStatus.MemGroupDeleted },
     groupRelays = groupRelays,
     showMemberInfo = showMemberInfo
   )
@@ -56,12 +59,10 @@ private fun ChannelRelaysLayout(
   rhId: Long?,
   groupInfo: GroupInfo,
   chatModel: ChatModel,
+  relayMembers: List<GroupMember>,
   groupRelays: List<GroupRelay>,
   showMemberInfo: (GroupMember, GroupRelay?) -> Unit
 ) {
-  val relayMembers = remember { chatModel.groupMembers }.value
-    .filter { it.memberRole == GroupMemberRole.Relay && it.memberStatus != GroupMemberStatus.MemRemoved && it.memberStatus != GroupMemberStatus.MemGroupDeleted }
-
   ColumnWithScrollBar {
     AppBarTitle(generalGetString(MR.strings.channel_relays_title))
 
@@ -203,6 +204,26 @@ fun relayConnStatus(member: GroupMember): Pair<String, Color> {
     is ConnStatus.Deleted -> generalGetString(MR.strings.relay_conn_status_deleted) to Color.Red
     is ConnStatus.Failed -> generalGetString(MR.strings.relay_conn_status_failed) to Color.Red
     else -> generalGetString(MR.strings.relay_conn_status_connecting) to WarningYellow
+  }
+}
+
+private val previewOwnerChannelRelays = previewChannelRelayMembers.map { m ->
+  GroupRelay(
+    groupRelayId = m.groupMemberId,
+    groupMemberId = m.groupMemberId,
+    userChatRelay = UserChatRelay(chatRelayId = m.groupMemberId, address = "", relayProfile = RelayProfile(m.displayName, ""), domains = listOf("simplex.im"), preset = true, enabled = true, deleted = false),
+    relayStatus = RelayStatus.Active,
+    relayCap = RelayCapabilities()
+  )
+}
+
+@Preview
+@Composable
+fun PreviewChannelRelaysLayout() {
+  SimpleXTheme {
+    ModalView(close = {}) {
+      ChannelRelaysLayout(null, previewChannelInfo, ChatModel, previewChannelRelayMembers, previewOwnerChannelRelays, showMemberInfo = { _, _ -> })
+    }
   }
 }
 
