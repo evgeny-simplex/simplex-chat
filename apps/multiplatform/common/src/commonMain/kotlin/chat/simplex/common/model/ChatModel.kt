@@ -3119,7 +3119,8 @@ data class GroupRelay(
   val userChatRelay: UserChatRelay,
   val relayStatus: RelayStatus,
   val relayLink: String? = null,
-  val relayCap: RelayCapabilities
+  val relayCap: RelayCapabilities,
+  val deliverySuspended: Boolean = false
 ) {
   val id: Long get() = groupRelayId
 }
@@ -3812,7 +3813,8 @@ data class ChatItem (
           is RcvGroupEvent.UserDeleted,
           is RcvGroupEvent.GroupDeleted,
           is RcvGroupEvent.MemberCreatedContact,
-          is RcvGroupEvent.NewMemberPendingReview ->
+          is RcvGroupEvent.NewMemberPendingReview,
+          is RcvGroupEvent.RelayNotice ->
             null
           else -> CIMergeCategory.RcvGroupEvent
         }
@@ -3863,6 +3865,8 @@ data class ChatItem (
     else -> false
   }
 
+  val isRelayNotice: Boolean get() = content is CIContent.RcvGroupEventContent && content.rcvGroupEvent is RcvGroupEvent.RelayNotice
+
   val isActiveReport: Boolean get() = isReport && !isDeletedContent && meta.itemDeleted == null
 
   val canBeDeletedForSelf: Boolean
@@ -3904,6 +3908,7 @@ data class ChatItem (
         is RcvGroupEvent.MemberProfileUpdated -> false
         is RcvGroupEvent.NewMemberPendingReview -> true
         is RcvGroupEvent.MsgBadSignature -> false
+        is RcvGroupEvent.RelayNotice -> true
       }
       is CIContent.SndGroupEventContent -> false
       is CIContent.RcvConnEventContent -> false
@@ -5985,6 +5990,7 @@ sealed class RcvGroupEvent() {
   @Serializable @SerialName("memberProfileUpdated") class MemberProfileUpdated(val fromProfile: Profile, val toProfile: Profile): RcvGroupEvent()
   @Serializable @SerialName("newMemberPendingReview") class NewMemberPendingReview(): RcvGroupEvent()
   @Serializable @SerialName("msgBadSignature") class MsgBadSignature(): RcvGroupEvent()
+  @Serializable @SerialName("relayNotice") class RelayNotice(val notice: ChatRelayNotice): RcvGroupEvent()
 
   val text: String get() = text(isChannel = false)
 
@@ -6010,6 +6016,11 @@ sealed class RcvGroupEvent() {
     is MemberProfileUpdated -> profileUpdatedText(fromProfile, toProfile)
     is NewMemberPendingReview -> generalGetString(MR.strings.rcv_group_event_new_member_pending_review)
     is MsgBadSignature -> generalGetString(MR.strings.rcv_group_event_msg_bad_signature)
+    is RelayNotice -> when (notice) {
+      is ChatRelayNotice.Suspended -> generalGetString(MR.strings.relay_notice_suspended)
+      is ChatRelayNotice.Resumed -> generalGetString(MR.strings.relay_notice_resumed)
+      is ChatRelayNotice.Text -> notice.text
+    }
   }
 
   private fun profileUpdatedText(from: Profile, to: Profile): String =
@@ -6024,6 +6035,13 @@ sealed class RcvGroupEvent() {
       // shouldn't happen if backend correctly creates item; UI should be synchronized with backend
       else -> generalGetString(MR.strings.profile_update_event_updated_profile)
     }
+}
+
+@Serializable
+sealed class ChatRelayNotice {
+  @Serializable @SerialName("suspended") object Suspended: ChatRelayNotice()
+  @Serializable @SerialName("resumed") object Resumed: ChatRelayNotice()
+  @Serializable @SerialName("text") class Text(val text: String): ChatRelayNotice()
 }
 
 @Serializable
