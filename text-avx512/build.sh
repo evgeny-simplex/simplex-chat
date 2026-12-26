@@ -29,6 +29,20 @@ for v in base patched; do
   "./out/probe-hs-$v$EXE"
 done
 
+if [ "$RUNNER_OS" = Linux ]; then
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq qemu-user-static > /dev/null
+  qemu-x86_64-static -version | head -1
+  for v in base patched; do
+    for p in probe-c probe-hs; do
+      echo "== qemu-x86_64-static -cpu Westmere $p-$v"
+      rc=0
+      qemu-x86_64-static -cpu Westmere "./out/$p-$v" || rc=$?
+      echo "exit=$rc"
+    done
+  done
+fi
+
 if [ "$RUNNER_OS" = macOS ]; then
   for v in base patched; do
     cc -O2 -c -o "out/measure_off-$v.o" "$v/cbits/measure_off.c"
