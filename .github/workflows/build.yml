@@ -24,7 +24,7 @@ on:
         type: string
         default: master
       bench:
-        description: build at -O2 and run picture-bench on Linux x86-64 and Linux aarch64, and with bench_macos on macOS aarch64
+        description: build at -O2 and run picture-bench on Linux x86-64 and Linux aarch64, and with bench_macos on macOS aarch64 and x86-64
         type: boolean
         default: false
       bench_arm:
@@ -36,7 +36,7 @@ on:
         type: string
         default: ""
       bench_macos:
-        description: "with bench: also build-macos on macos-latest aarch64, which uses paid minutes"
+        description: "with bench: also build-macos on macos-latest aarch64 and macos-15-intel x86_64, which use paid minutes"
         type: boolean
         default: false
       bench_quality:
@@ -1144,7 +1144,7 @@ jobs:
             cli_asset_name: simplex-chat-macos-x86-64
             desktop_asset_name: simplex-desktop-macos-x86_64.dmg
             openssl_dir: "/usr/local/opt"
-            should_run: ${{ needs.maybe-release.outputs.haskell == 'true' && !inputs.bench }}
+            should_run: ${{ needs.maybe-release.outputs.haskell == 'true' }}
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check' || '' }}
     steps:
       - name: Checkout Code
