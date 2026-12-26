@@ -24,7 +24,7 @@ on:
         type: string
         default: master
       bench:
-        description: build at -O2 and run picture-bench on Linux x86-64 and Linux aarch64, and with bench_macos on macOS aarch64 and x86-64
+        description: build at -O2 and run picture-bench on Linux x86-64, Linux aarch64 and Windows x86-64, and with bench_macos on macOS aarch64 and x86-64
         type: boolean
         default: false
       bench_arm:
@@ -1589,7 +1589,7 @@ jobs:
   build-windows:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: maybe-release
-    if: needs.maybe-release.outputs.reduced != 'true' && needs.maybe-release.outputs.haskell == 'true'
+    if: (needs.maybe-release.outputs.reduced != 'true' || inputs.bench) && needs.maybe-release.outputs.haskell == 'true'
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-windows-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
@@ -1735,7 +1735,7 @@ jobs:
           echo "bin_hash=$(echo SHA2-256\(${{ matrix.cli_asset_name }}\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
 
       - name: Run picture sandbox tests
-        if: steps.windows_cli_build.outcome == 'success'
+        if: steps.windows_cli_build.outcome == 'success' && !inputs.bench
         timeout-minutes: 30
         shell: msys2 {0}
         env:
@@ -1776,6 +1776,15 @@ jobs:
             dist-newstyle/*
             !dist-newstyle/src
           key: ${{ steps.keys.outputs.dist }}-${{ env.opt }}-${{ env.branch }}-${{ github.sha }}
+
+      - name: Run picture benchmark
+        if: inputs.bench
+        shell: msys2 {0}
+        env:
+          BENCH_CC: ${{ inputs.bench_cc }}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo):$PWD/dist-newstyle/openssl-3.0.15
+          scripts/ci/picture-bench.sh sh -c 'rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*; exec "$@"' sh
 
       - name: Build library
         if: needs.maybe-release.outputs.libs_tag
