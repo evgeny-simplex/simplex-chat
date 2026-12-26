@@ -52,7 +52,7 @@ if [ -n "${BENCH_CC:-}" ]; then
   build cbits/media-sandbox/tools/prepare.sh
   touch cbits/media-sandbox/module.c
   build cabal build lib:simplex-chat --enable-tests -v2 > bench-cc.log || { tail -n 60 bench-cc.log; exit 1; }
-  grep -m1 -E -- "-optc-O.*cbits/media-sandbox/module\.c|cbits/media-sandbox/module\.c.*-optc-O" bench-cc.log | tr ' ' '\n' | grep -- "^-optc-O" || { echo "::error::no compile of module.c with the C options"; tail -n 60 bench-cc.log; exit 1; }
+  grep -m1 -E -- "-optc-O.*cbits.media-sandbox.module\.c|cbits.media-sandbox.module\.c.*-optc-O" bench-cc.log | tr ' ' '\n' | grep -E -- "^\"?-optc-O" || { echo "::error::no compile of module.c with the C options"; tail -n 60 bench-cc.log; exit 1; }
   sizes "with $BENCH_CC"
   build cabal bench picture-bench --enable-tests --benchmark-options=picture-bench.md
   { echo "#### C options: \`$BENCH_CC\`"; cat picture-bench.md; } >> "$GITHUB_STEP_SUMMARY"
