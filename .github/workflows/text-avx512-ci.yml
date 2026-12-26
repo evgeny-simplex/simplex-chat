@@ -88,4 +88,70 @@ jobs:
           exit 0
         fi
         boot clearcpuid=avx512f
-        boot noxsave
+
+  noxsave:
+    name: noxsave (${{ matrix.os }} ${{ matrix.n }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04]
+        n: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        repository: evgeny-simplex/text
+        ref: 9a0b8296d725739489b5917b5f1fa961514664e1
+    - name: CPU and toolchain
+      run: |
+        grep -m1 'model name' /proc/cpuinfo
+        grep -m1 flags /proc/cpuinfo | tr ' ' '\n' | grep -E '^avx512(bw|vl)$' | tr '\n' ' '
+        echo
+        dpkg-query -W -f='${Package} ${Version} ${Architecture}\n' libc6-dev gcc
+        cat /etc/apt/apt.conf.d/* 2>/dev/null | grep -i variant || true
+        gcc -Q --help=target | grep -E '^ +-march='
+    - name: Install QEMU
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y qemu-system-x86
+    - name: Build initramfs
+      run: |
+        cat > init.c <<'EOF'
+        #include <stdbool.h>
+        #include <stdint.h>
+        #include <stdio.h>
+        #include <string.h>
+        #include <sys/reboot.h>
+        #include <sys/wait.h>
+        #include <unistd.h>
+
+        bool has_avx512_vl_bw(void);
+        ssize_t _hs_text_measure_off(const uint8_t *src, size_t off, size_t len, size_t cnt);
+
+        int main(void) {
+          if (fork() == 0) {
+            printf("has_avx512_vl_bw: %d\n", has_avx512_vl_bw());
+            uint8_t src[4096];
+            for (size_t i = 0; i < sizeof src; i += 2) memcpy(src + i, "é", 2);
+            return _hs_text_measure_off(src, 0, sizeof src, 1000) != 2000;
+          }
+          int status;
+          wait(&status);
+          printf("measure_off: %s\n", status == 0 ? "ok" : WIFSIGNALED(status) ? strsignal(WTERMSIG(status)) : "wrong result");
+          reboot(RB_POWER_OFF);
+        }
+        EOF
+        gcc -O2 -static -o init init.c cbits/measure_off.c
+        echo init | cpio -o -H newc > initramfs
+        echo "VEX-encoded instructions in init: $(objdump -d --no-show-raw-insn init | grep -c -E '\sv[a-z0-9]+\s+.*%[xyz]mm')"
+        objdump -d --no-show-raw-insn init | grep -m5 -E '\sv[a-z0-9]+\s+.*%[xyz]mm' || true
+    - name: Boot with noxsave
+      run: |
+        sudo qemu-system-x86_64 -enable-kvm -cpu host -m 512 -nographic -no-reboot -nic none \
+          -kernel /boot/vmlinuz-$(uname -r) -initrd initramfs \
+          -append "console=ttyS0 panic=-1 noxsave" > boot.log
+        grep -a -E 'x86/fpu|traps:|has_avx512|measure_off|Kernel panic' boot.log || true
+        ip=$(grep -a -o -m1 'trap invalid opcode ip:[0-9a-f]*' boot.log | sed 's/.*ip://')
+        if [ -n "$ip" ]; then addr2line -f -e init "0x$ip"; objdump -d --no-show-raw-insn init | grep -m1 -E "^ +$ip:"; fi
+        grep -q 'measure_off: ok' boot.log
