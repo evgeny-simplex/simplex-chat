@@ -1,4 +1,5 @@
 {-# LANGUAGE BlockArguments #-}
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -35,7 +36,13 @@ import System.Info (arch, os)
 import System.Process (readProcess)
 import Text.Printf (printf)
 
+#if defined(mingw32_HOST_OS)
+foreign import ccall unsafe "GetCurrentProcess" c_GetCurrentProcess :: IO (Ptr ())
+
+foreign import ccall unsafe "K32GetProcessMemoryInfo" c_K32GetProcessMemoryInfo :: Ptr () -> Ptr Word8 -> CInt -> IO CInt
+#else
 foreign import ccall unsafe "getrusage" c_getrusage :: CInt -> Ptr Word8 -> IO CInt
+#endif
 
 data Workload = Workload {picture :: String, file :: FilePath}
 
@@ -338,9 +345,16 @@ peakAfter variant path = do
       case [kb | ["VmHWM:", kb, "kB"] <- map words $ lines status] of
         kb : _ -> pure $ read kb * 1024
         [] -> fail "no VmHWM in /proc/self/status"
+#if defined(mingw32_HOST_OS)
+    else allocaBytes 72 $ \counters -> do
+      process <- c_GetCurrentProcess
+      _ <- c_K32GetProcessMemoryInfo process counters 72
+      toInteger <$> (peekByteOff counters 8 :: IO Word)
+#else
     else allocaBytes 256 $ \usage -> do
       _ <- c_getrusage 0 usage
       toInteger <$> (peekByteOff usage 32 :: IO CLong)
+#endif
 
 childPeak :: String -> FilePath -> IO Integer
 childPeak variant path = do

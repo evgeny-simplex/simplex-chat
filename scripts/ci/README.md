@@ -93,7 +93,8 @@ A picture that master cannot decode is shown only, in a second table:
 the 2048 × 396 lossless WebP of the libwebp submodule, webp_js/test_webp_wasm.webp (1.3 MB).
 Each send is timed in 7 rounds after 2 warm-up rounds, master's and the branch's alternating,
 and each in a child process for its peak RSS, with the apps' RTS options `-A4m -kc4k -xn`:
-VmHWM on Linux, where `ru_maxrss` keeps the parent's peak across `fork` and `exec`, and `ru_maxrss` on macOS.
+VmHWM on Linux, where `ru_maxrss` keeps the parent's peak across `fork` and `exec`, `ru_maxrss` on macOS,
+and the peak working set of `K32GetProcessMemoryInfo` on Windows.
 The table is written to the job summary.
 An A/B of a library change compares tables of one runner, with the library's commit before and after the change,
 as the runners of one label differ in speed.
