@@ -738,6 +738,44 @@ jobs:
           name: generated-files-ubuntu-${{ matrix.os }}-ghc${{ matrix.ghc }}${{ matrix.postgres && '-postgres' || '' }}
           path: ${{ runner.temp }}/generated-files.patch
 
+      - name: Cross-version scenarios
+        if: ${{ !cancelled() && steps.build-cli.outcome == 'success' && matrix.postgres != true }}
+        timeout-minutes: 90
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dir="$RUNNER_TEMP/xver"
+          mkdir -p "$dir/bin"
+          docker cp builder:/out/simplex-chat "$dir/bin/simplex-chat-new"
+          gh release download v7.1.10 --repo simplex-chat/simplex-chat --pattern simplex-chat-ubuntu-24_04-x86_64 --dir "$dir/bin"
+          for v in v7.1.0 v7.2.0; do
+            gh release download $v --repo simplex-chat/simplexmq --pattern smp-server-ubuntu-24_04-x86-64 --dir "$dir/smp-$v"
+          done
+          chmod +x "$dir"/bin/* "$dir"/smp-*/*
+          sha256sum "$dir"/bin/* "$dir"/smp-*/*
+          docker run --rm --network host -v "$dir:/xver" -v "$PWD/scripts/ci:/ci:ro" ubuntu:24.04 bash -euc '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libgmp10 libffi8 libssl3t64 zlib1g libnuma1 python3-venv > /dev/null
+            python3 -m venv /venv
+            /venv/bin/pip install -q websockets==12.0
+            status=0
+            for v in v7.1.0 v7.2.0; do
+              echo "=== SMP server $v"
+              /venv/bin/python -I /ci/pq-cross-version.py /xver/bin/simplex-chat-ubuntu-24_04-x86_64 /xver/bin/simplex-chat-new /xver/smp-$v/smp-server-ubuntu-24_04-x86-64 /xver/run-$v || status=1
+            done
+            exit $status'
+
+      - name: Upload cross-version logs
+        if: ${{ !cancelled() && steps.build-cli.outcome == 'success' && matrix.postgres != true }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pq-cross-version-logs
+          path: |
+            ${{ runner.temp }}/xver/run-*/*.log
+            ${{ runner.temp }}/xver/run-*/*.jsonl
+          retention-days: 14
+
       - name: Shrink and obfuscate the Android app
         id: r8
         if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && matrix.should_run == true && matrix.os == '22.04' && matrix.arch == 'x86_64' }}
