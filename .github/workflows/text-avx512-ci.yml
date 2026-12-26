@@ -17,7 +17,16 @@ jobs:
           - name: master
             ref: d18cdc47b699f4d39bb3f4211a62d97a054eefdc
             cpu: host
-          - name: fix
+          - name: fix 1
+            ref: 9a0b8296d725739489b5917b5f1fa961514664e1
+            cpu: host
+          - name: fix 2
+            ref: 9a0b8296d725739489b5917b5f1fa961514664e1
+            cpu: host
+          - name: fix 3
+            ref: 9a0b8296d725739489b5917b5f1fa961514664e1
+            cpu: host
+          - name: fix 4
             ref: 9a0b8296d725739489b5917b5f1fa961514664e1
             cpu: host
           - name: fix, guest CPU without AVX-512 BW and VL
@@ -30,6 +39,8 @@ jobs:
       with:
         repository: evgeny-simplex/text
         ref: ${{ matrix.ref }}
+    - name: CPU
+      run: grep -m1 'model name' /proc/cpuinfo
     - name: Install QEMU
       run: |
         sudo apt-get update
