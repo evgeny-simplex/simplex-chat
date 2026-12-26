@@ -5411,6 +5411,19 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(try temporary(), before.union([url.lastPathComponent]))
     }
 
+    func testCameraPhotoPreparedInOneCallWithTheBytesOfItsTwoResizes() throws {
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let temporary = { Set(try FileManager.default.contentsOfDirectory(atPath: getTempFilesDirectory().path).filter { $0.hasPrefix("image_") }) }
+        let before = try temporary()
+        let photo = UIImage(cgImage: try XCTUnwrap(noise(CGSize(width: 640, height: 480)).cgImage), scale: 1, orientation: .right)
+        let file = try XCTUnwrap(resizeImageToDataSize(photo, maxDataSize: MAX_IMAGE_SIZE, hasAlpha: imageHasAlpha(photo)))
+        let preview = try XCTUnwrap(resizeImageToStrSizeSync(photo, maxDataSize: 14000))
+        XCTAssertEqual(UploadContent.loadImage(photo), .preparedImage(picture: file, preview: preview))
+        XCTAssertEqual(try temporary(), before)
+        let empty = UIImage()
+        XCTAssertEqual(UploadContent.loadImage(empty), .simpleImage(image: empty))
+    }
+
     func testPickedAnimationBeyondOthersLimitsIsAFileAttachment() throws {
         let gif = twoFrameGif(loops: 0, side: 4400)
         guard case let .animationFile(url, preview)? = UploadContent.loadImageFileFromURL(url: try file("compose-beyond.gif", gif)) else { return XCTFail("not a file attachment") }

@@ -203,7 +203,10 @@ struct CameraImageListPicker: View {
         CameraImagePicker(image: $image)
             .onChange(of: image) { img in
                 if let img = img {
-                    images = [UploadContent.simpleImage(image: img)]
+                    Task.detached(priority: .userInitiated) {
+                        let content = UploadContent.loadImage(img)
+                        await MainActor.run { images = [content] }
+                    }
                 } else {
                     images = []
                 }

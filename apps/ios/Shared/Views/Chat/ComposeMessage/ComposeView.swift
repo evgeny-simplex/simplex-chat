@@ -384,6 +384,18 @@ enum UploadContent: Equatable {
         return loadImageFileFromURL(url: tempUrl)
     }
 
+    static func loadImage(_ image: UIImage) -> UploadContent {
+        let tempUrl = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "image", "data", fullPath: true))
+        defer { try? FileManager.default.removeItem(at: tempUrl) }
+        if let data = compressImageData(image, hasAlpha: imageHasAlpha(image)),
+           (try? data.write(to: tempUrl)) != nil,
+           case let .prepared(sent?, preview) = preparePicture(tempUrl, previewMaxSize: 14000),
+           let picture = Data(base64Encoded: sent) {
+            return .preparedImage(picture: picture, preview: preview)
+        }
+        return .simpleImage(image: image)
+    }
+
     private static func copyToTempFile(_ url: URL) -> URL? {
         let tempUrl = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "image", url.pathExtension, fullPath: true))
         do {

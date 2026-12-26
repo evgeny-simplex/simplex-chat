@@ -823,10 +823,14 @@ public func resizeImageToStrSize(_ image: UIImage, maxDataSize: Int64) async -> 
     resizeImageToStrSizeSync(image, maxDataSize: maxDataSize)
 }
 
-private func resizeImageWithCore(_ image: UIImage, hasAlpha: Bool, _ resize: (UnsafeMutablePointer<CChar>, Int32) -> UnsafeMutablePointer<CChar>?) -> String? {
+public func compressImageData(_ image: UIImage, hasAlpha: Bool) -> Data? {
     let bounds = CGRect(origin: .zero, size: image.size)
     let img = image.imageOrientation == .up ? image : resizeImage(image, newBounds: bounds, drawIn: bounds, hasAlpha: hasAlpha)
-    guard var data = hasAlpha ? img.pngData() : img.jpegData(compressionQuality: 0.85) else { return nil }
+    return hasAlpha ? img.pngData() : img.jpegData(compressionQuality: 0.85)
+}
+
+private func resizeImageWithCore(_ image: UIImage, hasAlpha: Bool, _ resize: (UnsafeMutablePointer<CChar>, Int32) -> UnsafeMutablePointer<CChar>?) -> String? {
+    guard var data = compressImageData(image, hasAlpha: hasAlpha) else { return nil }
     let str = data.withUnsafeMutableBytes { fromCString(resize($0.baseAddress!.assumingMemoryBound(to: CChar.self), Int32($0.count))!) }
     return str.isEmpty ? nil : str
 }
