@@ -26,11 +26,12 @@ import Foreign.C (CInt (..), CLong, withCString)
 import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
-import Simplex.Chat.Picture (Failure, ImageHeader (ImageHeader), Input (..), Limits, PixelFormat (..), PrepareFormat (..), PrepareOutput (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, pickedLimits, prepare, prepareOne, previewLimits)
+import Simplex.Chat.Picture (Failure, ImageHeader (ImageHeader), Input (..), Limits, PixelFormat (..), PrepareFormat (..), PrepareOutput (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, pickedLimits, pickedWithin, prepare, prepareOne, previewLimits)
 import System.Exit (exitFailure)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
 import System.Environment (getArgs, getExecutablePath)
 import System.FilePath (takeBaseName, (</>))
+import System.IO (IOMode (..), withBinaryFile)
 import System.Info (arch, os)
 import System.Process (readProcess)
 import Text.Printf (printf)
@@ -102,8 +103,8 @@ quality corpus out = do
   writeFile (out </> "outputs.tsv") $ unlines rows
   sends <- forM names \source -> do
     let path = corpus </> source
-    times <- forM [masterSend, branchSend] \send -> either (const Nothing) Just <$> tryIO (timed $ send path)
-    peaks <- forM ["master", "branch"] \variant -> either (const Nothing) Just <$> tryIO (childPeak variant path)
+    times <- forM [masterSend, phoneSend] \send -> either (const Nothing) Just <$> tryIO (timed $ send path)
+    peaks <- forM ["master", "phone"] \variant -> either (const Nothing) Just <$> tryIO (childPeak variant path)
     shown <- either (const Nothing) (Just . median) <$> tryIO (replicateM 3 $ timed $ branchShow path)
     pure $ intercalate "\t" $ takeBaseName source : map (maybe "" (printf "%.0f")) times <> map (maybe "" mib) peaks <> [maybe "" (printf "%.0f") shown]
   writeFile (out </> "sends.tsv") $ unlines sends
@@ -125,7 +126,10 @@ masterOutput input output = runExceptT $ do
     PrepareFile _ maxSize -> resizeImage (imageFormat img) (fromIntegral maxSize) img profile
 
 branchOutput :: B.ByteString -> PrepareOutput -> IO (Either String B.ByteString)
-branchOutput input = prepareOne pickedLimits (InputBytes input) False
+branchOutput input = prepareOne phoneLimits (InputBytes input) False
+
+phoneLimits :: Limits
+phoneLimits = pickedWithin 512
 
 generated :: FilePath -> IO [Workload]
 generated dir = do
@@ -309,6 +313,13 @@ branchSend path = withCString path $ \cPath -> do
   unless ("\"prepared\"" `B.isInfixOf` s) $ fail $ path <> ": " <> show s
   pure $ B.length s
 
+phoneSend :: FilePath -> IO Int
+phoneSend path =
+  withBinaryFile path ReadMode \h ->
+    prepare phoneLimits (InputHandle h) displayBox False (const [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]) >>= \case
+      Right (_, results) -> sum <$> mapM (either (\e -> fail $ path <> ": " <> e) (pure . B.length)) results
+      Left e -> fail $ path <> ": " <> show e
+
 branchShow :: FilePath -> IO Int
 branchShow path = withCString path $ \cPath -> allocaArray 7 $ \info -> do
   image <- cChatImageOpen cPath nullPtr nullPtr 0 1080 1920 info
@@ -331,6 +342,7 @@ peakAfter variant path = do
   case variant of
     "master" -> () <$ masterSend path
     "branch" -> () <$ branchSend path
+    "phone" -> () <$ phoneSend path
     _ -> pure ()
   if os == "linux"
     then do

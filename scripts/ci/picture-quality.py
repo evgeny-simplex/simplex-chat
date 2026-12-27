@@ -169,7 +169,7 @@ def send_table(path):
     with open(path) as f:
         rows = [(line.rstrip("\n").split("\t") + [""] * 6)[:6] for line in f if line.strip()]
     lines = [
-        "#### Send: master's resize of the picture and its preview against the branch's chat_prepare_image, one run each;"
+        "#### Send: master's resize of the picture and its preview against the branch's prepare of both with the phones' 512 MiB, one run each;"
         " the branch's show within 1080 × 1920, median of 3",
         "",
         "| Picture | Master, ms | Branch, ms | Branch / master | Master's peak, MiB | Branch's peak, MiB | Branch's show, ms |",
@@ -194,7 +194,7 @@ def report(results):
     lines = ["### Quality of master's pipeline (stb_image_resize 0.97) and of the branch's (stb_image_resize2)", ""]
     lines += [
         "SSIMULACRA 2 against the source resized by Lanczos to the same size, the lowest over light and dark backgrounds for pictures with alpha;"
-        " the source and each output converted to sRGB from their ICC profiles.",
+        " the source and each output converted to sRGB from their ICC profiles; the branch prepares with the phones' 512 MiB of a picked picture.",
         "",
     ]
     lines += tables([r for r in results if r[0] not in COLOUR and not r[0].endswith(UNTAGGED)])
