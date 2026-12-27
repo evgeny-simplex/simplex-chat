@@ -171,12 +171,14 @@ The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 | A user shown a cut-off JPEG or PNG | the platform's behaviour | what was received: grey blocks of a JPEG without data, a PNG cut off after its pixels; a JPEG cut off before its first scan, and a PNG cut off within its pixels, are refused (D26) |
 | A user shown or sending an Adobe CMYK JPEG, such as an Illustrator export | shown by the platform; sent nearly black | shown and sent in its colours; a CMYK JPEG of other encoders is shown inverted, as in Chrome |
 | A user shown a GIF, WebP, BMP or TIFF picture in a profile, a quote or a link preview | shown where the platform decodes the format | decoded in the sandbox on every platform |
+| A desktop user shown a received photo with an EXIF orientation, such as one the terminal app or a bot sends | shown as stored, such as sideways | shown upright (ep, 27 Dec, B27 a) |
 | A user who shares to SimpleX from another iOS app | the chats listed after the platform decoded the pictures of all of them | the chats listed at once; the picture of each chat decoded when its row is shown |
 | A user who picks a HEIC/HEIF photo or a camera RAW file (DNG, NEF, ARW, CR2, CR3, RAF, ORF, RW2, PEF) | converted by the platform | converted by the platform after the core's "unsupported format" |
 | A user who picks a picture in another format the sandbox does not decode, such as AVIF, JPEG XL, ICO or PSD | converted by the platform where it decodes the format | the alert "This picture format can't be added" (ep, 25 Dec, S61 b), also in the iOS share sheet (ep, 25 Dec, S76 b); the user can send it as a file (ep, 24 Dec, S1 b) |
 | A user who picks a TIFF | decoded by the platform where it decodes TIFF | decoded in the sandbox; refused for LZMA or ZSTD compression and 24- or 64-bit floating-point samples; a BigTIFF is refused (ep, 24 Dec, S1 b) |
 | A user who picks a GIF or WebP animation outside the bounds of animations | sent as its file | sent as its file, shown as its first frame |
 | A user who picks a GIF or WebP animation beyond the limits of pictures from others | sent as its file | sent as a file attachment, shown as its first frame |
+| An iOS user who attaches a GIF or WebP animation larger than the file size limit | added to the message, whose send fails | the alert "Large file!", as on Android and desktop (ep, 27 Dec, B27 a) |
 | A user who opens a Markdown file with pictures on iOS | its JPEG and PNG pictures shown, within the pixel budget of a file | at most 100 shown, within the same budget, re-encoded from the sandbox's pixels: opaque ones as JPEG, others as PNG |
 | A user who opens a received Markdown file with pictures | its pictures shown | each picture shown within the limits of previews: at most 64 KiB, 2048 × 2048 pixels and 40 MiB of memory; a larger one not shown (ep, 22 Dec) |
 | A user who imports a theme whose wallpaper is beyond the limits of pictures from others | imported | not imported |
