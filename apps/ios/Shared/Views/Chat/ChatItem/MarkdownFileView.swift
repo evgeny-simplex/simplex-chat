@@ -114,7 +114,6 @@ private func escapedHTML(_ s: Substring) -> String {
 private func imagesWithinBudget() -> Modifier {
     var pixels = MAX_MARKDOWN_IMAGE_PIXELS
     var images = MAX_MARKDOWN_IMAGES
-    var paused = false
     return Modifier(target: .images) { image in
         let src = image.html.dropFirst("<img src=\"".count).prefix(while: { $0 != "\"" })
         guard src.hasPrefix("data:image/") else { return escapedHTML(image.markdown) }
@@ -126,30 +125,14 @@ private func imagesWithinBudget() -> Modifier {
               ImageFileType.jpeg.matches(data) || ImageFileType.png.matches(data)
         else { return "" }
         images -= 1
-        var counted = false
-        let source = PictureSource.dataUri(String(src))
-        for attempt in 1...(previewWithinLimit(source) ? 2 : 1) {
-            if attempt > 1 && !paused {
-                paused = true
-                if !pauseBeforePreviewRetry() { return "" }
-            }
-            switch openPicture(source, origin: .othersPreview) {
-            case let .opened(frames):
-                if !counted {
-                    guard frames.width * frames.height <= pixels else { return "" }
-                    pixels -= frames.width * frames.height
-                    counted = true
-                }
-                if let frame = frames.nextFrame() {
-                    guard let encoded = frames.hasAlpha ? UIImage(cgImage: frame.image).pngData() : UIImage(cgImage: frame.image).jpegData(compressionQuality: 0.85) else { return "" }
-                    return "<img src=\"data:image/\(frames.hasAlpha ? "png" : "jpeg");base64,\(encoded.base64EncodedString())\"/>"
-                }
-                if frames.failedTransiently { return "" }
-            case .refused: ()
-            case .unsupported, .failed: return ""
-            }
-        }
-        return ""
+        guard case let .opened(frames) = openPicture(.dataUri(String(src)), origin: .othersPreview),
+              frames.width * frames.height <= pixels
+        else { return "" }
+        pixels -= frames.width * frames.height
+        guard let frame = frames.nextFrame(),
+              let encoded = frames.hasAlpha ? UIImage(cgImage: frame.image).pngData() : UIImage(cgImage: frame.image).jpegData(compressionQuality: 0.85)
+        else { return "" }
+        return "<img src=\"data:image/\(frames.hasAlpha ? "png" : "jpeg");base64,\(encoded.base64EncodedString())\"/>"
     }
 }
 

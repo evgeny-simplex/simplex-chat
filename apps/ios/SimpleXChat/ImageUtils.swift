@@ -569,10 +569,6 @@ private let FULL_SIZE_SIDE: Int32 = 65535
 
 private let FRAME_ROW_ALIGNMENT = 64
 
-private let MAX_PREVIEW_BYTES = 65536
-
-private let PREVIEW_RETRY_PAUSE_MS = 300
-
 private func pictureBox(_ box: PictureBox?) -> (Int32, Int32) {
     func side(_ points: CGFloat) -> Int32 { points.isInfinite ? MAX_TEXTURE_SIDE : Int32(min(CGFloat(MAX_PICTURE_SIDE), max(1, points.rounded(.up)))) }
     return switch box {
@@ -620,43 +616,22 @@ private let filePictureKeys: NSCache<NSString, NSSet> = {
 }()
 
 private func decodeFirstFrame(_ source: PictureSource, key: String, box: PictureBox?, scope: PictureScope) -> LoadedPicture? {
-    withOpenedPicture(source, key: key, box: box, scope: scope, attempts: previewWithinLimit(source) ? 2 : 1) { frames in
+    withOpenedPicture(source, key: key, box: box, scope: scope) { frames in
         frames.nextFrame().map { LoadedPicture(image: UIImage(cgImage: $0.image), source: source, frameCount: frames.frameCount, animated: frames.animated, box: box) }
     }
 }
 
-public func previewWithinLimit(_ source: PictureSource) -> Bool {
-    guard case let .dataUri(uri) = source else { return false }
-    let base64 = uri.range(of: ";base64,").map { uri[$0.upperBound...] } ?? ""
-    return base64.utf8.count / 4 * 3 - base64.utf8.suffix(2).filter { $0 == UInt8(ascii: "=") }.count <= MAX_PREVIEW_BYTES
-}
-
-public func pauseBeforePreviewRetry() -> Bool {
-    let end = DispatchTime.now() + .milliseconds(PREVIEW_RETRY_PAUSE_MS)
-    while DispatchTime.now() < end {
-        if Task.isCancelled { return false }
-        Thread.sleep(forTimeInterval: 0.01)
-    }
-    return !Task.isCancelled
-}
-
-private func withOpenedPicture<T>(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope, attempts: Int = 1, _ use: (PictureFrames) -> T?) -> T? {
+private func withOpenedPicture<T>(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope, _ use: (PictureFrames) -> T?) -> T? {
     let wakes = currentPictureWakes()
     if scope.isRefused(key) { return nil }
-    var left = attempts
-    while left > 0 {
-        left -= 1
-        switch openPicture(source, origin: source.requestOrigin, box: box) {
-        case let .opened(frames):
-            if let value = use(frames) {
-                return value
-            }
-            if frames.failedTransiently { return nil }
-        case .refused: ()
-        case .unsupported: left = 0
-        case .failed: return nil
+    switch openPicture(source, origin: source.requestOrigin, box: box) {
+    case let .opened(frames):
+        if let value = use(frames) {
+            return value
         }
-        if left > 0 && !pauseBeforePreviewRetry() { return nil }
+        if frames.failedTransiently { return nil }
+    case .unsupported, .refused: ()
+    case .failed: return nil
     }
     scope.refuse(key, wakesBefore: wakes)
     return nil

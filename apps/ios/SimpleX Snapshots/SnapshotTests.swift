@@ -4474,7 +4474,7 @@ final class PictureSandboxTests: XCTestCase {
         let (item, image, _) = try XCTUnwrap(target)
         XCTAssertEqual(item.id, next.id)
         XCTAssertTrue(image?.image === frame.image)
-        XCTAssertEqual(opened(), ["preview", "preview"])
+        XCTAssertEqual(opened(), ["preview"])
     }
 
     @MainActor
@@ -4732,70 +4732,56 @@ final class PictureSandboxTests: XCTestCase {
         defer { chatImageOpen = open }
         XCTAssertNil(decodedPreview(broken))
         XCTAssertNil(decodedPreview(broken))
-        XCTAssertEqual(opens, 2)
+        XCTAssertEqual(opens, 1)
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
         XCTAssertNil(decodedPreview(broken))
         XCTAssertNil(decodedPreview(broken))
-        XCTAssertEqual(opens, 4)
+        XCTAssertEqual(opens, 2)
     }
 
-    func testPreviewRefusedOnceIsDecodedOnceMore() throws {
-        let size = CGSize(width: Int.random(in: 40...400), height: 44)
-        let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
-        var opened: [Date] = []
+    func testPreviewRefusedOnceIsNotDecodedAgain() throws {
+        let preview = try previewUri(picture(CGSize(width: Int.random(in: 40...400), height: 44), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        var opens = 0
         let open = chatImageOpen
         chatImageOpen = { source, key, nonce, origin, width, height, info in
-            opened.append(Date.now)
-            if opened.count == 1 {
+            opens += 1
+            if opens == 1 {
                 info?.pointee.status = 2
                 return nil
             }
             return open(source, key, nonce, origin, width, height, info)
         }
-        defer { chatImageOpen = open }
-        XCTAssertEqual(decodedPreview(preview)?.size, size)
-        XCTAssertEqual(opened.count, 2)
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(opened.last).timeIntervalSince(try XCTUnwrap(opened.first)), 0.3)
+        defer {
+            chatImageOpen = open
+            clearRefusedPictures()
+        }
+        XCTAssertNil(decodedPreview(preview))
+        XCTAssertNil(decodedPreview(preview))
+        XCTAssertEqual(opens, 1)
     }
 
-    func testPreviewRefusedAtItsFrameIsDecodedOnceMoreAfterThePause() throws {
-        let size = CGSize(width: Int.random(in: 40...400), height: 44)
-        let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
-        var opened: [Date] = []
+    func testPreviewRefusedAtItsFrameIsNotDecodedAgain() throws {
+        let preview = try previewUri(picture(CGSize(width: Int.random(in: 40...400), height: 44), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        var opens = 0
         var frames = 0
         let open = chatImageOpen
         let next = chatImageNextFrame
         defer {
             chatImageOpen = open
             chatImageNextFrame = next
+            clearRefusedPictures()
         }
         chatImageOpen = { source, key, nonce, origin, width, height, info in
-            opened.append(Date.now)
+            opens += 1
             return open(source, key, nonce, origin, width, height, info)
         }
         chatImageNextFrame = { image, pixels, rowBytes, height, bgra in
             frames += 1
             return frames == 1 ? -1 : next(image, pixels, rowBytes, height, bgra)
         }
-        XCTAssertEqual(decodedPreview(preview)?.size, size)
-        XCTAssertEqual(opened.count, 2)
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(opened.last).timeIntervalSince(try XCTUnwrap(opened.first)), 0.3)
-    }
-
-    func testPreviewOverItsLimitIsNotDecodedAgain() {
-        let preview = "data:image/jpg;base64," + (Data(count: 65537 - 36) + Data(UUID().uuidString.utf8)).base64EncodedString()
-        var opens = 0
-        let open = chatImageOpen
-        chatImageOpen = { _, _, _, _, _, _, info in
-            opens += 1
-            info?.pointee.status = 2
-            return nil
-        }
-        defer { chatImageOpen = open }
-        let start = Date.now
         XCTAssertNil(decodedPreview(preview))
-        XCTAssertLessThan(Date.now.timeIntervalSince(start), 0.3)
-        XCTAssertEqual(opens, 1)
+        XCTAssertNil(decodedPreview(preview))
+        XCTAssertEqual([opens, frames], [1, 1])
     }
 
     func testPreviewInAFormatTheCoreDoesNotDecodeIsOpenedOnceAndItsSizeIsReadOnlyOnce() {
@@ -4807,9 +4793,7 @@ final class PictureSandboxTests: XCTestCase {
             return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
-        let start = Date.now
         XCTAssertNil(decodedPreview(icon))
-        XCTAssertLessThan(Date.now.timeIntervalSince(start), 0.3)
         XCTAssertNil(decodedPreview(icon))
         XCTAssertEqual(boxes, [[4320, 4320]])
         let chat = PictureScope()
@@ -4819,67 +4803,6 @@ final class PictureSandboxTests: XCTestCase {
         clearRefusedPictures()
         XCTAssertEqual(mediaSize(nil, preview: icon, in: chat), unknown)
         XCTAssertEqual(boxes, [[4320, 4320], [0, 0]])
-    }
-
-    func testPreviewRequestedAgainAfterItsRetryPauseEndedWithItsRequestIsDecodedAgain() async throws {
-        let size = CGSize(width: Int.random(in: 40...400), height: 44)
-        let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
-        let request = try XCTUnwrap(previewRequest(preview))
-        let scope = PictureScope()
-        let lock = NSLock()
-        var opens = 0
-        var firstCancelled = false
-        let opened = {
-            lock.lock()
-            defer { lock.unlock() }
-            return opens
-        }
-        let cancelled = {
-            lock.lock()
-            defer { lock.unlock() }
-            return firstCancelled
-        }
-        let release = DispatchSemaphore(value: 0)
-        let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, origin, width, height, info in
-            guard let source, String(cString: source) == preview else { return open(source, key, nonce, origin, width, height, info) }
-            lock.lock()
-            opens += 1
-            let first = opens == 1
-            lock.unlock()
-            if first {
-                let deadline = Date.now.addingTimeInterval(5)
-                while !Task.isCancelled && Date.now < deadline {
-                    Thread.sleep(forTimeInterval: 0.001)
-                }
-                lock.lock()
-                firstCancelled = Task.isCancelled
-                lock.unlock()
-                _ = release.wait(timeout: .now() + 5)
-                info?.pointee.status = 2
-                return nil
-            }
-            return open(source, key, nonce, origin, width, height, info)
-        }
-        defer { chatImageOpen = open }
-        defer { release.signal() }
-        let load = Task { await loadPicture(request, in: scope) }
-        let held = await waitUntil(5) { opened() == 1 }
-        XCTAssertTrue(held)
-        load.cancel()
-        let cancelledWhileHeld = await waitUntil(5) { cancelled() }
-        XCTAssertTrue(cancelledWhileHeld)
-        let requested = await loadPicture(request, in: scope)
-        XCTAssertEqual(requested?.image.size, size)
-        XCTAssertEqual(opened(), 2)
-        release.signal()
-        let ended = await load.value
-        XCTAssertNil(ended)
-        XCTAssertEqual(opened(), 2)
-        imageCache.removeAllObjects()
-        let decoded = await loadPicture(request, in: scope)
-        XCTAssertEqual(decoded?.image.size, size)
-        XCTAssertEqual(opened(), 3)
     }
 
     func testRefusalAcrossTheClearingIsNotKept() {
@@ -4895,7 +4818,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertNil(decodedPreview(broken))
         XCTAssertNil(decodedPreview(broken))
         XCTAssertNil(decodedPreview(broken))
-        XCTAssertEqual(opens, 4)
+        XCTAssertEqual(opens, 2)
     }
 
     func testRefusedPictureKeptPerChat() async throws {
@@ -4908,23 +4831,23 @@ final class PictureSandboxTests: XCTestCase {
             XCTAssertNil(picture)
         }
         XCTAssertTrue(chats.scope(for: "@1") === chat)
-        XCTAssertEqual(opens(), 2)
+        XCTAssertEqual(opens(), 1)
         let picture = await loadPicture(request, in: chats.scope(for: "#2"))
         XCTAssertNil(picture)
-        XCTAssertEqual(opens(), 4)
+        XCTAssertEqual(opens(), 2)
         let reopened = chats.scope(for: "@1")
         XCTAssertFalse(reopened === chat)
         for _ in 0..<2 {
             let picture = await loadPicture(request, in: reopened)
             XCTAssertNil(picture)
         }
-        XCTAssertEqual(opens(), 6)
+        XCTAssertEqual(opens(), 3)
         clearRefusedPictures()
         for _ in 0..<2 {
             let picture = await loadPicture(request, in: reopened)
             XCTAssertNil(picture)
         }
-        XCTAssertEqual(opens(), 8)
+        XCTAssertEqual(opens(), 4)
     }
 
     func testChatListRefusalsForgottenOnProfileSwitch() async throws {
@@ -4939,14 +4862,14 @@ final class PictureSandboxTests: XCTestCase {
             XCTAssertNil(picture)
         }
         XCTAssertTrue(chatList.scope(for: user) === first)
-        XCTAssertEqual(opens(), 2)
+        XCTAssertEqual(opens(), 1)
         let other = await loadPicture(request, in: chatList.scope(for: otherUser))
         XCTAssertNil(other)
-        XCTAssertEqual(opens(), 4)
+        XCTAssertEqual(opens(), 2)
         XCTAssertFalse(chatList.scope(for: user) === first)
         let back = await loadPicture(request, in: chatList.scope(for: user))
         XCTAssertNil(back)
-        XCTAssertEqual(opens(), 6)
+        XCTAssertEqual(opens(), 3)
     }
 
     @MainActor
@@ -4959,9 +4882,9 @@ final class PictureSandboxTests: XCTestCase {
                 .environment(\.pictureScope, scope)
         }
         _ = try renderedOffTheMainThread(VStack { scoped(chat); scoped(otherChat); scoped(chat) })
-        XCTAssertEqual(opens(), 4)
+        XCTAssertEqual(opens(), 2)
         _ = try renderedOffTheMainThread(VStack { scoped(chat); scoped(otherChat) })
-        XCTAssertEqual(opens(), 4)
+        XCTAssertEqual(opens(), 2)
     }
 
     @MainActor
@@ -4973,9 +4896,9 @@ final class PictureSandboxTests: XCTestCase {
                 .modifier(NewPictureScope())
         }
         _ = try renderedOffTheMainThread(VStack { screen(); screen() })
-        XCTAssertEqual(opens(), 4)
+        XCTAssertEqual(opens(), 2)
         _ = try renderedOffTheMainThread(screen())
-        XCTAssertEqual(opens(), 6)
+        XCTAssertEqual(opens(), 3)
     }
 
     @MainActor
@@ -5008,13 +4931,13 @@ final class PictureSandboxTests: XCTestCase {
         settlePictures()
         let before = opened()
         _ = try renderedOffTheMainThread(shareAddressPicker())
-        XCTAssertEqual(opened(), before + 2)
+        XCTAssertEqual(opened(), before + 1)
         _ = try renderedOffTheMainThread(shareAddressPicker())
+        XCTAssertEqual(opened(), before + 2)
+        _ = try renderedOffTheMainThread(shareChannelPicker(groupInfo: GroupInfo.sampleData))
+        XCTAssertEqual(opened(), before + 3)
+        _ = try renderedOffTheMainThread(shareChannelPicker(groupInfo: GroupInfo.sampleData))
         XCTAssertEqual(opened(), before + 4)
-        _ = try renderedOffTheMainThread(shareChannelPicker(groupInfo: GroupInfo.sampleData))
-        XCTAssertEqual(opened(), before + 6)
-        _ = try renderedOffTheMainThread(shareChannelPicker(groupInfo: GroupInfo.sampleData))
-        XCTAssertEqual(opened(), before + 8)
     }
 
     @MainActor
@@ -5042,8 +4965,8 @@ final class PictureSandboxTests: XCTestCase {
             showOpenChatAlert(profileName: "alice", profileFullName: "", profileImage: ProfileImage(imageStr: broken, size: alertProfileImageSize), theme: snapshotTheme(false).toAppTheme())
             _ = await waitUntil(5) { (getTopViewController() as? OpenChatAlertViewController).map { !$0.isBeingPresented } ?? false }
             let alert = try XCTUnwrap(getTopViewController() as? OpenChatAlertViewController)
-            _ = await waitUntil(5) { opened() == 2 * presented && !pictureDecodesPending }
-            XCTAssertEqual(opened(), 2 * presented)
+            _ = await waitUntil(5) { opened() == presented && !pictureDecodesPending }
+            XCTAssertEqual(opened(), presented)
             await withCheckedContinuation { cont in alert.dismiss(animated: false) { cont.resume() } }
         }
     }
@@ -5423,7 +5346,7 @@ final class PictureSandboxTests: XCTestCase {
         result = -1
         XCTAssertNil(decodedPreview(refused))
         XCTAssertNil(decodedPreview(refused))
-        XCTAssertEqual(opens, 4)
+        XCTAssertEqual(opens, 3)
     }
 
     func testComposedPictures() throws {
@@ -5911,7 +5834,7 @@ final class PictureSandboxTests: XCTestCase {
             return -1
         }
         _ = try await shownMarkdownHTML(markdown(large, 8))
-        XCTAssertEqual(counts(), [12, 8])
+        XCTAssertEqual(counts(), [8, 4])
         lock.lock()
         opens = 0
         lock.unlock()
@@ -5926,35 +5849,7 @@ final class PictureSandboxTests: XCTestCase {
             return open(source, key, nonce, origin, width, height, info)
         }
         _ = try await shownMarkdownHTML(markdown(small, 150))
-        XCTAssertEqual(counts().first, 200)
-    }
-
-    @MainActor
-    func testMarkdownFileWaitsOnePauseForItsRefusedPictures() async throws {
-        let uri = "data:image/jpeg;base64," + (try XCTUnwrap(picture(CGSize(width: 8, height: 8), .orange).jpegData(compressionQuality: 0.5))).base64EncodedString()
-        let markdown = String(repeating: "![p](\(uri))\n\n", count: 5)
-        let lock = NSLock()
-        var opens: [UInt64] = []
-        let open = chatImageOpen
-        defer { chatImageOpen = open }
-        chatImageOpen = { source, key, nonce, origin, width, height, info in
-            if let source, String(cString: source).hasPrefix("data:image/jpeg;base64,") {
-                lock.lock()
-                opens.append(DispatchTime.now().uptimeNanoseconds)
-                lock.unlock()
-                info?.pointee.status = 2
-                return nil
-            }
-            return open(source, key, nonce, origin, width, height, info)
-        }
-        _ = try await shownMarkdownHTML(markdown)
-        lock.lock()
-        let times = opens
-        lock.unlock()
-        XCTAssertEqual(times.count, 10)
-        let elapsed = Double((times.last ?? 0) - (times.first ?? 0)) / 1_000_000_000
-        XCTAssertGreaterThanOrEqual(elapsed, 0.3)
-        XCTAssertLessThan(elapsed, 0.6)
+        XCTAssertEqual(counts().first, 100)
     }
 
     func testReplacedSignalHandler() throws {
