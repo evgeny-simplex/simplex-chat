@@ -271,8 +271,8 @@ data class ThemeWallpaper (
    if (preset == null && image != null) {
      // Need to save image from string and to save its path
      try {
-       val parsed = decodeThemeImage(image) ?: error("Unable to decode the image")
-       val filename = saveWallpaperFile(parsed)
+       val parsed = decodeThemeImage(image)
+       val filename = parsed?.let(::saveWallpaperFile)
        copy(image = null, imageFile = filename)
      } catch (e: Exception) {
        Log.e(TAG, "Error while parsing/copying the image: ${e.stackTraceToString()}")

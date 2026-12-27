@@ -12,12 +12,15 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasParent
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -30,9 +33,11 @@ import chat.simplex.common.ui.theme.AppWallpaper
 import chat.simplex.common.ui.theme.CurrentColors
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.ui.theme.ThemeManager
+import chat.simplex.common.ui.theme.ThemeWallpaper
 import chat.simplex.common.views.chat.chatViewBackgroundModifier
 import chat.simplex.common.views.helpers.LocalAppBarHandler
 import chat.simplex.common.views.helpers.PresetWallpaper
+import chat.simplex.common.views.helpers.WallpaperScaleType
 import chat.simplex.common.views.helpers.WallpaperType
 import chat.simplex.common.views.helpers.rememberAppBarHandler
 import chat.simplex.common.views.helpers.removeWallpaperFile
@@ -99,6 +104,17 @@ class ChatWallpaperTest {
       assertEquals(4 to 3, shown.last()!!.let { it.width to it.height })
     }
     file.delete()
+  }
+
+  @Test
+  fun aThemeImportedWithAPictureThatDoesNotDecodeKeepsItsWallpapersColoursWithoutThePicture() = runComposeUiTest {
+    FakePictures { 2 }.use {
+      val wallpaper = ThemeWallpaper(scale = 0.5f, scaleType = WallpaperScaleType.REPEAT, background = "#ff102030", tint = "#ff405060", image = "data:image/png;base64,AA==")
+      val imported = wallpaper.importFromString()
+      assertEquals(wallpaper.copy(image = null), imported)
+      setContent { Box(Modifier.size(20.dp).chatViewBackgroundModifier(MaterialTheme.colors, imported.toAppWallpaper(), null, null, drawWallpaper = true, drawWallpaperImage = true)) }
+      assertEquals(Color(0xff102030), onRoot().captureToImage().toPixelMap()[10, 10])
+    }
   }
 
   @Test
