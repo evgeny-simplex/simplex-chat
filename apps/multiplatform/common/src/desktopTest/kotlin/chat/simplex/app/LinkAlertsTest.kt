@@ -23,11 +23,14 @@ import chat.simplex.common.views.chat.item.openBrowserAlert
 import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.LocalAppBarHandler
 import chat.simplex.common.views.helpers.ModalData
+import chat.simplex.common.views.helpers.ProfileImage
+import chat.simplex.common.views.newchat.alertProfileImageSize
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.util.Locale
+import java.util.UUID
 import kotlin.test.*
 
 @OptIn(ExperimentalTestApi::class)
@@ -140,6 +143,26 @@ class LinkAlertsTest {
     press(WEB_PAGE)
     assertEquals(listOf(), opened, "opened without the link alert")
     assertTexts("Open web link?", "$WEB_PAGE\u00A0Copy", "Cancel", "Open", shownBefore = shownBefore)
+  }
+
+  @Test
+  fun aPictureRefusedInTheAlertThatOpensAChatIsDecodedAgainWhenTheAlertOpensAgain() = runComposeUiTest {
+    val picture = "data:image/png;base64,${UUID.randomUUID()}"
+    FakePictures { 2 }.use { pictures ->
+      try {
+        setContent { AlertManager.privacySensitive.showInView() }
+        repeat(2) { shown ->
+          AlertManager.privacySensitive.showOpenChatAlert(profileName = "alice", profileFullName = "", profileImage = { ProfileImage(alertProfileImageSize, picture) })
+          waitUntil(timeoutMillis = 5_000) { pictures.opened.size == 2 * (shown + 1) }
+          waitForIdle()
+          assertEquals(List(2 * (shown + 1)) { picture }, pictures.opened.toList(), "opened again while the alert stays open")
+          AlertManager.privacySensitive.hideAlert()
+          waitForIdle()
+        }
+      } finally {
+        AlertManager.privacySensitive.hideAllAlerts()
+      }
+    }
   }
 
   private fun receivedLink(uri: String, test: ComposeUiTest.() -> Unit) = recorded("links/received-links") {

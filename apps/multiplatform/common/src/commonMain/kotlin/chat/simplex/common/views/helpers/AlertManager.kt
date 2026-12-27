@@ -312,6 +312,7 @@ class AlertManager {
     dismissText: String = generalGetString(MR.strings.cancel_verb),
     onDismiss: (() -> Unit)? = null,
   ) {
+    val pictureScope = PictureScope()
     showAlert {
       AlertDialogWithUriHandler(
         onDismissRequest = {
@@ -331,7 +332,7 @@ class AlertManager {
                 horizontalAlignment = Alignment.CenterHorizontally
               ) {
                 Box(Modifier.centeredIn(138.dp)) {
-                  profileImage()
+                  CompositionLocalProvider(LocalPictureScope provides pictureScope, content = profileImage)
                 }
                 Spacer(Modifier.height(DEFAULT_PADDING_HALF))
                 val nameFontSize = MaterialTheme.typography.h4.fontSize
