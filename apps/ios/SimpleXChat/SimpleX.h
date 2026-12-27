@@ -62,10 +62,13 @@ extern char *chat_prepare_image(char *path, int fd, char *options);
 extern void *chat_image_open(char *source, char *key, char *nonce, int origin, int maxWidth, int maxHeight, chat_image_info *info);
 
 // chat_image_next_frame writes the next frame's pixels into a buffer of height rows and returns its duration in ms, 0 for a still,
-// -1 for an error of the picture, or -2 for another failure
+// -1 for an error of the picture, -2 for another failure, or -3 when chat_image_stop stopped it
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int rowBytes, int height, int bgra);
 
 extern void chat_image_close(void *image);
+
+// chat_image_stop stops the image's decode, from any thread, before chat_image_close: chat_image_next_frame returns -3 for a frame it stops
+extern void chat_image_stop(void *image);
 
 // chat_write_file returns null-terminated string with JSON of WriteFileResult
 extern char *chat_write_file(chat_ctrl ctl, char *path, char *data, int len);

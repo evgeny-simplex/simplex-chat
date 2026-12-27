@@ -4882,6 +4882,139 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(opened(), 3)
     }
 
+    func testDecodeStoppedWhenItsLastRequestIsCancelledDuringItsFrameKeepsNoRefusalAndIsDecodedAgain() async throws {
+        let size = CGSize(width: Int.random(in: 40...400), height: 44)
+        let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        let request = try XCTUnwrap(previewRequest(preview))
+        let scope = PictureScope()
+        let lock = NSLock()
+        var opened: [UnsafeMutableRawPointer] = []
+        var framed: [UnsafeMutableRawPointer] = []
+        var stopped: [UnsafeMutableRawPointer] = []
+        let recorded = {
+            lock.lock()
+            defer { lock.unlock() }
+            return (opened, framed, stopped)
+        }
+        let open = chatImageOpen
+        let nextFrame = chatImageNextFrame
+        let stop = chatImageStop
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            let handle = open(source, key, nonce, origin, width, height, info)
+            if let source, let handle, String(cString: source) == preview {
+                lock.lock()
+                opened.append(handle)
+                lock.unlock()
+            }
+            return handle
+        }
+        chatImageNextFrame = { handle, pixels, rowBytes, height, bgra in
+            lock.lock()
+            let first = opened == [handle] && framed.isEmpty
+            if opened.contains(handle) { framed.append(handle) }
+            lock.unlock()
+            if first {
+                let deadline = Date.now.addingTimeInterval(5)
+                while !recorded().2.contains(handle) && Date.now < deadline {
+                    Thread.sleep(forTimeInterval: 0.001)
+                }
+            }
+            return nextFrame(handle, pixels, rowBytes, height, bgra)
+        }
+        chatImageStop = { handle in
+            lock.lock()
+            stopped.append(handle)
+            lock.unlock()
+            stop(handle)
+        }
+        defer {
+            chatImageOpen = open
+            chatImageNextFrame = nextFrame
+            chatImageStop = stop
+        }
+        let load = Task { await loadPicture(request, in: scope) }
+        let held = await waitUntil(5) { recorded().1.count == 1 }
+        XCTAssertTrue(held)
+        load.cancel()
+        let ended = await load.value
+        XCTAssertNil(ended)
+        XCTAssertEqual(recorded().2, recorded().0)
+        let decoded = await loadPicture(request, in: scope)
+        XCTAssertEqual(decoded?.image.size, size)
+        XCTAssertEqual(recorded().0.count, 2)
+        XCTAssertEqual(recorded().2.count, 1)
+    }
+
+    func testDecodeWhoseLastRequestIsCancelledDuringItsOpenIsStoppedOnceOpenedAndIsDecodedAgain() async throws {
+        let size = CGSize(width: Int.random(in: 40...400), height: 44)
+        let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        let request = try XCTUnwrap(previewRequest(preview))
+        let scope = PictureScope()
+        let lock = NSLock()
+        var opening = 0
+        var opened: [UnsafeMutableRawPointer] = []
+        var stopped: [UnsafeMutableRawPointer] = []
+        let recorded = {
+            lock.lock()
+            defer { lock.unlock() }
+            return (opening, opened, stopped)
+        }
+        let open = chatImageOpen
+        let nextFrame = chatImageNextFrame
+        let stop = chatImageStop
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            guard let source, String(cString: source) == preview else { return open(source, key, nonce, origin, width, height, info) }
+            lock.lock()
+            opening += 1
+            let first = opening == 1
+            lock.unlock()
+            if first {
+                let deadline = Date.now.addingTimeInterval(5)
+                while !Task.isCancelled && Date.now < deadline {
+                    Thread.sleep(forTimeInterval: 0.001)
+                }
+            }
+            let handle = open(source, key, nonce, origin, width, height, info)
+            if let handle {
+                lock.lock()
+                opened.append(handle)
+                lock.unlock()
+            }
+            return handle
+        }
+        chatImageNextFrame = { handle, pixels, rowBytes, height, bgra in
+            if recorded().1 == [handle] {
+                let deadline = Date.now.addingTimeInterval(5)
+                while !recorded().2.contains(handle) && Date.now < deadline {
+                    Thread.sleep(forTimeInterval: 0.001)
+                }
+            }
+            return nextFrame(handle, pixels, rowBytes, height, bgra)
+        }
+        chatImageStop = { handle in
+            lock.lock()
+            stopped.append(handle)
+            lock.unlock()
+            stop(handle)
+        }
+        defer {
+            chatImageOpen = open
+            chatImageNextFrame = nextFrame
+            chatImageStop = stop
+        }
+        let load = Task { await loadPicture(request, in: scope) }
+        let held = await waitUntil(5) { recorded().0 == 1 }
+        XCTAssertTrue(held)
+        load.cancel()
+        let ended = await load.value
+        XCTAssertNil(ended)
+        XCTAssertEqual(recorded().2, recorded().1)
+        let decoded = await loadPicture(request, in: scope)
+        XCTAssertEqual(decoded?.image.size, size)
+        XCTAssertEqual(recorded().1.count, 2)
+        XCTAssertEqual(recorded().2.count, 1)
+    }
+
     func testRefusalAcrossTheClearingIsNotKept() {
         let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
         var opens = 0

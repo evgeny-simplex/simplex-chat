@@ -322,11 +322,13 @@ private actor PictureDecoder {
         await slot(preview: key.request.preview)
         var picture: LoadedPicture?
         if !Task.isCancelled {
-            let decodeTask = Task.detached(priority: .userInitiated) { decodePicture(key.request, scope) }
+            let stop = PictureStop()
+            let decodeTask = Task.detached(priority: .userInitiated) { await PictureStop.$current.withValue(stop) { decodePicture(key.request, scope) } }
             picture = await withTaskCancellationHandler {
                 await decodeTask.value
             } onCancel: {
                 decodeTask.cancel()
+                stop.stop()
             }
         }
         release()
@@ -414,8 +416,37 @@ public var chatImageNextFrame: (UnsafeMutableRawPointer, UnsafeMutablePointer<UI
 
 public var chatImageClose: (UnsafeMutableRawPointer) -> Void = { chat_image_close($0) }
 
+public var chatImageStop: (UnsafeMutableRawPointer) -> Void = { chat_image_stop($0) }
+
 public var chatPrepareImage: (UnsafeMutablePointer<CChar>?, Int32, UnsafeMutablePointer<CChar>?) -> UnsafeMutablePointer<CChar>? = {
     chat_prepare_image($0, $1, $2)
+}
+
+private final class PictureStop: @unchecked Sendable {
+    @TaskLocal static var current: PictureStop? = nil
+    private let lock = NSLock()
+    private var stopped = false
+    private var handle: UnsafeMutableRawPointer?
+
+    func opened(_ handle: UnsafeMutableRawPointer) {
+        lock.lock()
+        defer { lock.unlock() }
+        self.handle = handle
+        if stopped { chatImageStop(handle) }
+    }
+
+    func closed() {
+        lock.lock()
+        defer { lock.unlock() }
+        handle = nil
+    }
+
+    func stop() {
+        lock.lock()
+        defer { lock.unlock() }
+        stopped = true
+        if let handle { chatImageStop(handle) }
+    }
 }
 
 public final class PictureFrames {
@@ -426,9 +457,11 @@ public final class PictureFrames {
     public let animated: Bool
     public let hasAlpha: Bool
     public private(set) var failedTransiently = false
+    private(set) var stopped = false
     fileprivate var refused: (() -> Void)?
     private let handle: UnsafeMutableRawPointer
     private let colourSpace: CGColorSpace
+    private let stop = PictureStop.current
 
     fileprivate init(_ handle: UnsafeMutableRawPointer, _ info: chat_image_info) {
         self.handle = handle
@@ -439,9 +472,11 @@ public final class PictureFrames {
         animated = info.status == 4
         hasAlpha = info.has_alpha != 0
         colourSpace = CGColorSpace(name: info.colour_profile == 1 ? CGColorSpace.displayP3 : CGColorSpace.sRGB)!
+        stop?.opened(handle)
     }
 
     deinit {
+        stop?.closed()
         chatImageClose(handle)
     }
 
@@ -451,6 +486,7 @@ public final class PictureFrames {
         let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
         let duration = chatImageNextFrame(handle, pixels, Int32(rowBytes), Int32(height), 1)
         failedTransiently = duration == -2
+        stopped = duration == -3
         if duration == -1 { refused?() }
         guard duration >= 0,
               let provider = CGDataProvider(dataInfo: nil, data: pixels, size: size, releaseData: { _, data, _ in data.deallocate() })
@@ -651,7 +687,7 @@ private func withOpenedPicture<T>(_ source: PictureSource, key: String, box: Pic
             if let value = use(frames) {
                 return value
             }
-            if frames.failedTransiently { return nil }
+            if frames.failedTransiently || frames.stopped { return nil }
         case .refused: ()
         case .unsupported: left = 0
         case .failed: return nil
