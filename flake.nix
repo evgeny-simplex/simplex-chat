@@ -464,6 +464,7 @@
                   "chat_image_open"
                   "chat_image_next_frame"
                   "chat_image_close"
+                  "chat_image_stop"
                   "chat_set_temp_directory"
                 ];
                 postInstall = ''

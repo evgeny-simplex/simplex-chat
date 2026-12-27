@@ -102,6 +102,7 @@ mediaSandboxTests = do
     it "should read a small header on the host thread kept for header reads, beside four decodes" $ alone "testHeaderBesideDecodes"
     it "should run picked calls one at a time, a still's frame included, and other calls beside them" $ alone "testPickedCallsOneAtATime"
     it "should stop a call at the deadline when the read callback returns" $ alone "testDeadlineInReadCallback"
+    it "should stop a call running in its module as at its deadline when its session is stopped, and end the session's later calls without running them" $ alone "testStopInModule"
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
     it "should pass the host the deadlines of the limit sets and the CPU time of a header read for a normal phone, 1.5 times in 32-bit builds" testSlowPhoneFactor
@@ -152,6 +153,7 @@ aloneTests =
     ("testHeaderBesideDecodes", testHeaderBesideDecodes),
     ("testPickedCallsOneAtATime", testPickedCallsOneAtATime),
     ("testDeadlineInReadCallback", testDeadlineInReadCallback),
+    ("testStopInModule", testStopInModule),
     ("testReplacedHandlers", testReplacedHandlers),
     ("testDecodesUnderSignals", testDecodesUnderSignals),
     ("testWorkerNotStored", testWorkerNotStored),
@@ -947,6 +949,17 @@ testDeadlineInReadCallback = do
   (result, t) <- timed $ framesOf defaultLimits {displayTime = fixed 100} wholeBox slow
   void result `shouldBe` Left (FRefused "deadline exceeded")
   t `shouldSatisfy` \s -> s >= 0.3 && s < 1.2
+
+testStopInModule :: IO ()
+testStopInModule = do
+  jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
+  Right [(running, t1), (later, t2)] <- withSession CallDisplay defaultLimits (InputBytes jpeg) \session _ _ _ _ _ -> liftIO do
+    spins <- withForeignPtr session \s -> do
+      _ <- forkIO $ sandboxStopInModule $ castPtr s
+      replicateM 2 $ timed $ sandboxSpinSession $ castPtr s
+    spins <$ finalizeForeignPtr session
+  (running, later) `shouldBe` (#{const SANDBOX_STOPPED}, #{const SANDBOX_STOPPED})
+  (t1, t2) `shouldSatisfy` \(a, b) -> a < 1 && b < 1
 
 testGrowthDeadline :: IO ()
 testGrowthDeadline = do
@@ -1980,6 +1993,10 @@ foreign import ccall unsafe "sandbox_end_crowd" sandboxEndCrowd :: IO ()
 foreign import ccall safe "sandbox_call_priority" sandboxCallPriority :: Ptr () -> CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_spin" sandboxSpin :: Ptr () -> CSize -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_spin_session" sandboxSpinSession :: Ptr () -> IO CInt
+
+foreign import ccall safe "sandbox_stop_in_module" sandboxStopInModule :: Ptr () -> IO ()
 
 foreign import ccall safe "sandbox_tree" sandboxTree :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 

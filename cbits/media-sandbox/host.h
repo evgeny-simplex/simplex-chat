@@ -61,6 +61,7 @@ struct sandbox {
   char message[SANDBOX_MESSAGE_SIZE];
   volatile sig_atomic_t in_module;
   volatile sig_atomic_t expired;
+  volatile sig_atomic_t stop_requested;
   uint64_t timeout_ns;
   uint64_t header_cpu_ns;
   uint64_t interrupt_ns;

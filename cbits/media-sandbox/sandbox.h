@@ -21,6 +21,7 @@
 #define SANDBOX_SIGNAL_HANDLER (-10)
 #define SANDBOX_UNSUPPORTED (-11)
 #define SANDBOX_UNKNOWN_FORMAT (-12)
+#define SANDBOX_STOPPED (-13)
 
 #define SANDBOX_MESSAGE_SIZE 256
 
@@ -134,6 +135,8 @@ SANDBOX_HIDDEN int sandbox_next(sandbox *session, uint64_t timeout_ns, uint32_t 
 
 SANDBOX_HIDDEN int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint32_t count, const sandbox_prepare_request *requests,
                                    uint64_t timeout_ns, sandbox_prepared *prepared);
+
+SANDBOX_HIDDEN void sandbox_stop(sandbox *session);
 
 SANDBOX_HIDDEN void sandbox_close(sandbox *session);
 

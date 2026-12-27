@@ -119,6 +119,20 @@ int sandbox_spin(const sandbox_limits *limits, size_t size, char *message)
   return run_test(limits, size, spin, &test, message);
 }
 
+int sandbox_spin_session(sandbox *session)
+{
+  Test test = {0, 0};
+
+  return host_guarded(session, spin, &test);
+}
+
+void sandbox_stop_in_module(sandbox *session)
+{
+  while (!session->in_module)
+    ;
+  sandbox_stop(session);
+}
+
 int sandbox_tree(const sandbox_limits *limits, uint32_t depth, uint32_t *value, char *message)
 {
   Test test = {depth, 0};

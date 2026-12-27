@@ -17,6 +17,7 @@ module Simplex.Chat.Mobile.File
     cChatImageOpen,
     cChatImageNextFrame,
     cChatImageClose,
+    cChatImageStop,
     cChatSetTempDirectory,
     PreparedPicture (..),
     WriteFileResult (..),
@@ -249,6 +250,7 @@ cChatPrepareImage cPath fd cOptions = do
       Left FTooLarge -> PPTooLarge
       Left (FRefused e) -> PPRefused {refusal = e}
       Left (FTransient e) -> PPTransient {failure = e}
+      Left FStopped -> PPTransient {failure = "stopped"}
 
 data PictureOrigin = OthersPicture | OwnPicture | OthersPreview
 
@@ -326,6 +328,7 @@ cChatImageNextFrame image pixels rowBytes height bgra = do
   where
     failureCode = \case
       FTransient _ -> -2
+      FStopped -> -3
       _ -> -1
 
 cChatImageClose :: Ptr () -> IO ()
@@ -333,6 +336,9 @@ cChatImageClose image = do
   let frames = castPtrToStablePtr image
   (closeFrames =<< deRefStablePtr frames) `catchAll_` pure ()
   freeStablePtr frames
+
+cChatImageStop :: Ptr () -> IO ()
+cChatImageStop image = (stopFrames =<< deRefStablePtr (castPtrToStablePtr image)) `catchAll_` pure ()
 
 cChatSetTempDirectory :: CString -> IO ()
 cChatSetTempDirectory cPath = setEnv "TMPDIR" =<< peekCString cPath

@@ -36,6 +36,7 @@ module Simplex.Chat.Picture
     open,
     openHeader,
     nextFrame,
+    stopFrames,
     closeFrames,
     prepare,
     prepareOne,
@@ -120,7 +121,7 @@ previewLimits = Limits {maxPixels = 2048 * 2048, maxFileBytes = 65536, memoryMB 
 slowPhoneFactor :: Double
 slowPhoneFactor = if finiteBitSize (0 :: Int) == 32 then 1.5 else 1
 
-data Failure = FUnsupported | FUnknownFormat String | FTooLarge | FRefused String | FTransient String
+data Failure = FUnsupported | FUnknownFormat String | FTooLarge | FRefused String | FTransient String | FStopped
   deriving (Eq, Show)
 
 data ImageFormat = JPEG | PNG | WebP | GIF | BMP | TIFF
@@ -157,6 +158,7 @@ data Frames = Frames
     framesProfile :: ColourProfile,
     framesStill :: Bool,
     framesSession :: MVar (Maybe Session),
+    framesStoppable :: MVar (Maybe Session),
     framesTimeoutMs :: Double,
     framesLimits :: Limits,
     framesCheck :: IO (Either Failure ())
@@ -202,6 +204,7 @@ open limits input (boxWidth, boxHeight)
             <*> (#{peek sandbox_frames, height} frames :: IO Word32)
       unless framesStill $ ExceptT framesCheck >> liftIO releaseInput
       framesSession <- liftIO $ newMVar $ Just session
+      framesStoppable <- liftIO $ newMVar $ Just session
       pure
         Frames
           { framesHeader,
@@ -210,6 +213,7 @@ open limits input (boxWidth, boxHeight)
             framesProfile = if profile == 1 then CPDisplayP3 else CPNone,
             framesStill,
             framesSession,
+            framesStoppable,
             framesTimeoutMs = stepMs,
             framesLimits = limits,
             framesCheck
@@ -231,7 +235,7 @@ openedAs fileBytes ImageHeader {format, frameCount, width, height}
     canvasBuffers = if format == GIF then 1 else 2
 
 nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> Int -> IO (Either Failure Int)
-nextFrame Frames {framesStill, framesSession, framesTimeoutMs, framesLimits, framesCheck} pixelFormat pixels rowBytes height = (if framesStill then oneLargeAtATime framesLimits else id) $ modifyMVar framesSession \case
+nextFrame Frames {framesStill, framesSession, framesStoppable, framesTimeoutMs, framesLimits, framesCheck} pixelFormat pixels rowBytes height = (if framesStill then oneLargeAtATime framesLimits else id) $ modifyMVar framesSession \case
   Nothing -> pure (Nothing, Left $ FRefused "image is closed")
   Just session -> do
     r <- withForeignPtr session \s -> with 0 \duration -> do
@@ -240,15 +244,21 @@ nextFrame Frames {framesStill, framesSession, framesTimeoutMs, framesLimits, fra
     if framesStill
       then do
         checked <- either (pure . Left) (\duration -> (duration <$) <$> framesCheck) r
-        (Nothing, checked) <$ finalizeForeignPtr session
+        (Nothing, checked) <$ freeSession framesStoppable session
       else pure (Just session, r)
   where
     pixelCode = \case
       PremultipliedRGBA -> #{const PIXELS_RGBA}
       PremultipliedBGRA -> #{const PIXELS_BGRA}
 
+stopFrames :: Frames -> IO ()
+stopFrames Frames {framesStoppable} = withMVar framesStoppable $ mapM_ (`withForeignPtr` sandboxStop)
+
 closeFrames :: Frames -> IO ()
-closeFrames Frames {framesSession} = modifyMVar_ framesSession \session -> Nothing <$ mapM_ finalizeForeignPtr session
+closeFrames Frames {framesSession, framesStoppable} = modifyMVar_ framesSession \session -> Nothing <$ mapM_ (freeSession framesStoppable) session
+
+freeSession :: MVar (Maybe Session) -> Session -> IO ()
+freeSession stoppable session = modifyMVar_ stoppable \_ -> Nothing <$ finalizeForeignPtr session
 
 prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) -> IO (Either Failure (Opened, [Either String ByteString]))
 prepare limits input box square outputs = withSession CallPrepare limits input \session header fileBytes stepMs _ check -> do
@@ -312,6 +322,7 @@ failureText = \case
   FTooLarge -> "image is too large"
   FRefused e -> e
   FTransient e -> e
+  FStopped -> "stopped"
 
 withSession :: CallKind -> Limits -> Input -> (Session -> ImageHeader -> Int64 -> Double -> IO () -> IO (Either Failure ()) -> ExceptT Failure IO a) -> IO (Either Failure a)
 withSession call limits@Limits {maxPixels} input action =
@@ -485,6 +496,7 @@ statusFailure status message = case status of
   #{const SANDBOX_OUT_OF_MEMORY} -> FTransient message
   #{const SANDBOX_SIGNAL_HANDLER} -> FTransient message
   #{const SANDBOX_INPUT} -> FTransient message
+  #{const SANDBOX_STOPPED} -> FStopped
   _ -> FRefused message
 
 statusMessage :: Ptr Sandbox -> CInt -> IO String
@@ -526,6 +538,8 @@ foreign import ccall safe "sandbox_prepare" sandboxPrepare :: Ptr Sandbox -> Wor
 foreign import ccall safe "sandbox_start" sandboxStart :: Ptr Sandbox -> Word32 -> Word32 -> Word32 -> Word64 -> Ptr () -> IO CInt
 
 foreign import ccall safe "sandbox_next" sandboxNext :: Ptr Sandbox -> Word64 -> Word32 -> Ptr Word8 -> CSize -> Word32 -> Ptr Word32 -> IO CInt
+
+foreign import ccall "sandbox_stop" sandboxStop :: Ptr Sandbox -> IO ()
 
 foreign import ccall "sandbox_close" sandboxClose :: Ptr Sandbox -> IO ()
 

@@ -15,7 +15,7 @@ import ChatTests.Utils
 import qualified Codec.Compression.Zlib as Z
 import Codec.Picture (Image, Pixel8, PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodeGifImage, encodePng, generateImage)
 import Codec.Picture.JPEGTurbo (JpegHeader (..), encodeRGB, readJpegHeader)
-import Control.Concurrent (forkIO, threadDelay)
+import Control.Concurrent (forkIO, newEmptyMVar, putMVar, readMVar, takeMVar, threadDelay)
 import Control.Concurrent.STM
 import Control.Monad (forM_, when)
 import Control.Monad.Except
@@ -30,6 +30,7 @@ import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Char8 as BS
 import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
+import Data.IORef (atomicModifyIORef', newIORef, writeIORef)
 import Data.List (isPrefixOf)
 import qualified Data.List.NonEmpty as L
 import qualified Data.Text as T
@@ -138,6 +139,7 @@ mobileTests = do
       it "should open pictures and write their frames via C API" testImageOpenCApi
       it "should open animations by their bounds and limits via C API" testImageOpenAnimationsCApi
       it "should return -2 for a frame whose input read failed via C API" testImageTransientFrameCApi
+      it "should return -3 for a frame stopped before or during its call, also while its close waits, and for an animation's frames after its stop, and keep a still's frame written before its stop, via C API" testImageStopCApi
       it "should refuse the frame of a preview from others needing more than 40 MiB, and show the same picture from a file, via C API" testPreviewMemoryCApi
       it "should read only the header of a picture opened in a box of 0 x 0, of a preview or a Markdown picture within the preview limits, refusing one over 64 KiB unread, and of another data URI from others, such as a theme's picture, within others' limits, via C API" testImageHeaderCApi
       it "should read the header of a file opened in a box of 0 x 0 only from its first 16 KB, plain and encrypted, via C API" testImageHeaderPrefixCApi
@@ -856,6 +858,46 @@ testImageTransientFrameCApi _ = do
   (duration, _) <- nextImageFrame image (framesSize frames) 0
   cChatImageClose image
   duration `shouldBe` (-2)
+
+testImageStopCApi :: TestParams -> IO ()
+testImageStopCApi ps = do
+  red <- writeTmp ps "red.png" $ LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 255 0 0) 2 2
+  ([0, 2, 2, 1, 1, 0, 0], beforeFrame) <- imageOpen red Nothing 0 (4320, 4320)
+  cChatImageStop beforeFrame
+  cChatImageStop beforeFrame
+  fst <$> nextImageFrame beforeFrame (2, 2) 0 `shouldReturn` (-3)
+  cChatImageClose beforeFrame
+  ([0, 2, 2, 1, 1, 0, 0], afterFrame) <- imageOpen red Nothing 0 (4320, 4320)
+  nextImageFrame afterFrame (2, 2) 0 `shouldReturn` (0, B.concat $ replicate 4 "\255\0\0\255")
+  cChatImageStop afterFrame
+  fst <$> nextImageFrame afterFrame (2, 2) 0 `shouldReturn` (-1)
+  cChatImageClose afterFrame
+  ([4, 160, 128, 2, 0, 1, 0], gif) <- imageOpen "./tests/fixtures/gif/animated.gif" Nothing 0 (4320, 4320)
+  fst <$> nextImageFrame gif (160, 128) 0 `shouldReturn` 500
+  cChatImageStop gif
+  mapM (const $ fst <$> nextImageFrame gif (160, 128) 0) [1 .. 2 :: Int] `shouldReturn` [-3, -3]
+  cChatImageClose gif
+  jpeg <- B.readFile "./tests/fixtures/test.jpg"
+  holding <- newIORef False
+  entered <- newEmptyMVar
+  release <- newEmptyMVar
+  let held = readerInput jpeg $ \offset p n -> do
+        hold <- atomicModifyIORef' holding $ \h -> (False, h)
+        when hold $ putMVar entered () >> readMVar release
+        bytesReader jpeg offset p n
+  Right (_, frames) <- open othersLimits held (4320, 4320)
+  writeIORef holding True
+  image <- castStablePtrToPtr <$> newStablePtr frames
+  frame <- newEmptyMVar
+  _ <- forkIO $ putMVar frame . fst =<< nextImageFrame image (framesSize frames) 0
+  takeMVar entered
+  closed <- newEmptyMVar
+  _ <- forkIO $ cChatImageClose image >> putMVar closed ()
+  threadDelay 100000
+  cChatImageStop image
+  putMVar release ()
+  takeMVar frame `shouldReturn` (-3)
+  takeMVar closed
 
 testPrepareDibCApi :: TestParams -> IO ()
 testPrepareDibCApi ps =

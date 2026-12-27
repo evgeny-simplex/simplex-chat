@@ -186,12 +186,17 @@ static void stop(struct w2c_env *env, int reason)
   wasm_rt_trap(WASM_RT_TRAP_UNREACHABLE);
 }
 
+static void stop_expired(sandbox *session)
+{
+  stop(&session->env, session->stop_requested ? SANDBOX_STOPPED : SANDBOX_DEADLINE);
+}
+
 void host_enter_module(sandbox *session)
 {
   session->in_module = 1;
   atomic_signal_fence(memory_order_seq_cst);
   if (session->expired)
-    stop(&session->env, SANDBOX_DEADLINE);
+    stop_expired(session);
 }
 
 void wasm_rt_allocate_funcref_table(wasm_rt_funcref_table_t *table, uint32_t elements, uint32_t max_elements)
@@ -442,6 +447,8 @@ const char *sandbox_status_message(int status)
   switch (status) {
   case SANDBOX_DEADLINE:
     return "deadline exceeded";
+  case SANDBOX_STOPPED:
+    return "stopped";
   case SANDBOX_MEMORY_LIMIT:
     return "image is too large";
   case SANDBOX_OUT_OF_MEMORY:
@@ -620,7 +627,7 @@ static LONG CALLBACK deadline_exception(PEXCEPTION_POINTERS exception)
     return EXCEPTION_CONTINUE_SEARCH;
   w->stepping = 0;
   if ((session = w->session) && session->in_module)
-    stop(&session->env, SANDBOX_DEADLINE);
+    stop_expired(session);
   return EXCEPTION_CONTINUE_EXECUTION;
 }
 
@@ -905,7 +912,7 @@ static void deadline_signal(int signal, siginfo_t *info, void *context)
   if (!w || !sent_by_watchdog(w, info))
     chain(&previous_deadline, signal, info, context);
   else if ((session = w->session) && session->expired && session->in_module)
-    stop(&session->env, SANDBOX_DEADLINE);
+    stop_expired(session);
 }
 
 static int deadline_handled(void)
@@ -1242,7 +1249,7 @@ static int module_time_left(sandbox *session, uint64_t now)
 {
   uint64_t cpu_ns;
 
-  if (session->expired || !session->module_cpu_deadline_ns || now >= session->env.deadline_ns ||
+  if (session->expired || session->stop_requested || !session->module_cpu_deadline_ns || now >= session->env.deadline_ns ||
       (cpu_ns = thread_cpu_ns(session->worker)) >= session->module_cpu_deadline_ns)
     return 0;
   session->interrupt_ns = next_interrupt(session, now, cpu_ns);
@@ -1321,8 +1328,12 @@ static int arm(sandbox *session, worker *w)
     return SANDBOX_OUT_OF_MEMORY;
   if (!deadline_handled() || !faults_kept())
     return SANDBOX_SIGNAL_HANDLER;
-  session->interrupt_ns = session->env.deadline_ns;
   lock_watchdog();
+  if (session->stop_requested) {
+    unlock_watchdog();
+    return SANDBOX_STOPPED;
+  }
+  session->interrupt_ns = session->env.deadline_ns;
   session->next_armed = watchdog.armed;
   watchdog.armed = session;
   if (session->interrupt_ns < watchdog.wake_ns)
@@ -1863,6 +1874,16 @@ int sandbox_next(sandbox *session, uint64_t timeout_ns, uint32_t order, uint8_t 
     return stop_frames(session, status);
   session->frame_read = 1;
   return 0;
+}
+
+void sandbox_stop(sandbox *session)
+{
+  lock_watchdog();
+  session->stop_requested = 1;
+  session->interrupt_ns = 0;
+  if (watchdog.started)
+    wake_watchdog();
+  unlock_watchdog();
 }
 
 void sandbox_close(sandbox *session)
