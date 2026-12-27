@@ -660,7 +660,7 @@ testPrepareImageStatusesCApi ps = do
   PPAnimationBeyondOthers _ <- prepareImageC (Just "./tests/fixtures/gif/animated-4320x4321.gif") True Nothing
   prepareImageC (Just "./tests/fixtures/gif/animated-4320x4321.gif") False Nothing `shouldReturn` PPTooLarge
   wide <- writeTmp ps "wide.webp" . webpWithCanvas (4320, 4320) =<< B.readFile "./tests/fixtures/webp/animated.webp"
-  PPAnimationBeyondOthers _ <- prepareImageC (Just wide) True Nothing
+  PPAnimation _ <- prepareImageC (Just wide) True Nothing
   forM_ unsupported $ \(name, bytes) -> do
     path <- writeTmp ps name bytes
     r <- prepareImageC (Just path) True Nothing
@@ -843,8 +843,8 @@ testImageOpenAnimationsCApi ps = do
   (2 : _, refused) <- imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 0 (100, 100)
   refused `shouldBe` nullPtr
   wide <- writeTmp ps "wide.webp" . webpWithCanvas (4320, 4320) =<< B.readFile "./tests/fixtures/webp/animated.webp"
-  ([3, 100, 100, 2, 0, 1, 0], beyondOthersMemory) <- imageOpen wide Nothing 1 (100, 100)
-  cChatImageClose beyondOthersMemory
+  ([3, 100, 100, 2, 0, 1, 0], wideFirstFrame) <- imageOpen wide Nothing 1 (100, 100)
+  cChatImageClose wideFirstFrame
 
 testImageTransientFrameCApi :: TestParams -> IO ()
 testImageTransientFrameCApi _ = do

@@ -126,6 +126,7 @@ mediaSandboxTests = do
     it "should decode a still in strips of rows, without its whole frame in the module" testStillPeaks
     it "should read a still's input at its frame and an animation's only until its start" testInputLifetime
     it "should close a picture's file when its frames are closed, collected, or started as an animation" testInputFileClosed
+    it "should open an animation as beyond the limits of pictures from others once the starting memory, its file and one canvas of 4 bytes a pixel exceed their memory, a GIF and a WebP alike" testBeyondOthersMemory
   describe "prepare" $ do
     it "should prepare pictures fitted within a box, oriented and cropped to a square" testPrepareFitted
     it "should read pictures through a reader as from bytes" testReaderSameAsBytes
@@ -1430,6 +1431,17 @@ testInputFileClosed = do
       stillOpen <- isOpen path
       when stillOpen $
         if attempts > 1 then closedAfterCollection path (attempts - 1) else expectationFailure $ path <> " is open after its frames were collected"
+
+testBeyondOthersMemory :: IO ()
+testBeyondOthersMemory = do
+  initial <- fromIntegral <$> sandboxInitialMemory
+  gif <- B.readFile "tests/fixtures/gif/animated.gif"
+  webp <- B.readFile "tests/fixtures/webp/animated.webp"
+  let within = memoryMB othersLimits * 1048576 - initial - 4 * 4320 * 4320
+      padded animation size = animation <> B.replicate (size - B.length animation) 0
+  forM_ [("GIF" :: String, B.take 6 gif <> le 2 4320 <> le 2 4320 <> B.drop 10 gif), ("WebP", webpWithCanvas (4320, 4320) webp)] \(name, animation) -> do
+    opened <- forM [within, within + 1] \size -> fmap fst <$> openHeader defaultLimits (InputBytes $ padded animation size)
+    (name, opened) `shouldBe` (name, [Right OpenedFirstFrame, Right OpenedBeyondOthers])
 
 testPrepareFitted :: IO ()
 testPrepareFitted = do

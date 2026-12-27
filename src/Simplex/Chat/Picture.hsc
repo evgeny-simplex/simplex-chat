@@ -220,15 +220,14 @@ openHeader limits input = withSession CallHeader limits input \session header fi
   (openedAs fileBytes header, header) <$ liftIO (finalizeForeignPtr session)
 
 openedAs :: Int64 -> ImageHeader -> Opened
-openedAs fileBytes ImageHeader {format, frameCount, width, height}
+openedAs fileBytes ImageHeader {frameCount, width, height}
   | frameCount < 2 = OpenedStill
   | frameCount <= 1000 && max width height <= 4096 && pixels <= 1920 * 1920 && fileBytes <= 32 * 1048576 = OpenedAnimation
   | pixels > toInteger (maxPixels othersLimits) || fileBytes > maxFileBytes othersLimits || memory > toInteger (memoryMB othersLimits) * 1048576 = OpenedBeyondOthers
   | otherwise = OpenedFirstFrame
   where
     pixels = toInteger width * toInteger height
-    memory = toInteger initialMemoryBytes + toInteger fileBytes + canvasBuffers * 4 * pixels
-    canvasBuffers = if format == GIF then 1 else 2
+    memory = toInteger initialMemoryBytes + toInteger fileBytes + 4 * pixels
 
 nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> Int -> IO (Either Failure Int)
 nextFrame Frames {framesStill, framesSession, framesTimeoutMs, framesLimits, framesCheck} pixelFormat pixels rowBytes height = (if framesStill then oneLargeAtATime framesLimits else id) $ modifyMVar framesSession \case
