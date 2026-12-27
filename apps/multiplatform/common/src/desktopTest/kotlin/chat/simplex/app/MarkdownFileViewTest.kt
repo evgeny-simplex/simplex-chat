@@ -181,8 +181,8 @@ class MarkdownFileViewTest {
       }
       val jpeg = ByteArray(65536).apply { this[0] = 0xFF.toByte(); this[1] = 0xD8.toByte(); this[2] = 0xFF.toByte() }
       val picture = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg)
-      val line = "![]($picture)"
-      assertEquals(87_412, line.length)
+      val line = "![${"a".repeat(100)}]($picture)"
+      assertEquals(87_512, line.length)
       val document = runBlocking { markdownDocument(line.toByteArray()) }
       assertNotNull(document.formatted)
       setContent {
@@ -192,7 +192,7 @@ class MarkdownFileViewTest {
       }
       runCatching { waitUntil(timeoutMillis = 5_000) { opens.isNotEmpty() } }
       assertEquals(listOf(picture), opens.toList())
-      for (longer in listOf("![a]($picture)", "![](data:image/png;base64,AAAA) " + "a".repeat(15_000), "a".repeat(15_001))) {
+      for (longer in listOf("![${"a".repeat(101)}]($picture)", "![]($picture) a", "![`]($picture)", "a".repeat(15_001))) {
         assertNull(runBlocking { markdownDocument(longer.toByteArray()) }.formatted, longer.take(8))
       }
     } finally {
