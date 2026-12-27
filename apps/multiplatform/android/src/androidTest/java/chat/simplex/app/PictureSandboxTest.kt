@@ -40,6 +40,7 @@ import chat.simplex.common.model.User
 import chat.simplex.common.model.json
 import chat.simplex.common.platform.MAX_PICTURE_SIDE
 import chat.simplex.common.platform.NotificationAction
+import chat.simplex.common.platform.PictureDecoder
 import chat.simplex.common.platform.base64ToBitmap
 import chat.simplex.common.platform.cachedNotificationIcon
 import chat.simplex.common.platform.chatImageClose
@@ -73,6 +74,9 @@ import chat.simplex.common.views.helpers.getLoadedImage
 import chat.simplex.common.views.helpers.removeWallpaperFile
 import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -365,6 +369,34 @@ class PictureSandboxTest {
     val (preview, previewMillis) = timedFrame(jpeg, PictureOrigin.OthersPreview)
     assertEquals(-1, preview)
     assertTrue("the preview's frame ended in $previewMillis ms, the picture's in $wholeMillis ms", previewMillis * 3 < wholeMillis)
+  }
+
+  @Test
+  fun aDecodeWhoseLastRequesterLeavesIsStoppedInItsModuleKeepsNoRefusalAndIsDecodedAgain() {
+    val jpeg = file("stopped.jpg", progressiveJpeg(500))
+    val scope = PictureScope()
+    val frameStarted = CountDownLatch(1)
+    val frames = Collections.synchronizedList(mutableListOf<Int>())
+    val nextFrame = chatImageNextFrame
+    chatImageNextFrame = { image, frame ->
+      frameStarted.countDown()
+      nextFrame(image, frame).also { frames += it }
+    }
+    suspend fun requested() = PictureDecoder.decoded(PictureDecoder.pictures, jpeg.path, scope) { decodeReceivedPicture(jpeg.path, jpeg.path, null, PictureOrigin.Others, pictureBox, it) }
+    try {
+      runBlocking {
+        val shown = launch(Dispatchers.Default) { requested() }
+        assertTrue(frameStarted.await(DECODE_WAIT_MILLIS, TimeUnit.MILLISECONDS))
+        shown.cancelAndJoin()
+      }
+      waitFor { frames.isNotEmpty() }
+      assertEquals(listOf(-3), frames.toList())
+      runBlocking { requested() }
+      assertEquals(2, frames.size)
+      assertNotEquals(-3, frames[1])
+    } finally {
+      chatImageNextFrame = nextFrame
+    }
   }
 
   @Ignore("Android CI runs the app only under ARM translation, whose translator stops delivering signals to threads under a signal every millisecond; testDecodesUnderSignals of the core tests runs it natively on Linux and macOS")

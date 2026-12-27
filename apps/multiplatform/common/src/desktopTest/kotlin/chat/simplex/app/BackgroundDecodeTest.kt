@@ -1344,6 +1344,76 @@ class BackgroundDecodeTest {
     }
   }
 
+  @Test
+  fun aDecodeIsStoppedWhenItsLastRequesterLeavesDuringItsFrameAndIsDecodedAgainWhenRequestedAgain() = runBlocking {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val key = PreviewKey(preview, pictureBox)
+    val scope = PictureScope()
+    val frameStarted = CountDownLatch(1)
+    val pictures = FakePictures()
+    val writeFrame = chatImageNextFrame
+    chatImageNextFrame = { image, frame ->
+      if (frameStarted.count > 0) {
+        frameStarted.countDown()
+        until { image in pictures.stopped }
+      }
+      writeFrame(image, frame)
+    }
+    try {
+      val requesters = List(2) { launch(Dispatchers.Default) { PictureDecoder.decoded(PictureDecoder.previews, key, scope) { base64ToBitmap(preview, it, pictureBox) } } }
+      assertTrue(frameStarted.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
+      until { synchronized(PictureDecoder) { PictureDecoder.previews.requests[PictureKey(key, scope)]?.requesters == 2 } }
+      requesters[0].cancelAndJoin()
+      assertEquals(emptyList(), pictures.stopped.toList(), "stopped while another requester waits")
+      requesters[1].cancelAndJoin()
+      assertEquals(1, pictures.stopped.size)
+      until { synchronized(PictureDecoder) { PictureDecoder.previews.requests.isEmpty() } }
+      assertEquals(pictures.stopped.toList(), pictures.frames.toList())
+      val decoded = PictureDecoder.decoded(PictureDecoder.previews, key, scope) { base64ToBitmap(preview, it, pictureBox) }
+      assertEquals(40 to 30, decoded.width to decoded.height, "shown as the error picture of a refusal kept by the stopped decode")
+      assertEquals(listOf(preview, preview), pictures.opened.toList())
+    } finally {
+      chatImageNextFrame = writeFrame
+      pictures.close()
+    }
+  }
+
+  @Test
+  fun aDecodeWhoseLastRequesterLeftDuringItsOpenIsStoppedOnceOpenedAndIsDecodedAgainWhenRequestedAgain() = runBlocking {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val key = PreviewKey(preview, pictureBox)
+    val scope = PictureScope()
+    val opening = CountDownLatch(1)
+    val requestCancelled = CountDownLatch(1)
+    val pictures = FakePictures()
+    val open = chatImageOpen
+    chatImageOpen = { source, cryptoKey, nonce, origin, maxWidth, maxHeight, info ->
+      if (opening.count > 0) {
+        opening.countDown()
+        requestCancelled.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
+      }
+      open(source, cryptoKey, nonce, origin, maxWidth, maxHeight, info)
+    }
+    try {
+      val requester = launch(Dispatchers.Default) { PictureDecoder.decoded(PictureDecoder.previews, key, scope) { base64ToBitmap(preview, it, pictureBox) } }
+      assertTrue(opening.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
+      requester.cancelAndJoin()
+      requestCancelled.countDown()
+      until { synchronized(PictureDecoder) { PictureDecoder.previews.requests.isEmpty() } }
+      assertEquals(1, pictures.stopped.size)
+      assertEquals(pictures.stopped.toList(), pictures.frames.toList())
+      val decoded = PictureDecoder.decoded(PictureDecoder.previews, key, scope) { base64ToBitmap(preview, it, pictureBox) }
+      assertEquals(40 to 30, decoded.width to decoded.height, "shown as the error picture of a refusal kept by the stopped decode")
+      assertEquals(listOf(preview, preview), pictures.opened.toList())
+    } finally {
+      requestCancelled.countDown()
+      chatImageOpen = open
+      pictures.close()
+    }
+  }
+
   private fun recordDecodes(gates: Map<String, CountDownLatch>): List<Thread> {
     val decodes = Collections.synchronizedList(mutableListOf<Thread>())
     val open = chatImageOpen

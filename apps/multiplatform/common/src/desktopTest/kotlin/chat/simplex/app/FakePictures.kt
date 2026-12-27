@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.platform.chatImageClose
 import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.chatImageOpen
+import chat.simplex.common.platform.chatImageStop
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Codec
 import org.jetbrains.skia.ColorAlphaType
@@ -19,12 +20,14 @@ import kotlin.math.roundToInt
 class FakePictures(private val status: (String) -> Int? = { null }) : AutoCloseable {
   val opened: MutableList<String> = Collections.synchronizedList(mutableListOf())
   val frames: MutableList<Long> = Collections.synchronizedList(mutableListOf())
+  val stopped: MutableList<Long> = Collections.synchronizedList(mutableListOf())
   var frameDelayMs = 0L
   private val pictures = ConcurrentHashMap<Long, Picture>()
   private val handles = AtomicLong()
   private val open = chatImageOpen
   private val nextFrame = chatImageNextFrame
   private val closePicture = chatImageClose
+  private val stopPicture = chatImageStop
 
   private class Picture(val codec: Codec, var frame: Int)
 
@@ -32,6 +35,7 @@ class FakePictures(private val status: (String) -> Int? = { null }) : AutoClosea
     chatImageOpen = { source, _, _, _, maxWidth, maxHeight, info -> openPicture(source, maxWidth, maxHeight, info) }
     chatImageNextFrame = ::writeFrame
     chatImageClose = { pictures.remove(it)?.codec?.close() }
+    chatImageStop = { stopped += it }
   }
 
   val openPictures: Int get() = pictures.size
@@ -62,6 +66,7 @@ class FakePictures(private val status: (String) -> Int? = { null }) : AutoClosea
     val picture = pictures[image] ?: return -1
     frames += image
     Thread.sleep(frameDelayMs)
+    if (image in stopped) return -3
     val index = picture.frame
     val bitmap = Bitmap().apply { allocPixels(picture.codec.imageInfo.withColorAlphaType(ColorAlphaType.PREMUL)) }
     picture.codec.readPixels(bitmap, index)
@@ -75,5 +80,6 @@ class FakePictures(private val status: (String) -> Int? = { null }) : AutoClosea
     chatImageOpen = open
     chatImageNextFrame = nextFrame
     chatImageClose = closePicture
+    chatImageStop = stopPicture
   }
 }

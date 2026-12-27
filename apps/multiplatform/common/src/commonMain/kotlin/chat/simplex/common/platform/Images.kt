@@ -115,7 +115,7 @@ inline fun <T, R> PictureResult<T>.flatMap(f: (T) -> PictureResult<R>): PictureR
   PictureResult.Cancelled -> PictureResult.Cancelled
 }
 
-class PictureFrames(private val image: Long, info: IntArray) : AutoCloseable {
+class PictureFrames(private val image: Long, info: IntArray, private val request: PictureRequest<*>?) : AutoCloseable {
   val animated = info[0] == 4
   val frameCount = info[3]
   val loopCount = info[4]
@@ -124,11 +124,18 @@ class PictureFrames(private val image: Long, info: IntArray) : AutoCloseable {
   private val hasAlpha = info[5] != 0
   private val colorSpace = if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb
 
+  init {
+    request?.opened(image)
+  }
+
   fun newFrame(): ImageBitmap = ImageBitmap(width, height, hasAlpha = hasAlpha, colorSpace = colorSpace)
 
   fun nextFrame(frame: ImageBitmap): Int = chatImageNextFrame(image, frame)
 
-  override fun close() = chatImageClose(image)
+  override fun close() {
+    request?.closed()
+    chatImageClose(image)
+  }
 }
 
 enum class PictureOrigin(val code: Int) {
@@ -137,11 +144,11 @@ enum class PictureOrigin(val code: Int) {
   OthersPreview(2)
 }
 
-fun openPicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<PictureFrames> =
+fun openPicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize, request: PictureRequest<*>? = null): PictureResult<PictureFrames> =
   try {
     val info = IntArray(7)
     val image = chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, origin.code, box.width, box.height, info)
-    pictureResult(info[0]) { PictureFrames(image, info) }
+    pictureResult(info[0]) { PictureFrames(image, info, request) }
   } catch (e: Throwable) {
     Log.e(TAG, "openPicture error: $e")
     PictureResult.Failed
@@ -192,11 +199,12 @@ private fun dataUriBytes(dataUri: String): Long =
   dataUri.substringAfter(";base64,", "").let { it.length / 4 * 3L - it.takeLast(2).count { c -> c == '=' } }
 
 private fun decodeOnce(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> =
-  openPicture(source, cryptoArgs, origin, box).flatMap { frames ->
+  openPicture(source, cryptoArgs, origin, box, runningPictureRequest.get()).flatMap { frames ->
     frames.use {
       val frame = it.newFrame()
       when (it.nextFrame(frame)) {
         -2 -> PictureResult.Failed
+        -3 -> PictureResult.Cancelled
         in Int.MIN_VALUE..-1 -> PictureResult.Refused
         else -> PictureResult.Opened(frame to it.animated)
       }
@@ -282,6 +290,7 @@ class PictureRequest<T> internal constructor(internal val key: PictureKey, priva
   internal var requesters = 1
   internal var started = false
   internal var cancelled = false
+  internal var image = 0L
 
   internal suspend fun run() {
     try {
@@ -290,12 +299,19 @@ class PictureRequest<T> internal constructor(internal val key: PictureKey, priva
       result.completeExceptionally(e)
     }
   }
+
+  internal fun opened(image: Long) = synchronized(PictureDecoder) {
+    this.image = image
+    if (cancelled) chatImageStop(image)
+  }
+
+  internal fun closed() = synchronized(PictureDecoder) { image = 0L }
 }
 
 private val runningPictureRequest = ThreadLocal<PictureRequest<*>?>()
 
 private fun pictureRequestCancelled(): Boolean =
-  runningPictureRequest.get()?.let { synchronized(PictureDecoder) { if (it.requesters == 0) it.cancelled = true; it.cancelled } } ?: false
+  runningPictureRequest.get()?.let { synchronized(PictureDecoder) { it.cancelled } } ?: false
 
 object PictureDecoder {
   private const val SLOTS = 2
@@ -335,6 +351,9 @@ object PictureDecoder {
           if (--request.requesters == 0 && !request.started) {
             lane.waiting.remove(request)
             lane.requests.remove(key)
+          } else if (request.requesters == 0) {
+            request.cancelled = true
+            if (request.image != 0L) chatImageStop(request.image)
           }
         }
       }

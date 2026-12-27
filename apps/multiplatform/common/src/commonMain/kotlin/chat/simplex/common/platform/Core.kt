@@ -46,6 +46,7 @@ external fun chatResizeImage(buffer: ByteBuffer, maxSize: Int, png: Int): String
 external fun chatImageNextFramePixels(image: Long, pixels: Long, rowBytes: Int, height: Int, bgra: Int): Int
 external fun chatImageNextFrameBitmap(image: Long, bitmap: Any): Int
 @JvmName("chatImageClose") external fun nativeChatImageClose(image: Long)
+@JvmName("chatImageStop") external fun nativeChatImageStop(image: Long)
 external fun chatSetTempDirectory(path: String)
 var chatSendCmdRetry: (ChatCtrl, String, Int) -> String = ::nativeChatSendCmdRetry
 var chatParseMarkdown: (String) -> String = ::nativeChatParseMarkdown
@@ -53,6 +54,7 @@ var chatParseUri: (String, Int) -> String = ::nativeChatParseUri
 var chatPrepareImage: (String?, Int, String) -> String = ::nativeChatPrepareImage
 var chatImageOpen: (String, String?, String?, Int, Int, Int, IntArray) -> Long = ::nativeChatImageOpen
 var chatImageClose: (Long) -> Unit = ::nativeChatImageClose
+var chatImageStop: (Long) -> Unit = ::nativeChatImageStop
 
 // the code in core's canonical form (prefix and 20 characters, no separators), or null when core rejects it.
 // The check character is verified by core via FFI, not re-implemented here, so the two cannot disagree.
