@@ -69,6 +69,19 @@ run() {
     for decoder in master core; do
       run -e case memory-steps -e variant "$decoder"
     done
+    echo
+    echo "### Memory of the shown pictures above, without and with releasing the allocator's free memory each time the decode queue empties"
+    echo
+    run -e case memory-files
+    rows=$(mktemp)
+    for round in 1 2 3 4 5; do
+      for scenario in whole shown; do
+        for decoder in master core core-purge core-purge-all; do
+          run -e case memory-release -e scenario "$scenario" -e variant "$decoder" -e round "$round" >> "$rows"
+        done
+      done
+    done
+    python3 scripts/ci/android/memory-release.py < "$rows"
   fi
 } > "$report"
 
