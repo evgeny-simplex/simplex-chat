@@ -5,6 +5,7 @@ import Ink
 private let MAX_MARKDOWN_VIEW_SIZE: Int64 = 1_048_576
 private let MAX_MARKDOWN_COPY_SIZE: Int64 = 131_072
 private let MAX_MARKDOWN_LINE_LENGTH = 15_000
+private let MAX_MARKDOWN_PICTURE_LINE_LENGTH = 87_412
 private let MAX_MARKDOWN_NESTING = 16
 private let MAX_MARKDOWN_LINK_NESTING = 4
 private let MAX_MARKDOWN_TABLE_ROWS = 200
@@ -70,11 +71,19 @@ private func withinMarkdownLimits(_ lines: [String]) -> Bool {
     var linkNesting = 0
     for line in lines {
         tableRows = line.contains("|") ? tableRows + 1 : 0
-        if line.count > MAX_MARKDOWN_LINE_LENGTH || nestingLevel(line) > MAX_MARKDOWN_NESTING || tableRows > MAX_MARKDOWN_TABLE_ROWS || !linkNestingWithinLimit(line, &linkNesting) {
+        if !lineLengthWithinLimit(line) || nestingLevel(line) > MAX_MARKDOWN_NESTING || tableRows > MAX_MARKDOWN_TABLE_ROWS || !linkNestingWithinLimit(line, &linkNesting) {
             return false
         }
     }
     return true
+}
+
+private let pictureLineRegex = try! NSRegularExpression(pattern: #"^!\[[^\[\]\\`\&]*\]\(data:image/[a-z]+;base64,[A-Za-z0-9+/]*={0,2}\)$"#)
+
+private func lineLengthWithinLimit(_ line: String) -> Bool {
+    let length = line.count
+    return length <= MAX_MARKDOWN_LINE_LENGTH
+        || (length <= MAX_MARKDOWN_PICTURE_LINE_LENGTH && pictureLineRegex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil)
 }
 
 private func linkNestingWithinLimit(_ line: String, _ nesting: inout Int) -> Bool {
