@@ -43,6 +43,7 @@ import java.util.Collections
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 @OptIn(ExperimentalTestApi::class)
@@ -162,6 +163,40 @@ class MarkdownFileViewTest {
       chatImageOpen = open
       chatImageNextFrame = nextFrame
       chatImageClose = close
+      appPrefs.markdownFileTextView.set(textView)
+    }
+  }
+
+  @Test
+  fun aLineOfOnlyAPictureOf64KiBIsFormattedWithThePictureWhileAnyOtherLongerLineShowsTheFileAsText() = runComposeUiTest {
+    val textView = appPrefs.markdownFileTextView.get()
+    val open = chatImageOpen
+    val opens: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    try {
+      appPrefs.markdownFileTextView.set(false)
+      chatImageOpen = { source, _, _, _, _, _, info ->
+        opens += source
+        info[0] = 2
+        0L
+      }
+      val jpeg = ByteArray(65536).apply { this[0] = 0xFF.toByte(); this[1] = 0xD8.toByte(); this[2] = 0xFF.toByte() }
+      val picture = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg)
+      val line = "![]($picture)"
+      assertEquals(87_412, line.length)
+      val document = runBlocking { markdownDocument(line.toByteArray()) }
+      assertNotNull(document.formatted)
+      setContent {
+        CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+          MarkdownFileView("picture.md", document)
+        }
+      }
+      runCatching { waitUntil(timeoutMillis = 5_000) { opens.isNotEmpty() } }
+      assertEquals(listOf(picture), opens.toList())
+      for (longer in listOf("![a]($picture)", "![](data:image/png;base64,AAAA) " + "a".repeat(15_000), "a".repeat(15_001))) {
+        assertNull(runBlocking { markdownDocument(longer.toByteArray()) }.formatted, longer.take(8))
+      }
+    } finally {
+      chatImageOpen = open
       appPrefs.markdownFileTextView.set(textView)
     }
   }

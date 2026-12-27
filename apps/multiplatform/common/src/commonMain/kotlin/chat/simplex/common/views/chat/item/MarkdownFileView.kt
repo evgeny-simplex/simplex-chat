@@ -66,6 +66,7 @@ private const val MAX_MARKDOWN_VIEW_SIZE: Long = 1_048_576
 private const val MAX_MARKDOWN_COPY_SIZE = 131_072
 private const val MAX_ANDROID_COPY_SIZE = 524_288
 private const val MAX_MARKDOWN_LINE_LENGTH = 15_000
+private const val MAX_MARKDOWN_PICTURE_LINE_LENGTH = 87_412
 private const val MAX_MARKDOWN_DEPTH = 32
 private const val MAX_MARKDOWN_TABLE_ROWS = 200
 private const val MAX_MARKDOWN_IMAGE_PIXELS = 2160L * 4320
@@ -73,6 +74,8 @@ private const val MAX_MARKDOWN_IMAGE_PIXELS = 2160L * 4320
 private val controlChar = Regex("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]")
 
 private val bidiControlChar = Regex("[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
+
+private val pictureLine = Regex("!\\[[^\\]]*\\]\\(data:image/[^;)]*;base64,[A-Za-z0-9+/]*={0,2}\\)")
 
 private val invisibleCharMarkerStyle = SpanStyle(color = WarningOrange)
 
@@ -114,7 +117,7 @@ fun showMarkdownFile(file: CIFile) {
 internal suspend fun markdownDocument(bytes: ByteArray): MarkdownDocument {
   val text = decodedText(bytes)
   val lines = text.lines()
-  val formatted = if (lines.all { it.length <= MAX_MARKDOWN_LINE_LENGTH }) formattedWithinLimits(text) else null
+  val formatted = if (lines.all(::withinLineLimit)) formattedWithinLimits(text) else null
   return MarkdownDocument(
     text,
     lines.flatMapIndexed { i, line ->
@@ -125,6 +128,9 @@ internal suspend fun markdownDocument(bytes: ByteArray): MarkdownDocument {
     bidiControlChar.containsMatchIn(text)
   )
 }
+
+private fun withinLineLimit(line: String): Boolean =
+  line.length <= MAX_MARKDOWN_LINE_LENGTH || line.length <= MAX_MARKDOWN_PICTURE_LINE_LENGTH && pictureLine.matches(line)
 
 private fun decodedText(bytes: ByteArray): String =
   Charsets.UTF_8.newDecoder()
