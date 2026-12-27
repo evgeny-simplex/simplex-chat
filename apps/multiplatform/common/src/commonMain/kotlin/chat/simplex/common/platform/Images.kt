@@ -69,12 +69,6 @@ internal expect val maxDrawnSide: Int
 
 private const val NOTIFICATION_ICON_SIDE = 256
 
-private const val PREVIEW_RETRY_PAUSE_MS = 300L
-
-private const val PREVIEW_RETRY_PAUSE_STEP_MS = 10L
-
-private const val MAX_PREVIEW_BYTES = 65536
-
 private val pictureBoxSide = minOf(MAX_PICTURE_SIDE, maxDrawnSide)
 
 val pictureBox = IntSize(pictureBoxSide, pictureBoxSide)
@@ -170,26 +164,10 @@ private inline fun <T> pictureResult(status: Int, opened: () -> T): PictureResul
   else -> PictureResult.Refused
 }
 
-fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize, pauseBeforeRetry: () -> Boolean = ::pauseBeforePreviewRetry): PictureResult<Pair<ImageBitmap, Boolean>> {
+fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> {
   if (origin == PictureOrigin.OthersPreview) awaitPreviewWarmUp()
-  return decodeOnce(source, cryptoArgs, origin, box).let { picture ->
-    if (picture === PictureResult.Refused && origin == PictureOrigin.OthersPreview && dataUriBytes(source) <= MAX_PREVIEW_BYTES) {
-      if (pauseBeforeRetry()) decodeOnce(source, cryptoArgs, origin, box) else PictureResult.Cancelled
-    } else picture
-  }
+  return decodeOnce(source, cryptoArgs, origin, box)
 }
-
-fun pauseBeforePreviewRetry(): Boolean {
-  val end = System.nanoTime() + PREVIEW_RETRY_PAUSE_MS * 1_000_000
-  while (System.nanoTime() < end) {
-    if (pictureRequestCancelled()) return false
-    Thread.sleep(PREVIEW_RETRY_PAUSE_STEP_MS)
-  }
-  return true
-}
-
-private fun dataUriBytes(dataUri: String): Long =
-  dataUri.substringAfter(";base64,", "").let { it.length / 4 * 3L - it.takeLast(2).count { c -> c == '=' } }
 
 private fun decodeOnce(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> =
   openPicture(source, cryptoArgs, origin, box).flatMap { frames ->
@@ -262,8 +240,8 @@ fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArg
   }
 }
 
-fun decodeBase64Image(dataUri: String, width: Int, pauseBeforeRetry: () -> Boolean): ImageBitmap? =
-  (decodePicture(dataUri, null, PictureOrigin.OthersPreview, IntSize(minOf(width, maxDrawnSide), pictureBoxSide), pauseBeforeRetry) as? PictureResult.Opened)?.value?.first
+fun decodeBase64Image(dataUri: String, width: Int): ImageBitmap? =
+  (decodePicture(dataUri, null, PictureOrigin.OthersPreview, IntSize(minOf(width, maxDrawnSide), pictureBoxSide)) as? PictureResult.Opened)?.value?.first
 
 fun decodeThemeImage(dataUri: String): ImageBitmap? =
   (decodePicture(dataUri, null, PictureOrigin.Others, pictureBox) as? PictureResult.Opened)?.value?.first

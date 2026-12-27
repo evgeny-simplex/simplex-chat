@@ -44,7 +44,6 @@ import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class MarkdownFileViewTest {
@@ -130,17 +129,17 @@ class MarkdownFileViewTest {
   }
 
   @Test
-  fun aFileWhosePicturesAreRefusedOnceWaitsOnePause() = runComposeUiTest {
+  fun aFileWhosePicturesAreRefusedAtTheirFirstDecodeOpensEachOnce() = runComposeUiTest {
     val textView = appPrefs.markdownFileTextView.get()
     val open = chatImageOpen
     val nextFrame = chatImageNextFrame
     val close = chatImageClose
-    val opens: MutableList<Pair<String, Long>> = Collections.synchronizedList(mutableListOf())
+    val opens: MutableList<String> = Collections.synchronizedList(mutableListOf())
     try {
       appPrefs.markdownFileTextView.set(false)
       chatImageOpen = { source, _, _, _, _, _, info ->
-        val refused = opens.none { it.first == source }
-        opens += source to System.nanoTime()
+        val refused = source !in opens
+        opens += source
         intArrayOf(if (refused) 2 else 0, 2, 1, 1, 0, 0, 0).copyInto(info)
         if (refused) 0L else 1L
       }
@@ -155,10 +154,10 @@ class MarkdownFileViewTest {
           MarkdownFileView("pictures.md", document)
         }
       }
-      runCatching { waitUntil(timeoutMillis = 5_000) { opens.size == 10 } }
-      assertEquals(10, opens.size, "opens of ${opens.map { it.first }.distinct().size} pictures")
-      val elapsed = opens.last().second - opens.first().second
-      assertTrue(elapsed >= 300L * 1_000_000 && elapsed < 600L * 1_000_000, "10 opens in ${elapsed / 1_000_000} ms")
+      runCatching { waitUntil(timeoutMillis = 5_000) { opens.size == 5 } }
+      Thread.sleep(500)
+      assertEquals(pictures.toSet(), opens.toSet())
+      assertEquals(5, opens.size)
     } finally {
       chatImageOpen = open
       chatImageNextFrame = nextFrame

@@ -13,7 +13,6 @@ import chat.simplex.common.platform.*
 import chat.simplex.common.views.helpers.cachedLoadedImage
 import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.getLoadedImage
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -21,7 +20,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.File
-import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -31,7 +29,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class ReceivedPicturesTest {
   private val open = chatImageOpen
@@ -83,68 +80,19 @@ class ReceivedPicturesTest {
     val uri = dataUri()
     assertEquals(64, base64ToBitmap(uri, scope, pictureBox).width)
     assertEquals(64, base64ToBitmap(uri, scope, pictureBox).width)
-    assertEquals(List(2) { uri }, opened)
+    assertEquals(listOf(uri), opened)
     clearRefusedPictures()
     base64ToBitmap(uri, scope, pictureBox)
-    assertEquals(List(4) { uri }, opened)
-  }
-
-  @Test
-  fun aPreviewRefusedOnceIsDecodedOnceMoreAfterThePause() {
-    val opens = mutableListOf<Long>()
-    status = { opens += System.nanoTime(); if (opens.size == 1) 2 else 0 }
-    val uri = dataUri()
-    assertEquals(Color.Magenta, base64ToBitmap(uri, scope, pictureBox).toPixelMap()[1, 0])
     assertEquals(List(2) { uri }, opened)
-    assertTrue(opens[1] - opens[0] >= 300L * 1_000_000, "retried after ${(opens[1] - opens[0]) / 1_000_000} ms")
   }
 
   @Test
-  fun aPreviewOverItsByteLimitIsOpenedOnceWithoutThePause() {
-    status = { 2 }
-    val uri = "data:image/png;base64," + Base64.getEncoder().encodeToString(ByteArray(65537))
-    val started = System.nanoTime()
+  fun aPreviewRefusedAtItsFirstDecodeIsNotDecodedAgain() {
+    status = { if (opened.size == 1) 2 else 0 }
+    val uri = dataUri()
+    assertEquals(64, base64ToBitmap(uri, scope, pictureBox).width)
     assertEquals(64, base64ToBitmap(uri, scope, pictureBox).width)
     assertEquals(listOf(uri), opened)
-    assertTrue(System.nanoTime() - started < 300L * 1_000_000)
-  }
-
-  @Test
-  fun aPreviewRetryPauseEndsWithItsRequest() {
-    status = { 2 }
-    val uri = dataUri()
-    runBlocking {
-      val load = launch(Dispatchers.Default) { PictureDecoder.decoded(PictureDecoder.previews, PreviewKey(uri, pictureBox), scope) { base64ToBitmap(uri, it, pictureBox) } }
-      withTimeout(5_000) { while (synchronized(opened) { opened.isEmpty() }) delay(10) }
-      load.cancelAndJoin()
-    }
-    Thread.sleep(500)
-    assertEquals(listOf(uri), synchronized(opened) { opened.toList() })
-    base64ToBitmap(uri, scope, pictureBox)
-    assertEquals(List(3) { uri }, opened, "the refusal of the ended pause was kept")
-  }
-
-  @Test
-  fun aCallIconRefusedAfterItsWaitEndedIsDecodedOnceMoreAfterThePauseAndCached() {
-    val waitEnded = CountDownLatch(1)
-    status = { if (synchronized(opened) { opened.size } == 1) { waitEnded.await(5, TimeUnit.SECONDS); 2 } else 0 }
-    val uri = dataUri()
-    val shown = CompletableDeferred<ImageBitmap?>()
-    withNotificationIcon(uri, 250) { shown.complete(it) }
-    assertNull(runBlocking { withTimeout(5_000) { shown.await() } })
-    waitEnded.countDown()
-    runBlocking { withTimeout(5_000) { while (cachedNotificationIcon(uri) == null) delay(10) } }
-    assertEquals(List(2) { uri }, synchronized(opened) { opened.toList() })
-  }
-
-  @Test
-  fun aPreviewWhoseFrameIsRefusedIsDecodedOnceMoreAfterThePause() {
-    val opens = mutableListOf<Long>()
-    status = { opens += System.nanoTime(); frameResult = if (opens.size == 1) -1 else 0; 0 }
-    val uri = dataUri()
-    assertEquals(Color.Magenta, base64ToBitmap(uri, scope, pictureBox).toPixelMap()[1, 0])
-    assertEquals(List(2) { uri }, opened)
-    assertTrue(opens[1] - opens[0] >= 300L * 1_000_000, "retried after ${(opens[1] - opens[0]) / 1_000_000} ms")
   }
 
   @Test
@@ -153,14 +101,14 @@ class ReceivedPicturesTest {
     val uri = dataUri()
     base64ToBitmap(uri, scope, pictureBox)
     base64ToBitmap(uri, scope, pictureBox)
-    assertEquals(List(2) { uri }, opened)
+    assertEquals(listOf(uri), opened)
     base64ToBitmap(uri, PictureScope(), pictureBox)
-    assertEquals(List(4) { uri }, opened)
+    assertEquals(List(2) { uri }, opened)
     base64ToBitmap(uri, scope, pictureBox)
-    assertEquals(List(4) { uri }, opened)
+    assertEquals(List(2) { uri }, opened)
     clearRefusedPictures()
     base64ToBitmap(uri, scope, pictureBox)
-    assertEquals(List(6) { uri }, opened)
+    assertEquals(List(3) { uri }, opened)
   }
 
   @Test
@@ -187,7 +135,7 @@ class ReceivedPicturesTest {
     val uri = dataUri()
     assertEquals(64, base64ToBitmap(uri, scope, pictureBox).width)
     base64ToBitmap(uri, scope, pictureBox)
-    assertEquals(List(2) { uri }, opened)
+    assertEquals(listOf(uri), opened)
   }
 
   @Test
@@ -205,7 +153,7 @@ class ReceivedPicturesTest {
     val uri = dataUri()
     base64ToBitmap(uri, scope, pictureBox)
     base64ToBitmap(uri, scope, pictureBox)
-    assertEquals(List(4) { uri }, opened)
+    assertEquals(List(2) { uri }, opened)
   }
 
   @Test
@@ -225,8 +173,8 @@ class ReceivedPicturesTest {
 
   @Test
   fun aMarkdownPictureIsOpenedInTheWindowsWidthWithinTheModulesLargestSideAnd4320PixelsHigh() {
-    assertNotNull(decodeBase64Image(dataUri(), 6016) { true })
-    assertNotNull(decodeBase64Image(dataUri(), 20000) { true })
+    assertNotNull(decodeBase64Image(dataUri(), 6016))
+    assertNotNull(decodeBase64Image(dataUri(), 20000))
     assertEquals(listOf(IntSize(6016, 4320), IntSize(16384, 4320)), boxes)
   }
 

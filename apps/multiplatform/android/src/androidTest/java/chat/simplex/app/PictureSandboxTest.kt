@@ -54,7 +54,6 @@ import chat.simplex.common.platform.decodeReceivedPicture
 import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.platform.getWallpaperFilePath
 import chat.simplex.common.platform.isAppOnForeground
-import chat.simplex.common.platform.pauseBeforePreviewRetry
 import chat.simplex.common.platform.pictureBox
 import chat.simplex.common.platform.pictureSize
 import chat.simplex.common.platform.previewSize
@@ -136,10 +135,10 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun aPreviewRefusedOnceIsDecodedOnceMore() {
+  fun aPreviewRefusedOnceIsDecodedOnlyInAnotherScope() {
     val width = Random.nextInt(41, 400)
     val preview = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.RED, width, 29), Base64.NO_WRAP)
-    assertNotNull(decodeBase64Image(preview, 4320, ::pauseBeforePreviewRetry))
+    assertNotNull(decodeBase64Image(preview, 4320))
     val open = chatImageOpen
     var opens = 0
     try {
@@ -151,6 +150,9 @@ class PictureSandboxTest {
           open(source, key, nonce, origin, maxWidth, maxHeight, info)
         }
       }
+      val scope = PictureScope()
+      repeat(2) { assertSame(errorBitmap, base64ToBitmap(preview, scope, pictureBox).asAndroidBitmap()) }
+      assertEquals(1, opens)
       assertEquals(IntSize(width, 29), base64ToBitmap(preview, PictureScope(), pictureBox).let { IntSize(it.width, it.height) })
       assertEquals(2, opens)
     } finally {
@@ -173,8 +175,8 @@ class PictureSandboxTest {
     assertEquals(IntSize(64, 32), base64ToBitmap(uri(65536), scope, pictureBox).let { IntSize(it.width, it.height) })
     assertSame(errorBitmap, base64ToBitmap(uri(65537), scope, pictureBox).asAndroidBitmap())
     assertEquals(IntSize(16, 9), previewSize(uri(65537), scope))
-    assertEquals(IntSize(64, 32), decodeBase64Image(uri(65536), 4320, ::pauseBeforePreviewRetry)?.let { IntSize(it.width, it.height) })
-    assertNull(decodeBase64Image(uri(65537), 4320, ::pauseBeforePreviewRetry))
+    assertEquals(IntSize(64, 32), decodeBase64Image(uri(65536), 4320)?.let { IntSize(it.width, it.height) })
+    assertNull(decodeBase64Image(uri(65537), 4320))
     File(getWallpaperFilePath("")).mkdirs()
     val imported = ThemeWallpaper(image = uri(65537)).importFromString().imageFile
     assertNotNull("a theme's picture over 64 KiB is not imported", imported)
@@ -191,8 +193,8 @@ class PictureSandboxTest {
     val wide = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.RED, 4200, 1), Base64.NO_WRAP)
     val tall = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.RED, 1, 4200), Base64.NO_WRAP)
     assertEquals(IntSize(decodedSide, 1), base64ToBitmap(wide, PictureScope(), pictureBox).let { IntSize(it.width, it.height) })
-    assertEquals(IntSize(decodedSide, 1), decodeBase64Image(wide, 4320, ::pauseBeforePreviewRetry)?.let { IntSize(it.width, it.height) })
-    assertEquals(IntSize(1, decodedSide), decodeBase64Image(tall, 4320, ::pauseBeforePreviewRetry)?.let { IntSize(it.width, it.height) })
+    assertEquals(IntSize(decodedSide, 1), decodeBase64Image(wide, 4320)?.let { IntSize(it.width, it.height) })
+    assertEquals(IntSize(1, decodedSide), decodeBase64Image(tall, 4320)?.let { IntSize(it.width, it.height) })
     File(getWallpaperFilePath("")).mkdirs()
     val imported = ThemeWallpaper(image = wide).importFromString().imageFile
     assertNotNull("a theme's picture 4200 pixels wide is not imported", imported)

@@ -74,7 +74,6 @@ import com.sshtools.twoslices.Toaster
 import com.sshtools.twoslices.ToasterFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
@@ -506,15 +505,15 @@ class BackgroundDecodeTest {
           scene.renderDecoded(0)
         }
         scene.renderDecoded(0)
-        assertEquals(2, decoded.size)
+        assertEquals(1, decoded.size)
         showAgain()
-        assertEquals(2, decoded.size, "opened again while its chat stays open")
+        assertEquals(1, decoded.size, "opened again while its chat stays open")
         chat.value = "B"
         showAgain()
-        assertEquals(4, decoded.size, "not opened in another chat")
+        assertEquals(2, decoded.size, "not opened in another chat")
         chat.value = "A"
         showAgain()
-        assertEquals(6, decoded.size, "not opened when its chat opens again")
+        assertEquals(3, decoded.size, "not opened when its chat opens again")
       }
     } finally {
       pictures.close()
@@ -550,15 +549,15 @@ class BackgroundDecodeTest {
           scene.renderDecoded(0)
         }
         scene.renderDecoded(0)
-        assertEquals(2, decoded.size)
+        assertEquals(1, decoded.size)
         showAgain()
-        assertEquals(2, decoded.size, "opened again under the same profile")
+        assertEquals(1, decoded.size, "opened again under the same profile")
         chatModel.currentUser.value = User.sampleData.copy(userId = 2)
         showAgain()
-        assertEquals(4, decoded.size, "not opened under another profile")
+        assertEquals(2, decoded.size, "not opened under another profile")
         chatModel.currentUser.value = User.sampleData.copy(userId = 1)
         showAgain()
-        assertEquals(6, decoded.size, "not opened after the switch back")
+        assertEquals(3, decoded.size, "not opened after the switch back")
       }
     } finally {
       chatModel.currentUser.value = user
@@ -594,14 +593,14 @@ class BackgroundDecodeTest {
         until { synchronized(PictureDecoder) { PictureDecoder.previews.requests.values.sumOf { it.requesters } == 2 } }
         requested.countDown()
         scene.renderDecoded(0)
-        assertEquals(4, decoded.size, "not opened once for each screen")
+        assertEquals(2, decoded.size, "not opened once for each screen")
         shown.value = false
         Snapshot.sendApplyNotifications()
         scene.renderDecoded(0)
         shown.value = true
         Snapshot.sendApplyNotifications()
         scene.renderDecoded(0)
-        assertEquals(4, decoded.size, "opened again while both screens stay open")
+        assertEquals(2, decoded.size, "opened again while both screens stay open")
       }
     } finally {
       requested.countDown()
@@ -1012,7 +1011,7 @@ class BackgroundDecodeTest {
       assertEquals(1, opens.size, "a decoded icon decoded again")
       assertNull(runBlocking { notificationIcon(refused, scope) })
       assertNull(runBlocking { notificationIcon(refused, scope) })
-      assertEquals(2, opens.count { it.first == refused }, "opened again after its refusal")
+      assertEquals(1, opens.count { it.first == refused }, "opened again after its refusal")
       val large = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN, 600, 600))
       val small = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN, 600, 600))
       base64ToBitmap(cached, scope, IntSize(137, 137))
@@ -1300,47 +1299,6 @@ class BackgroundDecodeTest {
       requesterBlocked.countDown()
       slots.forEach { it.countDown() }
       requester.close()
-    }
-  }
-
-  @Test
-  fun aPreviewRequestedAgainAfterItsRetryPauseEndedWithItsRequestIsDecodedAgain() = runBlocking {
-    awaitDecodes()
-    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
-    val key = PreviewKey(preview, pictureBox)
-    val scope = PictureScope()
-    val opens = AtomicInteger()
-    val requestCancelled = CountDownLatch(1)
-    val pauseEnded = CountDownLatch(1)
-    val requestedAgain = CountDownLatch(1)
-    val requestedThirdTime = CountDownLatch(1)
-    val pictures = FakePictures { if (opens.incrementAndGet() == 1) { requestCancelled.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS); 2 } else null }
-    try {
-      val first = launch(Dispatchers.Default) {
-        PictureDecoder.decoded(PictureDecoder.previews, key, scope) {
-          base64ToBitmap(preview, it, pictureBox).also {
-            pauseEnded.countDown()
-            requestedAgain.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
-          }
-        }
-      }
-      until { pictures.opened.isNotEmpty() }
-      first.cancelAndJoin()
-      requestCancelled.countDown()
-      assertTrue(pauseEnded.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
-      val second = async(start = CoroutineStart.UNDISPATCHED) { PictureDecoder.decoded(PictureDecoder.previews, key, scope) { base64ToBitmap(preview, it, pictureBox).also { requestedThirdTime.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS) } } }
-      requestedAgain.countDown()
-      PictureDecoder.decoded(PictureDecoder.previews, "after", scope) { emptyPicture }
-      val third = async(start = CoroutineStart.UNDISPATCHED) { PictureDecoder.decoded(PictureDecoder.previews, key, scope) { error("decoded again") } }
-      requestedThirdTime.countDown()
-      assertEquals(40 to 30, second.await().let { it.width to it.height }, "shown as the error picture of the ended decode")
-      assertEquals(second.await(), third.await())
-      assertEquals(listOf(preview, preview), pictures.opened.toList())
-    } finally {
-      requestCancelled.countDown()
-      requestedAgain.countDown()
-      requestedThirdTime.countDown()
-      pictures.close()
     }
   }
 

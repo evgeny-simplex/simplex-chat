@@ -89,8 +89,8 @@ class PictureSandboxTest {
     assertEquals(IntSize(64, 32), base64ToBitmap(uri(65536), scope, pictureBox).let { IntSize(it.width, it.height) })
     assertSame(errorPicture, base64ToBitmap(uri(65537), scope, pictureBox))
     assertEquals(IntSize(16, 9), previewSize(uri(65537), scope))
-    assertEquals(IntSize(64, 32), decodeBase64Image(uri(65536), 4320, ::pauseBeforePreviewRetry)?.let { IntSize(it.width, it.height) })
-    assertNull(decodeBase64Image(uri(65537), 4320, ::pauseBeforePreviewRetry))
+    assertEquals(IntSize(64, 32), decodeBase64Image(uri(65536), 4320)?.let { IntSize(it.width, it.height) })
+    assertNull(decodeBase64Image(uri(65537), 4320))
     File(getWallpaperFilePath("")).mkdirs()
     val imported = assertNotNull(ThemeWallpaper(image = uri(65537)).importFromString().imageFile, "a theme's picture over 64 KiB is not imported")
     try {
@@ -187,7 +187,7 @@ class PictureSandboxTest {
     try {
       val chat = PictureScope()
       assertSame(errorPicture, base64ToBitmap(icon, chat, pictureBox))
-      assertEquals(listOf(pictureBox), boxes, "opened again after the pause")
+      assertEquals(listOf(pictureBox), boxes, "opened again")
       assertEquals(IntSize(16, 9), previewSize(icon, chat))
       assertEquals(IntSize(16, 9), previewSize(icon, PictureScope()))
       clearRefusedPictures()
