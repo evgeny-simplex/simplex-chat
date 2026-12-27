@@ -15,6 +15,10 @@ on:
         description: Also render the previews with stub libraries
         type: boolean
         default: false
+      bench:
+        description: Also measure scrolling received pictures and preparing shared PNGs against master's app
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,3 +36,4 @@ jobs:
       core: true
       claude: ${{ inputs.claude }}
       backend: ${{ inputs.backend }}
+      bench: ${{ inputs.bench }}

@@ -47,6 +47,14 @@ With the core, after the smoke test, `core-tests.sh <derived data>` runs `Pictur
 and the other tests of SnapshotTests on the smoke test's simulator, where the chat runs, without renders.
 It runs `testPreviewHeaderReadsSucceedAndPrintTheirFootprint` first, alone in its own app process, so that no other test's picture calls precede its header reads;
 the test prints the process's physical footprint around them.
+With the input `bench`, the job then builds master's core from the commit of master that the branch is based on, or reuses the artifact `ios-sim-core-master-<commit>` of an earlier run of the branch, and `picture-bench.sh <master's checkout> <derived data> <out dir> <rounds> <PNG dir>`
+appends `picture-bench/PictureBenchTests.swift` to the SnapshotTests of both checkouts, with `branch.swift` or `master.swift`, builds both apps,
+and runs each test in a fresh app and app group container of one new simulator, the apps alternating in each of 3 rounds:
+`testScroll` scrolls a chat of 200 received pictures twice to its oldest picture and back, with their files received and not,
+in master's app and in the branch's with its preview cache as built, of 128 MiB and of 1,000 previews counted only,
+sampling the physical footprint every millisecond and timing each scroll step;
+`testSharedPictures` prepares each PNG of the quality corpus's set `png` as each app's share extension does, the branch's with a memory left of 64 MiB.
+`picture-bench.py` writes the medians and worst rounds to the job summary; the results are the artifact `ios-picture-bench`.
 
 `snapshots.sh` builds the unit-test target `SimpleX Snapshots` (`apps/ios/SimpleX Snapshots/SnapshotTests.swift`, hosted by the app) with `xcodebuild build-for-testing`, then runs it, or the tests that `SNAPSHOT_TESTS` names, after `xcrun simctl ui <udid> content_size` `large`, `extra-extra-extra-large` and `accessibility-medium`, and sets `large` back. With one simulator in `SIM_UDID`, it runs the three sizes there one after another.
 With more, it runs them in parallel: the simulators split the previews at `large` (`SNAPSHOT_SHARD` of `SNAPSHOT_SHARDS`),
