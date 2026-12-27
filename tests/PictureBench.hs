@@ -1,6 +1,7 @@
 {-# LANGUAGE BlockArguments #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
@@ -12,7 +13,7 @@ import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQua
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage)
 import Control.Exception (IOException, try)
-import Control.Monad (forM, forM_, replicateM, replicateM_, unless, when)
+import Control.Monad (forM, forM_, replicateM, replicateM_, unless, when, (<=<))
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Bits (shiftR, xor, (.&.))
 import qualified Data.ByteString as B
@@ -27,14 +28,15 @@ import Foreign.C (CInt (..), CLong, withCString)
 import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
-import Simplex.Chat.Picture (Failure, ImageHeader (ImageHeader), Input (..), Limits, PixelFormat (..), PrepareFormat (..), PrepareOutput (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, pickedLimits, prepare, prepareOne, previewLimits)
+import Simplex.Chat.Picture (Failure, ImageHeader (ImageHeader), Input (..), Limits (..), PixelFormat (..), PrepareFormat (..), PrepareOutput (..), TimeLimit (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, pickedLimits, prepare, prepareOne, previewLimits)
 import System.Exit (exitFailure)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
 import System.Environment (getArgs, getExecutablePath)
 import System.FilePath (takeBaseName, (</>))
+import System.IO (stderr)
 import System.Info (arch, os)
 import System.Process (readProcess)
-import Text.Printf (printf)
+import Text.Printf (hPrintf, printf)
 
 #if defined(mingw32_HOST_OS)
 foreign import ccall unsafe "GetCurrentProcess" c_GetCurrentProcess :: IO (Ptr ())
@@ -63,7 +65,7 @@ benchmark report = do
   base <- childPeak "none" ""
   rows <- forM workloads $ \w@Workload {file} -> do
     replicateM_ warmups $ masterSend file >> branchSend file
-    sends <- replicateM rounds $ (,) <$> timed (masterSend file) <*> timed (branchSend file)
+    sends <- replicateM rounds $ (,) <$> timed (masterSend file) <*> branchTimed file
     displays <- replicateM rounds $ timed (branchShow file)
     [masterPeak, branchPeak] <- mapM (`childPeak` file) ["master", "branch"]
     row w (map fst sends) (map snd sends) displays masterPeak branchPeak
@@ -75,7 +77,7 @@ benchmark report = do
   let table =
         [ "### Picture benchmark, " <> os <> " " <> arch,
           "",
-          printf "%d rounds after %d warm-up rounds; times in ms, median (min to max); peak RSS of a process in MiB, %s without a picture." rounds warmups (mib base),
+          printf "%d rounds after %d warm-up rounds; times in ms, median (min to max); N refused: the branch's send refused at its deadline in N rounds, timed in them by prepare within 600 s; peak RSS of a process in MiB, %s without a picture." rounds warmups (mib base),
           "",
           "| Picture | Master's send | Branch's send | Branch / master | Master's peak | Branch's peak | Branch's show |",
           "|---|---|---|---|---|---|---|"
@@ -109,7 +111,7 @@ quality corpus out = do
   writeFile (out </> "outputs.tsv") $ unlines rows
   sends <- forM names \source -> do
     let path = corpus </> source
-    times <- forM [masterSend, branchSend] \send -> either (const Nothing) Just <$> tryIO (timed $ send path)
+    times <- forM [masterSend, maybe (fail "refused at its deadline") pure <=< branchSend] \send -> either (const Nothing) Just <$> tryIO (timed $ send path)
     peaks <- forM ["master", "branch"] \variant -> either (const Nothing) Just <$> tryIO (childPeak variant path)
     shown <- either (const Nothing) (Just . median) <$> tryIO (replicateM 3 $ timed $ branchShow path)
     pure $ intercalate "\t" $ takeBaseName source : map (maybe "" (printf "%.0f")) times <> map (maybe "" mib) peaks <> [maybe "" (printf "%.0f") shown]
@@ -308,13 +310,34 @@ masterSend path = do
     masterResize :: (DynamicImage -> ColourProfile -> IO (Either String LB.ByteString)) -> IO LB.ByteString
     masterResize resize = runExceptT (ExceptT . uncurry resize =<< ExceptT (decodeResizable =<< B.readFile path)) >>= either (fail . ((path <> ": ") <>)) pure
 
-branchSend :: FilePath -> IO Int
+branchSend :: FilePath -> IO (Maybe Int)
 branchSend path = withCString path $ \cPath -> do
   json <- withCString "{\"picked\":true,\"square\":false,\"picture\":{\"maxSize\":261120,\"format\":\"auto\"},\"previewMaxSize\":14000}" $ cChatPrepareImage cPath (-1)
   s <- B.packCString json
   free json
-  unless ("\"prepared\"" `B.isInfixOf` s) $ fail $ path <> ": " <> show s
-  pure $ B.length s
+  if
+    | "\"prepared\"" `B.isInfixOf` s -> pure $ Just $ B.length s
+    | s == "{\"type\":\"refused\",\"refusal\":\"deadline exceeded\"}" -> pure Nothing
+    | otherwise -> fail $ path <> ": " <> show s
+
+branchTimed :: FilePath -> IO (Double, Bool)
+branchTimed path = do
+  start <- getMonotonicTime
+  sent <- branchSend path
+  end <- getMonotonicTime
+  let ms = (end - start) * 1000
+  case sent of
+    Just _ -> pure (ms, False)
+    Nothing -> do
+      hPrintf stderr "%s: the branch's send refused at its deadline after %.0f ms\n" path ms
+      prepared <- timed $ branchSendWithoutDeadline path
+      pure (prepared, True)
+
+branchSendWithoutDeadline :: FilePath -> IO Int
+branchSendWithoutDeadline path =
+  prepare pickedLimits {prepareTime = TimeLimit 600000 0 600000} (InputFile path) displayBox False (const [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]) >>= \case
+    Right (_, [Right bytes, Right uri]) -> pure $ B.length bytes + B.length uri
+    r -> fail $ path <> ": " <> show r
 
 branchShow :: FilePath -> IO Int
 branchShow path = withCString path $ \cPath -> allocaArray 7 $ \info -> do
@@ -337,7 +360,7 @@ peakAfter :: String -> FilePath -> IO Integer
 peakAfter variant path = do
   case variant of
     "master" -> () <$ masterSend path
-    "branch" -> () <$ branchSend path
+    "branch" -> () <$ branchTimed path
     _ -> pure ()
   if os == "linux"
     then do
@@ -361,20 +384,27 @@ childPeak variant path = do
   exe <- getExecutablePath
   read <$> readProcess exe ["--memory", variant, path] ""
 
-row :: Workload -> [Double] -> [Double] -> [Double] -> Integer -> Integer -> IO String
-row Workload {picture, file} masters branches displays masterPeak branchPeak = do
+row :: Workload -> [Double] -> [(Double, Bool)] -> [Double] -> Integer -> Integer -> IO String
+row Workload {picture, file} masters branchRounds displays masterPeak branchPeak = do
   size <- getFileSize file
   pure $
     printf
-      "| %s, %.1f MB | %s | %s | %.2f | %s | %s | %s |"
+      "| %s, %.1f MB | %s | %s%s | %.2f | %s | %s | %s |"
       picture
       (fromIntegral size / 1e6 :: Double)
       (spread masters)
       (spread branches)
+      refusals
       (median branches / median masters)
       (mib masterPeak)
       (mib branchPeak)
       (spread displays)
+  where
+    branches = map fst branchRounds
+    refusals :: String
+    refusals = case length $ filter snd branchRounds of
+      0 -> ""
+      n -> printf ", %d refused" n
 
 spread :: [Double] -> String
 spread ts = printf "%.0f (%.0f to %.0f)" (median ts) (minimum ts) (maximum ts)

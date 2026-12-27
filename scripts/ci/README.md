@@ -95,6 +95,8 @@ Each send is timed in 7 rounds after 2 warm-up rounds, master's and the branch's
 and each in a child process for its peak RSS, with the apps' RTS options `-A4m -kc4k -xn`:
 VmHWM on Linux, where `ru_maxrss` keeps the parent's peak across `fork` and `exec`, `ru_maxrss` on macOS,
 and the peak working set of `K32GetProcessMemoryInfo` on Windows.
+A branch's send refused at its deadline is timed again by `prepare` with the same outputs and deadlines of 600 s,
+the job log printing the time of the refusal, and the table counts the refused rounds of each picture.
 The table is written to the job summary.
 An A/B of a library change compares tables of one runner, with the library's commit before and after the change,
 as the runners of one label differ in speed.
