@@ -165,7 +165,9 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 
 - Received pictures and data URIs are decoded in the core's picture sandbox through `chat_image_open`: views show them
   with `PictureView` (SimpleXChat/ImageUtils.swift), which reads the cache on the main thread and on a miss decodes
-  the picture off it (`loadPicture`); a picture the sandbox refuses is not decoded again in the `PictureScope` of its
+  the picture off it (`loadPicture`); a decode whose last view disappears, which cancels its task, is stopped in the
+  sandbox by `chat_image_stop` (`PictureStop`), keeps no refusal, and is made again when the picture is shown again
+  (ep, 27 Dec, B6 b); a picture the sandbox refuses is not decoded again in the `PictureScope` of its
   screen: a chat's is new when the chat opens and the chat list's when the profile changes (`PictureScopes`), each
   presented screen, and the alert that opens a chat from a link each time it is shown (`showOpenChatAlert`), has its
   own (`NewPictureScope`), and every scope forgets its refusals when the app returns to the
