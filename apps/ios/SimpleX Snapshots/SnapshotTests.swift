@@ -2745,13 +2745,15 @@ final class PictureSandboxTests: XCTestCase {
     func testMarkdownFileShowsItsPictureAndALinePastItsLimitAsText() async throws {
         let jpeg = try XCTUnwrap(picture(CGSize(width: 64, height: 32), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)).jpegData(compressionQuality: 0.9))
         func padded(_ size: Int) -> String {
-            "data:image/jpg;base64," + (jpeg + Data(count: size - jpeg.count)).base64EncodedString()
+            "data:image/jpeg;base64," + (jpeg + Data(count: size - jpeg.count)).base64EncodedString()
         }
         let shown = try await shownMarkdownHTML("![a](data:image/jpg;base64,\(jpeg.base64EncodedString()))")
         XCTAssertTrue(try XCTUnwrap(shown).contains("<img src=\"data:image/jpeg;base64,"))
-        let largest = try await shownMarkdownHTML("![a](\(padded(65536)))")
+        let largestLine = "![\(String(repeating: "a", count: 100))](\(padded(65536)))"
+        XCTAssertEqual(largestLine.count, 87_512)
+        let largest = try await shownMarkdownHTML(largestLine)
         XCTAssertTrue(try XCTUnwrap(largest).contains("<img src=\"data:image/jpeg;base64,"))
-        for line in ["![ab](\(padded(65536)))", "![a](\(padded(20000))) a", "![a`](\(padded(20000)))", String(repeating: "a", count: 15_001)] {
+        for line in ["![\(String(repeating: "a", count: 101))](\(padded(65536)))", "![a](\(padded(20000))) a", "![a`](\(padded(20000)))", String(repeating: "a", count: 15_001)] {
             let overLine = try await shownMarkdownHTML(line)
             XCTAssertNil(overLine, "\(line.prefix(8)), \(line.count) characters")
         }
