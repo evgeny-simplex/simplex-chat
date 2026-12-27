@@ -24,7 +24,7 @@ on:
         type: string
         default: master
       bench:
-        description: build at -O2 and run picture-bench on Linux x86-64, Linux aarch64 and Windows x86-64, and with bench_macos on macOS aarch64 and x86-64
+        description: build at -O2 and run picture-bench on Linux x86-64 and Linux aarch64, with bench_windows on Windows x86-64, and with bench_macos on macOS aarch64 and x86-64
         type: boolean
         default: false
       bench_arm:
@@ -37,6 +37,10 @@ on:
         default: ""
       bench_macos:
         description: "with bench: also build-macos on macos-latest aarch64 and macos-15-intel x86_64, which use paid minutes"
+        type: boolean
+        default: false
+      bench_windows:
+        description: "with bench: also run picture-bench on windows-latest"
         type: boolean
         default: false
       bench_quality:
@@ -1589,7 +1593,7 @@ jobs:
   build-windows:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: maybe-release
-    if: (needs.maybe-release.outputs.reduced != 'true' || inputs.bench) && needs.maybe-release.outputs.haskell == 'true'
+    if: (needs.maybe-release.outputs.reduced != 'true' || (inputs.bench && inputs.bench_windows)) && needs.maybe-release.outputs.haskell == 'true'
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-windows-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
