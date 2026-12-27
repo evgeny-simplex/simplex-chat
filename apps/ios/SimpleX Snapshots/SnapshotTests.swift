@@ -6228,6 +6228,115 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(sent, ["/_start main=off snd_files=on media_sizes=on"])
     }
 
+    @MainActor
+    func testShareSheetCancelsAPictureTooLargeToPrepareAndRemovesItsFile() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let jpeg = try file("shared-cancelled.jpg", XCTUnwrap(picture(CGSize(width: 1280, height: 960), .orange).jpegData(compressionQuality: 0.9)))
+        var offered: CryptoFile?
+        let refused = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: jpeg)), User.sampleData.profile, shareMemoryMB: 17) { offered = $0 }
+        guard case let .failure(alert) = refused else { return XCTFail("not refused") }
+        let file = try XCTUnwrap(offered)
+        defer { removeFile(file.filePath) }
+        let model = ShareModel()
+        var completed = 0
+        model.completion = { completed += 1 }
+        model.tooLargePicture = file
+        model.errorAlert = alert
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: windowScene)
+        let host = UIHostingController(rootView: ShareView(model: model))
+        window.rootViewController = host
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            host.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        _ = await waitUntil(5) { (host.presentedViewController as? UIAlertController).map { !$0.isBeingPresented } ?? false }
+        let shown = try XCTUnwrap(host.presentedViewController as? UIAlertController)
+        XCTAssertEqual(shown.title, "Picture is too large")
+        XCTAssertEqual(shown.message, "It is too large to prepare here. You can send it as a picture from SimpleX.")
+        XCTAssertEqual(shown.actions.compactMap(\.title).sorted(), ["Cancel", "Send as file"])
+        let cancel = try XCTUnwrap(shown.actions.first { $0.style == .cancel })
+        guard cancel.responds(to: NSSelectorFromString("handler")), let handler = cancel.value(forKey: "handler") else {
+            return XCTFail("the alert's Cancel has no handler to call")
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: getAppFilePath(file.filePath).path))
+        unsafeBitCast(handler as AnyObject, to: (@convention(block) (UIAlertAction) -> Void).self)(cancel)
+        XCTAssertEqual(completed, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: getAppFilePath(file.filePath).path))
+    }
+
+    @MainActor
+    func testShareSheetListsItsChatsBeforeTheirPicturesDecode() throws {
+        let colors: [(UIColor, (UInt8, UInt8, UInt8))] = [(.magenta, (255, 0, 255)), (.cyan, (0, 255, 255))]
+        let avatars = try colors.map { try previewUri(picture(CGSize(width: Int.random(in: 40...400), height: 57), $0.0)) }
+        let model = ShareModel()
+        model.chats = avatars.enumerated().map { i, avatar in
+            var contact = Contact.sampleData
+            contact.contactId = Int64(9560 + i)
+            contact.profile.image = avatar
+            return SEChatData(chatInfo: .direct(contact: contact))
+        }
+        model.isLoaded = true
+        XCTAssertEqual(model.filteredChats.count, 2)
+        let lock = NSLock()
+        var held = 0
+        func heldDecodes() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return held
+        }
+        let decodes = DispatchGroup()
+        decodes.enter()
+        var released = false
+        func release() {
+            if !released {
+                released = true
+                decodes.leave()
+            }
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, avatars.contains(String(cString: source)), width != 0 {
+                lock.lock()
+                held += 1
+                lock.unlock()
+                decodes.wait()
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer {
+            release()
+            chatImageOpen = open
+        }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: windowScene)
+        window.overrideUserInterfaceStyle = .light
+        window.rootViewController = UIHostingController(rootView: ShareView(model: model))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(5) { heldDecodes() == 2 })
+        func list(_ view: UIView) -> UICollectionView? {
+            view as? UICollectionView ?? view.subviews.lazy.compactMap(list).first
+        }
+        let rows = try XCTUnwrap(list(window))
+        XCTAssertEqual(rows.visibleCells.count, 2)
+        let waiting = windowImage(window)
+        XCTAssertEqual(colors.map { pixels(waiting, of: $0.1) }, [0, 0])
+        release()
+        XCTAssertTrue(runLoopUntil(10) {
+            let shown = windowImage(window)
+            return colors.allSatisfy { pixels(shown, of: $0.1) > 300 }
+        })
+    }
+
     func testFrameTiming() {
         XCTAssertEqual([0, 10, 11, 20, 500].map(frameDuration), [100, 100, 20, 20, 500])
         XCTAssertEqual([0, 2, 70].map { frameWait(70, $0) }, [70, 70, 70])
