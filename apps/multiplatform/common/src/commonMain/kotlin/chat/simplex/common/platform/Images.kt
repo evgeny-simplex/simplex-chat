@@ -22,7 +22,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -98,7 +97,6 @@ sealed class PictureResult<out T> {
   object Unsupported : PictureResult<Nothing>()
   object Refused : PictureResult<Nothing>()
   object Failed : PictureResult<Nothing>()
-  object Cancelled : PictureResult<Nothing>()
 }
 
 inline fun <T, R> PictureResult<T>.flatMap(f: (T) -> PictureResult<R>): PictureResult<R> = when (this) {
@@ -106,7 +104,6 @@ inline fun <T, R> PictureResult<T>.flatMap(f: (T) -> PictureResult<R>): PictureR
   PictureResult.Unsupported -> PictureResult.Unsupported
   PictureResult.Refused -> PictureResult.Refused
   PictureResult.Failed -> PictureResult.Failed
-  PictureResult.Cancelled -> PictureResult.Cancelled
 }
 
 class PictureFrames(private val image: Long, info: IntArray) : AutoCloseable {
@@ -235,7 +232,6 @@ fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArg
   return when (val picture = decodePicture(source, cryptoArgs, origin, box)) {
     is PictureResult.Opened -> picture.value
     PictureResult.Failed -> null.also { scope.fail(refusal, wakes) }
-    PictureResult.Cancelled -> null
     else -> null.also { scope.refuse(refusal, wakes) }
   }
 }
@@ -259,21 +255,15 @@ class PictureRequest<T> internal constructor(internal val key: PictureKey, priva
   internal val result = CompletableDeferred<T>()
   internal var requesters = 1
   internal var started = false
-  internal var cancelled = false
 
   internal suspend fun run() {
     try {
-      result.complete(withContext(runningPictureRequest.asContextElement(this)) { decode(key.scope) })
+      result.complete(decode(key.scope))
     } catch (e: Throwable) {
       result.completeExceptionally(e)
     }
   }
 }
-
-private val runningPictureRequest = ThreadLocal<PictureRequest<*>?>()
-
-private fun pictureRequestCancelled(): Boolean =
-  runningPictureRequest.get()?.let { synchronized(PictureDecoder) { if (it.requesters == 0) it.cancelled = true; it.cancelled } } ?: false
 
 object PictureDecoder {
   private const val SLOTS = 2
@@ -290,7 +280,7 @@ object PictureDecoder {
             listOf(previews, pictures).firstNotNullOfOrNull { lane -> lane.waiting.removeFirstOrNull()?.let { lane to it } }?.also { it.second.started = true }
           } ?: continue
           request.run()
-          synchronized(this@PictureDecoder) { if (lane.requests[request.key] === request) lane.requests.remove(request.key) }
+          synchronized(this@PictureDecoder) { lane.requests.remove(request.key) }
         }
       }
     }
@@ -299,7 +289,7 @@ object PictureDecoder {
   suspend fun <T> decoded(lane: PictureLane<T>, picture: Any, scope: PictureScope, decode: suspend (PictureScope) -> T): T {
     val key = PictureKey(picture, scope)
     val request = synchronized(this) {
-      lane.requests[key]?.takeUnless { it.cancelled }?.also { it.requesters++ } ?: PictureRequest(key, decode).also {
+      lane.requests[key]?.also { it.requesters++ } ?: PictureRequest(key, decode).also {
         lane.requests[key] = it
         lane.waiting.addLast(it)
         queued.trySend(Unit)
@@ -402,7 +392,7 @@ fun previewSize(dataUri: String, scope: PictureScope): IntSize {
     is PictureResult.Opened -> size.value.also { previewSizes[dataUri] = it }
     PictureResult.Unsupported -> unknownPreviewSize.also { previewSizes[dataUri] = it }
     PictureResult.Refused -> unknownPreviewSize.also { scope.refuse(refusal, wakes) }
-    PictureResult.Failed, PictureResult.Cancelled -> unknownPreviewSize
+    PictureResult.Failed -> unknownPreviewSize
   }
 }
 
@@ -426,7 +416,7 @@ private fun loadedPictureSize(path: String, cryptoArgs: CryptoFileArgs?, scope: 
   return when (val size = readPictureSize(path, cryptoArgs, PictureOrigin.Others)) {
     is PictureResult.Opened -> size.value.also { loadedPictureSizes[path] = it }
     PictureResult.Unsupported, PictureResult.Refused -> null.also { scope.refuse(refusal, wakes) }
-    PictureResult.Failed, PictureResult.Cancelled -> null
+    PictureResult.Failed -> null
   }
 }
 
