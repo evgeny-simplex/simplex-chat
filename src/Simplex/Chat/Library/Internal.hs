@@ -3228,7 +3228,7 @@ mediaPrefixBytes :: Integer
 mediaPrefixBytes = 16384
 
 mediaLimits :: Double -> Limits
-mediaLimits ms = othersLimits {maxFileBytes = fromInteger mediaPrefixBytes, displayTime = TimeLimit ms 0 ms}
+mediaLimits ms = othersLimits {maxFileBytes = fromInteger mediaPrefixBytes, displayTime = TimeLimit 1000 0 1000, headerCpuMs = ms}
 
 -- TODO [mentions] optimize by avoiding unnecessary parsing
 mkChatItem :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAsSender -> ChatItemId -> CIContent d -> Maybe (CIFile d) -> Maybe CIMedia -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> UTCTime -> ChatItem c d

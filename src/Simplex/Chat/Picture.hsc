@@ -98,7 +98,8 @@ data Limits = Limits
     maxFileBytes :: Int64,
     memoryMB :: Int,
     displayTime :: TimeLimit,
-    prepareTime :: TimeLimit
+    prepareTime :: TimeLimit,
+    headerCpuMs :: Double
   }
   deriving (Show)
 
@@ -109,13 +110,13 @@ pickedLimits :: Limits
 pickedLimits = pickedWithin maxDecodeMemoryMB
 
 pickedWithin :: Int -> Limits
-pickedWithin memoryMB = Limits {maxPixels = 2 ^ (28 :: Int), maxFileBytes = fromIntegral memoryMB * 1048576, memoryMB, displayTime = TimeLimit 2000 250 40000, prepareTime = TimeLimit 4000 500 60000}
+pickedWithin memoryMB = Limits {maxPixels = 2 ^ (28 :: Int), maxFileBytes = fromIntegral memoryMB * 1048576, memoryMB, displayTime = TimeLimit 2000 250 40000, prepareTime = TimeLimit 4000 500 60000, headerCpuMs = 50}
 
 othersLimits :: Limits
-othersLimits = Limits {maxPixels = maxDisplaySide * maxDisplaySide, maxFileBytes = 128 * 1048576, memoryMB = 128, displayTime = TimeLimit 1000 150 5000, prepareTime = TimeLimit 2000 300 10000}
+othersLimits = Limits {maxPixels = maxDisplaySide * maxDisplaySide, maxFileBytes = 128 * 1048576, memoryMB = 128, displayTime = TimeLimit 1000 150 5000, prepareTime = TimeLimit 2000 300 10000, headerCpuMs = 50}
 
 previewLimits :: Limits
-previewLimits = Limits {maxPixels = 2048 * 2048, maxFileBytes = 65536, memoryMB = 40, displayTime = TimeLimit 50 0 50, prepareTime = TimeLimit 50 0 50}
+previewLimits = Limits {maxPixels = 2048 * 2048, maxFileBytes = 65536, memoryMB = 40, displayTime = TimeLimit 50 0 50, prepareTime = TimeLimit 50 0 50, headerCpuMs = 50}
 
 slowPhoneFactor :: Double
 slowPhoneFactor = if finiteBitSize (0 :: Int) == 32 then 1.5 else 1
@@ -440,11 +441,11 @@ readInput context offset destination size = do
   either (const 1) (\ok -> if ok then 0 else 1) <$> try @SomeException (readAt offset destination $ fromIntegral size)
 
 withCallLimits :: CallKind -> Limits -> (Ptr () -> IO a) -> IO a
-withCallLimits call callLimits@Limits {memoryMB} action =
+withCallLimits call callLimits@Limits {memoryMB, headerCpuMs} action =
   allocaBytes #{size sandbox_limits} \limits -> do
     #{poke sandbox_limits, memory_limit} limits (fromIntegral memoryMB * 1048576 :: Word64)
     #{poke sandbox_limits, timeout_ns} limits (timeoutNs $ baseMs $ callTime call callLimits)
-    #{poke sandbox_limits, header_cpu_ns} limits (timeoutNs 50)
+    #{poke sandbox_limits, header_cpu_ns} limits (timeoutNs headerCpuMs)
     #{poke sandbox_limits, call} limits $ case call of
       CallDisplay -> #{const CALL_DISPLAY} :: Word32
       CallPrepare -> #{const CALL_PREPARE}

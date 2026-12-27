@@ -32,7 +32,7 @@ import Simplex.Chat (defaultChatConfig)
 import Simplex.Chat.Badges (BadgeStatus (..), BadgeType (..), FileSizeLimits (..), ProofPresHeader (..), badgeProof, defaultFileSizeLimits)
 import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatController (measureMediaSizes, rcvFiles), ChatEvent (CEvtChatItemUpdated, CEvtNewChatItems, CEvtRcvFileComplete, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRChatItemUpdated, CRNewChatItems), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
-import MediaSandboxTests (be, bytesReader, gradient, jpegOfSize, jpegWithExif, readerInput)
+import MediaSandboxTests (be, bytesReader, deadlineFactor, gradient, jpegOfSize, jpegWithExif, readerInput)
 import Simplex.Chat.Library.Commands (execChatCommand', fixedImagePreview)
 import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, encodeConnInfo, getFileHandle, mediaLimits, pictureMedia, roundedFDCount, sendDirectContactMessage)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
@@ -140,7 +140,7 @@ chatFileTests = do
     it "note folder items have their picture's size, also after an edit, and a text edit without measuring keeps it" testMediaSizesNotes
     it "nothing is measured without the opt-in, and loading a chat measures nothing" testMediaSizesOff
     it "the start command opts in to measuring" testMediaSizesOptIn
-    it "a size read past its time limit has no size" $ const testMediaSizeTimeLimits
+    it "a size read with input reads slower than its CPU time limit has its size, and one whose read stalls past its elapsed time limit has none" $ const testMediaSizeTimeLimits
     it "media sizes recorded for the apps" testMediaSizesFixtures
 
 runTestMessageWithFile :: HasCallStack => TestParams -> IO ()
@@ -2351,11 +2351,12 @@ testMediaSizeTimeLimits :: IO ()
 testMediaSizeTimeLimits = do
   let png = previewPng (16, 9)
       slow delay = readerInput png $ \offset p n -> threadDelay delay >> bytesReader png offset p n
+      stalled = slow $ round $ 1100000 * deadlineFactor
   (previewMediaTimeoutMs defaultChatConfig, fileMediaTimeoutMs defaultChatConfig) `shouldBe` (5, 20)
-  pictureMedia (mediaLimits $ previewMediaTimeoutMs testCfg) CIMSPreview (slow 20000) `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
-  pictureMedia (mediaLimits $ fileMediaTimeoutMs testCfg) CIMSFile (slow 50000) `shouldReturn` Just (CIMedia 16 9 CIMSFile)
-  pictureMedia (mediaLimits $ previewMediaTimeoutMs defaultChatConfig) CIMSPreview (slow 20000) `shouldReturn` Nothing
-  pictureMedia (mediaLimits $ fileMediaTimeoutMs defaultChatConfig) CIMSFile (slow 50000) `shouldReturn` Nothing
+  pictureMedia (mediaLimits $ previewMediaTimeoutMs defaultChatConfig) CIMSPreview (slow 20000) `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
+  pictureMedia (mediaLimits $ fileMediaTimeoutMs defaultChatConfig) CIMSFile (slow 50000) `shouldReturn` Just (CIMedia 16 9 CIMSFile)
+  pictureMedia (mediaLimits $ previewMediaTimeoutMs defaultChatConfig) CIMSPreview stalled `shouldReturn` Nothing
+  pictureMedia (mediaLimits $ fileMediaTimeoutMs defaultChatConfig) CIMSFile stalled `shouldReturn` Nothing
 
 testMediaSizesFixtures :: HasCallStack => TestParams -> IO ()
 testMediaSizesFixtures ps = do

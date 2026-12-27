@@ -37,6 +37,7 @@ import Data.Word (Word32, Word64, Word8)
 import Foreign (Ptr, allocaArray, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, freeStablePtr, newStablePtr, nullPtr, peek, peekArray, peekByteOff, sizeOf, with, withArrayLen, withForeignPtr)
 import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
 import GHC.Float (castFloatToWord32)
+import Simplex.Chat.Library.Internal (mediaLimits)
 import Simplex.Chat.Picture
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
@@ -92,7 +93,7 @@ mediaSandboxTests = do
     it "should refuse a frame larger than its box, except a WebP still within libwebp's 1/256 of the picture's side" testFrameBoxes
     it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
-    it "should stop a header read of an input up to 64 KiB after 50 ms of CPU time in its module, without its reads and on Linux also on a CPU shared with two busy threads, after at least 0.1 s, or at its deadline, and a larger one at its deadline" $ alone "testHeaderDeadline"
+    it "should stop a header read of an input up to 64 KiB after 50 ms of CPU time in its module, without its reads and on Linux also on a CPU shared with two busy threads, after at least 0.1 s, or at its deadline, a larger one at its deadline, and one under the limits of the core's size read of a preview after 5 ms of CPU time in its module" $ alone "testHeaderDeadline"
     it "should give each display call and prepare call the deadline of its kind and the picture's pixels, within its maximum" $ alone "testCallDeadlines"
     it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
@@ -104,7 +105,7 @@ mediaSandboxTests = do
     it "should stop a call at the deadline when the read callback returns" $ alone "testDeadlineInReadCallback"
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
-    it "should pass the host the deadlines of the limit sets and the CPU time of a header read for a normal phone, 1.5 times in 32-bit builds" testSlowPhoneFactor
+    it "should pass the host the deadlines of the limit sets and of the core's size reads and the CPU time of their header reads for a normal phone, 1.5 times in 32-bit builds" testSlowPhoneFactor
     it "should fail calls while another handler replaces a signal handler of the host" $
       if os == "mingw32" then pendingWith "the handlers of Windows are vectored exception handlers" else alone "testReplacedHandlers"
     it "should complete decodes while their host threads receive the deadline signal from elsewhere every millisecond" $
@@ -748,6 +749,9 @@ testHeaderDeadline = do
     sandboxEndCrowd
     starved `shouldBe` Left (FRefused "deadline exceeded")
     t6 `shouldSatisfy` \t -> t >= 0.1 * deadlineFactor && t < 1
+  (sizeRead, t7) <- timed $ testCallAs CallHeader (mediaLimits 5) \l -> sandboxSpin l 16384
+  sizeRead `shouldBe` Left (FRefused "deadline exceeded")
+  t7 `shouldSatisfy` \t -> t >= 0.005 * deadlineFactor && t < 0.5
   where
     headerSpin size = testCallAs CallHeader defaultLimits {displayTime = fixed 2000} \l -> sandboxSpin l size
     bmp = BL.toStrict $ encodeBitmap $ photo (37, 23)
@@ -963,8 +967,8 @@ testCallsWithoutDeadline = do
 
 testSlowPhoneFactor :: IO ()
 testSlowPhoneFactor =
-  forM_ [(CallHeader, previewLimits, 50), (CallHeader, othersLimits, 1000), (CallHeader, pickedLimits, 2000), (CallPrepare, previewLimits, 50), (CallPrepare, othersLimits, 2000), (CallPrepare, pickedLimits, 4000)] \(call, limits, ms) ->
-    (ms,) <$> withCallLimits call limits (\l -> (,) <$> #{peek sandbox_limits, timeout_ns} l <*> #{peek sandbox_limits, header_cpu_ns} l) `shouldReturn` (ms, (nanoseconds ms, nanoseconds 50))
+  forM_ [(CallHeader, previewLimits, 50, 50), (CallHeader, othersLimits, 1000, 50), (CallHeader, pickedLimits, 2000, 50), (CallHeader, mediaLimits 5, 1000, 5), (CallHeader, mediaLimits 20, 1000, 20), (CallPrepare, previewLimits, 50, 50), (CallPrepare, othersLimits, 2000, 50), (CallPrepare, pickedLimits, 4000, 50)] \(call, limits, ms, cpuMs) ->
+    (ms, cpuMs,) <$> withCallLimits call limits (\l -> (,) <$> #{peek sandbox_limits, timeout_ns} l <*> #{peek sandbox_limits, header_cpu_ns} l) `shouldReturn` (ms, cpuMs, (nanoseconds ms, nanoseconds cpuMs))
   where
     nanoseconds :: Double -> Word64
     nanoseconds ms = round $ ms * 1000000 * deadlineFactor
@@ -1637,7 +1641,7 @@ maxImagePixels :: Int
 maxImagePixels = 2 ^ (28 :: Int)
 
 defaultLimits :: Limits
-defaultLimits = Limits {maxPixels = maxImagePixels, maxFileBytes = 1024 * 1048576, memoryMB = 128, displayTime = fixed 10000, prepareTime = fixed 10000}
+defaultLimits = Limits {maxPixels = maxImagePixels, maxFileBytes = 1024 * 1048576, memoryMB = 128, displayTime = fixed 10000, prepareTime = fixed 10000, headerCpuMs = 50}
 
 fixed :: Double -> TimeLimit
 fixed ms = TimeLimit ms 0 ms
