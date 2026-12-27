@@ -5965,6 +5965,14 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(statusWithIgnored(nil, jpeg), 0)
     }
 
+    func testStillDecodeOutlastingItsDeadlineIsStoppedInItsModule() throws {
+        let jpeg = "data:image/jpeg;base64," + progressiveJpeg(500).base64EncodedString()
+        let (_, wholeMs) = try timedFrame(jpeg, origin: 1)
+        let (preview, previewMs) = try timedFrame(jpeg, origin: 2)
+        XCTAssertEqual(preview, -1)
+        XCTAssertLessThan(previewMs * 3, wholeMs, "the preview's frame ended in \(previewMs) ms, the picture's in \(wholeMs) ms")
+    }
+
     func testSharedPictureOverMemoryLeft() async throws {
         try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
@@ -6276,6 +6284,18 @@ final class PictureSandboxTests: XCTestCase {
         return chat_image_open(&cSource, nil, nil, origin, box, box, &info)
     }
 
+    private func timedFrame(_ source: String, origin: Int32) throws -> (Int32, UInt64) {
+        var info = chat_image_info()
+        let opened = open(source, origin: origin, &info, box: 256)
+        let image = try XCTUnwrap(opened, "open status \(info.status)")
+        var pixels = [UInt8](repeating: 0, count: Int(info.width * info.height * 4))
+        let start = DispatchTime.now().uptimeNanoseconds
+        let frame = chat_image_next_frame(image, &pixels, info.width * 4, info.height, 1)
+        let ms = (DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+        chat_image_close(image)
+        return (frame, ms)
+    }
+
     private func prepared(_ path: String, _ options: String) -> String {
         var cPath = path.cString(using: .utf8)!
         var cOptions = options.cString(using: .utf8)!
@@ -6337,6 +6357,14 @@ final class PictureSandboxTests: XCTestCase {
         let netscape: [UInt8] = [0x21, 0xFF, 0x0B] + Array("NETSCAPE2.0".utf8) + [0x03, 0x01, loops, 0x00, 0x00]
         let frame: [UInt8] = [0x21, 0xF9, 0x04, 0x00, 0x05, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00]
         return Data(header + netscape + frame + frame + [0x3B])
+    }
+
+    private func progressiveJpeg(_ scans: Int) -> Data {
+        let quantization: [UInt8] = [0xFF, 0xD8, 0xFF, 0xDB, 0, 67, 0] + [UInt8](repeating: 1, count: 64)
+        let frame: [UInt8] = [0xFF, 0xC2, 0, 11, 8, 8, 0, 8, 0, 1, 1, 0x11, 0]
+        let huffman: [UInt8] = [0xFF, 0xC4, 0, 20, 0x10, 1] + [UInt8](repeating: 0, count: 15) + [0xE0]
+        let scan: [UInt8] = [0xFF, 0xDA, 0, 8, 1, 1, 0, 1, 63, 0] + [UInt8](repeating: 0, count: 7) + [0x0F]
+        return Data(quantization + frame + huffman + Array(repeatElement(scan, count: scans).joined()) + [0xFF, 0xD9])
     }
 
     private func file(_ name: String, _ data: Data) throws -> URL {
