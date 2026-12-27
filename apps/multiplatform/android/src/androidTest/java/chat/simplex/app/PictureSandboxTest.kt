@@ -82,7 +82,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -367,7 +366,6 @@ class PictureSandboxTest {
     assertTrue("the preview's frame ended in $previewMillis ms, the picture's in $wholeMillis ms", previewMillis * 3 < wholeMillis)
   }
 
-  @Ignore("Android CI runs the app only under ARM translation, whose translator stops delivering signals to threads under a signal every millisecond; testDecodesUnderSignals of the core tests runs it natively on Linux and macOS")
   @Test
   fun decodesCompleteWhileTheirWorkersReceiveTheDeadlineSignalFromElsewhere() {
     val jpeg = file("signalled.jpg", compressed(Bitmap.CompressFormat.JPEG, 640, 480))
@@ -380,7 +378,7 @@ class PictureSandboxTest {
     val sender = thread {
       while (sending.get()) {
         sent += workers.count { SignalHandlers.send(it, signal) }
-        Thread.sleep(1)
+        Thread.sleep(50)
       }
     }
     val decodes = try {
