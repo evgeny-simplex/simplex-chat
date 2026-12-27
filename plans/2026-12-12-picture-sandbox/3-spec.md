@@ -650,7 +650,7 @@ Host:
   Windows only the names of `libsimplex.dll.def`, and the iOS framework only those of `exported_symbols.txt`.
 - `docs/dependencies/README.md` and `docs/dependencies/licences/apps/<library>`: the notices of each library compiled
   into the module, of wasi-libc (musl, cloudlibc) and of wasm2c and simde.
-- `docs/guide/send-messages.md`: the share sheet's alert, animations sent as files, pictures in other formats.
+- `docs/guide` as on master, updated in a separate pull request after the merge (ep, 27 Dec, P82 b).
 - `docs/CHAT-RELAY.md`, `Options.hs`: `.webp` for profile pictures.
 
 ## 7. Tests
