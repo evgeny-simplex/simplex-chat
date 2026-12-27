@@ -101,6 +101,8 @@ private const val MAX_UTILIZATION = 1024
 
 private const val DECODE_WAIT_MILLIS = 60_000L
 
+private const val OTHERS_HEADER_LIMIT_MILLIS = 1_000L
+
 @RunWith(AndroidJUnit4::class)
 class PictureSandboxTest {
   @get:Rule
@@ -337,12 +339,13 @@ class PictureSandboxTest {
       }
     }
     started.await()
+    val endedWithin = mapOf(PictureOrigin.Others to 2 * OTHERS_HEADER_LIMIT_MILLIS, PictureOrigin.OthersPreview to 1_000L)
     val pool = Executors.newFixedThreadPool(4)
     val (headers, decodes) = try {
       val headers = List(2) {
-        pool.submit<List<Int>> {
+        pool.submit<Map<PictureOrigin, List<Pair<Int, Long>>>> {
           Process.setThreadPriority(Process.THREAD_PRIORITY_LOWEST)
-          List(2) { open(gif, PictureOrigin.Others, box = 0).first[0] }
+          endedWithin.keys.associateWith { origin -> List(2) { timedHeader(gif, origin) } }
         }
       }
       val decodes = List(2) { pool.submit<List<Int>> { List(2) { firstFrame(jpeg.path) } } }
@@ -352,7 +355,8 @@ class PictureSandboxTest {
       hogs.forEach { it.join() }
       pool.shutdown()
     }
-    assertTrue("header reads $headers", headers.flatten().all { it == 2 || it == 3 })
+    report("headerReadsOfStarvedCallersEndWhileDecodesComplete: the statuses and milliseconds of header reads $headers")
+    assertTrue("header reads $headers", headers.all { reads -> reads.all { (origin, timed) -> timed.all { (status, millis) -> (status == 2 || status == 3) && millis < endedWithin.getValue(origin) } } })
     assertEquals(List(2) { listOf(0, 0) }, decodes)
     assertArrayEquals(intArrayOf(3, 1, 1, frames), open(gif, PictureOrigin.Others, box = 0).first.copyOf(4))
   }
@@ -829,6 +833,12 @@ class PictureSandboxTest {
     val (info, image) = open(path, PictureOrigin.Others)
     assertNotEquals("open status ${info[0]}", 0L, image)
     return chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
+  }
+
+  private fun timedHeader(source: String, origin: PictureOrigin): Pair<Int, Long> {
+    val start = System.nanoTime()
+    val status = open(source, origin, box = 0).first[0]
+    return status to (System.nanoTime() - start) / 1_000_000
   }
 
   private fun timedFrame(source: String, origin: PictureOrigin): Pair<Int, Long> {
