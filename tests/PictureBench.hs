@@ -24,7 +24,7 @@ import Data.List (intercalate, sort)
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Storable.Mutable as VSM
 import Foreign (Ptr, Word8, allocaArray, allocaBytes, free, nullPtr, peekArray, peekByteOff)
-import Foreign.C (CInt (..), CLong, withCString)
+import Foreign.C (CInt (..), withCString)
 import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
@@ -376,7 +376,7 @@ peakAfter variant path = do
 #else
     else allocaBytes 256 $ \usage -> do
       _ <- c_getrusage 0 usage
-      toInteger <$> (peekByteOff usage 32 :: IO CLong)
+      toInteger <$> (peekByteOff usage 32 :: IO Word)
 #endif
 
 childPeak :: String -> FilePath -> IO Integer
