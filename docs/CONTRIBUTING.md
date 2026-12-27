@@ -94,7 +94,7 @@ For some complex features we create feature branches that will be merged once re
    PostgreSQL for a core change, macOS for iOS code and the picture sandbox,
    Linux apps for the core, the Kotlin apps or their CI files,
    armv7a for its CI files, the Nix files or cabal.project,
-   and two sanitizer jobs for the picture sandbox (CI guide: scripts/ci/README.md).
+   and three sanitizer jobs for the picture sandbox (CI guide: scripts/ci/README.md).
    The Nix iOS cores are built after the merge, and before it by a dispatch of build.yml (CI guide: "Dispatch").
 2. Select the core tests in a `ci-tests` block in the description, one hspec match pattern per line. `/` runs all tests; without a block, the reduced build runs no core tests.
 3. Push further changes to the same branch; on a draft, each push runs the reduced build.

@@ -1567,13 +1567,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        memory: [bounds, guard]
+        memory: [bounds, bounds32, guard]
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
 
       - name: Checkout submodules
         run: scripts/ci/submodules.sh --depth 1
+
+      - name: Install the 32-bit C libraries
+        if: matrix.memory == 'bounds32'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-multilib
+          dpkg-query -W g++-multilib
 
       - name: Remove the git metadata
         if: matrix.memory == 'guard'

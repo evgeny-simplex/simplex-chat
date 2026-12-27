@@ -106,7 +106,7 @@ The reduced build runs build-linux for every scope except ios and ios-core,
 build-linux on ubuntu-24.04-arm (aarch64) and test-postgres for core,
 and the macOS job for ios, ios-sim and, on a dispatch, ios-core.
 Both builds run Linux apps for kotlin, android, desktop-linux and a core change (`CORE_SOURCES` of packages_release.py),
-armv7a for android, and the two sanitizer jobs for sandbox-sanitizers.
+armv7a for android, and the three sanitizer jobs for sandbox-sanitizers.
 
 #### core
 
@@ -305,7 +305,7 @@ armv7a for android, and the two sanitizer jobs for sandbox-sanitizers.
   - cbits/media-sandbox/**: the picture sandbox, its submodules with their test images, and the harness in tools;
   - tests/fixtures/*.jpg, tests/fixtures/*.png, tests/fixtures/gif/*.gif and tests/fixtures/webp/*.webp: the other test images that the harness replays;
   - scripts/ci/submodules.sh and .github/workflows/build.yml, which check out and run them.
-- CI: the two jobs `sandbox-sanitizers` of build.yml on ubuntu-24.04, one per memory mode (matrix field `memory`),
+- CI: the three jobs `sandbox-sanitizers` of build.yml on ubuntu-24.04, one per build of the harness (matrix field `memory`),
   in the reduced build and in the full matrix, except on a dispatch with `bench`:
   the submodules checked out by scripts/ci/submodules.sh,
   then `cbits/media-sandbox/tools/sanitize.sh 0 <memory>` (step "Build the sandbox with ASan and UBSan and replay the test images"):
@@ -313,6 +313,10 @@ armv7a for android, and the two sanitizer jobs for sandbox-sanitizers.
   into the replay and the libFuzzer target of tools/fuzz.c,
   and the test images replayed through header reads, decodes and prepares, under othersLimits and previewLimits:
   - `bounds`: the memory of 32-bit builds, allocated by calloc, grown by realloc and checked by bounds (`WASM_RT_USE_MMAP=0`);
+  - `bounds32`: the same memory in a 32-bit x86 build (`-m32`), which has the pointers and sizes of the 32-bit Android core
+    and in which wasm2c's runtime selects that memory itself,
+    with the 32-bit C libraries of Ubuntu's g++-multilib (step "Install the 32-bit C libraries")
+    and the 32-bit runtimes of ASan, UBSan and libFuzzer of the runner's clang;
   - `guard`: the guard pages of 64-bit builds, with the host's SIGSEGV and SIGBUS handlers in place of ASan's,
     from a checkout whose `.git` files and directories are removed first (step "Remove the git metadata"),
     as in the images of the store service, support-bot-light, the support bot and the calculator bot, which CI does not build:
@@ -322,7 +326,8 @@ armv7a for android, and the two sanitizer jobs for sandbox-sanitizers.
   A sanitizer report fails the job, and so do fewer decodes than `MIN_DECODED` of sanitize.sh, the decodes of these images.
   The harness's fuzzing runs only outside CI.
 - Local, on Linux with clang, or the compiler of `SANITIZE_CC`: `cbits/media-sandbox/tools/sanitize.sh 0 bounds`;
-  without a memory argument it builds both, and a number of seconds in place of 0 also fuzzes from the test images
+  `bounds32` also needs the 32-bit C libraries, such as g++-multilib on Ubuntu;
+  without a memory argument it builds `bounds` and `guard`, and a number of seconds in place of 0 also fuzzes from the test images
   for that time in each build, writing each input that libFuzzer reports to cbits/media-sandbox/generated/sanitize/crashes.
 
 #### badge-web

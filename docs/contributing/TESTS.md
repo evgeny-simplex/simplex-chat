@@ -40,13 +40,14 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
   the directory of the built libapp-lib and core.
   For a change of the picture sandbox, of its test images in tests/fixtures or of the CI files that run them
   ([CI guide, sandbox-sanitizers](../../scripts/ci/README.md#sandbox-sanitizers)),
-  the two jobs `sandbox-sanitizers` of build.yml build the sandbox's host and module without GHC,
+  the three jobs `sandbox-sanitizers` of build.yml build the sandbox's host and module without GHC,
   with clang's ASan and UBSan, one with the memory of 32-bit builds, allocated by calloc, grown by realloc and checked by bounds,
+  one with that memory in a 32-bit x86 build,
   and one with the guard pages of 64-bit builds, from a checkout without `.git`, as in four Docker images,
   and replay the test images on disk of
   `/Media sandbox/` through them, failing on a sanitizer report and on fewer decodes than these images give:
-  `cbits/media-sandbox/tools/sanitize.sh 0 bounds` and `… 0 guard`; without a
-  memory argument it builds both, and a number of seconds in place of 0 also runs its libFuzzer target from those
+  `cbits/media-sandbox/tools/sanitize.sh 0 bounds`, `… 0 bounds32` and `… 0 guard`; without a
+  memory argument it builds `bounds` and `guard`, and a number of seconds in place of 0 also runs its libFuzzer target from those
   images for that time in each build, outside CI.
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 - The whole suite runs under `parallel` (Test.hs). A test that changes process-wide state, such as signal handlers,

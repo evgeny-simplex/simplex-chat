@@ -50,20 +50,22 @@ sources=("$root/host.c" "$root/module.c" "$root/wabt/wasm2c/wasm-rt-mem-impl.c")
 
 for memory in "${memories[@]}"; do
   defines=()
+  target=()
   options=detect_leaks=1
   [ "$memory" = bounds ] && defines=(-DWASM_RT_USE_MMAP=0)
+  [ "$memory" = bounds32 ] && target=(-m32)
   [ "$memory" = guard ] && options=detect_leaks=1:handle_segv=0:handle_sigbus=0:allow_user_segv_handler=1
   objects=()
   start=$(date +%s)
   for source in "${sources[@]}"; do
     object=$out/$memory-$(basename "$source" .c).o
-    $cc "${flags[@]}" "${defines[@]}" -fsanitize=fuzzer-no-link -c "$source" -o "$object"
+    $cc "${flags[@]}" "${target[@]}" "${defines[@]}" -fsanitize=fuzzer-no-link -c "$source" -o "$object"
     objects+=("$object")
   done
-  $cc "${flags[@]}" "${defines[@]}" -c "$root/tools/fuzz.c" -o "$out/$memory-replay.o"
-  $cc "${flags[@]}" "${defines[@]}" -DFUZZER -c "$root/tools/fuzz.c" -o "$out/$memory-fuzzer.o"
-  $cc -fsanitize=address,undefined "${objects[@]}" "$out/$memory-replay.o" -lpthread -lm -o "$out/$memory-replay"
-  $cc -fsanitize=fuzzer,address,undefined "${objects[@]}" "$out/$memory-fuzzer.o" -lpthread -lm -o "$out/$memory-fuzzer"
+  $cc "${flags[@]}" "${target[@]}" "${defines[@]}" -c "$root/tools/fuzz.c" -o "$out/$memory-replay.o"
+  $cc "${flags[@]}" "${target[@]}" "${defines[@]}" -DFUZZER -c "$root/tools/fuzz.c" -o "$out/$memory-fuzzer.o"
+  $cc "${target[@]}" -fsanitize=address,undefined "${objects[@]}" "$out/$memory-replay.o" -lpthread -lm -o "$out/$memory-replay"
+  $cc "${target[@]}" -fsanitize=fuzzer,address,undefined "${objects[@]}" "$out/$memory-fuzzer.o" -lpthread -lm -o "$out/$memory-fuzzer"
   echo "$memory: built in $(($(date +%s) - start)) s"
   start=$(date +%s)
   if ! MIN_DECODED=1500 ASAN_OPTIONS=$options UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 "$out/$memory-replay" "${corpus[@]}" > "$out/$memory-replay.log"; then
