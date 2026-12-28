@@ -52,7 +52,7 @@ jobs:
   macos:
     name: macOS desktop, picture experiment
     if: inputs.picture_experiment != ''
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 360
     env:
       GHC_VER: 9.14.2
