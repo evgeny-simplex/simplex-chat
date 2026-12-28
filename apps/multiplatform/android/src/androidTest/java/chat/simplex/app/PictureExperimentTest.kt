@@ -150,7 +150,7 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
   }
 
   override fun stream(lines: List<String>) {
-    instrumentation.sendStatus(0, Bundle().apply { putString(Instrumentation.REPORT_KEY_STREAMRESULT, lines.joinToString("") { "\n$it" }) })
+    instrumentation.sendStatus(0, Bundle().apply { putString(Instrumentation.REPORT_KEY_STREAMRESULT, lines.joinToString("\n", prefix = "\n", postfix = "\n")) })
   }
 
   private fun sendPicked(file: File): ExperimentOutcome {
