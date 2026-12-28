@@ -608,9 +608,13 @@ sequenceDiagram
   S->>D: state-end, logcat's crash buffer
 ```
 
-The session exits with 1 when a results file has no END line or a peak-memory measurement did not run.
+The session exits with 1 when the apps do not install, when a results file has no END line
+or when a peak-memory measurement did not run.
 The results are the EXPERIMENT lines that the instrumentation streams;
 the runner's own file, in the app's cache, is not read, as the app is not debuggable.
+The session's files: main.tsv, main.log, memory.txt, memory-N.tsv and .log, idle.tsv, trace.pftrace,
+power.cfg and perfetto-start.txt, state-start and state-end, apks.txt with the APKs' SHA-256,
+package-app.txt and package-tests.txt from `dumpsys package`, and crash.txt.
 
 A run, after a passing `android-emu` run of the branch:
 
@@ -624,7 +628,12 @@ DEVICE_FARM_PROJECT=<project ARN> AWS_SHARED_CREDENTIALS_FILE=<credentials> AWS_
 of `PICTURE_EXPERIMENT_MINUTES` and 10 more, waits, downloads the artifacts into the new directory,
 extracts the customer artifacts into its `customer` directory and deletes the uploads.
 The session's files are in `customer/Host_Machine_Files/$DEVICEFARM_LOG_DIR/experiment`,
-and its output in session.txt beside them.
+and its output in session.txt beside them. Their tables, in a virtual environment with `perfetto`:
+
+```sh
+python3 scripts/ci/picture-experiment.py --trace <session>/trace.pftrace --json <out>.json --markdown <out>.md \
+  <session>/main.tsv <session>/idle.tsv <session>/memory-*.tsv
+```
 
 ### Analysis
 
