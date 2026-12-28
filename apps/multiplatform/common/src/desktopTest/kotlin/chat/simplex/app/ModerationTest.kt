@@ -729,11 +729,11 @@ class ModerationTest : RecordedApiTest() {
     chatParseMarkdown = { _ -> "{}" }
     ChatModel.groupMembers.value = previewChannelRelayMembers
     showGroupInfo(previewSubscriberChannelInfo, mutableStateOf(null))
-    onNodeWithText("Report channel to operators").assertExists()
+    onNodeWithText("Report channel").assertExists()
     ChatModel.groupMembers.value = previewChannelRelayMembers.map { it.copy(activeConn = null) }
     waitForIdle()
     onNodeWithText("Clear chat").assertExists()
-    onNodeWithText("Report channel to operators").assertDoesNotExist()
+    onNodeWithText("Report channel").assertDoesNotExist()
   }
 
   @Test
@@ -742,7 +742,7 @@ class ModerationTest : RecordedApiTest() {
     ChatModel.groupMembers.value = previewChannelRelayMembers
     showGroupInfo(previewChannelInfo, mutableStateOf(null))
     onNodeWithText("Clear chat").assertExists()
-    onNodeWithText("Report channel to operators").assertDoesNotExist()
+    onNodeWithText("Report channel").assertDoesNotExist()
   }
 
   @Test

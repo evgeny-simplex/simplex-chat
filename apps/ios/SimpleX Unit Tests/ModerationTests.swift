@@ -809,7 +809,7 @@ final class ModerationTests: RecordedAPITestCase {
         let groupInfo = previewGroup(.observer, channel: true)
         ChatModel.shared.groupMembers = previewChannelRelayMembers.map { GMember($0) }
         try await hosting(groupInfoView(groupInfo)) {
-            try await waitFor { self.accessibilityElement("Report channel to operators") != nil }
+            try await waitFor { self.accessibilityElement("Report channel") != nil }
         }
         ChatModel.shared.groupMembers = previewChannelRelayMembers.map { m in
             var relay = m
@@ -818,7 +818,7 @@ final class ModerationTests: RecordedAPITestCase {
         }
         try await hosting(groupInfoView(groupInfo)) {
             try await waitFor { self.accessibilityElement("Clear conversation") != nil }
-            XCTAssertNil(accessibilityElement("Report channel to operators"))
+            XCTAssertNil(accessibilityElement("Report channel"))
         }
     }
 
@@ -828,7 +828,7 @@ final class ModerationTests: RecordedAPITestCase {
         ChatModel.shared.groupMembers = previewChannelRelayMembers.map { GMember($0) }
         try await hosting(groupInfoView(previewGroup(.owner, channel: true)), loads: ["/_get link #1"]) {
             try await waitFor { self.accessibilityElement("Clear conversation") != nil }
-            XCTAssertNil(accessibilityElement("Report channel to operators"))
+            XCTAssertNil(accessibilityElement("Report channel"))
         }
     }
 

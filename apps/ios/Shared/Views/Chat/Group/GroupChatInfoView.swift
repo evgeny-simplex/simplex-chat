@@ -782,7 +782,7 @@ struct GroupChatInfoView: View {
                     .modifier(ThemedBackground(grouped: true))
                     .navigationBarTitleDisplayMode(.large)
             } label: {
-                let label: LocalizedStringKey = groupInfo.publicGroupReportedAt != nil ? "You reported this channel" : "Report channel to operators"
+                let label: LocalizedStringKey = groupInfo.publicGroupReportedAt != nil ? "You reported this channel" : "Report channel"
                 Label(label, systemImage: "flag")
             }
             .onChange(of: navLinkActive) { active in

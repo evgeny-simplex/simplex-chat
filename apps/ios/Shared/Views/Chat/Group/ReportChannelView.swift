@@ -76,7 +76,7 @@ struct ReportChannelView: View {
                 .disabled(reason == nil || !channelReportTextFits(text))
             }
         }
-        .navigationTitle("Report channel to operators")
+        .navigationTitle("Report channel")
     }
 }
 

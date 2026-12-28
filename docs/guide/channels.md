@@ -241,7 +241,7 @@ subscribers.
 
 As a subscriber, you can report a channel to the operators of its chat relays:
 
-1. Tap **Report channel to operators** in the chat info.
+1. Tap **Report channel** in the chat info.
 2. Choose **Spam**, **Content** or **Other**, and add a text of up to 300
    characters and 8 lines, if you want.
 3. Tap **Send**.

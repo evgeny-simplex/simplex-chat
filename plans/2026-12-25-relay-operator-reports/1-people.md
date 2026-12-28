@@ -23,9 +23,9 @@ Subscriber's app:
 
 | Where | Text |
 |---|---|
-| Channel info, last section, after "Chat relays" | "Report channel to operators", with the flag icon of message reports |
+| Channel info, last section, after "Chat relays" | "Report channel", with the flag icon of message reports |
 | The same row after a report | "You reported this channel", with a chevron on iOS |
-| Report screen, title | "Report channel to operators" |
+| Report screen, title | "Report channel" |
 | Report screen, reasons | "Spam", "Content", "Other" |
 | Report screen, text field | "Your report", at most 300 characters and 8 lines |
 | Report screen, under the text field, over either limit | "Message too large", in red |
@@ -120,7 +120,7 @@ Subscriber's app:
 
 | | Rule |
 |---|---|
-| R1 (U1) | Every current member of a channel with relays, except its owners, sees the row "Report channel to operators", in default colors. |
+| R1 (U1) | Every current member of a channel with relays, except its owners, sees the row "Report channel", in default colors. |
 | R2 (U1) | The report screen shows the reasons, the optional text and "Send"; "Send" is enabled after a reason is selected. The text has at most 300 characters and 8 lines; over either limit, "Send" is disabled and "Message too large" is shown in red under the field. |
 | R3 (U1) | The app sends one message `x.grp.relay.report` to each relay of the channel that has a connection with the subscriber. A relay of an earlier version ignores it and sends no receipt, so it stays at ✓. |
 | R4 (U2) | After the report is sent, the app shows the row as "You reported this channel"; a tap on it opens a standard view with the reason, the time, the text and the status of each relay. |

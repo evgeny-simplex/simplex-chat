@@ -490,7 +490,7 @@ APIReportPublicGroup g reason text:
                -> CRPublicGroupReport (Just r)
 ```
 
-Apps, channel info, without a command: the row "Report channel to operators" when `useRelays`,
+Apps, channel info, without a command: the row "Report channel" when `useRelays`,
 the membership is current and not an owner's, `publicGroupReportedAt` is Nothing, and one or more members
 of `ChatModel.groupMembers` that can receive a report (section 1);
 "You reported this channel" when `publicGroupReportedAt` is set.

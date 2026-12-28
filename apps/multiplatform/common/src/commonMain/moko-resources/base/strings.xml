@@ -2064,7 +2064,7 @@
   <string name="action_button_channel_link">Link</string>
   <string name="button_support_chat">Chat with admins</string>
   <string name="button_channel_relays">Chat relays</string>
-  <string name="report_channel_to_operators">Report channel to operators</string>
+  <string name="report_channel_to_operators">Report channel</string>
   <string name="you_reported_this_channel">You reported this channel</string>
   <string name="channel_report_reason_content">Content</string>
   <string name="channel_report_reason_other">Other</string>
