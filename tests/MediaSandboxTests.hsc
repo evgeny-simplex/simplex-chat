@@ -20,7 +20,7 @@ import Control.Exception (AllocationLimitExceeded, bracket, try)
 import Control.Monad (forM, forM_, replicateM, replicateM_, unless, void, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Control.Monad.IO.Class (liftIO)
-import Data.Bits (complement, shiftR)
+import Data.Bits (bit, complement, shiftR)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
@@ -28,13 +28,14 @@ import qualified Data.ByteString.Char8 as BC
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.ByteString.Unsafe as BU
 import Data.Either (isLeft, isRight)
+import Data.Int (Int64)
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.List (isPrefixOf, isSuffixOf, sort)
 import Data.Maybe (fromMaybe, isNothing)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word32, Word64, Word8)
-import Foreign (Ptr, allocaArray, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, freeStablePtr, newStablePtr, nullPtr, peek, peekArray, peekByteOff, sizeOf, with, withArrayLen, withForeignPtr)
+import Foreign (Ptr, allocaArray, allocaBytes, castPtr, copyBytes, fillBytes, finalizeForeignPtr, free, freeStablePtr, mallocBytes, newStablePtr, nullPtr, peek, peekArray, peekByteOff, sizeOf, with, withArrayLen, withForeignPtr)
 import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
@@ -138,6 +139,13 @@ mediaSandboxTests = do
     it "should read an encrypted file at an offset after an exception interrupted a read from there" testEncryptedReadAfterException
   describe "bitmap file header" $
     it "should read a DIB with a core, info or V5 header, with and without a colour table, as its BMP file" testDib
+  describe "experiment harness" $ do
+    it "should pin the calling thread and read its CPU, its processor time, the process's, and the peak memory since a reset" $
+      if os == "linux" then alone "testBenchClocks" else pendingWith "the harness pins threads and resets the peak memory on Linux and Android"
+    it "should run each call at its caller's CPU affinity and utilization clamps with the caller's placement, and keep the host thread's without it" $
+      if os == "linux" then alone "testCallerPlacement" else pendingWith "the host copies the CPU affinity and utilization clamps on Linux and Android"
+    it "should show and prepare pictures with one instance reset in place and with one instance reused as with a new instance per picture, and count the instances created" $
+      alone "testInstanceModes"
 
 aloneTests :: [(String, IO ())]
 aloneTests =
@@ -158,7 +166,10 @@ aloneTests =
     ("testCallerPriority", testCallerPriority),
     ("testPipeInputs", testPipeInputs),
     ("testSlowPipe", testSlowPipe),
-    ("testEncryptedBackwardReads", testEncryptedBackwardReads)
+    ("testEncryptedBackwardReads", testEncryptedBackwardReads),
+    ("testBenchClocks", testBenchClocks),
+    ("testCallerPlacement", testCallerPlacement),
+    ("testInstanceModes", testInstanceModes)
   ]
 
 alone :: String -> Expectation
@@ -1020,10 +1031,6 @@ testCallerPriority = do
     then third `shouldBe` base
     else putStrLn $ "A thread may not lower its nice here, so the host thread stays at " <> show third <> " after the call from nice " <> show base
   where
-    onOwnThread action = do
-      done <- newEmptyMVar
-      _ <- forkOS $ putMVar done =<< action
-      takeMVar done
     callPriority :: CInt -> IO (Either Failure (CInt, CInt, CInt, Bool))
     callPriority raise = with 0 \caller -> with 0 \nice -> with 0 \tid -> with 0 \lowered -> do
       r <- testCall defaultLimits {memoryMB = 16} \l message -> sandboxCallPriority l raise caller nice tid lowered message
@@ -1621,6 +1628,96 @@ testDib = do
     info size bits compression colours =
       B.take size $ le 4 size <> le 4 2 <> le 4 2 <> le 2 1 <> le 2 bits <> le 4 compression <> le 4 0 <> le 4 0 <> le 4 0 <> le 4 colours <> le 4 0 <> masks 4 <> B.replicate 68 0
 
+testBenchClocks :: IO ()
+testBenchClocks = do
+  (cpu, pinned, current, threadNs, processNs, wallNs, unpinned) <- onOwnThread do
+    cpu <- benchCurrentCpu
+    pinned <- benchSetThread (bit $ fromIntegral cpu) 0
+    start <- sandboxNowNs
+    thread0 <- benchThreadCpuNs
+    process0 <- benchProcessCpuNs
+    let spin = benchThreadCpuNs >>= \t -> when (t - thread0 < 50000000) spin
+    spin
+    thread1 <- benchThreadCpuNs
+    process1 <- benchProcessCpuNs
+    end <- sandboxNowNs
+    current <- benchCurrentCpu
+    unpinned <- benchSetThread 0 0
+    pure (cpu, pinned, current, thread1 - thread0, process1 - process0, fromIntegral (end - start) :: Int64, unpinned)
+  (pinned, current, unpinned) `shouldBe` (0, cpu, 0)
+  (threadNs >= 50000000, processNs >= threadNs, wallNs >= threadNs) `shouldBe` (True, True, True)
+  benchResetPeakMemory `shouldReturn` 0
+  reset <- benchPeakMemory
+  bracket (mallocBytes size) free \p -> do
+    fillBytes p 1 size
+    benchPeakMemory >>= (`shouldSatisfy` (>= reset + 48 * 1048576))
+  benchEnergyNj `shouldReturn` (-1)
+  where
+    size = 64 * 1048576
+
+testCallerPlacement :: IO ()
+testCallerPlacement = do
+  benchConfigure 1 0
+  Right (pinnedSame, pinnedCpus, callerMax, pinnedMax, worker) <- onOwnThread $ callPlacement True 512
+  Right (unpinnedSame, unpinnedCpus, _, unpinnedMax, unpinnedWorker) <- onOwnThread $ callPlacement False 1024
+  benchConfigure 0 0
+  Right (hostSame, hostCpus, hostCallerMax, hostMax, hostWorker) <- onOwnThread $ callPlacement True 256
+  (unpinnedWorker, hostWorker) `shouldBe` (worker, worker)
+  (pinnedSame, pinnedCpus, unpinnedSame) `shouldBe` (True, 1, True)
+  (hostSame, hostCpus) `shouldBe` (unpinnedCpus == 1, unpinnedCpus)
+  if callerMax == 512
+    then (pinnedMax, unpinnedMax, hostCallerMax, hostMax) `shouldBe` (512, 1024, 256, 1024)
+    else putStrLn $ "The kernel keeps no utilization clamps of threads here: a thread reads its maximum as " <> show callerMax
+  where
+    callPlacement :: Bool -> Word32 -> IO (Either Failure (Bool, CInt, Word32, Word32, CInt))
+    callPlacement pinned utilMax = do
+      cpu <- benchCurrentCpu
+      _ <- benchSetThread (if pinned then bit (fromIntegral cpu) else 0) 0
+      with 0 \same -> with 0 \cpus -> with 0 \callerMax -> with 0 \workerMax -> with 0 \tid -> do
+        r <- testCall defaultLimits {memoryMB = 16} \l message -> sandboxCallPlacement l utilMax same cpus callerMax workerMax tid message
+        traverse (const $ (,,,,) <$> ((/= 0) <$> peek same) <*> peek cpus <*> peek callerMax <*> peek workerMax <*> peek tid) r
+
+testInstanceModes :: IO ()
+testInstanceModes = do
+  jpeg <- encodeRGB 90 Nothing $ photo (136, 72)
+  rec709 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/Rec709-v4.icc"
+  webp <- B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
+  gif <- B.readFile "tests/fixtures/gif/animated.gif"
+  sent <- B.readFile "tests/fixtures/test.jpg"
+  let pictures =
+        mapM
+          (fmap shownDigest)
+          [ show <$> framesOf defaultLimits (100, 100) (InputBytes $ jpegWithIcc rec709 $ jpegWithExif 6 jpeg),
+            show <$> framesOf defaultLimits wholeBox (InputBytes jpeg),
+            show <$> framesOf defaultLimits (16, 16) (InputBytes $ BL.toStrict $ encodePng $ gradient (37, 70)),
+            show <$> framesOf defaultLimits wholeBox (InputBytes webp),
+            show <$> animationFrames gif,
+            show <$> prepare defaultLimits (InputBytes sent) displayBox False (const [PrepareFile PrepareAuto 261120, PrepareDataUri 14000])
+          ]
+  (expected, [created, creatingNs, freeingNs, workerCpuNs]) <- counted pictures
+  benchConfigure 0 1
+  (reset, [resetCreated, _, _, _]) <- counted $ replicateM 2 pictures
+  benchConfigure 0 2
+  (reused, [reusedCreated, _, reusedFreeingNs, _]) <- counted $ replicateM 2 pictures
+  (afterTrap, [trapCreated, _, _, _]) <- counted $ loadSandboxByte defaultLimits maxBound >> pictures
+  benchConfigure 0 0
+  (created, creatingNs > 0, freeingNs > 0, workerCpuNs > 0) `shouldBe` (6, True, True, True)
+  (reset, resetCreated) `shouldBe` (replicate 2 expected, 12)
+  (reused, reusedCreated, reusedFreeingNs > 0) `shouldBe` (replicate 2 expected, 1, True)
+  (afterTrap, trapCreated) `shouldBe` (expected, 1)
+  where
+    shownDigest = BC.unpack . B.take 16 . B64.encode . C.sha256Hash . BC.pack
+    animationFrames gif = do
+      (_, frames) <- either (fail . show) pure =<< open defaultLimits (InputBytes gif) wholeBox
+      shown <- replicateM 3 $ readFrame frames PremultipliedRGBA (framesSize frames)
+      shown <$ closeFrames frames
+    counted action = do
+      atStart <- sandboxTotals
+      result <- action
+      atEnd <- sandboxTotals
+      pure (result, zipWith (-) atEnd atStart)
+    sandboxTotals = allocaArray 4 \totals -> benchSandboxTotals totals >> peekArray 4 totals
+
 maxImagePixels :: Int
 maxImagePixels = 2 ^ (28 :: Int)
 
@@ -1877,6 +1974,12 @@ timed action = do
   end <- sandboxNowNs
   pure (result, fromIntegral (end - start) / 1e9)
 
+onOwnThread :: IO a -> IO a
+onOwnThread action = do
+  done <- newEmptyMVar
+  _ <- forkOS $ putMVar done =<< action
+  takeMVar done
+
 readFrame :: Frames -> PixelFormat -> (Int, Int) -> IO (Either Failure (V.Vector Word8, Int))
 readFrame frames pixelFormat (w, h) = do
   buffer <- VM.new (w * h * 4)
@@ -2010,3 +2113,23 @@ foreign import ccall unsafe "sandbox_initial_memory" sandboxInitialMemory :: IO 
 foreign import ccall unsafe "sandbox_now_ns" sandboxNowNs :: IO Word64
 
 foreign import ccall unsafe "sandbox_trunc_sat_lanes" truncSatLanes :: Ptr Float -> Ptr Word32 -> CSize -> IO ()
+
+foreign import ccall safe "sandbox_call_placement" sandboxCallPlacement :: Ptr () -> Word32 -> Ptr CInt -> Ptr CInt -> Ptr Word32 -> Ptr Word32 -> Ptr CInt -> CString -> IO CInt
+
+foreign import ccall safe "chat_bench_configure" benchConfigure :: CInt -> CInt -> IO ()
+
+foreign import ccall safe "chat_bench_sandbox_totals" benchSandboxTotals :: Ptr Int64 -> IO ()
+
+foreign import ccall unsafe "chat_bench_set_thread" benchSetThread :: Word64 -> CInt -> IO CInt
+
+foreign import ccall unsafe "chat_bench_current_cpu" benchCurrentCpu :: IO CInt
+
+foreign import ccall unsafe "chat_bench_thread_cpu_ns" benchThreadCpuNs :: IO Int64
+
+foreign import ccall unsafe "chat_bench_process_cpu_ns" benchProcessCpuNs :: IO Int64
+
+foreign import ccall unsafe "chat_bench_peak_memory" benchPeakMemory :: IO Int64
+
+foreign import ccall unsafe "chat_bench_reset_peak_memory" benchResetPeakMemory :: IO CInt
+
+foreign import ccall unsafe "chat_bench_energy_nj" benchEnergyNj :: IO Int64

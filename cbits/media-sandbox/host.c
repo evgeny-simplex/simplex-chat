@@ -15,11 +15,9 @@
 #include <unistd.h>
 #endif
 #ifdef __linux__
+#include <sched.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
-#endif
-#ifdef __ANDROID__
-#include <linux/sched.h>
 #endif
 #ifdef __APPLE__
 #include <mach/mach.h>
@@ -68,6 +66,7 @@ struct worker {
   int running;
   int started;
   worker *next_idle;
+  worker *next_worker;
 #ifdef _WIN32
   HANDLE thread;
   SRWLOCK lock;
@@ -86,6 +85,11 @@ struct worker {
   pid_t tid;
   clockid_t clock;
   int nice;
+  int placed;
+  cpu_set_t affinity;
+  int clamped;
+  uint32_t util_min;
+  uint32_t util_max;
 #endif
 };
 
@@ -398,6 +402,24 @@ static void free_memory(wasm_rt_memory_t *memory)
 #else
   munmap(memory->data, (size_t)(memory->data_end - memory->data));
 #endif
+}
+
+static int reset_memory(wasm_rt_memory_t *memory, uint64_t initial_pages, uint64_t max_pages)
+{
+  const size_t initial = (size_t)initial_pages * WASM_DEFAULT_PAGE_SIZE;
+
+  memset(memory->data, 0, (size_t)memory->size);
+#if WASM_RT_USE_MMAP && defined(_WIN32)
+  if (memory->size > initial && !VirtualFree(memory->data + initial, (size_t)memory->size - initial, MEM_DECOMMIT))
+    return 0;
+#elif WASM_RT_USE_MMAP
+  if (memory->size > initial && mprotect(memory->data + initial, (size_t)memory->size - initial, PROT_NONE) != 0)
+    return 0;
+#endif
+  memory->pages = initial_pages;
+  memory->max_pages = max_pages;
+  memory->size = initial;
+  return 1;
 }
 
 int host_in_memory(const sandbox *session, uint64_t address, uint64_t length)
@@ -1370,15 +1392,6 @@ static int execute(worker *w)
 #ifdef __ANDROID__
 #define MAX_UTILIZATION 1024u
 
-struct sched_attributes {
-  uint32_t size, policy;
-  uint64_t flags;
-  int32_t nice;
-  uint32_t priority;
-  uint64_t runtime, deadline, period;
-  uint32_t util_min, util_max;
-};
-
 static void clamp_utilization(uint32_t minimum)
 {
   struct sched_attributes attributes = {.size = sizeof(attributes), .flags = SCHED_FLAG_KEEP_ALL | SCHED_FLAG_UTIL_CLAMP_MIN, .util_min = minimum};
@@ -1386,6 +1399,45 @@ static void clamp_utilization(uint32_t minimum)
   syscall(__NR_sched_setattr, 0, &attributes, 0);
 }
 #endif
+
+#ifdef __linux__
+static void read_placement(worker *w)
+{
+  struct sched_attributes attributes = {.size = sizeof(attributes)};
+
+  sched_getaffinity(0, sizeof(w->affinity), &w->affinity);
+  w->clamped = syscall(__NR_sched_getattr, 0, &attributes, sizeof(attributes), 0) == 0;
+  w->util_min = attributes.util_min;
+  w->util_max = attributes.util_max;
+}
+
+static void apply_placement(const worker *w)
+{
+  struct sched_attributes attributes = {.size = sizeof(attributes),
+                                        .flags = SCHED_FLAG_KEEP_ALL | SCHED_FLAG_UTIL_CLAMP_MIN | SCHED_FLAG_UTIL_CLAMP_MAX,
+                                        .util_min = w->util_min,
+                                        .util_max = w->util_max};
+
+  sched_setaffinity(0, sizeof(w->affinity), &w->affinity);
+  if (w->clamped)
+    syscall(__NR_sched_setattr, 0, &attributes, 0);
+}
+#endif
+
+enum { PLACEMENT_HOST = 0, PLACEMENT_CALLER = 1 };
+
+enum { INSTANCES_NEW = 0, INSTANCES_RESET = 1, INSTANCES_REUSED = 2, INSTANCE_MODES = 3 };
+
+static struct {
+  atomic_int placement;
+  atomic_int instances;
+  _Atomic(sandbox *) kept[INSTANCE_MODES];
+  _Atomic(int64_t) created;
+  _Atomic(int64_t) creating_ns;
+  _Atomic(int64_t) freeing_ns;
+} bench;
+
+static worker *all_workers;
 
 static atomic_int fail_next_set;
 
@@ -1410,6 +1462,10 @@ static void serve(worker *w)
     unlock_worker(w);
     return;
   }
+  lock_pool();
+  w->next_worker = all_workers;
+  all_workers = w;
+  unlock_pool();
   for (;;) {
     while (!w->running)
       wait_worker(w);
@@ -1418,9 +1474,12 @@ static void serve(worker *w)
     pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0);
 #elif defined(__linux__)
     setpriority(PRIO_PROCESS, 0, w->nice);
-#endif
+    if (w->placed)
+      apply_placement(w);
 #ifdef __ANDROID__
-    clamp_utilization(w->session->call != CALL_PREPARE && !w->session->frame_read ? MAX_UTILIZATION : 0);
+    else
+      clamp_utilization(w->session->call != CALL_PREPARE && !w->session->frame_read ? MAX_UTILIZATION : 0);
+#endif
 #endif
     w->status = execute(w);
     w->session = NULL;
@@ -1511,6 +1570,9 @@ int host_guarded(sandbox *session, Call call, void *argument)
   w->qos = qos_class_self();
 #elif defined(__linux__)
   w->nice = getpriority(PRIO_PROCESS, 0);
+  w->placed = atomic_load(&bench.placement) == PLACEMENT_CALLER;
+  if (w->placed)
+    read_placement(w);
 #endif
   w->running = 1;
   wake_worker(w);
@@ -1527,23 +1589,76 @@ typedef struct {
   void *argument;
 } First;
 
-static void instantiate(sandbox *session, void *argument)
+static void add_since(_Atomic(int64_t) *total, uint64_t started)
+{
+  atomic_fetch_add(total, (int64_t)(sandbox_now_ns() - started));
+}
+
+static void run_first(sandbox *session, void *argument)
 {
   const First *first = argument;
+
+  if (header_read(session))
+    start_module_clock(session);
+  first->call(session, first->argument);
+}
+
+static void instantiate(sandbox *session, void *argument)
+{
+  const uint64_t started = sandbox_now_ns();
 
   session->instantiated = 1;
   wasm2c_image_instantiate(&session->instance, &session->env, &session->wasi);
   w2c_image_0x5Finitialize(&session->instance);
   session->message_address = w2c_image_error(&session->instance);
   session->too_large_address = w2c_image_oversize(&session->instance);
-  if (header_read(session))
-    start_module_clock(session);
-  first->call(session, first->argument);
+  atomic_fetch_add(&bench.created, 1);
+  add_since(&bench.creating_ns, started);
+  run_first(session, argument);
+}
+
+static void clear_picture(sandbox *session)
+{
+  const sandbox previous = *session;
+
+  memset(session, 0, sizeof(*session));
+  session->env.memory = previous.env.memory;
+  session->memory_allocated = previous.memory_allocated;
+  session->instance = previous.instance;
+  session->instantiated = previous.instantiated;
+  session->message_address = previous.message_address;
+  session->too_large_address = previous.too_large_address;
+}
+
+static sandbox *kept_session(int instances)
+{
+  sandbox *session = atomic_exchange(&bench.kept[instances], NULL);
+
+  if (session)
+    clear_picture(session);
+  return session;
+}
+
+static int provide_memory(sandbox *session, uint64_t max_pages)
+{
+  if (session->instantiated && session->env.memory.pages > max_pages) {
+    wasm2c_image_free(&session->instance);
+    session->instantiated = 0;
+  }
+  if (session->instantiated) {
+    session->env.memory.max_pages = max_pages;
+    return 1;
+  }
+  if (session->memory_allocated)
+    return reset_memory(&session->env.memory, wasm2c_image_min_env_memory, max_pages);
+  session->memory_allocated = allocate_memory(&session->env.memory, wasm2c_image_min_env_memory, max_pages);
+  return session->memory_allocated;
 }
 
 int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader, void *context, Call call, void *argument, sandbox **result)
 {
   const uint64_t max_pages = limits->memory_limit / WASM_DEFAULT_PAGE_SIZE, header_pages = (uint64_t)wasm2c_image_min_env_memory + HEADER_GROWTH_PAGES;
+  const uint64_t started = sandbox_now_ns();
   First first = {call, argument};
   sandbox *session;
 
@@ -1553,7 +1668,9 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
     return SANDBOX_INVALID_ARGUMENT;
   if (max_pages < wasm2c_image_min_env_memory)
     return SANDBOX_MEMORY_LIMIT;
-  if (!init_key() || !host_handle_faults() || !(session = calloc(1, sizeof(*session))))
+  if (!init_key() || !host_handle_faults())
+    return SANDBOX_OUT_OF_MEMORY;
+  if (!(session = kept_session(atomic_load(&bench.instances))) && !(session = calloc(1, sizeof(*session))))
     return SANDBOX_OUT_OF_MEMORY;
   *result = session;
   session->timeout_ns = limits->timeout_ns;
@@ -1564,10 +1681,10 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
   session->size = (uint32_t)size;
   session->reader = reader;
   session->context = context;
-  if (!allocate_memory(&session->env.memory, wasm2c_image_min_env_memory, header_read(session) && max_pages > header_pages ? header_pages : max_pages))
+  if (!provide_memory(session, header_read(session) && max_pages > header_pages ? header_pages : max_pages))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
-  session->memory_allocated = 1;
-  return host_guarded(session, instantiate, &first);
+  add_since(&bench.creating_ns, started);
+  return host_guarded(session, session->instantiated ? run_first : instantiate, &first);
 }
 
 void host_probe(sandbox *session, void *argument)
@@ -1865,15 +1982,51 @@ int sandbox_next(sandbox *session, uint64_t timeout_ns, uint32_t order, uint8_t 
   return 0;
 }
 
-void sandbox_close(sandbox *session)
+static void release(sandbox *session, void *argument)
 {
-  if (!session)
-    return;
+  (void)argument;
+  w2c_image_release(&session->instance);
+}
+
+static void free_session(sandbox *session)
+{
   if (session->instantiated)
     wasm2c_image_free(&session->instance);
   if (session->memory_allocated)
     free_memory(&session->env.memory);
   free(session);
+}
+
+static int keep_session(sandbox *session, int instances)
+{
+  sandbox *empty = NULL;
+
+  switch (instances) {
+  case INSTANCES_RESET:
+    if (session->instantiated)
+      wasm2c_image_free(&session->instance);
+    session->instantiated = 0;
+    break;
+  case INSTANCES_REUSED:
+    if (!session->instantiated || session->trap || host_guarded(session, release, NULL) != 0)
+      return 0;
+    break;
+  default:
+    return 0;
+  }
+  return session->memory_allocated && atomic_compare_exchange_strong(&bench.kept[instances], &empty, session);
+}
+
+void sandbox_close(sandbox *session)
+{
+  uint64_t started;
+
+  if (!session)
+    return;
+  started = sandbox_now_ns();
+  if (!keep_session(session, atomic_load(&bench.instances)))
+    free_session(session);
+  add_since(&bench.freeing_ns, started);
 }
 
 const char *sandbox_message(const sandbox *session)
@@ -1884,4 +2037,24 @@ const char *sandbox_message(const sandbox *session)
 uint64_t sandbox_initial_memory(void)
 {
   return (uint64_t)wasm2c_image_min_env_memory * WASM_DEFAULT_PAGE_SIZE;
+}
+
+void chat_bench_configure(int placement, int instances)
+{
+  atomic_store(&bench.placement, placement == PLACEMENT_CALLER ? PLACEMENT_CALLER : PLACEMENT_HOST);
+  atomic_store(&bench.instances, instances == INSTANCES_RESET || instances == INSTANCES_REUSED ? instances : INSTANCES_NEW);
+}
+
+void chat_bench_sandbox_totals(int64_t totals[4])
+{
+  const worker *w;
+
+  totals[0] = atomic_load(&bench.created);
+  totals[1] = atomic_load(&bench.creating_ns);
+  totals[2] = atomic_load(&bench.freeing_ns);
+  totals[3] = 0;
+  lock_pool();
+  for (w = all_workers; w; w = w->next_worker)
+    totals[3] += (int64_t)thread_cpu_ns(w);
+  unlock_pool();
 }
