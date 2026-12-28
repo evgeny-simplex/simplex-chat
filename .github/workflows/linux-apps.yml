@@ -656,9 +656,10 @@ jobs:
           path: |
             ~/.cache/pip
             ~/.local/share/perfetto/prebuilts
-          key: picture-experiment-perfetto-0.60.0
+          key: picture-experiment-trace-processor-0.60.0
 
       - name: Analyse the picture experiment in the emulator
+        id: experiment-analysis
         if: ${{ !cancelled() && steps.experiment-emulator.outcome != 'skipped' }}
         run: |
           python3 -I scripts/ci/test_picture_experiment.py
@@ -688,13 +689,13 @@ jobs:
           exit "$status"
 
       - name: Save the trace processor of the picture experiment
-        if: ${{ !cancelled() && steps.perfetto-cache.outcome == 'success' && steps.perfetto-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.experiment-analysis.outcome == 'success' && steps.perfetto-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |
             ~/.cache/pip
             ~/.local/share/perfetto/prebuilts
-          key: picture-experiment-perfetto-0.60.0
+          key: picture-experiment-trace-processor-0.60.0
 
       - name: Upload the picture experiment for Device Farm
         if: ${{ !cancelled() && steps.experiment-apps.outcome == 'success' }}
