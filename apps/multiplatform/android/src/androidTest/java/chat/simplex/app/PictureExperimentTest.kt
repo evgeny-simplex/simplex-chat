@@ -332,7 +332,7 @@ private fun bitmapFactoryDecode(data: ByteArray, dstWidth: Int, dstHeight: Int):
   val orientation = if (options.outMimeType in EXIF_MIME_TYPES) {
     ExifInterface(ByteArrayInputStream(buffered)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
   } else ExifInterface.ORIENTATION_NORMAL
-  check(orientation == ExifInterface.ORIENTATION_NORMAL) { "EXIF orientation $orientation, which the sources do not have" }
+  check(orientation == ExifInterface.ORIENTATION_NORMAL || orientation == ExifInterface.ORIENTATION_UNDEFINED) { "EXIF orientation $orientation, which the sources do not have" }
   options.inMutable = false
   options.inPremultiplied = true
   options.inPreferredConfig = Bitmap.Config.ARGB_8888
