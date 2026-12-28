@@ -191,6 +191,90 @@ static void test_move_parent(void) {
   simplex_stream_close(6);
 }
 
+static void write_typed(uint32_t s) {
+  simplex_stream_run runs[2] = {{0, 4, SIMPLEX_STREAM_RUN_BOLD, 1}, {6, 11, SIMPLEX_STREAM_RUN_ITALIC, 0}};
+  simplex_stream_begin(s);
+  simplex_stream_style(s, 9, SIMPLEX_STREAM_S_MARGIN, SIMPLEX_STREAM_E_START, SIMPLEX_STREAM_U_POINTS, 4);
+  simplex_stream_text(s, 9, "Bob: hello", 10, runs, 2);
+  simplex_stream_paint(s, 9, 3, 0, 11, 1);
+  simplex_stream_style(s, 9, SIMPLEX_STREAM_S_MARGIN, SIMPLEX_STREAM_E_START, SIMPLEX_STREAM_U_POINTS, 8);
+  simplex_stream_a11y(s, 9, 1, 7, "Bob", 3);
+  simplex_stream_input(s, 9, 1, 2);
+  simplex_stream_text(s, 9, "Bob: hi", 7, NULL, 0);
+  simplex_stream_list(s, 1, 785, 0, 40);
+  simplex_stream_end(s);
+}
+
+static void reserved_style(uint32_t s, uint16_t prop, uint8_t edge, float value) {
+  simplex_stream_style_rec *r = (simplex_stream_style_rec *)simplex_stream_reserve(s, 9, SIMPLEX_STREAM_STYLE, (uint16_t)(prop | edge << 8), sizeof *r);
+  r->prop = prop;
+  r->edge = edge;
+  r->unit = SIMPLEX_STREAM_U_POINTS;
+  r->value = value;
+}
+
+static void reserved_text(uint32_t s, const char *text, uint32_t len, const simplex_stream_run *runs, uint32_t n) {
+  uint32_t off, runsOff;
+  memcpy(simplex_stream_pool_reserve(s, len, 1, &off), text, len);
+  void *dst = simplex_stream_pool_reserve(s, n * (uint32_t)sizeof *runs, 4, &runsOff);
+  if (n > 0) memcpy(dst, runs, n * sizeof *runs);
+  simplex_stream_text_rec *r = (simplex_stream_text_rec *)simplex_stream_reserve(s, 9, SIMPLEX_STREAM_TEXT, 0, sizeof *r);
+  r->off = off;
+  r->len = len;
+  r->runCount = n;
+  r->runsOff = runsOff;
+}
+
+static void write_reserved(uint32_t s) {
+  simplex_stream_run runs[2] = {{0, 4, SIMPLEX_STREAM_RUN_BOLD, 1}, {6, 11, SIMPLEX_STREAM_RUN_ITALIC, 0}};
+  uint32_t off;
+  simplex_stream_begin(s);
+  reserved_style(s, SIMPLEX_STREAM_S_MARGIN, SIMPLEX_STREAM_E_START, 4);
+  reserved_text(s, "Bob: hello", 10, runs, 2);
+  simplex_stream_paint_rec *p = (simplex_stream_paint_rec *)simplex_stream_reserve(s, 9, SIMPLEX_STREAM_PAINT, 0, sizeof *p);
+  p->background = 3;
+  p->radius = 11;
+  p->opacity = 1;
+  reserved_style(s, SIMPLEX_STREAM_S_MARGIN, SIMPLEX_STREAM_E_START, 8);
+  memcpy(simplex_stream_pool_reserve(s, 3, 1, &off), "Bob", 3);
+  simplex_stream_a11y_rec *a = (simplex_stream_a11y_rec *)simplex_stream_reserve(s, 9, SIMPLEX_STREAM_A11Y, 0, sizeof *a);
+  a->role = 1;
+  a->actions = 7;
+  a->labelOff = off;
+  a->labelLen = 3;
+  simplex_stream_input_rec *in = (simplex_stream_input_rec *)simplex_stream_reserve(s, 9, SIMPLEX_STREAM_INPUT, 0, sizeof *in);
+  in->tap = 1;
+  in->longPress = 2;
+  reserved_text(s, "Bob: hi", 7, NULL, 0);
+  simplex_stream_list_rec *l = (simplex_stream_list_rec *)simplex_stream_reserve(s, 1, SIMPLEX_STREAM_LIST, 0, sizeof *l);
+  l->count = 785;
+  l->to = 40;
+  simplex_stream_end(s);
+}
+
+static void test_reserve(void) {
+  CHECK(simplex_stream_open(7, 256) == 0);
+  CHECK(simplex_stream_open(8, 256) == 0);
+  CHECK(simplex_stream_reserve(8, 9, SIMPLEX_STREAM_NODE_NEW, 0, sizeof(simplex_stream_new_rec)) == NULL);
+  CHECK(simplex_stream_reserve(8, 9, SIMPLEX_STREAM_STYLE, 0, 12) == NULL);
+  uint32_t off;
+  CHECK(simplex_stream_pool_reserve(8, 4, 3, &off) == NULL);
+  write_typed(7);
+  write_reserved(8);
+  simplex_stream_block *a = simplex_stream_take(7), *b = simplex_stream_take(8);
+  CHECK(a != NULL && b != NULL);
+  CHECK(a->used == b->used && a->poolUsed == b->poolUsed);
+  CHECK(memcmp(simplex_stream_first(a), simplex_stream_first(b), a->used) == 0);
+  CHECK(memcmp((const uint8_t *)a + a->poolOff, (const uint8_t *)b + b->poolOff, a->poolUsed) == 0);
+  census c = count(b);
+  CHECK(c.count == 6 && c.byOp[SIMPLEX_STREAM_STYLE] == 1 && c.byOp[SIMPLEX_STREAM_TEXT] == 1);
+  CHECK(((const simplex_stream_style_rec *)c.last[SIMPLEX_STREAM_STYLE])->value == 8);
+  simplex_stream_return(a);
+  simplex_stream_return(b);
+  simplex_stream_close(7);
+  simplex_stream_close(8);
+}
+
 static void test_swap(void) {
   CHECK(simplex_stream_open(4, 128) == 0);
   simplex_stream_begin(4);
@@ -296,6 +380,7 @@ int main(void) {
   test_merge();
   test_drop();
   test_move_parent();
+  test_reserve();
   test_swap();
   test_threads();
   printf("%d checks, %d failures\n", checks, failures);

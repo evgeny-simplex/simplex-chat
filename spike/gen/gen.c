@@ -2,10 +2,12 @@
 
 #include "gen.h"
 
+#include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -15,6 +17,7 @@
 #define FIRST_RANGE 40
 #define TICK_NS 10000000ll
 #define KEY_BASE ((uint64_t)1 << 40)
+#define SAMPLES 4096
 
 enum { ROW, AVATAR, CONTENT, TOP, NAME, TIME, BOTTOM, PREVIEW, BADGE, BADGE_TEXT };
 
@@ -30,7 +33,7 @@ typedef struct {
 typedef struct {
   const char *name;
   uint32_t txns;
-  uint64_t total, max;
+  uint64_t writes[SAMPLES], changes[SAMPLES];
 } timing;
 
 static const char *firsts[] = {"Alice", "Bob", "Carol", "Dmitri", "Eve", "Farida", "Gustavo", "Hana", "Ivan", "Jun", "Kofi", "Lena", "Mateo", "Nadia", "Oskar", "Priya", "Quentin", "Rosa", "Sven", "Tomoko", "Uma", "Viktor", "Wen", "Ximena", "Yusuf", "Zoe", "Ольга", "José", "Søren", "Zoë"};
@@ -59,9 +62,9 @@ static const char *days[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
 static chat chats[CAPACITY];
-static int nchats, order[CAPACITY], norder, sentCount, clockMinutes;
-static uint64_t stamp;
-static uint32_t S, rng = 12345;
+static int nchats, order[CAPACITY], norder, sentCount, clockMinutes, burst, churn;
+static uint64_t stamp, writeStart;
+static uint32_t S, rng = 12345, tick;
 static simplex_gen_log logLine;
 static atomic_int running;
 static pthread_t thread;
@@ -84,22 +87,45 @@ static uint32_t next_random(void) {
 }
 
 static void begin(void) {
+  writeStart = simplex_stream_now();
   simplex_stream_begin(S);
 }
 
 static void end(timing *t, uint64_t started) {
   simplex_stream_end(S);
-  uint64_t ns = simplex_stream_now() - started;
+  uint64_t done = simplex_stream_now();
+  if (t->txns < SAMPLES) {
+    t->writes[t->txns] = done - writeStart;
+    t->changes[t->txns] = done - started;
+  }
   t->txns++;
-  t->total += ns;
-  if (ns > t->max) t->max = ns;
+}
+
+static int ascending(const void *a, const void *b) {
+  uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+  return (x > y) - (x < y);
+}
+
+static void percentiles(char *out, size_t cap, uint64_t *v, uint32_t n) {
+  qsort(v, n, sizeof *v, ascending);
+  uint64_t sum = 0;
+  for (uint32_t i = 0; i < n; i++) sum += v[i];
+  double q[] = {0.5, 0.9, 0.99}, at[3];
+  for (int i = 0; i < 3; i++) {
+    uint32_t k = (uint32_t)ceil(q[i] * n);
+    at[i] = v[k > 0 ? k - 1 : 0] / 1e3;
+  }
+  snprintf(out, cap, "mean %.1f p50 %.1f p90 %.1f p99 %.1f max %.1f", sum / 1e3 / n, at[0], at[1], at[2], v[n - 1] / 1e3);
 }
 
 static void report(timing *t) {
   if (t->txns == 0) return;
-  say("gen writes %s: %u transactions, mean %.1f us, max %.1f us", t->name, t->txns, t->total / 1e3 / t->txns, t->max / 1e3);
+  uint32_t n = t->txns < SAMPLES ? t->txns : SAMPLES;
+  char writes[128], changes[128];
+  percentiles(writes, sizeof writes, t->writes, n);
+  percentiles(changes, sizeof changes, t->changes, n);
+  say("gen writes %s: %u transactions; writes %s us; change %s us", t->name, t->txns, writes, changes);
   t->txns = 0;
-  t->total = t->max = 0;
 }
 
 static void style(uint32_t node, uint16_t prop, uint8_t edge, uint8_t unit, float value) {
@@ -274,13 +300,13 @@ static void init_chat(int c, uint64_t key, int minutes, int unread) {
 }
 
 static void open_list(void) {
+  uint64_t t = simplex_stream_now();
   for (int c = 0; c < GEN_CHATS; c++) {
     init_chat(c, KEY_BASE + (uint64_t)c, 23 * 60 + 59 - c * 3, c % 7 == 0 ? c % 13 + 1 : 0);
     order[c] = c;
   }
   nchats = norder = GEN_CHATS;
   clockMinutes = 24 * 60;
-  uint64_t t = simplex_stream_now();
   begin();
   simplex_stream_node_new(S, GEN_ROOT, SIMPLEX_STREAM_KIND_BOX, 0, 0, SIMPLEX_STREAM_ANIM_NONE);
   enum_style(GEN_ROOT, SIMPLEX_STREAM_S_DIRECTION, DIR_COLUMN);
@@ -348,9 +374,9 @@ static void mark_read(int c) {
 
 static void remove_chat(int c, timing *tm) {
   chat *ch = &chats[c];
+  uint64_t t = simplex_stream_now();
   int i = position(c);
   if (i < 0) return;
-  uint64_t t = simplex_stream_now();
   memmove(order + i, order + i + 1, (size_t)(norder - i - 1) * sizeof order[0]);
   norder--;
   ch->alive = 0;
@@ -365,6 +391,7 @@ static void remove_chat(int c, timing *tm) {
 
 static void insert_chat(timing *tm) {
   if (nchats >= CAPACITY) return;
+  uint64_t t = simplex_stream_now();
   int c = nchats++;
   init_chat(c, KEY_BASE - ++stamp, ++clockMinutes, 1);
   memmove(order + 1, order, (size_t)norder * sizeof order[0]);
@@ -372,7 +399,6 @@ static void insert_chat(timing *tm) {
   norder++;
   chats[c].sent = 1;
   sentCount++;
-  uint64_t t = simplex_stream_now();
   begin();
   write_row(&chats[c], SIMPLEX_STREAM_ANIM_DEFAULT);
   write_list();
@@ -385,7 +411,7 @@ static int chat_of(uint32_t node) {
   return c < nchats && chats[c].alive ? c : -1;
 }
 
-static void handle_events(int *burst, int *churn) {
+static void handle_events(void) {
   simplex_stream_block *b = simplex_stream_take_events(S);
   if (b == NULL) return;
   for (const simplex_stream_rec *r = simplex_stream_first(b); r != NULL; r = simplex_stream_next(b, r)) {
@@ -406,9 +432,16 @@ static void handle_events(int *burst, int *churn) {
         grow_range(e->b);
         break;
       case SIMPLEX_STREAM_EV_COMMAND:
-        if (e->a == GEN_CMD_BURST) *burst = 100;
-        if (e->a == GEN_CMD_CHURN) *churn = 40;
+        if (e->a == GEN_CMD_BURST) burst = 100;
+        if (e->a == GEN_CMD_CHURN) churn = 40;
         if (e->a == GEN_CMD_STOP) atomic_store(&running, 0);
+        if (e->a == GEN_CMD_REPORT) {
+          report(&tOpen);
+          report(&tRange);
+          report(&tBurst);
+          report(&tChurn);
+          report(&tEvent);
+        }
         say("gen command %u", e->a);
         break;
     }
@@ -416,13 +449,42 @@ static void handle_events(int *burst, int *churn) {
   simplex_stream_return(b);
 }
 
+void simplex_gen_init(uint32_t stream, simplex_gen_log log) {
+  S = stream;
+  logLine = log;
+}
+
+void simplex_gen_open(void) {
+  open_list();
+}
+
+void simplex_gen_tick(void) {
+  tick++;
+  handle_events();
+  if (burst > 0) {
+    int c = next_random() % 10 < 7 ? order[next_random() % 20] : order[next_random() % (uint32_t)norder];
+    new_message(c, &tBurst);
+    if (--burst == 0) report(&tBurst);
+  }
+  if (churn > 0 && tick % 10 == 0) {
+    if (churn % 2 == 0) {
+      insert_chat(&tChurn);
+    } else {
+      remove_chat(order[1 + next_random() % 8], &tChurn);
+    }
+    if (--churn == 0) report(&tChurn);
+  }
+  if (tick % 1000 == 0) {
+    report(&tRange);
+    report(&tEvent);
+  }
+}
+
 static void *run(void *arg) {
   (void)arg;
   open_list();
   struct timespec next;
   clock_gettime(CLOCK_MONOTONIC, &next);
-  int burst = 0, churn = 0;
-  uint32_t tick = 0;
   while (atomic_load(&running)) {
     next.tv_nsec += TICK_NS;
     if (next.tv_nsec >= 1000000000) {
@@ -430,32 +492,13 @@ static void *run(void *arg) {
       next.tv_nsec -= 1000000000;
     }
     clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
-    tick++;
-    handle_events(&burst, &churn);
-    if (burst > 0) {
-      int c = next_random() % 10 < 7 ? order[next_random() % 20] : order[next_random() % (uint32_t)norder];
-      new_message(c, &tBurst);
-      if (--burst == 0) report(&tBurst);
-    }
-    if (churn > 0 && tick % 10 == 0) {
-      if (churn % 2 == 0) {
-        insert_chat(&tChurn);
-      } else {
-        remove_chat(order[1 + next_random() % 8], &tChurn);
-      }
-      if (--churn == 0) report(&tChurn);
-    }
-    if (tick % 1000 == 0) {
-      report(&tRange);
-      report(&tEvent);
-    }
+    simplex_gen_tick();
   }
   return NULL;
 }
 
 int simplex_gen_start(uint32_t stream, simplex_gen_log log) {
-  S = stream;
-  logLine = log;
+  simplex_gen_init(stream, log);
   atomic_store(&running, 1);
   return pthread_create(&thread, NULL, run, NULL);
 }

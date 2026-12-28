@@ -1,0 +1,223 @@
+name: spike-a2
+
+on:
+  push:
+    branches:
+      - ep/spike-a2-*
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  stream:
+    name: stream tests, the generators' blocks compared
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: stream tests
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -pthread spike/stream/stream.c spike/stream/test.c -o "$RUNNER_TEMP/stream-test"
+          "$RUNNER_TEMP/stream-test"
+
+      - name: stream tests with AddressSanitizer and UndefinedBehaviorSanitizer
+        run: |
+          gcc -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -pthread spike/stream/stream.c spike/stream/test.c -o "$RUNNER_TEMP/stream-test-asan"
+          "$RUNNER_TEMP/stream-test-asan"
+
+      - name: stream tests with ThreadSanitizer
+        run: |
+          gcc -std=c11 -O1 -g -fsanitize=thread -pthread spike/stream/stream.c spike/stream/test.c -o "$RUNNER_TEMP/stream-test-tsan"
+          setarch "$(uname -m)" -R "$RUNNER_TEMP/stream-test-tsan"
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - name: C and Haskell generators write the same blocks
+        run: |
+          ghc --version
+          ghc -O2 -threaded -no-hs-main -outputdir "$RUNNER_TEMP/gen-hs" -Ispike/stream -Ispike/gen -optc-std=c11 -optc-Wall -optc-Wextra spike/gen/hs/SimplexGen.hs spike/gen/test.c spike/gen/gen.c spike/stream/stream.c -o "$RUNNER_TEMP/gen-test"
+          "$RUNNER_TEMP/gen-test"
+
+  plan:
+    name: ABIs to build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      abis: ${{ steps.abis.outputs.abis }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: ABIs
+        id: abis
+        run: echo "abis=$(jq -R -s -c 'split("\n") | map(select(length > 0))' spike/ci/abis)" | tee -a "$GITHUB_OUTPUT"
+
+  android:
+    name: Haskell generator and APK, ${{ matrix.abi }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: ${{ fromJSON(needs.plan.outputs.abis) }}
+    env:
+      ABI: ${{ matrix.abi }}
+      ARCH: ${{ matrix.abi == 'armeabi-v7a' && 'armv7a' || 'aarch64' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Show runner
+        run: |
+          nproc
+          free -h
+          df -h /
+
+      - name: Restore Nix store from cache
+        if: env.ARCH == 'aarch64'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/nix-cache
+          key: nix-android-aarch64-${{ hashFiles('flake.nix', 'flake.lock', 'cabal.project', 'scripts/nix/**') }}
+          restore-keys: nix-android-aarch64-
+
+      - name: Find Nix store of an earlier run
+        id: store
+        if: env.ARCH == 'armv7a'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/desktop-linux/earlier-run.sh "spike-a2-store-armv7a-${{ hashFiles('flake.lock') }}"
+
+      - name: Download Nix store of an earlier run
+        if: steps.store.outputs.run-id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: spike-a2-store-armv7a-${{ hashFiles('flake.lock') }}
+          path: ~/nix-cache
+          run-id: ${{ steps.store.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Build Haskell generator
+        id: gen-hs
+        env:
+          NIX_CACHE_DIR: /home/runner/nix-cache
+          NIX_STORE_EXPORT: ${{ env.ARCH == 'armv7a' && steps.store.outputs.run-id == '' && '/home/runner/nix-export' || '' }}
+        run: bash spike/ci/gen-hs.sh "$ARCH" "$RUNNER_TEMP/gen-hs"
+
+      - name: Upload Nix store
+        if: ${{ !cancelled() && steps.gen-hs.outputs.exported == 'yes' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: spike-a2-store-armv7a-${{ hashFiles('flake.lock') }}
+          path: /home/runner/nix-export
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Free the Nix store
+        run: |
+          mkdir -p spike/android/app/src/main/cpp/libs/$ABI
+          cp "$RUNNER_TEMP/gen-hs/libsimplex_gen_hs.so" spike/android/app/src/main/cpp/libs/$ABI/
+          sudo rm -rf /nix ~/nix-cache ~/nix-export
+          df -h /
+
+      - name: Kiwi of the layout library
+        run: git submodule update --init --depth 1 apps/layout/kiwi
+
+      - name: stream tests built with the NDK
+        run: |
+          mkdir -p "$RUNNER_TEMP/tests"
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for t in armv7a-linux-androideabi29:armeabi-v7a aarch64-linux-android29:arm64-v8a; do
+            "$bin/clang" --target="${t%%:*}" -std=c11 -O2 -Wall -Wextra -static spike/stream/stream.c spike/stream/test.c -o "$RUNNER_TEMP/tests/stream-test-${t#*:}"
+          done
+          ls -la "$RUNNER_TEMP/tests"
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+
+      - name: Build APK
+        working-directory: spike/android
+        run: |
+          bash ./gradlew --no-daemon assembleRelease -Pabis=$ABI
+          mkdir -p "$RUNNER_TEMP/out"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/stream-spike.apk"
+          unzip -l "$RUNNER_TEMP/out/stream-spike.apk" | grep -E 'lib/|classes'
+
+      - name: Symbols of the Haskell generator without a definition
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          case "$ABI" in
+            armeabi-v7a) sysroot=arm-linux-androideabi ;;
+            arm64-v8a) sysroot=aarch64-linux-android ;;
+          esac
+          libs="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$sysroot/29"
+          dir=$(mktemp -d)
+          unzip -q -o "$RUNNER_TEMP/out/stream-spike.apk" "lib/$ABI/*" -d "$dir"
+          "$bin/llvm-readelf" -d "$dir/lib/$ABI/libsimplex_gen_hs.so" | grep -E 'NEEDED|SONAME'
+          "$bin/llvm-nm" -D --undefined-only "$dir/lib/$ABI/libsimplex_gen_hs.so" | awk '{print $NF}' | sed 's/@.*//' | sort -u > "$dir/undefined"
+          { for l in libc libm libdl liblog; do "$bin/llvm-nm" -D --defined-only "$libs/$l.so"; done
+            "$bin/llvm-nm" -D --defined-only "$dir/lib/$ABI/libspike.so"; } | awk '{print $NF}' | sed 's/@.*//' | sort -u > "$dir/defined"
+          echo "undefined: $(wc -l < "$dir/undefined"), without a definition:"
+          comm -23 "$dir/undefined" "$dir/defined"
+          ls -la "$dir/lib/$ABI"
+
+      - name: Device Farm test package
+        run: |
+          pkg=$(mktemp -d)
+          mkdir -p "$pkg/tests" "$pkg/wheelhouse"
+          cp spike/ci/run.sh spike/ci/test_run.py "$RUNNER_TEMP"/tests/stream-test-* "$pkg/tests/"
+          echo "six==1.16.0" > "$pkg/requirements.txt"
+          pip download --quiet --no-deps --only-binary :all: -d "$pkg/wheelhouse" six==1.16.0
+          (cd "$pkg" && zip -q -r -X "$RUNNER_TEMP/out/devicefarm-tests.zip" tests requirements.txt wheelhouse)
+          cp spike/ci/testspec.yml "$RUNNER_TEMP/out/"
+          cp -r "$RUNNER_TEMP/tests" "$RUNNER_TEMP/out/"
+          unzip -l "$RUNNER_TEMP/out/devicefarm-tests.zip"
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: spike-a2-${{ matrix.abi }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Install tools
+        if: env.ABI == 'arm64-v8a'
+        run: |
+          sudo apt-get update || true
+          sudo apt-get install -y libpulse0 libegl1
+
+      - name: Install emulator and system image
+        if: env.ABI == 'arm64-v8a'
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" 34
+
+      - name: Boot emulator
+        if: env.ABI == 'arm64-v8a'
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/emu"
+
+      - name: Scenario in the emulator
+        if: env.ABI == 'arm64-v8a'
+        run: bash spike/ci/run.sh "$RUNNER_TEMP/out/stream-spike.apk" "$RUNNER_TEMP/result" "$RUNNER_TEMP/out/tests"
+
+      - name: Upload emulator result
+        if: ${{ !cancelled() && env.ABI == 'arm64-v8a' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: spike-a2-emulator
+          path: ${{ runner.temp }}/result
+          retention-days: 7

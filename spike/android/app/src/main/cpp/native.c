@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -12,6 +13,16 @@
 
 #define STREAM 1
 #define POINT_SCALE_UNROUNDED 0x1p32f
+
+void hs_init_with_rtsopts(int *argc, char **argv[]);
+
+extern void __svfscanf(void) {}
+extern void __vfwscanf(void) {}
+extern void __memset_chk_fail(void) {}
+extern void __strcpy_chk_generic(void) {}
+extern void __strcat_chk_generic(void) {}
+extern void __libc_globals(void) {}
+extern void __rel_iplt_start(void) {}
 
 enum { OP_CREATE = 1, OP_DROP, OP_MOVE, OP_FRAME, OP_CHILDREN, OP_PAINT, OP_A11Y, OP_INPUT, OP_LIST };
 
@@ -400,7 +411,19 @@ static SimplexLayoutTextMetrics measure(void *ctx, int64_t textId, float maxWidt
   return m;
 }
 
-JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jclass cls, jobject sideObj, jfloat density, jfloat width) {
+static void *start_haskell(void) {
+  char *argv[] = {"spike", "+RTS", "-A4m", "-kc4k", "-xn", "-T", "-RTS", NULL};
+  int argc = 7;
+  char **pargv = argv;
+  uint64_t t = simplex_stream_now();
+  hs_init_with_rtsopts(&argc, &pargv);
+  char line[128];
+  snprintf(line, sizeof line, "producer: Haskell, runtime started in %.2f ms, options -A4m -kc4k -xn -T", (simplex_stream_now() - t) / 1e6);
+  log_line(line);
+  return simplex_gen_hs_start(STREAM, log_line);
+}
+
+JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jclass cls, jobject sideObj, jfloat density, jfloat width, jboolean haskell) {
   (void)cls;
   side = (*env)->NewGlobalRef(env, sideObj);
   jclass c = (*env)->GetObjectClass(env, side);
@@ -414,9 +437,19 @@ JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jc
   widthDp = width;
   pixelDp = 1 / density;
   tree = simplex_layout_tree_new(measure, env, POINT_SCALE_UNROUNDED);
-  if (simplex_stream_open(STREAM, 64 * 1024) != 0 || simplex_gen_start(STREAM, log_line) != 0) {
-    log_line("error: the stream or the generator did not start");
+  if (simplex_stream_open(STREAM, 64 * 1024) != 0) {
+    log_line("error: the stream did not open");
     return;
+  }
+  void *hsgen = NULL;
+  if (haskell) {
+    hsgen = start_haskell();
+  } else {
+    log_line("producer: C");
+    if (simplex_gen_start(STREAM, log_line) != 0) {
+      log_line("error: the generator did not start");
+      return;
+    }
   }
   uint32_t s = STREAM;
   while (!atomic_load(&stopping)) {
@@ -442,7 +475,11 @@ JNIEXPORT void JNICALL Java_chat_simplex_spike_Native_layoutLoop(JNIEnv *env, jc
     java_check(env);
     (*env)->DeleteLocalRef(env, arr);
   }
-  simplex_gen_stop();
+  if (hsgen != NULL) {
+    simplex_gen_hs_stop(hsgen);
+  } else {
+    simplex_gen_stop();
+  }
 }
 
 JNIEXPORT jint JNICALL Java_chat_simplex_spike_Native_event(JNIEnv *env, jclass cls, jint op, jint node, jint a, jint b) {

@@ -1,0 +1,14 @@
+cabal-version: 2.4
+name:          simplex-gen
+version:       0.1.0.0
+build-type:    Simple
+
+library
+  exposed-modules:  SimplexGen
+  hs-source-dirs:   gen/hs
+  c-sources:        stream/stream.c
+  include-dirs:     stream
+  cc-options:       -std=c11 -O2 -Wall -Wextra
+  build-depends:    base, array, containers, text
+  default-language: Haskell2010
+  ghc-options:      -O2 -Wall

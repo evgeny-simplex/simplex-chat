@@ -176,7 +176,58 @@
                       dontDisableStatic = true;
                       hardeningDisable = [ "fortify" ];
                   }
-              );in {
+              );
+                  genHsExports = pkgs.writeText "libsimplex_gen_hs.map" "{ global: simplex_*; hs_init*; local: *; };";
+                  genHsSources = [ "simplex-gen.cabal" "cabal.project" "gen" "gen/hs" "gen/hs/SimplexGen.hs" "stream" "stream/stream.c" "stream/stream.h" ];
+                  genHsLib = { pkgs', arch, flags }: (pkgs'.haskell-nix.project {
+                    compiler-nix-name = "ghc9142";
+                    index-state = "2026-11-28T00:00:00Z";
+                    projectFileName = "cabal.project";
+                    src = pkgs.haskell-nix.haskellLib.cleanSourceWith {
+                      name = "simplex-gen";
+                      src = ./spike;
+                      filter = path: type: builtins.elem (pkgs.lib.removePrefix (toString ./spike + "/") (toString path)) genHsSources;
+                    };
+                  }).simplex-gen.components.library.override (p: {
+                    smallAddressSpace = true;
+                    enableShared = false;
+                    enableStatic = true;
+                    setupBuildFlags = p.component.setupBuildFlags ++ map (x: "--ghc-option=${x}") ([
+                      "-shared" "-o" "libsimplex_gen_hs.so"
+                      "-threaded"
+                      "-optl-lffi"
+                      "-optl-Wl,--version-script=${genHsExports}"
+                      "-optl-Wl,--gc-sections"
+                      "-optl-Wl,--pack-dyn-relocs=android"
+                      "-j1"
+                    ] ++ flags ++ map (sym: "-optl-Wl,-u,${sym}") [
+                      "simplex_gen_hs_new"
+                      "simplex_gen_hs_open"
+                      "simplex_gen_hs_tick"
+                      "simplex_gen_hs_start"
+                      "simplex_gen_hs_stop"
+                    ]);
+                    postInstall = ''
+                      set -x
+                      mkdir -p $out/_pkg
+                      cp libsimplex_gen_hs.so $out/_pkg
+                      lib=$out/_pkg/libsimplex_gen_hs.so
+                      chmod +w "$lib"
+                      for dep in $(${pkgs.patchelf}/bin/patchelf --print-needed "$lib"); do
+                        if [[ "''${dep##*.so}" ]]; then
+                          ${pkgs.patchelf}/bin/patchelf --replace-needed "$dep" "''${dep%%.so*}.so" "$lib"
+                        fi
+                      done
+                      ${pkgs.patchelf}/bin/patchelf --remove-needed libunwind.so "$lib"
+                      ${pkgs.patchelf}/bin/patchelf --set-soname libsimplex_gen_hs.so "$lib"
+                      ${pkgs.patchelf}/bin/patchelf --print-needed "$lib"
+                      ${pkgs'.stdenv.cc.targetPrefix}strip --strip-unneeded "$lib"
+                      chmod 644 "$lib"
+                      (cd $out/_pkg; ${pkgs.zip}/bin/zip -r -9 -X $out/pkg-${arch}-android-libsimplex_gen_hs.zip *)
+                      rm -fR $out/_pkg
+                    '';
+                  });
+              in {
               # STATIC x86_64-linux
               "${pkgs.pkgsCross.musl64.hostPlatform.system}-static:exe:simplex-chat" = (drv pkgs.pkgsCross.musl64).simplex-chat.components.exes.simplex-chat;
               # STATIC i686-linux
@@ -512,6 +563,8 @@
                       > $out/nix-support/hydra-build-products
                 '';
               });
+              "armv7a-android:lib:simplex-gen-hs" = genHsLib { pkgs' = android32Pkgs; arch = "armv7a"; flags = [ ]; };
+              "aarch64-android:lib:simplex-gen-hs" = genHsLib { pkgs' = androidPkgs; arch = "aarch64"; flags = [ "-optl-Wl,-z,max-page-size=16384" ]; };
             };
 
             # builds for iOS and iOS simulator

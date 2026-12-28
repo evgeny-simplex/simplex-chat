@@ -179,6 +179,9 @@ int simplex_stream_a11y(uint32_t stream, uint32_t node, uint16_t role, uint16_t 
 int simplex_stream_input(uint32_t stream, uint32_t node, uint32_t tap, uint32_t longPress);
 int simplex_stream_list(uint32_t stream, uint32_t node, uint32_t count, uint32_t from, uint32_t to);
 
+simplex_stream_rec *simplex_stream_reserve(uint32_t stream, uint32_t node, uint16_t op, uint16_t prop, uint16_t size);
+void *simplex_stream_pool_reserve(uint32_t stream, uint32_t len, uint32_t align, uint32_t *off);
+
 simplex_stream_block *simplex_stream_take(uint32_t stream);
 int simplex_stream_wait(const uint32_t *streams, uint32_t n, int64_t timeoutNs);
 void simplex_stream_return(simplex_stream_block *b);

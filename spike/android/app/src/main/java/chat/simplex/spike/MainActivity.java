@@ -101,13 +101,14 @@ public final class MainActivity extends Activity {
   private void startLayout() {
     float widthDp = scroll.getWidth() / density;
     LayoutSide side = new LayoutSide(density, type, new Handler(Looper.getMainLooper()), mount);
+    boolean haskell = "haskell".equals(getIntent().getStringExtra("producer"));
     Thread t = new Thread(() -> {
       try {
         Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY);
       } catch (RuntimeException e) {
         Log.i("stream", "layout thread priority unchanged: " + e);
       }
-      Native.layoutLoop(side, density, widthDp);
+      Native.layoutLoop(side, density, widthDp, haskell);
     }, "stream-layout");
     t.start();
     Log.i("stream", "layout thread started, width " + widthDp + " dp");
@@ -159,6 +160,7 @@ public final class MainActivity extends Activity {
         stats.phase("end");
         mount.report();
         Native.report();
+        Native.event(Native.EV_COMMAND, 0, Native.CMD_REPORT, 0);
         Debug.MemoryInfo mi = new Debug.MemoryInfo();
         Debug.getMemoryInfo(mi);
         Runtime rt = Runtime.getRuntime();

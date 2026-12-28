@@ -19,7 +19,7 @@ android {
     versionCode 1
     versionName '1'
     ndk {
-      abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+      abiFilters(*(project.findProperty('abis') ?: 'armeabi-v7a,arm64-v8a').split(','))
     }
     externalNativeBuild {
       cmake {

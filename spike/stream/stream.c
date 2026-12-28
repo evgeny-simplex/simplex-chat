@@ -238,13 +238,19 @@ static simplex_stream_rec *append(channel *c, uint16_t op, uint16_t size, uint32
   return r;
 }
 
-static int pool_put(channel *c, const void *data, uint32_t len, uint32_t align, uint32_t *off) {
+static uint8_t *pool_reserve(channel *c, uint32_t len, uint32_t align, uint32_t *off) {
   uint32_t at = (c->pending->poolUsed + align - 1) & ~(align - 1);
-  if (grow(c, c->pending->used, at + len) != 0) return -1;
+  if (grow(c, c->pending->used, at + len) != 0) return NULL;
   simplex_stream_block *b = c->pending;
-  if (len > 0) memcpy((uint8_t *)b + b->poolOff + at, data, len);
   b->poolUsed = at + len;
   *off = at;
+  return (uint8_t *)b + b->poolOff + at;
+}
+
+static int pool_put(channel *c, const void *data, uint32_t len, uint32_t align, uint32_t *off) {
+  uint8_t *p = pool_reserve(c, len, align, off);
+  if (p == NULL) return -1;
+  if (len > 0) memcpy(p, data, len);
   return 0;
 }
 
@@ -294,6 +300,17 @@ void simplex_stream_end(uint32_t id) {
     pthread_cond_broadcast(&wake);
     pthread_mutex_unlock(&wake_lock);
   }
+}
+
+simplex_stream_rec *simplex_stream_reserve(uint32_t id, uint32_t node, uint16_t op, uint16_t prop, uint16_t size) {
+  channel *c = writer(id);
+  if (c == NULL || op < SIMPLEX_STREAM_STYLE || op >= SIMPLEX_STREAM_OPS || size < sizeof(simplex_stream_rec) || size % 8 != 0) return NULL;
+  return upsert(c, op, prop, size, node);
+}
+
+void *simplex_stream_pool_reserve(uint32_t id, uint32_t len, uint32_t align, uint32_t *off) {
+  channel *c = writer(id);
+  return c == NULL || align == 0 || (align & (align - 1)) != 0 ? NULL : pool_reserve(c, len, align, off);
 }
 
 int simplex_stream_node_new(uint32_t id, uint32_t node, uint16_t kind, uint32_t parent, uint64_t key, uint16_t animation) {
