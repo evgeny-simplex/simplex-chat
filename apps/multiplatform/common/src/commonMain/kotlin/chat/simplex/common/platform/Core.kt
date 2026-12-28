@@ -47,6 +47,19 @@ external fun chatImageNextFramePixels(image: Long, pixels: Long, rowBytes: Int, 
 external fun chatImageNextFrameBitmap(image: Long, bitmap: Any): Int
 @JvmName("chatImageClose") external fun nativeChatImageClose(image: Long)
 external fun chatSetTempDirectory(path: String)
+external fun chatBenchConfigure(placement: Int, instances: Int)
+external fun chatBenchSetThread(cpuMask: Long, qos: Int): Int
+external fun chatBenchCurrentCpu(): Int
+external fun chatBenchThreadCpuNs(): Long
+external fun chatBenchProcessCpuNs(): Long
+external fun chatBenchPeakMemory(): Long
+external fun chatBenchResetPeakMemory(): Int
+external fun chatBenchEnergyNj(): Long
+external fun chatBenchSandboxTotals(): LongArray
+external fun chatBenchMasterResizeImage(buffer: ByteBuffer, maxSize: Int, png: Int): String
+external fun chatBenchMasterResizeImageUri(buffer: ByteBuffer, maxSize: Int): String
+external fun chatBenchMasterResizeImageFile(path: String, maxSize: Int, png: Int): String
+external fun chatBenchMasterResizeImageFileUri(path: String, maxSize: Int): String
 var chatSendCmdRetry: (ChatCtrl, String, Int) -> String = ::nativeChatSendCmdRetry
 var chatParseMarkdown: (String) -> String = ::nativeChatParseMarkdown
 var chatParseUri: (String, Int) -> String = ::nativeChatParseUri

@@ -465,6 +465,19 @@
                   "chat_image_next_frame"
                   "chat_image_close"
                   "chat_set_temp_directory"
+                  "chat_bench_configure"
+                  "chat_bench_set_thread"
+                  "chat_bench_current_cpu"
+                  "chat_bench_thread_cpu_ns"
+                  "chat_bench_process_cpu_ns"
+                  "chat_bench_peak_memory"
+                  "chat_bench_reset_peak_memory"
+                  "chat_bench_energy_nj"
+                  "chat_bench_sandbox_totals"
+                  "chat_bench_master_resize_image"
+                  "chat_bench_master_resize_image_uri"
+                  "chat_bench_master_resize_image_file"
+                  "chat_bench_master_resize_image_file_uri"
                 ];
                 postInstall = ''
                   set -x
