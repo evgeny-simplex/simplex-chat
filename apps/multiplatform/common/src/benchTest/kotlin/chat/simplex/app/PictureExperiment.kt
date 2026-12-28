@@ -30,7 +30,7 @@ import kotlin.math.ceil
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-const val EXPERIMENT_SOURCES_DIR = "picture-experiment-sources-1"
+const val EXPERIMENT_SOURCES_DIR = "picture-experiment-sources-2"
 
 const val EXPERIMENT_PREVIEW_MAX_SIZE = 14000L
 
@@ -666,39 +666,41 @@ private class ExperimentSources(private val dir: File, private val platform: Exp
 }
 
 private class PhotoPixels(private val width: Int, height: Int, seed: Int) {
-  private val random = Random(seed)
-  private val broad = ColourGrid(width, height, maxOf(width, height) / 6, random)
-  private val fine = ColourGrid(width, height, maxOf(width, height) / 96, random)
-  private val salt = random.nextInt()
-  private val broadRow = IntArray(width * 3)
-  private val fineRow = IntArray(width * 3)
+  private val side = maxOf(width, height)
+  private val octaves = listOf(
+    ColourOctave(width, side / 5, 110, 24, seed * 8 + 1),
+    ColourOctave(width, side / 40, 48, 1, seed * 8 + 2),
+    ColourOctave(width, side / 160, 36, 1, seed * 8 + 3),
+    ColourOctave(width, side / 500, 28, 1, seed * 8 + 4)
+  )
+  private val salt = seed * 8 + 5
+  private val sums = IntArray(width * 3)
 
   fun row(y: Int, pixels: IntArray) {
-    broad.row(y, broadRow)
-    fine.row(y, fineRow)
+    sums.fill(128)
+    for (octave in octaves) octave.add(y, sums)
     for (x in 0 until width) {
-      val grain = grain(x, y)
+      val grain = mix(x, y, salt)
       pixels[x] = 0xFF shl 24 or (channel(x, 0, grain) shl 16) or (channel(x, 1, grain shr 8) shl 8) or channel(x, 2, grain shr 16)
     }
   }
 
-  private fun channel(x: Int, c: Int, grain: Int): Int =
-    (broadRow[x * 3 + c] + (fineRow[x * 3 + c] - 128) / 4 + (grain and 15) - 8).coerceIn(0, 255)
-
-  private fun grain(x: Int, y: Int): Int {
-    var h = x * -0x61c88647 + y * 0x27d4eb2d + salt
-    h = (h xor (h ushr 15)) * 0x2c1b3c6d
-    return h xor (h ushr 12)
-  }
+  private fun channel(x: Int, c: Int, grain: Int): Int = (sums[x * 3 + c] + (grain and 15) - 8).coerceIn(0, 255)
 }
 
-private class ColourGrid(private val width: Int, height: Int, cellSide: Int, random: Random) {
+private class ColourOctave(private val width: Int, cellSide: Int, private val amplitude: Int, private val step: Int, private val salt: Int) {
   private val cell = cellSide.coerceAtLeast(1)
-  private val values = Array(height / cell + 2) { IntArray((width / cell + 2) * 3) { random.nextInt(256) } }
+  private val top = IntArray((width / cell + 2) * 3)
+  private val bottom = IntArray(top.size)
+  private var latticeRow = -1
 
-  fun row(y: Int, out: IntArray) {
-    val top = values[y / cell]
-    val bottom = values[y / cell + 1]
+  fun add(y: Int, sums: IntArray) {
+    val gy = y / cell
+    if (gy != latticeRow) {
+      lattice(gy, top)
+      lattice(gy + 1, bottom)
+      latticeRow = gy
+    }
     val fy = y % cell
     for (x in 0 until width) {
       val left = x / cell * 3
@@ -706,10 +708,21 @@ private class ColourGrid(private val width: Int, height: Int, cellSide: Int, ran
       for (c in 0..2) {
         val upper = top[left + c] * (cell - fx) + top[left + 3 + c] * fx
         val lower = bottom[left + c] * (cell - fx) + bottom[left + 3 + c] * fx
-        out[x * 3 + c] = (upper * (cell - fy) + lower * fy) / (cell * cell)
+        val value = (upper * (cell - fy) + lower * fy) / (cell * cell)
+        sums[x * 3 + c] += (value / step * step - 128) * amplitude / 128
       }
     }
   }
+
+  private fun lattice(gy: Int, values: IntArray) {
+    for (i in values.indices) values[i] = mix(i, gy, salt) and 0xFF
+  }
+}
+
+private fun mix(x: Int, y: Int, salt: Int): Int {
+  var h = x * -0x61c88647 + y * 0x27d4eb2d + salt
+  h = (h xor (h ushr 15)) * 0x2c1b3c6d
+  return h xor (h ushr 12)
 }
 
 private class ScreenshotPixels(private val width: Int, private val height: Int, private val alpha: Boolean) {
@@ -717,25 +730,32 @@ private class ScreenshotPixels(private val width: Int, private val height: Int, 
   private val radius = width / 12
   private val pictureTop = height * 5 / 16
   private val pictureBottom = height * 9 / 16
+  private val picture = PhotoPixels(width, height, 11)
+  private val pictureRow = IntArray(width)
 
   fun row(y: Int, pixels: IntArray) {
+    if (y in pictureTop until pictureBottom) picture.row(y, pictureRow)
     for (x in 0 until width) pixels[x] = if (alpha && outsideCorner(x, y)) 0 else colour(x, y)
   }
 
   private fun colour(x: Int, y: Int): Int = when {
     y < header -> 0xFF2D6CDF.toInt()
-    y in pictureTop until pictureBottom && x in width / 8 until width * 7 / 8 ->
-      0xFF shl 24 or (x * 255 / width shl 16) or ((y - pictureTop) * 255 / (pictureBottom - pictureTop) shl 8) or 0x80
+    y in pictureTop until pictureBottom && x in width / 8 until width * 7 / 8 -> pictureRow[x]
     else -> textLine(x, y - header)
   }
 
   private fun textLine(x: Int, y: Int): Int {
     val line = y / 48
     val inLine = y % 48
+    val glyph = mix((x - 120) / 14, line, 99)
+    val glyphX = (x - 120) % 14
+    val glyphWidth = 4 + (glyph and 7)
     return when {
       line % 4 == 0 && (x - 60) * (x - 60) + (inLine - 24) * (inLine - 24) < 28 * 28 -> 0xFF shl 24 or (line * 0x3A5F17 and 0xFFFFFF)
-      inLine in 14 until 32 && x in 120 until width - 200 && (x - 120) % 37 < 24 -> 0xFF404040.toInt()
-      else -> 0xFFFFFFFF.toInt()
+      x !in 120 until width - 120 - (mix(line, 0, 5) and 511) || inLine !in 12 + (glyph ushr 3 and 7) until 34 -> 0xFFFFFFFF.toInt()
+      glyph ushr 6 and 7 == 0 || glyphX >= glyphWidth -> 0xFFFFFFFF.toInt()
+      glyphX == 0 || glyphX == glyphWidth - 1 -> 0xFF9A9A9A.toInt()
+      else -> 0xFF303030.toInt()
     }
   }
 
