@@ -95,7 +95,8 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
     "main_thread" to "the app's main thread, by Instrumentation.runOnMainSync for each operation",
     "master_send" to "chat_bench_master_resize_image_file_uri(path, 14000), then chat_bench_master_resize_image_file(path, 261120, -1) decoded from base64; " +
       "for an output either returns empty, as for WebP: ImageDecoder.decodeBitmap of the file, Bitmap.compress at 85, PNG when the bitmap has alpha, " +
-      "then chat_bench_master_resize_image_uri or chat_bench_master_resize_image, as master's processPickedMedia and saveImage",
+      "then chat_bench_master_resize_image_uri or chat_bench_master_resize_image, as master's processPickedMedia and saveImage; " +
+      "without the ImageDecoder.decodeDrawable of each picked picture that master's processPickedMedia makes before these calls",
     "master_row" to "the file read, isImageFile and decodeSampledBitmapFromByteArray(data, 1000, 1000), as master's getLoadedImage without its caches",
     "master_full" to "the file read, boundedImageSize, then the steps of coil 2.6.0's BitmapFactoryDecoder: a copy of the bytes, a bounds pass, " +
       "the EXIF orientation of JPEG and WebP read by android.media.ExifInterface, decodeStream; ARGB_8888 in place of HARDWARE, so without the GPU upload",
