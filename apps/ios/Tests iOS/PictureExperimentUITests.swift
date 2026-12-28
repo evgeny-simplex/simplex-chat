@@ -32,7 +32,12 @@ final class PictureExperimentUITests: XCTestCase {
         app.launchArguments = arguments.sorted { $0.key < $1.key }.flatMap { ["-experiment-\($0.key)", $0.value] }
             + ["-experiment-out", name, "-experiment-stream", "\(port)"]
         app.launch()
-        XCTAssertTrue(listener.startExperiment(timeout: 120), "\(name): the app did not connect to the UI test")
+        guard listener.startExperiment(timeout: 120) else {
+            XCTFail("\(name): the app did not connect to the UI test")
+            _ = listener.stop()
+            app.terminate()
+            return
+        }
         let waited = XCTWaiter.wait(for: [listener.ended], timeout: max(1, deadline.timeIntervalSinceNow))
         let records = listener.stop()
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(name)
@@ -87,8 +92,8 @@ private final class ExperimentListener {
     }
 
     func startExperiment(timeout: TimeInterval) -> Bool {
-        guard connected.wait(timeout: .now() + timeout) == .success, let connection = queue.sync(execute: { connection }) else { return false }
-        connection.send(content: Data("start\n".utf8), completion: .contentProcessed { _ in })
+        guard connected.wait(timeout: .now() + timeout) == .success, let established = queue.sync(execute: { connection }) else { return false }
+        established.send(content: Data("start\n".utf8), completion: .contentProcessed { _ in })
         return true
     }
 
