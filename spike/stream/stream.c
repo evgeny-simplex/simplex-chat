@@ -242,6 +242,7 @@ static uint8_t *pool_reserve(channel *c, uint32_t len, uint32_t align, uint32_t 
   uint32_t at = (c->pending->poolUsed + align - 1) & ~(align - 1);
   if (grow(c, c->pending->used, at + len) != 0) return NULL;
   simplex_stream_block *b = c->pending;
+  memset((uint8_t *)b + b->poolOff + b->poolUsed, 0, at - b->poolUsed);
   b->poolUsed = at + len;
   *off = at;
   return (uint8_t *)b + b->poolOff + at;
