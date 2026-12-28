@@ -225,7 +225,7 @@ public final class PictureExperiment {
 
     private func writeDevice() {
         deviceLines().forEach { results.line("DEVICE", $0.0, $0.1) }
-        results.line("DEVICE", "clock", "clock_gettime_nsec_np(CLOCK_MONOTONIC), which counts sleep as CLOCK_BOOTTIME does")
+        results.line("DEVICE", "clock", "clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW), in ns, which counts sleep as CLOCK_BOOTTIME does")
         results.line("DEVICE", "operations", parameters.operations.map(\.rawValue).joined(separator: ","))
         results.line("DEVICE", "conditions", parameters.conditions.map(\.rawValue).joined(separator: ","))
         results.line("DEVICE", "seed", parameters.seed)
@@ -567,7 +567,7 @@ private func alignedRowBytes(_ width: Int) -> Int {
 }
 
 private func experimentNanos() -> Int64 {
-    Int64(clock_gettime_nsec_np(CLOCK_MONOTONIC))
+    Int64(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW))
 }
 
 private func masterSendPicked(_ url: URL) -> ExperimentOutcome {
