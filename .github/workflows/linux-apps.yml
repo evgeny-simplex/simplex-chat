@@ -477,7 +477,7 @@ jobs:
         env:
           PICTURE_SANDBOX_LIBS: ${{ github.workspace }}/apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64
           PICTURE_EXPERIMENT_OUT: ${{ runner.temp }}/experiment/desktop.tsv
-          PICTURE_EXPERIMENT_OPERATIONS: row
+          PICTURE_EXPERIMENT_OPERATIONS: send,row
           PICTURE_EXPERIMENT_CONDITIONS: background
           PICTURE_EXPERIMENT_SEED: 1
         run: ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :common:desktopTest --tests chat.simplex.app.PictureExperimentTest
@@ -557,9 +557,9 @@ jobs:
       - name: Run picture experiment, short
         id: experiment-android
         if: ${{ !cancelled() && steps.android-sandbox.outcome != 'skipped' }}
-        timeout-minutes: 30
+        timeout-minutes: 90
         run: |
-          adb shell am instrument -w -e class chat.simplex.app.PictureExperimentTest -e out /data/user/0/chat.simplex.app/cache/experiment.tsv -e operations anim -e conditions background -e seed 1 chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/android-smoke-test/picture-experiment.txt"
+          adb shell am instrument -w -e class chat.simplex.app.PictureExperimentTest -e out /data/user/0/chat.simplex.app/cache/experiment.tsv -e operations send,full,preview -e conditions background -e seed 1 chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/android-smoke-test/picture-experiment.txt"
           grep -q "^OK (" "$RUNNER_TEMP/android-smoke-test/picture-experiment.txt"
 
       - name: Crash reports after failed Android picture sandbox tests
