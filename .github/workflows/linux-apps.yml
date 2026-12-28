@@ -470,6 +470,24 @@ jobs:
         if: ${{ !cancelled() && steps.desktop-tests.outcome == 'success' && inputs.bench }}
         run: cat "$RUNNER_TEMP/picture-bench.md" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Run picture experiment, short
+        id: experiment-desktop
+        if: ${{ !cancelled() && steps.desktop-build.outcome == 'success' && steps.kotlin.outcome != 'failure' }}
+        working-directory: apps/multiplatform
+        env:
+          PICTURE_SANDBOX_LIBS: ${{ github.workspace }}/apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64
+          PICTURE_EXPERIMENT_OUT: ${{ runner.temp }}/experiment/desktop.tsv
+          PICTURE_EXPERIMENT_OPERATIONS: row
+          PICTURE_EXPERIMENT_CONDITIONS: background
+          PICTURE_EXPERIMENT_SEED: 1
+        run: ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :common:desktopTest --tests chat.simplex.app.PictureExperimentTest
+
+      - name: Picture experiment results, desktop
+        if: ${{ !cancelled() && steps.experiment-desktop.outcome != 'skipped' }}
+        run: |
+          cat "$RUNNER_TEMP/experiment/desktop.tsv" || true
+          cat apps/multiplatform/common/build/test-results/desktopTest/TEST-chat.simplex.app.PictureExperimentTest.xml || true
+
       - name: Run desktop smoke test
         id: desktop-smoke
         if: ${{ !cancelled() && steps.desktop-build.outcome == 'success' && steps.backend.outcome != 'failure' }}
@@ -535,6 +553,14 @@ jobs:
           adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
           adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
           grep -q "^OK (" "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
+
+      - name: Run picture experiment, short
+        id: experiment-android
+        if: ${{ !cancelled() && steps.android-sandbox.outcome != 'skipped' }}
+        timeout-minutes: 30
+        run: |
+          adb shell am instrument -w -e class chat.simplex.app.PictureExperimentTest -e out /data/user/0/chat.simplex.app/cache/experiment.tsv -e operations anim -e conditions background -e seed 1 chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/android-smoke-test/picture-experiment.txt"
+          grep -q "^OK (" "$RUNNER_TEMP/android-smoke-test/picture-experiment.txt"
 
       - name: Crash reports after failed Android picture sandbox tests
         if: ${{ !cancelled() && steps.android-sandbox.outcome == 'failure' }}
