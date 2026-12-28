@@ -82,4 +82,18 @@ extern char *chat_encrypt_file(chat_ctrl ctl, char *fromPath, char *toPath);
 // chat_decrypt_file returns null-terminated string with the error message
 extern char *chat_decrypt_file(char *fromPath, char *key, char *nonce, char *toPath);
 
+extern void chat_bench_configure(int placement, int instances);
+extern int chat_bench_set_thread(uint64_t cpu_mask, int qos);
+extern int chat_bench_current_cpu(void);
+extern int64_t chat_bench_thread_cpu_ns(void);
+extern int64_t chat_bench_process_cpu_ns(void);
+extern int64_t chat_bench_peak_memory(void);
+extern int chat_bench_reset_peak_memory(void);
+extern int64_t chat_bench_energy_nj(void);
+extern void chat_bench_sandbox_totals(int64_t totals[4]);
+extern char *chat_bench_master_resize_image(char *data, int len, int maxSize, int png);
+extern char *chat_bench_master_resize_image_uri(char *data, int len, int maxSize);
+extern char *chat_bench_master_resize_image_file(char *path, int maxSize, int png);
+extern char *chat_bench_master_resize_image_file_uri(char *path, int maxSize);
+
 #endif /* SimpleX_h */
