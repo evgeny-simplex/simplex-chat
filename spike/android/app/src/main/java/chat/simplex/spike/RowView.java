@@ -14,13 +14,15 @@ final class RowView extends ViewGroup {
   static final int[] ACTION_IDS = {0x7f0a0001, 0x7f0a0002, 0x7f0a0003};
   static final String[] ACTION_NAMES = {"Pin", "Mark read", "Delete"};
 
+  final Mount mount;
   final long shape;
   final int[] lx, ly, lr, lb;
   final LayoutSide.TextOut[] bound;
   int node, actions, ypx, hpx;
 
-  RowView(Context context, long shape, boolean[] texts, int n) {
+  RowView(Context context, Mount mount, long shape, boolean[] texts, int n) {
     super(context);
+    this.mount = mount;
     this.shape = shape;
     lx = new int[n];
     ly = new int[n];
@@ -79,7 +81,7 @@ final class RowView extends ViewGroup {
   public boolean performAccessibilityAction(int action, Bundle arguments) {
     for (int k = 0; k < ACTION_IDS.length; k++) {
       if (action == ACTION_IDS[k] && (actions & (1 << k)) != 0) {
-        Native.event(Native.EV_ACTION, node, 1 << k, 0);
+        mount.input(this, Native.EV_ACTION, 1 << k, "accessibility action " + ACTION_NAMES[k]);
         return true;
       }
     }

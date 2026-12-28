@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Debug;
@@ -26,6 +27,7 @@ public final class MainActivity extends Activity {
   private volatile long firstAppliedNs;
   private volatile boolean openLogged;
   private boolean started;
+  private int tapIndex = -1;
   private ScrollView scroll;
   private Mount mount;
   private Typography type;
@@ -151,9 +153,10 @@ public final class MainActivity extends Activity {
         break;
       case "a11y": {
         stats.phase("a11y");
-        RowView v = mount.secondRow();
+        int index = tapIndex >= 0 ? tapIndex + 1 : 1;
+        RowView v = mount.row(index);
         boolean done = v != null && v.performAccessibilityAction(RowView.ACTION_IDS[1], null);
-        Log.i("stream", "accessibility action Mark read on the second row: " + (done ? "performed on row " + v.node : "no row"));
+        Log.i("stream", "accessibility action Mark read on the row at index " + index + ": " + (done ? "performed on row " + v.node : "no row"));
         break;
       }
       case "report":
@@ -172,13 +175,19 @@ public final class MainActivity extends Activity {
   }
 
   private void logTapTarget() {
-    RowView v = mount.firstRow();
-    if (v == null) {
-      Log.i("stream", "tap target: none");
+    Rect visible = new Rect();
+    scroll.getWindowVisibleDisplayFrame(visible);
+    int[] at = new int[2];
+    for (int i = 0; i < 10; i++) {
+      RowView v = mount.row(i);
+      if (v == null) continue;
+      v.getLocationOnScreen(at);
+      if (at[1] < visible.top) continue;
+      tapIndex = i;
+      Log.i("stream", "tap target " + (at[0] + v.getWidth() / 2) + " " + (at[1] + v.getHeight() / 2) + " row " + v.node + " at index " + i + ", status bar bottom " + visible.top);
       return;
     }
-    int[] at = new int[2];
-    v.getLocationOnScreen(at);
-    Log.i("stream", "tap target " + (at[0] + v.getWidth() / 2) + " " + (at[1] + v.getHeight() / 2) + " row " + v.node);
+    tapIndex = -1;
+    Log.i("stream", "tap target: none below the status bar bottom " + visible.top);
   }
 }

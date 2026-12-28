@@ -50,6 +50,7 @@ final class Mount {
   private final boolean[] scratchText = new boolean[64];
   private boolean framePosted, firstApplied;
   private long tapNs;
+  private String tapKind;
   private int tapRow, created, recycled;
 
   private final Choreographer.FrameCallback visibleUpdate = t -> {
@@ -223,7 +224,7 @@ final class Mount {
     long end = System.nanoTime();
     stats.block(b, frames, bound, start, ops, binds, moves, end);
     if (tapAnswered) {
-      Log.i("stream", String.format("tap to applied: %.2f ms", (end - tapNs) / 1e6));
+      Log.i("stream", String.format("%s to applied: %.2f ms", tapKind, (end - tapNs) / 1e6));
       tapNs = 0;
     }
     if (!firstApplied) {
@@ -352,17 +353,22 @@ final class Mount {
     ArrayDeque<RowView> q = pool.get(shape);
     if (q != null && !q.isEmpty()) return q.pop();
     created++;
-    RowView v = new RowView(activity, shape, scratchText, n);
+    RowView v = new RowView(activity, this, shape, scratchText, n);
     v.setOnClickListener(this::tapped);
     return v;
   }
 
   private void tapped(View view) {
     RowView v = (RowView) view;
+    input(v, Native.EV_TAP, tapAction[v.node], "tap");
+  }
+
+  void input(RowView v, int event, int action, String kind) {
     tapNs = System.nanoTime();
     tapRow = v.node;
-    Log.i("stream", "tap on row " + v.node);
-    Native.event(Native.EV_TAP, v.node, tapAction[v.node], 0);
+    tapKind = kind;
+    Log.i("stream", kind + " on row " + v.node);
+    Native.event(event, v.node, action, 0);
   }
 
   private void bind(RowView v, int row) {
@@ -514,11 +520,7 @@ final class Mount {
     return n;
   }
 
-  RowView firstRow() {
-    return rowOrder.length > 0 ? attached.get(rowOrder[0]) : null;
-  }
-
-  RowView secondRow() {
-    return rowOrder.length > 1 ? attached.get(rowOrder[1]) : null;
+  RowView row(int i) {
+    return i >= 0 && i < rowOrder.length ? attached.get(rowOrder[i]) : null;
   }
 }

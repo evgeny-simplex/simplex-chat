@@ -42,7 +42,7 @@ jobs:
       - name: C and Haskell generators write the same blocks
         run: |
           ghc --version
-          ghc -O2 -threaded -no-hs-main -outputdir "$RUNNER_TEMP/gen-hs" -Ispike/stream -Ispike/gen -optc-std=c11 -optc-Wall -optc-Wextra spike/gen/hs/SimplexGen.hs spike/gen/test.c spike/gen/gen.c spike/stream/stream.c -o "$RUNNER_TEMP/gen-test"
+          ghc -O2 -threaded -no-hs-main -outputdir "$RUNNER_TEMP/gen-hs" -Ispike/stream -Ispike/gen -optc-std=c11 -optc-Wall -optc-Wextra spike/gen/hs/SimplexGen.hs spike/gen/test.c spike/gen/gen.c spike/gen/pin.c spike/stream/stream.c -o "$RUNNER_TEMP/gen-test"
           "$RUNNER_TEMP/gen-test"
 
   plan:

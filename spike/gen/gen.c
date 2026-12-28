@@ -1,9 +1,10 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 
 #include "gen.h"
 
 #include <math.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -32,8 +33,8 @@ typedef struct {
 
 typedef struct {
   const char *name;
-  uint32_t txns;
-  uint64_t writes[SAMPLES], changes[SAMPLES];
+  uint32_t txns, migrated, cpus;
+  uint64_t writes[SAMPLES], changes[SAMPLES], ends[SAMPLES];
 } timing;
 
 static const char *firsts[] = {"Alice", "Bob", "Carol", "Dmitri", "Eve", "Farida", "Gustavo", "Hana", "Ivan", "Jun", "Kofi", "Lena", "Mateo", "Nadia", "Oskar", "Priya", "Quentin", "Rosa", "Sven", "Tomoko", "Uma", "Viktor", "Wen", "Ximena", "Yusuf", "Zoe", "Ольга", "José", "Søren", "Zoë"};
@@ -64,6 +65,7 @@ static const char *days[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
 static chat chats[CAPACITY];
 static int nchats, order[CAPACITY], norder, sentCount, clockMinutes, burst, churn;
 static uint64_t stamp, writeStart;
+static int startCpu;
 static uint32_t S, rng = 12345, tick;
 static simplex_gen_log logLine;
 static atomic_int running;
@@ -87,18 +89,28 @@ static uint32_t next_random(void) {
 }
 
 static void begin(void) {
+  startCpu = sched_getcpu();
   writeStart = simplex_stream_now();
   simplex_stream_begin(S);
 }
 
+static uint32_t cpu_bit(int cpu) {
+  return cpu >= 0 && cpu < 32 ? 1u << cpu : 0;
+}
+
 static void end(timing *t, uint64_t started) {
+  uint64_t ending = simplex_stream_now();
   simplex_stream_end(S);
   uint64_t done = simplex_stream_now();
+  int endCpu = sched_getcpu();
   if (t->txns < SAMPLES) {
     t->writes[t->txns] = done - writeStart;
     t->changes[t->txns] = done - started;
+    t->ends[t->txns] = done - ending;
   }
   t->txns++;
+  t->migrated += endCpu != startCpu;
+  t->cpus |= cpu_bit(startCpu) | cpu_bit(endCpu);
 }
 
 static int ascending(const void *a, const void *b) {
@@ -121,11 +133,12 @@ static void percentiles(char *out, size_t cap, uint64_t *v, uint32_t n) {
 static void report(timing *t) {
   if (t->txns == 0) return;
   uint32_t n = t->txns < SAMPLES ? t->txns : SAMPLES;
-  char writes[128], changes[128];
+  char writes[128], changes[128], ends[128];
   percentiles(writes, sizeof writes, t->writes, n);
   percentiles(changes, sizeof changes, t->changes, n);
-  say("gen writes %s: %u transactions; writes %s us; change %s us", t->name, t->txns, writes, changes);
-  t->txns = 0;
+  percentiles(ends, sizeof ends, t->ends, n);
+  say("gen writes %s: %u transactions; writes %s us; change %s us; end %s us; cpus 0x%x, moved between cpus %u", t->name, t->txns, writes, changes, ends, t->cpus, t->migrated);
+  t->txns = t->migrated = t->cpus = 0;
 }
 
 static void style(uint32_t node, uint16_t prop, uint8_t edge, uint8_t unit, float value) {
@@ -482,6 +495,7 @@ void simplex_gen_tick(void) {
 
 static void *run(void *arg) {
   (void)arg;
+  say("gen pinned to %d cpus", simplex_gen_pin_little());
   open_list();
   struct timespec next;
   clock_gettime(CLOCK_MONOTONIC, &next);

@@ -5,7 +5,7 @@
 
 module SimplexGen () where
 
-import Control.Concurrent (forkIO, threadDelay)
+import Control.Concurrent (forkOS, threadDelay)
 import Control.Exception (SomeException, displayException, try)
 import Control.Monad (forM, forM_, unless, void, when)
 import Data.Array (Array, listArray, (!))
@@ -62,9 +62,12 @@ data Timing = Timing
     count :: IORef Int,
     writeNs :: IOUArray Int Word64,
     changeNs :: IOUArray Int Word64,
+    endNs :: IOUArray Int Word64,
     allocated :: IOUArray Int Word64,
     collections :: IORef Int,
-    collectionNs :: IOUArray Int Word64
+    collectionNs :: IOUArray Int Word64,
+    migrated :: IORef Int,
+    cpus :: IORef Word32
   }
 
 data Gen = Gen
@@ -99,6 +102,10 @@ foreign import ccall unsafe "simplex_stream_pool_reserve" streamPoolReserve :: W
 foreign import ccall unsafe "simplex_stream_take_events" streamTakeEvents :: Word32 -> IO (Ptr ())
 
 foreign import ccall unsafe "simplex_stream_return" streamReturn :: Ptr () -> IO ()
+
+foreign import ccall unsafe "sched_getcpu" schedGetCpu :: IO CInt
+
+foreign import ccall unsafe "simplex_gen_pin_little" pinLittle :: IO CInt
 
 foreign import ccall "dynamic" callLog :: FunPtr Log -> Log
 
@@ -271,10 +278,13 @@ newTiming name = do
   count <- newIORef 0
   writeNs <- newArray (0, samples - 1) 0
   changeNs <- newArray (0, samples - 1) 0
+  endNs <- newArray (0, samples - 1) 0
   allocated <- newArray (0, samples - 1) 0
   collections <- newIORef 0
   collectionNs <- newArray (0, samples - 1) 0
-  pure Timing {timingName = name, count, writeNs, changeNs, allocated, collections, collectionNs}
+  migrated <- newIORef 0
+  cpus <- newIORef 0
+  pure Timing {timingName = name, count, writeNs, changeNs, endNs, allocated, collections, collectionNs, migrated, cpus}
 
 newGen :: Word32 -> FunPtr Log -> IO Gen
 newGen stream logFn = do
@@ -291,6 +301,9 @@ newGen stream logFn = do
 gcCount :: Gen -> IO Word32
 gcCount g = if statsOn g then gcs <$> getRTSStats else pure 0
 
+cpuBit :: CInt -> Word32
+cpuBit c = if c >= 0 && c < 32 then 1 `shiftL` fromIntegral c else 0
+
 change :: Gen -> Timing -> (Model -> Maybe (Model, IO ())) -> IO ()
 change g t update = do
   gcs0 <- gcCount g
@@ -299,18 +312,24 @@ change g t update = do
   m <- readIORef (model g)
   forM_ (update m) $ \(m', writes) -> do
     writeIORef (model g) $! m'
+    cpu0 <- schedGetCpu
     w0 <- getMonotonicTimeNSec
     _ <- streamBegin (stream g)
     writes
+    e0 <- getMonotonicTimeNSec
     streamEnd (stream g)
     t1 <- getMonotonicTimeNSec
     a1 <- getAllocationCounter
+    cpu1 <- schedGetCpu
     n <- readIORef (count t)
     when (n < samples) $ do
       writeArray (writeNs t) n (t1 - w0)
       writeArray (changeNs t) n (t1 - t0)
+      writeArray (endNs t) n (t1 - e0)
       writeArray (allocated t) n (fromIntegral (a0 - a1))
     writeIORef (count t) (n + 1)
+    when (cpu1 /= cpu0) $ modifyIORef' (migrated t) (+ 1)
+    modifyIORef' (cpus t) (.|. (cpuBit cpu0 .|. cpuBit cpu1))
     when (statsOn g) $ do
       s <- getRTSStats
       when (gcs s /= gcs0) $ do
@@ -733,13 +752,18 @@ report g t = do
     let k = min n samples
     ws <- sorted (writeNs t) k
     cs <- sorted (changeNs t) k
+    es <- sorted (endNs t) k
     as <- sorted (allocated t) k
     collected <- readIORef (collections t)
     gs <- sorted (collectionNs t) (min collected samples)
+    moves <- readIORef (migrated t)
+    used <- readIORef (cpus t)
     let pauses = if null gs then "none" else percentiles 1e6 gs <> " ms"
-    say g $ printf "hs writes %s: %d transactions; writes %s us; change %s us; allocated %s bytes; with a collection %d, collection %s" (timingName t) n (percentiles 1e3 ws) (percentiles 1e3 cs) (percentiles 1 as) collected pauses
+    say g $ printf "hs writes %s: %d transactions; writes %s us; change %s us; allocated %s bytes; with a collection %d, collection %s; end %s us; cpus 0x%x, moved between cpus %d" (timingName t) n (percentiles 1e3 ws) (percentiles 1e3 cs) (percentiles 1 as) collected pauses (percentiles 1e3 es) used moves
     writeIORef (count t) 0
     writeIORef (collections t) 0
+    writeIORef (migrated t) 0
+    writeIORef (cpus t) 0
 
 reportAll :: Gen -> IO ()
 reportAll g = do
@@ -784,7 +808,9 @@ genTick p = deRefStablePtr p >>= tick
 genStart :: Word32 -> FunPtr Log -> IO (StablePtr Gen)
 genStart s l = do
   g <- newGen s l
-  _ <- forkIO $ do
+  _ <- forkOS $ do
+    pinned <- pinLittle
+    say g (printf "hs pinned to %d cpus" (fromIntegral pinned :: Int))
     r <- try (loop g) :: IO (Either SomeException ())
     either (say g . ("hs error: " <>) . displayException) pure r
   newStablePtr g

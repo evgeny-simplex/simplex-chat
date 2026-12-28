@@ -178,7 +178,7 @@
                   }
               );
                   genHsExports = pkgs.writeText "libsimplex_gen_hs.map" "{ global: simplex_*; hs_init*; local: *; };";
-                  genHsSources = [ "simplex-gen.cabal" "cabal.project" "gen" "gen/hs" "gen/hs/SimplexGen.hs" "stream" "stream/stream.c" "stream/stream.h" ];
+                  genHsSources = [ "simplex-gen.cabal" "cabal.project" "gen" "gen/gen.h" "gen/pin.c" "gen/hs" "gen/hs/SimplexGen.hs" "stream" "stream/stream.c" "stream/stream.h" ];
                   genHsLib = { pkgs', arch, flags }: (pkgs'.haskell-nix.project {
                     compiler-nix-name = "ghc9142";
                     index-state = "2026-11-28T00:00:00Z";

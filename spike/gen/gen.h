@@ -21,6 +21,8 @@ typedef void (*simplex_gen_log)(const char *line);
 int simplex_gen_start(uint32_t stream, simplex_gen_log log);
 void simplex_gen_stop(void);
 
+int simplex_gen_pin_little(void);
+
 void simplex_gen_init(uint32_t stream, simplex_gen_log log);
 void simplex_gen_open(void);
 void simplex_gen_tick(void);

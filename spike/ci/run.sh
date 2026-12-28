@@ -156,18 +156,33 @@ pass() {
     adb shell rm -f "/sdcard/stream-$name.mp4"
   fi
   log "$name: memory $(grep -E 'TOTAL PSS|TOTAL:' "$dir/meminfo.txt" | head -n 1 | tr -s ' ')"
-  grep -E 'open:|phase |tap to applied|a11y first row|records applied|errors|memory:|mount:|gen |hs |producer|accessibility action|changed frames|display|FATAL|AndroidRuntime' "$dir/stream.txt" | sed 's/^.* stream *: //' | tee -a "$out/run.log"
+  grep -E 'open:|phase |tap |to applied|a11y first row|records applied|errors|memory:|mount:|gen |hs |producer|accessibility action|changed frames|display|FATAL|AndroidRuntime' "$dir/stream.txt" | sed 's/^.* stream *: //' | tee -a "$out/run.log"
   log "$name: queueBuffer fps lines $(grep -c 'queueBuffer: fps' "$dir/logcat.txt")"
   grep -E -A 12 'FATAL EXCEPTION' "$dir/logcat.txt" | tee -a "$out/run.log"
+  grep -E "Fatal signal" "$dir/logcat.txt" | tee -a "$out/run.log"
+  local problems= applied
+  grep -q 'layout errors 0,' "$dir/stream.txt" || problems="$problems no \"layout errors 0\";"
+  grep -q 'java errors 0$' "$dir/stream.txt" || problems="$problems no \"java errors 0\";"
+  applied=$(grep -o 'records applied in [0-9]* blocks' "$dir/stream.txt" | tail -n 1 | cut -d ' ' -f 4)
+  [ "${applied:-0}" -gt 0 ] || problems="$problems no blocks applied;"
+  grep -E -q "Fatal signal .*\($pkg\)|Process: $pkg," "$dir/logcat.txt" && problems="$problems a fatal signal;"
+  if [ -n "$problems" ]; then
+    log "error: $name failed:$problems"
+    failed=$((failed + 1))
+  fi
 }
 
+failed=0
 pass warm no c
-for i in 1 2 3; do
-  pass "c-$i" no c
-  pass "hs-$i" no haskell
-done
+pass c-1 no c
+pass hs-1 no haskell
+pass hs-2 no haskell
+pass c-2 no c
+pass c-3 no c
+pass hs-3 no haskell
 restore system peak_refresh_rate "$peak"
 restore system min_refresh_rate "$min"
 restore secure refresh_rate_mode "$mode"
 log "refresh settings restored: peak_refresh_rate $(setting system peak_refresh_rate), min_refresh_rate $(setting system min_refresh_rate), refresh_rate_mode $(setting secure refresh_rate_mode)"
-log done
+log "done, passes failed: $failed"
+[ "$failed" = 0 ]
