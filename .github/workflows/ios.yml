@@ -21,6 +21,14 @@ on:
       backend:
         type: boolean
         default: false
+      picture_experiment:
+        description: The picture experiment's operations to run in the simulator
+        type: string
+        default: ''
+      picture_experiment_ipa:
+        description: The picture experiment's app and UI test runner for Device Farm, with the iOS core built by Nix
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -400,9 +408,47 @@ jobs:
           retention-days: 3
           if-no-files-found: warn
 
+      - name: Make the picture experiment's WebP sources
+        id: experiment-sources
+        if: ${{ !cancelled() && (inputs.picture_experiment != '' || inputs.picture_experiment_ipa) }}
+        run: scripts/ci/device-farm/ios/webp-sources.sh "$RUNNER_TEMP/picture-experiment/sources"
+
+      - name: Run the picture experiment in the simulator
+        id: experiment-simulator
+        if: ${{ !cancelled() && inputs.picture_experiment != '' && steps.experiment-sources.outcome == 'success' && steps.libs.outcome == 'success' }}
+        timeout-minutes: 150
+        env:
+          PICTURE_EXPERIMENT_OPERATIONS: ${{ inputs.picture_experiment }}
+        run: |
+          scripts/ci/device-farm/ios/build.sh iphonesimulator "$RUNNER_TEMP/picture-experiment/sources" "$RUNNER_TEMP/picture-experiment/DerivedData-iphonesimulator" "$RUNNER_TEMP/picture-experiment/simulator"
+          scripts/ci/device-farm/ios/simulator.sh "$RUNNER_TEMP/picture-experiment/DerivedData-iphonesimulator" "$RUNNER_TEMP/picture-experiment/simulator"
+
+      - name: Upload the picture experiment's results in the simulator
+        if: ${{ !cancelled() && steps.experiment-simulator.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: picture-experiment-simulator
+          path: |
+            ${{ runner.temp }}/picture-experiment/simulator
+            !${{ runner.temp }}/picture-experiment/simulator/**/*.xcresult
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Name the picture experiment's iOS core
+        id: experiment-core
+        if: ${{ !cancelled() && inputs.picture_experiment_ipa }}
+        run: echo "name=picture-experiment-ios-core-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find the picture experiment's iOS core
+        id: experiment-core-run
+        if: ${{ !cancelled() && steps.experiment-core.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/ios-sim/earlier-run.sh "${{ steps.experiment-core.outputs.name }}"
+
       - name: Build iOS core with Nix
         id: ios-core
-        if: ${{ !cancelled() && inputs.nix }}
+        if: ${{ !cancelled() && (inputs.nix || (steps.experiment-core-run.outcome == 'success' && steps.experiment-core-run.outputs.run-id == '')) }}
         timeout-minutes: 300
         shell: bash
         run: |
@@ -432,10 +478,51 @@ jobs:
           if-no-files-found: error
 
       - name: Build iOS core with tagged JSON with Nix
-        if: ${{ !cancelled() && steps.ios-core.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.nix && steps.ios-core.outcome == 'success' }}
         timeout-minutes: 120
         shell: bash
         run: /nix/var/nix/profiles/default/bin/nix build -L --no-link '.?submodules=1#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
+
+      - name: Upload the picture experiment's iOS core
+        if: ${{ !cancelled() && steps.experiment-core.outcome == 'success' && steps.ios-core.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.experiment-core.outputs.name }}
+          path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Download the picture experiment's iOS core
+        if: ${{ !cancelled() && steps.experiment-core-run.outputs.run-id != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.experiment-core.outputs.name }}
+          path: ${{ runner.temp }}/core
+          run-id: ${{ steps.experiment-core-run.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Build the picture experiment for Device Farm
+        id: experiment-ipa
+        if: ${{ !cancelled() && inputs.picture_experiment_ipa && steps.experiment-sources.outcome == 'success' && (steps.ios-core.outcome == 'success' || steps.experiment-core-run.outputs.run-id != '') }}
+        run: |
+          mkdir -p ~/Downloads
+          cp "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip" ~/Downloads/
+          scripts/ci/ios-sim/use-macos26-sdk.sh
+          scripts/ci/ios-sim/prepare-libs.sh
+          scripts/ios/update-pbxproj.sh
+          scripts/ci/device-farm/ios/build.sh iphoneos "$RUNNER_TEMP/picture-experiment/sources" "$RUNNER_TEMP/picture-experiment/DerivedData-iphoneos" "$RUNNER_TEMP/picture-experiment/device-farm"
+          cp scripts/ci/device-farm/ios/testspec.yml "$RUNNER_TEMP/picture-experiment/device-farm/"
+
+      - name: Upload the picture experiment for Device Farm
+        if: ${{ !cancelled() && steps.experiment-ipa.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: picture-experiment-ios
+          path: ${{ runner.temp }}/picture-experiment/device-farm
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
 
       - name: Run smoke test for Claude
         id: claude-smoke
