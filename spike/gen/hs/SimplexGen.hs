@@ -14,8 +14,7 @@ import Data.Bits (shiftL, shiftR, xor, (.|.))
 import Data.IORef
 import qualified Data.IntMap.Strict as IM
 import Data.List (foldl', sort)
-import Data.Sequence (Seq, (<|))
-import qualified Data.Sequence as Seq
+import qualified Data.Map.Strict as M
 import Data.Text (Text)
 import qualified Data.Text.Foreign as TF
 import Data.Word
@@ -46,7 +45,8 @@ data Chat = Chat
 
 data Model = Model
   { chats :: IM.IntMap Chat,
-    order :: Seq Int,
+    chatCount :: Int,
+    order :: M.Map Word64 Int,
     sentCount :: Int,
     clock :: Int,
     stamp :: Word64,
@@ -260,8 +260,8 @@ nextRandom x0 = x3
     x2 = x1 `xor` (x1 `shiftR` 17)
     x3 = x2 `xor` (x2 `shiftL` 5)
 
-toFront :: Int -> Seq Int -> Seq Int
-toFront c o = maybe o (\i -> c <| Seq.deleteAt i o) (Seq.findIndexL (== c) o)
+orderAt :: Model -> Int -> Int
+orderAt m i = snd (M.elemAt i (order m))
 
 say :: Gen -> String -> IO ()
 say g s = withCString s (callLog (logFn g))
@@ -278,7 +278,7 @@ newTiming name = do
 
 newGen :: Word32 -> FunPtr Log -> IO Gen
 newGen stream logFn = do
-  model <- newIORef Model {chats = IM.empty, order = Seq.empty, sentCount = 0, clock = 0, stamp = 0, rng = 12345, burst = 0, churn = 0, ticks = 0, running = True}
+  model <- newIORef Model {chats = IM.empty, chatCount = 0, order = M.empty, sentCount = 0, clock = 0, stamp = 0, rng = 12345, burst = 0, churn = 0, ticks = 0, running = True}
   offCell <- malloc
   statsOn <- getRTSStatsEnabled
   tOpen <- newTiming "open"
@@ -568,7 +568,7 @@ writeRow g ch animation = do
   writeA11y g ch
 
 writeList :: Gen -> Model -> IO ()
-writeList g m = list g root (fromIntegral (Seq.length (order m))) 0 (fromIntegral (sentCount m))
+writeList g m = list g root (fromIntegral (M.size (order m))) 0 (fromIntegral (sentCount m))
 
 openList :: Gen -> IO ()
 openList g = do
@@ -577,7 +577,7 @@ openList g = do
         cs = IM.fromList [(c, newChat c (keyBase + fromIntegral c) (23 * 60 + 59 - c * 3) (unreadAt c)) | c <- [0 .. openChats - 1]]
         firstRows = [0 .. firstRange - 1]
         cs' = foldl' (\acc c -> IM.adjust (\ch -> ch {sent = True}) c acc) cs firstRows
-        m' = m {chats = cs', order = Seq.fromList [0 .. openChats - 1], sentCount = firstRange, clock = 24 * 60}
+        m' = m {chats = cs', chatCount = openChats, order = M.fromDistinctAscList [(chatKey ch, c) | (c, ch) <- IM.toAscList cs'], sentCount = firstRange, clock = 24 * 60}
         writes = do
           nodeNew g root kindBox 0 0 animNone
           enumStyle g root sDirection dirColumn
@@ -593,8 +593,8 @@ growRange g to = do
     if to <= sentCount m
       then Nothing
       else
-        let end = min to (Seq.length (order m))
-            rows = [Seq.index (order m) i | i <- [sentCount m .. end - 1]]
+        let end = min to (M.size (order m))
+            rows = map (orderAt m) [sentCount m .. end - 1]
             cs = foldl' (\acc c -> IM.adjust (\ch -> ch {sent = True}) c acc) (chats m) rows
             m' = m {chats = cs, sentCount = max (sentCount m) end}
          in Just (m', forM_ rows (\c -> writeRow g (cs IM.! c) animNone) >> writeList g m')
@@ -607,7 +607,7 @@ newMessage g c t = change g t $ \m -> do
   let stamp' = stamp m + 1
       clock' = clock m + 1
       ch' = ch {message = message ch + 1, unread = unread ch + 1, minutes = clock', chatKey = keyBase - stamp', sent = True}
-      m' = m {chats = IM.insert c ch' (chats m), order = toFront c (order m), stamp = stamp', clock = clock', sentCount = sentCount m + (if sent ch then 0 else 1)}
+      m' = m {chats = IM.insert c ch' (chats m), order = M.insert (chatKey ch') c (M.delete (chatKey ch) (order m)), stamp = stamp', clock = clock', sentCount = sentCount m + (if sent ch then 0 else 1)}
       writes
         | sent ch = do
             nodeMove g (base ch' + nRow) root (chatKey ch') animDefault
@@ -628,18 +628,18 @@ markRead g c = change g (tEvent g) $ \m -> case IM.lookup c (chats m) of
 
 removeChat :: Gen -> Int -> Timing -> IO ()
 removeChat g c t = change g t $ \m -> do
-  i <- Seq.findIndexL (== c) (order m)
   ch <- IM.lookup c (chats m)
-  let m' = m {chats = IM.insert c ch {alive = False} (chats m), order = Seq.deleteAt i (order m), sentCount = sentCount m - (if sent ch then 1 else 0)}
+  _ <- M.lookup (chatKey ch) (order m)
+  let m' = m {chats = IM.insert c ch {alive = False} (chats m), order = M.delete (chatKey ch) (order m), sentCount = sentCount m - (if sent ch then 1 else 0)}
   pure (m', when (sent ch) (nodeDrop g (base ch + nRow) animDefault) >> writeList g m')
 
 insertChat :: Gen -> Timing -> IO ()
 insertChat g t = change g t $ \m ->
-  let c = IM.size (chats m)
+  let c = chatCount m
       stamp' = stamp m + 1
       clock' = clock m + 1
       ch = (newChat c (keyBase - stamp') clock' 1) {sent = True}
-      m' = m {chats = IM.insert c ch (chats m), order = c <| order m, sentCount = sentCount m + 1, stamp = stamp', clock = clock'}
+      m' = m {chats = IM.insert c ch (chats m), chatCount = c + 1, order = M.insert (chatKey ch) c (order m), sentCount = sentCount m + 1, stamp = stamp', clock = clock'}
    in if c >= capacity then Nothing else Just (m', writeRow g ch animDefault >> writeList g m')
 
 chatOf :: Gen -> Word32 -> IO Int
@@ -698,9 +698,9 @@ tick g = do
   when (burst m > 0) $ do
     let r1 = nextRandom (rng m)
         r2 = nextRandom r1
-        i = if r1 `rem` 10 < 7 then r2 `rem` 20 else r2 `rem` fromIntegral (Seq.length (order m))
+        i = if r1 `rem` 10 < 7 then r2 `rem` 20 else r2 `rem` fromIntegral (M.size (order m))
     writeIORef (model g) $! m {rng = r2}
-    newMessage g (Seq.index (order m) (fromIntegral i)) (tBurst g)
+    newMessage g (orderAt m (fromIntegral i)) (tBurst g)
     modifyIORef' (model g) (\m' -> m' {burst = burst m' - 1})
     when (burst m == 1) $ report g (tBurst g)
   m2 <- readIORef (model g)
@@ -710,7 +710,7 @@ tick g = do
       else do
         let r = nextRandom (rng m2)
         writeIORef (model g) $! m2 {rng = r}
-        removeChat g (Seq.index (order m2) (1 + fromIntegral (r `rem` 8))) (tChurn g)
+        removeChat g (orderAt m2 (1 + fromIntegral (r `rem` 8))) (tChurn g)
     modifyIORef' (model g) (\m' -> m' {churn = churn m' - 1})
     when (churn m2 == 1) $ report g (tChurn g)
   when (ticks m2 `rem` 1000 == 0) $ report g (tRange g) >> report g (tEvent g)

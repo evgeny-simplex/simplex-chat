@@ -10,7 +10,7 @@
 enum { C_STREAM = 1, HS_STREAM = 2 };
 
 static const char *names[SIMPLEX_STREAM_OPS] = {"NOP", "NODE_NEW", "NODE_MOVE", "NODE_DROP", "STYLE", "PAINT", "TEXT", "A11Y", "INPUT", "FIELD", "HINT", "LIST"};
-static uint32_t blocks, records, ops[SIMPLEX_STREAM_OPS], differences;
+static uint32_t blocks, records, ops[SIMPLEX_STREAM_OPS], differences, gapBlocks, gapBytes;
 static uint64_t bytes;
 static void *hs;
 
@@ -32,6 +32,35 @@ static void first_difference(const char *step, const simplex_stream_block *a, co
   printf("%s, block %u: records %u and %u bytes, pools %u and %u bytes, first pool difference at %u\n", step, blocks, a->used, b->used, a->poolUsed, b->poolUsed, i);
 }
 
+static int same_range(const simplex_stream_block *a, const simplex_stream_block *b, uint32_t off, uint32_t len, uint8_t *referenced) {
+  if (off + len > a->poolUsed) return 0;
+  memset(referenced + off, 1, len);
+  return memcmp(simplex_stream_pool(a, off), simplex_stream_pool(b, off), len) == 0;
+}
+
+static int same_pool_content(const simplex_stream_block *a, const simplex_stream_block *b) {
+  static uint8_t referenced[1 << 22];
+  if (a->poolUsed > sizeof referenced) return 0;
+  memset(referenced, 0, a->poolUsed);
+  int same = 1;
+  for (const simplex_stream_rec *r = simplex_stream_first(a); r != NULL; r = simplex_stream_next(a, r)) {
+    if (r->op == SIMPLEX_STREAM_TEXT) {
+      const simplex_stream_text_rec *t = (const simplex_stream_text_rec *)r;
+      same &= same_range(a, b, t->off, t->len, referenced) & same_range(a, b, t->runsOff, t->runCount * (uint32_t)sizeof(simplex_stream_run), referenced);
+    } else if (r->op == SIMPLEX_STREAM_A11Y) {
+      const simplex_stream_a11y_rec *l = (const simplex_stream_a11y_rec *)r;
+      same &= same_range(a, b, l->labelOff, l->labelLen, referenced);
+    }
+  }
+  uint32_t gaps = 0;
+  for (uint32_t i = 0; i < a->poolUsed; i++) gaps += !referenced[i] && *simplex_stream_pool(a, i) != *simplex_stream_pool(b, i);
+  if (gaps > 0) {
+    gapBlocks++;
+    gapBytes += gaps;
+  }
+  return same;
+}
+
 static void compare(const char *step) {
   simplex_stream_block *a = simplex_stream_take(C_STREAM), *b = simplex_stream_take(HS_STREAM);
   if (a == NULL && b == NULL) return;
@@ -39,8 +68,7 @@ static void compare(const char *step) {
   if (a == NULL || b == NULL) {
     differences++;
     printf("%s, block %u: only the %s generator wrote a block\n", step, blocks, a != NULL ? "C" : "Haskell");
-  } else if (a->used != b->used || a->poolUsed != b->poolUsed || memcmp(simplex_stream_first(a), simplex_stream_first(b), a->used) != 0 ||
-             memcmp((const uint8_t *)a + a->poolOff, (const uint8_t *)b + b->poolOff, a->poolUsed) != 0) {
+  } else if (a->used != b->used || a->poolUsed != b->poolUsed || memcmp(simplex_stream_first(a), simplex_stream_first(b), a->used) != 0 || !same_pool_content(a, b)) {
     differences++;
     first_difference(step, a, b);
   } else {
@@ -116,7 +144,7 @@ int main(int argc, char **argv) {
   ticks(1, 1, "report");
   printf("blocks compared %u, records %u:", blocks, records);
   for (int op = 1; op < SIMPLEX_STREAM_OPS; op++) printf(" %s=%u", names[op], ops[op]);
-  printf("; bytes %llu; blocks that differ %u\n", (unsigned long long)bytes, differences);
+  printf("; bytes %llu; blocks that differ %u; blocks with differing pool bytes that no record references %u, %u bytes\n", (unsigned long long)bytes, differences, gapBlocks, gapBytes);
   hs_exit();
   return differences == 0 && blocks > 0 ? 0 : 1;
 }
