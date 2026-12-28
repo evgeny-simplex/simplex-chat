@@ -13,7 +13,7 @@ import Data.Array.IO (IOUArray, newArray, readArray, writeArray)
 import Data.Bits (shiftL, shiftR, xor, (.|.))
 import Data.IORef
 import qualified Data.IntMap.Strict as IM
-import Data.List (foldl', sort)
+import Data.List (sort)
 import qualified Data.Map.Strict as M
 import Data.Text (Text)
 import qualified Data.Text.Foreign as TF

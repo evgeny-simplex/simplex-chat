@@ -188,6 +188,7 @@
                       src = ./spike;
                       filter = path: type: builtins.elem (pkgs.lib.removePrefix (toString ./spike + "/") (toString path)) genHsSources;
                     };
+                    modules = [{ configureFlags = pkgs.lib.mkForce [ ]; }];
                   }).simplex-gen.components.library.override (p: {
                     smallAddressSpace = true;
                     enableShared = false;

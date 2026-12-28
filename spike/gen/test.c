@@ -9,6 +9,8 @@
 
 enum { C_STREAM = 1, HS_STREAM = 2 };
 
+void hs_init_with_rtsopts(int *argc, char **argv[]);
+
 static const char *names[SIMPLEX_STREAM_OPS] = {"NOP", "NODE_NEW", "NODE_MOVE", "NODE_DROP", "STYLE", "PAINT", "TEXT", "A11Y", "INPUT", "FIELD", "HINT", "LIST"};
 static uint32_t blocks, records, ops[SIMPLEX_STREAM_OPS], differences, gapBlocks, gapBytes;
 static uint64_t bytes;
@@ -102,8 +104,11 @@ static uint32_t row(uint32_t c) {
   return 16 + c * 16;
 }
 
-int main(int argc, char **argv) {
-  hs_init(&argc, &argv);
+int main(void) {
+  char *argv[] = {"gen-test", "+RTS", "-A4m", "-kc4k", "-xn", "-RTS", NULL};
+  int argc = 6;
+  char **pargv = argv;
+  hs_init_with_rtsopts(&argc, &pargv);
   if (simplex_stream_open(C_STREAM, 64 * 1024) != 0 || simplex_stream_open(HS_STREAM, 64 * 1024) != 0) return 2;
   simplex_gen_init(C_STREAM, say);
   hs = simplex_gen_hs_new(HS_STREAM, say);

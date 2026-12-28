@@ -16,14 +16,6 @@
 
 void hs_init_with_rtsopts(int *argc, char **argv[]);
 
-extern void __svfscanf(void) {}
-extern void __vfwscanf(void) {}
-extern void __memset_chk_fail(void) {}
-extern void __strcpy_chk_generic(void) {}
-extern void __strcat_chk_generic(void) {}
-extern void __libc_globals(void) {}
-extern void __rel_iplt_start(void) {}
-
 enum { OP_CREATE = 1, OP_DROP, OP_MOVE, OP_FRAME, OP_CHILDREN, OP_PAINT, OP_A11Y, OP_INPUT, OP_LIST };
 
 typedef struct {
