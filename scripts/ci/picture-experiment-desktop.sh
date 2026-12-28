@@ -14,8 +14,21 @@ experiment() {
   echo "$name: Gradle exited with $status, $(grep -c $'^SAMPLE\t' "$out/$name.tsv" 2> /dev/null || echo 0) samples, $(grep $'^END\t' "$out/$name.tsv" 2> /dev/null | tr '\t' ' ' || echo 'no END')"
 }
 
+progress() {
+  while sleep 60; do
+    echo "$((SECONDS - started)) s: $(grep -c $'^GROUP\t' "$out/main.tsv" 2> /dev/null) groups started, $(grep -c $'^SAMPLE\t' "$out/main.tsv" 2> /dev/null) samples"
+    if command -v free > /dev/null; then
+      free -m | sed -n 2p
+    fi
+    ps -axo rss=,comm= | sort -rn | head -n 4
+  done
+}
+
 started=$SECONDS
+progress &
+watcher=$!
 PICTURE_EXPERIMENT_OUT=$out/main.tsv experiment main
+kill "$watcher"
 echo "main: $((SECONDS - started)) s"
 awk -F '\t' '$1 == "SAMPLE" { print $5 "/" $6 "/" $8 }' "$out/main.tsv" | sort -u > "$out/memory.txt"
 measured=0
