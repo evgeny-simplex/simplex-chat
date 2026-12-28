@@ -11,7 +11,7 @@ experiment() {
     :common:desktopTest --tests chat.simplex.app.PictureExperimentTest --rerun) < /dev/null > "$out/$name.log" 2>&1
   status=$?
   cp apps/multiplatform/common/build/test-results/desktopTest/TEST-chat.simplex.app.PictureExperimentTest.xml "$out/$name.xml" 2> /dev/null
-  echo "$name: Gradle exited with $status, $(grep -c $'^SAMPLE\t' "$out/$name.tsv" 2> /dev/null || echo 0) samples, $(grep $'^END\t' "$out/$name.tsv" 2> /dev/null | tr '\t' ' ' || echo 'no END')"
+  echo "$name: Gradle exited with $status, $(grep -c $'^SAMPLE\t' "$out/$name.tsv" 2> /dev/null) samples, $(grep $'^END\t' "$out/$name.tsv" 2> /dev/null | tr '\t' ' ' || echo 'no END')"
 }
 
 progress() {
