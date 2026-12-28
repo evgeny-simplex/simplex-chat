@@ -223,7 +223,10 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     cpuValues("cpu_capacity")?.let { results.line("DEVICE", "cpu_capacity", it.joinToString(",")) }
     cpuValues("cpufreq/cpuinfo_max_freq")?.let { results.line("DEVICE", "cpu_max_freq_khz", it.joinToString(",")) }
     procStatus("Cpus_allowed_list")?.let { results.line("DEVICE", "cpus_allowed", it) }
-    placements.forEach { (condition, placement) -> results.line("DEVICE", "condition_${condition.id}", placement.description) }
+    placements.forEach { (condition, placement) ->
+      results.line("DEVICE", "condition_${condition.id}", placement.description)
+      if (placement !is Placement.Unavailable) thread(condition).call { threadScheduling() }?.let { results.line("DEVICE", "thread_${condition.id}", it) }
+    }
     startThermal = platform.thermal()
     results.line("DEVICE", "thermal_status_start", startThermal?.status)
     results.line("DEVICE", "thermal_headroom_start", startThermal?.headroom)
@@ -821,6 +824,14 @@ private fun cpuValues(name: String): List<Long>? =
       ?.sortedBy { it.name.removePrefix("cpu").toInt() }
       ?.map { File(it, name).readText().trim().toLong() }
       ?.takeIf { it.isNotEmpty() }
+  } catch (e: Exception) {
+    null
+  }
+
+private fun threadScheduling(): String? =
+  try {
+    val fields = File("/proc/thread-self/stat").readText().substringAfterLast(") ").split(" ")
+    "priority ${fields[15]}, nice ${fields[16]}, rt_priority ${fields[37]}, policy ${fields[38]}"
   } catch (e: Exception) {
     null
   }
