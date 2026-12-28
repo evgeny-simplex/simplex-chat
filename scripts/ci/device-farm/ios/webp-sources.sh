@@ -18,7 +18,7 @@ cmake --build "$tools/libwebp" --target cwebp -j "$(sysctl -n hw.ncpu)" > "$tool
 cwebp=$tools/libwebp/cwebp
 
 xcrun swiftc -O -D PICTURE_BENCH -o "$tools/webp-sources" \
-  apps/ios/Shared/PictureExperiment/PictureExperimentPixels.swift scripts/ci/device-farm/ios/webp-sources/main.swift
+  apps/ios/SimpleXChat/PictureExperimentPixels.swift scripts/ci/device-farm/ios/webp-sources/main.swift
 "$tools/webp-sources" pixels "$tools/pixels"
 for ppm in "$tools"/pixels/*.ppm; do
   "$cwebp" -quiet -q 75 "$ppm" -o "${ppm%.ppm}.webp"

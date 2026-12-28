@@ -32,9 +32,9 @@ VIDEO_FRAMES = [
 ]
 
 MASTER_SIDES_OF_THE_PICTURE_EXPERIMENT = (
-    ["Shared/PictureExperiment/PictureExperiment.swift: UIImage(data:"] * 9
-    + ["Shared/PictureExperiment/PictureExperiment.swift: CGImageSourceCreateImageAtIndex"] * 4
-    + ["Shared/PictureExperiment/PictureExperiment.swift: CGImageSourceCreateWithData"]
+    ["SimpleXChat/PictureExperiment.swift: UIImage(data:"] * 9
+    + ["SimpleXChat/PictureExperiment.swift: CGImageSourceCreateImageAtIndex"] * 4
+    + ["SimpleXChat/PictureExperiment.swift: CGImageSourceCreateWithData"]
 )
 
 TESTS = {"SimpleX Snapshots", "SimpleX Unit Tests", "Tests iOS"}

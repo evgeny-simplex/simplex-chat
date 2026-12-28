@@ -307,6 +307,7 @@
 		E5B1C0A12FF0000100000011 /* PictureExperiment.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5B1C0A12FF0000100000001 /* PictureExperiment.swift */; };
 		E5B1C0A12FF0000100000012 /* PictureExperimentPixels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5B1C0A12FF0000100000002 /* PictureExperimentPixels.swift */; };
 		E5B1C0A12FF0000100000013 /* PictureExperimentUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5B1C0A12FF0000100000003 /* PictureExperimentUITests.swift */; };
+		E5B1C0A12FF0000100000014 /* PictureExperimentApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5B1C0A12FF0000100000004 /* PictureExperimentApp.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -787,6 +788,7 @@
 		E5B1C0A12FF0000100000001 /* PictureExperiment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureExperiment.swift; sourceTree = "<group>"; };
 		E5B1C0A12FF0000100000002 /* PictureExperimentPixels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureExperimentPixels.swift; sourceTree = "<group>"; };
 		E5B1C0A12FF0000100000003 /* PictureExperimentUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureExperimentUITests.swift; sourceTree = "<group>"; };
+		E5B1C0A12FF0000100000004 /* PictureExperimentApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureExperimentApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1036,18 +1038,9 @@
 				E5C0BBEA2F82B45500EA7527 /* SharedAssets.xcassets */,
 				D7AA2C3429A936B400737B40 /* MediaEncryption.playground */,
 				5C13730C2815740A00F43030 /* DebugJSON.playground */,
-				E5B1C0A12FF0000100000021 /* PictureExperiment */,
+				E5B1C0A12FF0000100000004 /* PictureExperimentApp.swift */,
 			);
 			path = Shared;
-			sourceTree = "<group>";
-		};
-		E5B1C0A12FF0000100000021 /* PictureExperiment */ = {
-			isa = PBXGroup;
-			children = (
-				E5B1C0A12FF0000100000001 /* PictureExperiment.swift */,
-				E5B1C0A12FF0000100000002 /* PictureExperimentPixels.swift */,
-			);
-			path = PictureExperiment;
 			sourceTree = "<group>";
 		};
 		5CA059CB279559F40002BEB4 /* Products */ = {
@@ -1228,6 +1221,8 @@
 				5C9FD96A27A56D4D0075386C /* JSON.swift */,
 				5CDCAD80281A7E2700503DA2 /* Notifications.swift */,
 				5CBD2859295711D700EC2CF4 /* ImageUtils.swift */,
+				E5B1C0A12FF0000100000001 /* PictureExperiment.swift */,
+				E5B1C0A12FF0000100000002 /* PictureExperimentPixels.swift */,
 				CE2AD9CD2C452A4D00E844E3 /* ChatUtils.swift */,
 				64DAE1502809D9F5000DA960 /* FileUtils.swift */,
 				5C9D81182AA7A4F1001D49FD /* CryptoFile.swift */,
@@ -1889,8 +1884,7 @@
 				8CAD466F2D15A8100078D18F /* ChatScrollHelpers.swift in Sources */,
 				644EFFDE292BCD9D00525D5B /* ComposeVoiceView.swift in Sources */,
 				5CA059EB279559F40002BEB4 /* SimpleXApp.swift in Sources */,
-				E5B1C0A12FF0000100000011 /* PictureExperiment.swift in Sources */,
-				E5B1C0A12FF0000100000012 /* PictureExperimentPixels.swift in Sources */,
+				E5B1C0A12FF0000100000014 /* PictureExperimentApp.swift in Sources */,
 				64D0C2C029F9688300B38D5F /* UserAddressView.swift in Sources */,
 				6448BBB628FA9D56000D2AB9 /* GroupLinkView.swift in Sources */,
 				E5DDBE6E2DC4106800A0EFF0 /* AppAPITypes.swift in Sources */,
@@ -2049,6 +2043,8 @@
 				8C74C3E82C1B905B00039E77 /* ChatWallpaperTypes.swift in Sources */,
 				CE2AD9CE2C452A4D00E844E3 /* ChatUtils.swift in Sources */,
 				5CE2BA8E284533A300EC33A6 /* API.swift in Sources */,
+				E5B1C0A12FF0000100000011 /* PictureExperiment.swift in Sources */,
+				E5B1C0A12FF0000100000012 /* PictureExperimentPixels.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

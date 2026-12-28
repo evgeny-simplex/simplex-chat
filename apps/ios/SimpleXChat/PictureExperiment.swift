@@ -1,9 +1,6 @@
 #if PICTURE_BENCH
 import CryptoKit
 import ImageIO
-import Network
-import SimpleXChat
-import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -20,66 +17,8 @@ private let ROW_ALIGNMENT = 64
 private let SWIFTY_GIF_MEMORY_LIMIT_MB = 50
 private let PREPARE_OPTIONS = #"{"picked":true,"square":false,"picture":{"maxSize":261120,"format":"auto"},"previewMaxSize":14000}"#
 
-@main
-struct PictureBenchMain {
-    @MainActor
-    static func main() {
-        if launchArgument("out") != nil {
-            PictureExperimentApp.main()
-        } else {
-            SimpleXApp.main()
-        }
-    }
-}
-
-struct PictureExperimentApp: App {
-    init() {
-        DispatchQueue.global(qos: .background).sync {
-            haskell_init()
-        }
-    }
-
-    var body: some Scene {
-        WindowGroup {
-            Text(verbatim: "Picture experiment")
-                .onAppear(perform: startExperiment)
-        }
-    }
-}
-
-private var experimentStarted = false
-
-@MainActor
-private func startExperiment() {
-    guard !experimentStarted else { return }
-    experimentStarted = true
-    UIApplication.shared.isIdleTimerDisabled = true
-    UIDevice.current.isBatteryMonitoringEnabled = true
-    let maximumFramesPerSecond = UIScreen.main.maximumFramesPerSecond
-    let thread = Thread {
-        let stream = ExperimentStream(port: launchArgument("stream").flatMap { UInt16($0) })
-        do {
-            if let parameters = try ExperimentParameters.parse(launchArgument) {
-                try PictureExperiment(parameters, maximumFramesPerSecond: maximumFramesPerSecond, stream: stream.send).run()
-            }
-        } catch {
-            stream.send(["EXPERIMENT DEVICE\taborted\t\(error)"])
-        }
-        stream.close()
-    }
-    thread.name = "experiment"
-    thread.stackSize = 16 << 20
-    thread.start()
-}
-
 private func appDirectory(_ directory: FileManager.SearchPathDirectory) -> URL {
     FileManager.default.urls(for: directory, in: .userDomainMask)[0]
-}
-
-private func launchArgument(_ name: String) -> String? {
-    let arguments = ProcessInfo.processInfo.arguments
-    guard let i = arguments.firstIndex(of: "-experiment-\(name)"), i + 1 < arguments.count else { return nil }
-    return arguments[i + 1]
 }
 
 struct ExperimentError: Error, CustomStringConvertible {
@@ -169,7 +108,7 @@ struct MemoryMeasurement {
     let side: ExperimentSide
 }
 
-struct ExperimentParameters {
+public struct ExperimentParameters {
     let operations: [ExperimentOperation]
     let conditions: [ExperimentCondition]
     let seed: Int64
@@ -177,7 +116,7 @@ struct ExperimentParameters {
     let memory: MemoryMeasurement?
     let out: URL
 
-    static func parse(_ argument: (String) -> String?) throws -> ExperimentParameters? {
+    public static func parse(_ argument: (String) -> String?) throws -> ExperimentParameters? {
         func value(_ name: String) -> String? {
             argument(name).map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
         }
@@ -217,7 +156,7 @@ struct ExperimentParameters {
     }
 }
 
-final class PictureExperiment {
+public final class PictureExperiment {
     private let parameters: ExperimentParameters
     private let device = machine()
     private let maximumFramesPerSecond: Int
@@ -229,14 +168,14 @@ final class PictureExperiment {
     private var failures = Set<String>()
     private var startThermal: ThermalState?
 
-    init(_ parameters: ExperimentParameters, maximumFramesPerSecond: Int, stream: @escaping ([String]) -> Void) throws {
+    public init(_ parameters: ExperimentParameters, maximumFramesPerSecond: Int, stream: @escaping ([String]) -> Void) throws {
         self.parameters = parameters
         self.maximumFramesPerSecond = maximumFramesPerSecond
         results = try ExperimentResults(parameters.out, stream: stream)
         sources = ExperimentSources(appDirectory(.cachesDirectory).appendingPathComponent(EXPERIMENT_SOURCES_DIR, isDirectory: true))
     }
 
-    func run() {
+    public func run() {
         defer {
             results.close()
             threads.values.forEach { $0.close() }
@@ -382,7 +321,7 @@ final class PictureExperiment {
 
     private func writeSources() throws {
         for source in sources.made {
-            let size = try fileSize(source.file)
+            let size = try fileLength(source.file)
             let digest = try sha256(source.file)
             results.line("SOURCE", source.name, source.format, source.width, source.height, size, digest)
         }
@@ -1246,57 +1185,6 @@ final class KotlinRandom {
     }
 }
 
-final class ExperimentStream {
-    private let connection: NWConnection?
-    private let queue = DispatchQueue(label: "experiment-stream")
-
-    init(port: UInt16?) {
-        guard let port, let endpointPort = NWEndpoint.Port(rawValue: port) else {
-            connection = nil
-            return
-        }
-        let connection = NWConnection(host: .ipv4(.loopback), port: endpointPort, using: .tcp)
-        let ready = DispatchSemaphore(value: 0)
-        var connected = false
-        connection.stateUpdateHandler = { state in
-            switch state {
-            case .ready:
-                connected = true
-                ready.signal()
-            case .failed, .cancelled:
-                ready.signal()
-            default:
-                break
-            }
-        }
-        connection.start(queue: queue)
-        guard ready.wait(timeout: .now() + 60) == .success, connected else {
-            connection.cancel()
-            self.connection = nil
-            return
-        }
-        let started = DispatchSemaphore(value: 0)
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 64) { _, _, _, _ in started.signal() }
-        _ = started.wait(timeout: .now() + 600)
-        self.connection = connection
-    }
-
-    func send(_ lines: [String]) {
-        guard let connection else { return }
-        let sent = DispatchSemaphore(value: 0)
-        connection.send(content: Data(lines.map { $0 + "\n" }.joined().utf8), completion: .contentProcessed { _ in sent.signal() })
-        sent.wait()
-    }
-
-    func close() {
-        guard let connection else { return }
-        let sent = DispatchSemaphore(value: 0)
-        connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in sent.signal() })
-        _ = sent.wait(timeout: .now() + 10)
-        connection.cancel()
-    }
-}
-
 private func threadScheduling() -> String {
     var qos = QOS_CLASS_UNSPECIFIED
     var relativePriority: Int32 = 0
@@ -1373,7 +1261,7 @@ private func dataUriBytes(_ dataUri: String) -> Data? {
     return Data(base64Encoded: String(dataUri[range.upperBound...]))
 }
 
-private func fileSize(_ file: URL) throws -> Int64 {
+private func fileLength(_ file: URL) throws -> Int64 {
     (try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? -1
 }
 
