@@ -597,7 +597,7 @@ sequenceDiagram
   S->>D: both apps removed, then the app and its test APK installed
   S->>D: perfetto --background with power.cfg, until the limit
   S->>S: 30 s idle, an IDLE line of CLOCK_BOOTTIME in idle.tsv
-  S->>D: am instrument PictureExperimentTest, until 10 min before the limit
+  S->>D: am instrument PictureExperimentTest, until 15 min before the limit
   D-->>S: EXPERIMENT lines: main.tsv, the output: main.log
   S->>S: 30 s idle, an IDLE line
   S->>D: perfetto stopped, trace.pftrace pulled
