@@ -28,12 +28,11 @@ The workflow ios-sim, with the inputs:
 | `picture_experiment_ipa` | the iOS core built by Nix as for the App Store, or reused from an earlier run of the branch with the same sources, and the artifact `picture-experiment-ios`: SimpleX.ipa, PictureExperimentUITests.ipa, testspec.yml and xcode.txt |
 
 ```sh
-gh workflow run ios-sim.yml --ref <branch> -f picture_experiment=send,row,preview,anim
-gh workflow run ios-sim.yml --ref <branch> -f picture_experiment_ipa=true
+gh workflow run ios-sim.yml --ref <branch> -f picture_experiment=send,row,preview,anim -f picture_experiment_ipa=true
 ```
 
-The first build of the iOS core by Nix takes up to 5 hours of the job's 6,
-so the simulator run and the packages for Device Farm are started in separate runs until that core is uploaded.
+The iOS core is built by Nix after the simulator run, within the job's limit of 360 minutes;
+the earlier builds of this core on the fork took 26 to 28 minutes.
 
 ## Device Farm
 
