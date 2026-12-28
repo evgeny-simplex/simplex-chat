@@ -44,16 +44,26 @@ status=0
 nix build -L --keep-going --out-link "$tmp/result" "$job" || status=$?
 echo "$job: status $status in $(((SECONDS - started) / 60)) min"
 
+if [ "$status" = 0 ]; then
+  unzip -o "$tmp"/result/pkg-*.zip -d "$out"
+  ls -la "$out"
+fi
+
 if [ -n "${NIX_STORE_EXPORT:-}" ]; then
   mkdir -p "$NIX_STORE_EXPORT"
   nix path-info --all --json | jq -r 'if type == "array" then .[] | select(.ultimate == true) | .path else to_entries[] | select(.value.ultimate == true) | .key end' > "$tmp/built.txt"
   echo "paths built here: $(wc -l < "$tmp/built.txt")"
-  grep -E 'ghc-9|libffi|iserv' "$tmp/built.txt" || true
-  xargs -r nix copy --no-recursive --to "file://$NIX_STORE_EXPORT?compression=zstd" < "$tmp/built.txt"
+  exported=0
+  while read -r path; do
+    if nix copy --no-recursive --to "file://$NIX_STORE_EXPORT?compression=zstd" "$path"; then
+      exported=$((exported + 1))
+    else
+      echo "not exported: $path"
+    fi
+  done < "$tmp/built.txt"
+  echo "paths exported: $exported"
   du -sh "$NIX_STORE_EXPORT"
-  if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "exported=yes" >> "$GITHUB_OUTPUT"; fi
+  if [ "$exported" -gt 0 ] && [ -n "${GITHUB_OUTPUT:-}" ]; then echo "exported=yes" >> "$GITHUB_OUTPUT"; fi
 fi
 
-[ "$status" = 0 ] || exit "$status"
-unzip -o "$tmp"/result/pkg-*.zip -d "$out"
-ls -la "$out"
+exit "$status"
