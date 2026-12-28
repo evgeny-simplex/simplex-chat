@@ -253,7 +253,10 @@ def read_record(launch: Launch, kind: str, fields: list[str]) -> None:
 
 
 def read_trace(path: Path) -> Trace:
-    from perfetto.trace_processor import TraceProcessor
+    try:
+        from perfetto.trace_processor import TraceProcessor
+    except ImportError:
+        sys.exit("--trace needs the Python package perfetto: pip install perfetto")
 
     processor = TraceProcessor(trace=str(path))
     try:

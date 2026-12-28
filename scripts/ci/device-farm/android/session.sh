@@ -11,7 +11,7 @@ seed=${PICTURE_EXPERIMENT_SEED:-1}
 repeat=${PICTURE_EXPERIMENT_REPEAT:-0.05}
 minutes=${PICTURE_EXPERIMENT_MINUTES:-85}
 deadline=$((SECONDS + minutes * 60))
-reserve=600
+reserve=900
 idle_seconds=30
 app=chat.simplex.app
 tests=chat.simplex.app.test
@@ -50,7 +50,7 @@ state() {
   shell dumpsys battery > "$dir/battery.txt"
   shell dumpsys powerstats > "$dir/powerstats.txt"
   shell dumpsys power | grep -E 'mWakefulness=|Display Power|mStayOn=|mIsPowered=' > "$dir/power.txt"
-  shell top -b -n 1 | head -n 40 > "$dir/top.txt"
+  shell 'top -b -n 1 | head -n 40' > "$dir/top.txt"
   cat "$dir/properties.txt" "$dir/cpus.txt" "$dir/power.txt"
   grep -m 1 'Thermal Status' "$dir/thermalservice.txt"
   grep -E '^ *(level|temperature|status|USB powered):' "$dir/battery.txt"
@@ -59,7 +59,7 @@ state() {
 install_apps() {
   adb uninstall "$tests" < /dev/null > /dev/null 2>&1
   adb uninstall "$app" < /dev/null > /dev/null 2>&1
-  adb install -r "$package/picture-experiment-app.apk" < /dev/null || return 1
+  adb install -r -t "$package/picture-experiment-app.apk" < /dev/null || return 1
   adb install -r -t "$package/picture-experiment-tests.apk" < /dev/null || return 1
   sha256sum "$package"/*.apk | tee "$out/apks.txt"
   shell dumpsys package "$app" > "$out/package-app.txt"

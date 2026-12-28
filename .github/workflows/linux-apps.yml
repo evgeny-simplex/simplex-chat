@@ -671,6 +671,10 @@ jobs:
               inputs+=("$file")
             fi
           done
+          if [ "${#inputs[@]}" -eq 0 ]; then
+            echo "::error::the session in the emulator wrote no results"
+            exit 1
+          fi
           if [ -f "$dir/trace.pftrace" ]; then
             inputs+=(--trace "$dir/trace.pftrace")
           fi
