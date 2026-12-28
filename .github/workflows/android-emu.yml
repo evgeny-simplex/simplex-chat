@@ -31,6 +31,10 @@ on:
         description: With bench, also a core with these C options for simplex-chat, such as -O3
         type: string
         default: ''
+      picture_experiment:
+        description: Also the picture experiment's apps and Device Farm package, and its session in the emulator with these operations, such as preview
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -116,6 +120,7 @@ jobs:
       bench: ${{ inputs.bench }}
       profile: ${{ inputs.profile }}
       variants: ${{ needs.variants.outputs.variants || '[]' }}
+      picture_experiment: ${{ inputs.picture_experiment }}
 
   armv7a:
     if: inputs.armv7a
