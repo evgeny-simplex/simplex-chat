@@ -12,7 +12,9 @@ import SimpleXChat
 
 let logger = Logger()
 
+#if !PICTURE_BENCH
 @main
+#endif
 // Spec: spec/architecture.md#SimpleXApp
 struct SimpleXApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate

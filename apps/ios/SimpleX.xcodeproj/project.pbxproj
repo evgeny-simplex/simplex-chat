@@ -304,6 +304,9 @@
 		E5DDBE702DC4217900A0EFF0 /* NSEAPITypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DDBE6F2DC4217900A0EFF0 /* NSEAPITypes.swift */; };
 		E5E418012F83D2CA00252B9E /* OnboardingCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E418002F83D2CA00252B9E /* OnboardingCards.swift */; };
 		E5E418022F83D2CA00252B9E /* ChannelWebAccessView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5E418032F83D2CA00252B9E /* ChannelWebAccessView.swift */; };
+		E5B1C0A12FF0000100000011 /* PictureExperiment.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5B1C0A12FF0000100000001 /* PictureExperiment.swift */; };
+		E5B1C0A12FF0000100000012 /* PictureExperimentPixels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5B1C0A12FF0000100000002 /* PictureExperimentPixels.swift */; };
+		E5B1C0A12FF0000100000013 /* PictureExperimentUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5B1C0A12FF0000100000003 /* PictureExperimentUITests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -781,6 +784,9 @@
 		E5DDBE6F2DC4217900A0EFF0 /* NSEAPITypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NSEAPITypes.swift; sourceTree = "<group>"; };
 		E5E418002F83D2CA00252B9E /* OnboardingCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingCards.swift; sourceTree = "<group>"; };
 		E5E418032F83D2CA00252B9E /* ChannelWebAccessView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelWebAccessView.swift; sourceTree = "<group>"; };
+		E5B1C0A12FF0000100000001 /* PictureExperiment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureExperiment.swift; sourceTree = "<group>"; };
+		E5B1C0A12FF0000100000002 /* PictureExperimentPixels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureExperimentPixels.swift; sourceTree = "<group>"; };
+		E5B1C0A12FF0000100000003 /* PictureExperimentUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureExperimentUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1030,8 +1036,18 @@
 				E5C0BBEA2F82B45500EA7527 /* SharedAssets.xcassets */,
 				D7AA2C3429A936B400737B40 /* MediaEncryption.playground */,
 				5C13730C2815740A00F43030 /* DebugJSON.playground */,
+				E5B1C0A12FF0000100000021 /* PictureExperiment */,
 			);
 			path = Shared;
+			sourceTree = "<group>";
+		};
+		E5B1C0A12FF0000100000021 /* PictureExperiment */ = {
+			isa = PBXGroup;
+			children = (
+				E5B1C0A12FF0000100000001 /* PictureExperiment.swift */,
+				E5B1C0A12FF0000100000002 /* PictureExperimentPixels.swift */,
+			);
+			path = PictureExperiment;
 			sourceTree = "<group>";
 		};
 		5CA059CB279559F40002BEB4 /* Products */ = {
@@ -1053,6 +1069,7 @@
 			children = (
 				5CA059DB279559F40002BEB4 /* Tests_iOS.swift */,
 				5CA059DD279559F40002BEB4 /* Tests_iOSLaunchTests.swift */,
+				E5B1C0A12FF0000100000003 /* PictureExperimentUITests.swift */,
 			);
 			path = "Tests iOS";
 			sourceTree = "<group>";
@@ -1872,6 +1889,8 @@
 				8CAD466F2D15A8100078D18F /* ChatScrollHelpers.swift in Sources */,
 				644EFFDE292BCD9D00525D5B /* ComposeVoiceView.swift in Sources */,
 				5CA059EB279559F40002BEB4 /* SimpleXApp.swift in Sources */,
+				E5B1C0A12FF0000100000011 /* PictureExperiment.swift in Sources */,
+				E5B1C0A12FF0000100000012 /* PictureExperimentPixels.swift in Sources */,
 				64D0C2C029F9688300B38D5F /* UserAddressView.swift in Sources */,
 				6448BBB628FA9D56000D2AB9 /* GroupLinkView.swift in Sources */,
 				E5DDBE6E2DC4106800A0EFF0 /* AppAPITypes.swift in Sources */,
@@ -1953,6 +1972,7 @@
 			files = (
 				5CA059DE279559F40002BEB4 /* Tests_iOSLaunchTests.swift in Sources */,
 				5CA059DC279559F40002BEB4 /* Tests_iOS.swift in Sources */,
+				E5B1C0A12FF0000100000013 /* PictureExperimentUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
