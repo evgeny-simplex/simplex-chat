@@ -1,4 +1,5 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module ImageTests where
@@ -27,10 +28,13 @@ import qualified Data.Sequence as Seq
 import qualified Data.Text as T
 import qualified Data.Vector.Storable as V
 import Data.Word (Word32, Word8)
+import Foreign (castPtr, free)
+import Foreign.C (withCString)
 import MediaSandboxTests (cmykProfile, defaultLimits, framesOf, headerOf, headerPeak, jpegOfSize, jpegWithExif, jpegWithIcc, le, losslessWebpOfSize, photo, pixelsOf, pngDir, premultipliedImage, premultipliedSamples, rgbTiff, sandboxInitialMemory, stillPeak, wholeBox)
 import qualified MediaSandboxTests as MS
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
+import Simplex.Chat.Mobile.Bench
 import Simplex.Chat.Picture (Failure (..), ImageHeader (ImageHeader), Input (..), PrepareBox (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
@@ -58,6 +62,8 @@ imageTests = do
     it "should refuse pictures that master refuses" testRefusedAsMaster
     it "should keep the fixed preview beyond the limits of pictures from others" testPreviewBeyondOthers
     it "should keep master's display side and decode memory" testMasterLimits
+  describe "master's pipeline in the core's exports" $
+    it "should return master's pictures and previews from bytes and from a file, and an empty string for a refused input" testMasterExports
   describe "data URI" $ do
     it "should resize JPEG to JPEG" $ testDataUri "tests/fixtures/test.jpg" "data:image/jpg;base64,"
     it "should resize PNG with transparency to PNG" $ testDataUri "tests/fixtures/logo-large-rgba.png" "data:image/png;base64,"
@@ -1010,6 +1016,27 @@ testPreviewBeyondOthers = withTempDirectory "tests/tmp" "image-preview" $ \dir -
   imagePreview othersLimits f `shouldReturn` fixedImagePreview
   ImageData preview <- imagePreview pickedLimits f
   preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
+
+testMasterExports :: IO ()
+testMasterExports =
+  forM_ ["test.jpg", "logo-large-rgba.png", "preview-issue1.png", "test.pdf"] $ \name -> do
+    let path = "tests/fixtures" </> name
+    input <- B.readFile path
+    forM_ [PrepareFile PrepareAuto 261120, PrepareFile PrepareJPEG 10000, PrepareFile PreparePNG 10000, PrepareDataUri 14000] $ \output -> do
+      let (fromBytes, fromFile, encoded) = masterExport output
+      expected <- either (const "") encoded <$> masterPrepared input False output
+      exported <- B.useAsCStringLen input $ \(ptr, len) -> packed $ fromBytes (castPtr ptr) (fromIntegral len)
+      exportedFromFile <- withCString path $ packed . fromFile
+      (name, output, exported, exportedFromFile) `shouldBe` (name, output, expected, expected)
+  where
+    masterExport = \case
+      PrepareFile format maxSize -> (\ptr len -> cChatBenchMasterResizeImage ptr len (fromIntegral maxSize) (pngCode format), \path -> cChatBenchMasterResizeImageFile path (fromIntegral maxSize) (pngCode format), B64.encode)
+      PrepareDataUri maxSize -> (\ptr len -> cChatBenchMasterResizeImageUri ptr len (fromIntegral maxSize), \path -> cChatBenchMasterResizeImageFileUri path (fromIntegral maxSize), id)
+    pngCode = \case
+      PrepareAuto -> -1
+      PrepareJPEG -> 0
+      PreparePNG -> 1
+    packed call = call >>= \s -> B.packCString s <* free s
 
 testMasterLimits :: IO ()
 testMasterLimits = (maxDisplaySide, maxDecodeMemoryMB) `shouldBe` (4320, masterDecodeMemoryMB)

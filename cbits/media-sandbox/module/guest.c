@@ -23,6 +23,8 @@ static uint8_t *whole;
 
 static size_t whole_size;
 
+static uint8_t *decoded;
+
 static struct {
   uint32_t size;
   uint32_t memory_mb;
@@ -335,6 +337,7 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
                           header.format == FORMAT_PNG && !(options & PREPARE_FITTED) && (display_width != header.width || display_height != header.height),
                           count, requests, max_sizes, images, errors);
   }
+  decoded = image.pixels;
   prepared.message = ADDRESS(error);
   prepared.count = count;
   for (i = 0; !error && i < count; i++) {
@@ -354,6 +357,7 @@ static const char *decode_still(void)
   still_begin(still.width, still.height);
   error = decode_image(still.size, still.decode_width, still.decode_height, still.memory_mb, 1, &image, 1);
   colour_close();
+  decoded = image.pixels;
   return error;
 }
 
@@ -365,6 +369,20 @@ __attribute__((export_name("next"))) uint32_t guest_next(void)
   frame.message = ADDRESS(still.width ? decode_still() : frames_next(&pixels, &frame.duration));
   frame.pixels = ADDRESS(pixels);
   return ADDRESS(&frame);
+}
+
+__attribute__((export_name("release"))) void guest_release(void)
+{
+  uint32_t i;
+
+  for (i = 0; i < prepared.count; i++)
+    free((uint8_t *)(uintptr_t)prepared.outputs[i].bytes);
+  memset(&prepared, 0, sizeof(prepared));
+  free(decoded);
+  decoded = NULL;
+  free(whole);
+  whole = NULL;
+  frames_close();
 }
 
 __attribute__((export_name("error"))) uint32_t guest_error(void)

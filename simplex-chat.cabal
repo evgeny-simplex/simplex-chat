@@ -18,6 +18,7 @@ extra-source-files:
     README.md
     PRIVACY.md
     cabal.project
+    cbits/media-sandbox/compact-icc-profiles/profiles/DisplayP3-v4.icc
     cbits/media-sandbox/*.h
     cbits/media-sandbox/generated/image-wasm.c
     cbits/media-sandbox/generated/image-wasm.h
@@ -57,6 +58,7 @@ library
       Simplex.Chat.Controller
       Simplex.Chat.Delivery
       Simplex.Chat.Files
+      Simplex.Chat.Image
       Simplex.Chat.Library.Commands
       Simplex.Chat.Library.Internal
       Simplex.Chat.Library.Subscriber
@@ -67,6 +69,7 @@ library
       Simplex.Chat.Messages.CIContent.Events
       Simplex.Chat.Mobile
       Simplex.Chat.Mobile.Badges
+      Simplex.Chat.Mobile.Bench
       Simplex.Chat.Mobile.File
       Simplex.Chat.Mobile.Shared
       Simplex.Chat.Mobile.WebRTC
@@ -392,6 +395,7 @@ library
   if os(linux) && arch(x86_64)
     cc-options: -O3
   c-sources:
+      cbits/bench.c
       cbits/media-sandbox/aeabi.c
       cbits/media-sandbox/host.c
       cbits/media-sandbox/module.c
@@ -417,6 +421,10 @@ library
     , filepath ==1.5.*
     , http-types ==0.12.*
     , http2 >=4.2.2 && <4.3
+    , JuicyPixels ==3.3.*
+    , JuicyPixels-jpeg-turbo ==0.1.*
+    , JuicyPixels-spng ==0.1.*
+    , JuicyPixels-stbir ==0.1.*
     , mtl >=2.3.1 && <3.0
     , network >=3.2.13 && <3.3
     , network-transport ==0.5.*
@@ -768,7 +776,6 @@ test-suite simplex-chat-test
       ProtocolTests
       RandomServers
       RemoteTests
-      Simplex.Chat.Image
       ValidNames
       ViewTests
       API.Docs.Commands
@@ -995,8 +1002,6 @@ benchmark picture-bench
       buildable: False
   type: exitcode-stdio-1.0
   main-is: PictureBench.hs
-  other-modules:
-      Simplex.Chat.Image
   hs-source-dirs:
       tests
   default-extensions:

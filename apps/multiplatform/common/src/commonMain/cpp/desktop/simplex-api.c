@@ -52,6 +52,19 @@ extern char *chat_prepare_image(const char *path, int fd, const char *options);
 extern void *chat_image_open(const char *source, const char *key, const char *nonce, int origin, int max_w, int max_h, int32_t *info);
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int height, int bgra);
 extern void chat_image_close(void *image);
+extern void chat_bench_configure(int placement, int instances);
+extern int chat_bench_set_thread(uint64_t cpu_mask, int qos);
+extern int chat_bench_current_cpu(void);
+extern int64_t chat_bench_thread_cpu_ns(void);
+extern int64_t chat_bench_process_cpu_ns(void);
+extern int64_t chat_bench_peak_memory(void);
+extern int chat_bench_reset_peak_memory(void);
+extern int64_t chat_bench_energy_nj(void);
+extern void chat_bench_sandbox_totals(int64_t totals[4]);
+extern char *chat_bench_master_resize_image(char *ptr, int length, int max_size, int png);
+extern char *chat_bench_master_resize_image_uri(char *ptr, int length, int max_size);
+extern char *chat_bench_master_resize_image_file(const char *path, int max_size, int png);
+extern char *chat_bench_master_resize_image_file_uri(const char *path, int max_size);
 
 // As a reference: https://stackoverflow.com/a/60002045
 jstring decode_to_utf8_string(JNIEnv *env, char *string) {
@@ -327,4 +340,83 @@ Java_chat_simplex_common_platform_CoreKt_chatImageNextFramePixels(JNIEnv *env, j
 JNIEXPORT void JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatImageClose(JNIEnv *env, jclass clazz, jlong image) {
     chat_image_close((void *) (intptr_t) image);
+}
+
+JNIEXPORT void JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchConfigure(JNIEnv *env, jclass clazz, jint placement, jint instances) {
+    chat_bench_configure(placement, instances);
+}
+
+JNIEXPORT jint JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchSetThread(JNIEnv *env, jclass clazz, jlong cpuMask, jint qos) {
+    return chat_bench_set_thread((uint64_t) cpuMask, qos);
+}
+
+JNIEXPORT jint JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchCurrentCpu(JNIEnv *env, jclass clazz) {
+    return chat_bench_current_cpu();
+}
+
+JNIEXPORT jlong JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchThreadCpuNs(JNIEnv *env, jclass clazz) {
+    return chat_bench_thread_cpu_ns();
+}
+
+JNIEXPORT jlong JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchProcessCpuNs(JNIEnv *env, jclass clazz) {
+    return chat_bench_process_cpu_ns();
+}
+
+JNIEXPORT jlong JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchPeakMemory(JNIEnv *env, jclass clazz) {
+    return chat_bench_peak_memory();
+}
+
+JNIEXPORT jint JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchResetPeakMemory(JNIEnv *env, jclass clazz) {
+    return chat_bench_reset_peak_memory();
+}
+
+JNIEXPORT jlong JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchEnergyNj(JNIEnv *env, jclass clazz) {
+    return chat_bench_energy_nj();
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchSandboxTotals(JNIEnv *env, jclass clazz) {
+    int64_t totals[4];
+    chat_bench_sandbox_totals(totals);
+    jlongArray res = (*env)->NewLongArray(env, 4);
+    (*env)->SetLongArrayRegion(env, res, 0, 4, (const jlong *) totals);
+    return res;
+}
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchMasterResizeImage(JNIEnv *env, jclass clazz, jobject buffer, jint maxSize, jint png) {
+    jbyte *buff = (jbyte *) (*env)->GetDirectBufferAddress(env, buffer);
+    jlong capacity = (*env)->GetDirectBufferCapacity(env, buffer);
+    return decode_to_utf8_string(env, chat_bench_master_resize_image(buff, capacity, maxSize, png));
+}
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchMasterResizeImageUri(JNIEnv *env, jclass clazz, jobject buffer, jint maxSize) {
+    jbyte *buff = (jbyte *) (*env)->GetDirectBufferAddress(env, buffer);
+    jlong capacity = (*env)->GetDirectBufferCapacity(env, buffer);
+    return decode_to_utf8_string(env, chat_bench_master_resize_image_uri(buff, capacity, maxSize));
+}
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchMasterResizeImageFile(JNIEnv *env, jclass clazz, jstring path, jint maxSize, jint png) {
+    const char *_path = encode_to_utf8_chars(env, path);
+    jstring res = decode_to_utf8_string(env, chat_bench_master_resize_image_file(_path, maxSize, png));
+    (*env)->ReleaseStringUTFChars(env, path, _path);
+    return res;
+}
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchMasterResizeImageFileUri(JNIEnv *env, jclass clazz, jstring path, jint maxSize) {
+    const char *_path = encode_to_utf8_chars(env, path);
+    jstring res = decode_to_utf8_string(env, chat_bench_master_resize_image_file_uri(_path, maxSize));
+    (*env)->ReleaseStringUTFChars(env, path, _path);
+    return res;
 }

@@ -482,6 +482,60 @@ int sandbox_call_priority(const sandbox_limits *limits, int raise, int *caller, 
   return status;
 }
 
+#ifdef __linux__
+typedef struct {
+  cpu_set_t affinity;
+  uint32_t util_max;
+  int tid;
+} Placement;
+
+static void read_thread_placement(Placement *placement)
+{
+  struct sched_attributes attributes = {.size = sizeof(attributes)};
+
+  sched_getaffinity(0, sizeof(placement->affinity), &placement->affinity);
+  placement->util_max = syscall(SYS_sched_getattr, 0, &attributes, sizeof(attributes), 0) == 0 ? attributes.util_max : 0;
+  placement->tid = (int)syscall(SYS_gettid);
+}
+
+static void read_worker_placement(sandbox *session, void *argument)
+{
+  (void)session;
+  read_thread_placement(argument);
+}
+#endif
+
+int sandbox_call_placement(const sandbox_limits *limits, uint32_t util_max, int *same, int *cpus, uint32_t *caller_util_max, uint32_t *worker_util_max, int *tid,
+                           char *message)
+{
+#ifdef __linux__
+  struct sched_attributes clamp = {.size = sizeof(clamp), .flags = SCHED_FLAG_KEEP_ALL | SCHED_FLAG_UTIL_CLAMP_MAX, .util_max = util_max};
+  Placement caller, worker;
+  int status;
+
+  memset(&worker, 0, sizeof(worker));
+  syscall(SYS_sched_setattr, 0, &clamp, 0);
+  read_thread_placement(&caller);
+  status = run_test(limits, 0, read_worker_placement, &worker, message);
+  *same = CPU_EQUAL(&caller.affinity, &worker.affinity);
+  *cpus = CPU_COUNT(&worker.affinity);
+  *caller_util_max = caller.util_max;
+  *worker_util_max = worker.util_max;
+  *tid = worker.tid;
+  return status;
+#else
+  (void)limits;
+  (void)util_max;
+  (void)same;
+  (void)cpus;
+  (void)caller_util_max;
+  (void)worker_util_max;
+  (void)tid;
+  (void)message;
+  return SANDBOX_INVALID_ARGUMENT;
+#endif
+}
+
 void sandbox_trunc_sat_lanes(const float *lanes, uint32_t *truncated, size_t count)
 {
   simde_v128_t vector;

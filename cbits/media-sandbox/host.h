@@ -12,6 +12,25 @@
 #define DEADLINE_SIGNAL (SIGRTMAX - 4)
 #endif
 
+#ifdef __ANDROID__
+#include <linux/sched.h>
+#elif defined(__linux__) && !defined(SCHED_FLAG_UTIL_CLAMP_MAX)
+#define SCHED_FLAG_KEEP_ALL 0x18
+#define SCHED_FLAG_UTIL_CLAMP_MIN 0x20
+#define SCHED_FLAG_UTIL_CLAMP_MAX 0x40
+#endif
+
+#ifdef __linux__
+struct sched_attributes {
+  uint32_t size, policy;
+  uint64_t flags;
+  int32_t nice;
+  uint32_t priority;
+  uint64_t runtime, deadline, period;
+  uint32_t util_min, util_max;
+};
+#endif
+
 #ifdef _WIN32
 typedef jmp_buf Jump;
 #define SET_JUMP(jump) setjmp(jump)
