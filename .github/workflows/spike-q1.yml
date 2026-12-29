@@ -1,0 +1,118 @@
+name: spike-q1
+
+on:
+  push:
+    branches:
+      - ep/spike-q1-*
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Qt Quick mount, Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Kiwi of the layout library
+        run: git submodule update --init --depth 1 apps/layout/kiwi
+
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build p7zip-full xvfb x11-utils mesa-utils libgl-dev libegl-dev libvulkan-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxcb1-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-xkb1 libxcb-randr0 libxcb-shape0 \
+            libgl1-mesa-dri libglx-mesa0 libegl-mesa0 dbus-x11 at-spi2-core python3-pyatspi gir1.2-atspi-2.0 fonts-dejavu-core
+
+      - name: Restore Qt archives
+        uses: actions/cache@v4
+        with:
+          path: ~/qt-archives
+          key: qt-archives-6.12.1-linux-${{ hashFiles('spike/qt/ci/qt-linux.sh') }}
+          restore-keys: qt-archives-6.12.1-linux-
+
+      - name: Qt 6.12.1
+        run: bash spike/qt/ci/qt-linux.sh ~/qt-archives ~/qt
+
+      - name: stream tests
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -pthread spike/stream/stream.c spike/stream/test.c -o "$RUNNER_TEMP/stream-test"
+          "$RUNNER_TEMP/stream-test"
+
+      - name: Build
+        run: |
+          cmake -S spike/qt -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$HOME/qt"
+          cmake --build build
+
+      - name: Scenario
+        run: bash spike/qt/ci/run-linux.sh build/simplex_qt_spike ~/qt "$RUNNER_TEMP/q1-linux"
+
+      - name: Upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: q1-linux
+          path: ${{ runner.temp }}/q1-linux
+          retention-days: 7
+          if-no-files-found: warn
+
+  windows:
+    name: Qt Quick mount, Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Kiwi of the layout library
+        shell: bash
+        run: git submodule update --init --depth 1 apps/layout/kiwi
+
+      - name: MSYS2 with Qt
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-declarative
+
+      - name: stream tests
+        shell: msys2 {0}
+        run: |
+          pacman -Q mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-declarative
+          gcc -std=c11 -O2 -Wall -Wextra -pthread spike/stream/stream.c spike/stream/test.c -o stream-test.exe
+          ./stream-test.exe
+
+      - name: Build
+        shell: msys2 {0}
+        run: |
+          cmake -S spike/qt -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+      - name: Scenario
+        shell: pwsh
+        run: |
+          $ucrt = "${{ steps.msys2.outputs.msys2-location }}\ucrt64"
+          $env:PATH = "$ucrt\bin;$env:PATH"
+          $env:QT_PLUGIN_PATH = "$ucrt\share\qt6\plugins"
+          $env:QML_IMPORT_PATH = "$ucrt\share\qt6\qml"
+          powershell -NoProfile -ExecutionPolicy Bypass -File spike\qt\ci\run-windows.ps1 -App build\simplex_qt_spike.exe -Out "$env:RUNNER_TEMP\q1-windows"
+          exit $LASTEXITCODE
+
+      - name: Upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: q1-windows
+          path: ${{ runner.temp }}/q1-windows
+          retention-days: 7
+          if-no-files-found: warn

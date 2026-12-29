@@ -11,6 +11,12 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef _WIN32
+#define WAKE_CLOCK CLOCK_REALTIME
+#else
+#define WAKE_CLOCK CLOCK_MONOTONIC
+#endif
+
 enum { FREE, BUSY };
 
 typedef struct {
@@ -44,7 +50,7 @@ static pthread_once_t wake_once = PTHREAD_ONCE_INIT;
 static void init_wake(void) {
   pthread_condattr_t a;
   pthread_condattr_init(&a);
-  pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
+  pthread_condattr_setclock(&a, WAKE_CLOCK);
   pthread_cond_init(&wake, &a);
   pthread_condattr_destroy(&a);
 }
@@ -479,7 +485,7 @@ void simplex_stream_return(simplex_stream_block *b) {
 int simplex_stream_wait(const uint32_t *ids, uint32_t n, int64_t timeoutNs) {
   pthread_once(&wake_once, init_wake);
   struct timespec deadline;
-  clock_gettime(CLOCK_MONOTONIC, &deadline);
+  clock_gettime(WAKE_CLOCK, &deadline);
   deadline.tv_sec += (time_t)(timeoutNs / 1000000000);
   deadline.tv_nsec += (long)(timeoutNs % 1000000000);
   if (deadline.tv_nsec >= 1000000000) {

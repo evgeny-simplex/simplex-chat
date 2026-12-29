@@ -1,0 +1,78 @@
+#!/bin/bash
+
+set -uo pipefail
+
+app=$(realpath "$1")
+qt=$(realpath "$2")
+mkdir -p "$3"
+out=$(cd "$3" && pwd)
+here=$(cd "$(dirname "$0")" && pwd)
+
+log() {
+  echo "$(date -u +%H:%M:%S) $*" | tee -a "$out/run.log"
+}
+
+export QT_PLUGIN_PATH=$qt/plugins QML_IMPORT_PATH=$qt/qml QSG_INFO=1
+Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp > "$out/xvfb.log" 2>&1 &
+export DISPLAY=:99
+for _ in $(seq 40); do
+  xdpyinfo > /dev/null 2>&1 && break
+  sleep 0.25
+done
+log "cpu: $(nproc) cores,$(grep -m 1 'model name' /proc/cpuinfo | cut -d: -f2)"
+log "display: $(xdpyinfo | grep -E 'dimensions|depth of root' | tr -s ' ' | tr '\n' ';')"
+glxinfo -B > "$out/glxinfo.txt" 2>&1
+log "glx: $(grep -E 'OpenGL renderer|OpenGL version' "$out/glxinfo.txt" | tr -s ' ' | tr '\n' ';')"
+
+failed=0
+pass() {
+  local name=$1 backend=$2 a11y=$3 dir=$out/$1 pid hold=0 code
+  mkdir -p "$dir"
+  log "$name: backend $backend, accessibility $a11y"
+  (
+    unset QT_QUICK_BACKEND DBUS_SESSION_BUS_ADDRESS QT_LINUX_ACCESSIBILITY_ALWAYS_ON
+    [ "$backend" = software ] && export QT_QUICK_BACKEND=software
+    if [ "$a11y" = yes ]; then
+      eval "$(dbus-launch --sh-syntax)"
+      /usr/libexec/at-spi-bus-launcher --launch-immediately > "$dir/at-spi.log" 2>&1 &
+      sleep 1
+      export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
+      python3 "$here/atspi.py" listen 100 > "$dir/atspi-focus.txt" 2>&1 &
+      hold=90
+    fi
+    "$app" --out "$dir" --pass "$name" --hold "$hold" > "$dir/app.log" 2>&1 &
+    pid=$!
+    if [ "$a11y" = yes ]; then
+      for _ in $(seq 600); do
+        [ -f "$dir/ready" ] && break
+        sleep 0.25
+      done
+      timeout 60 python3 "$here/atspi.py" tree > "$dir/atspi-tree.txt" 2>&1
+      log "$name: $(tail -n 1 "$dir/atspi-tree.txt")"
+      timeout 30 python3 "$here/atspi.py" act "Mark read" 2 > "$dir/atspi-act.txt" 2>&1
+      log "$name: $(tail -n 1 "$dir/atspi-act.txt")"
+      sleep 2
+      touch "$dir/done"
+    fi
+    ( sleep 240 && kill "$pid" ) > /dev/null 2>&1 &
+    watchdog=$!
+    wait "$pid"
+    code=$?
+    kill "$watchdog" 2> /dev/null
+    log "$name: exit $code"
+    [ "$a11y" = yes ] && kill "$DBUS_SESSION_BUS_PID" 2> /dev/null
+    exit "$code"
+  ) || failed=$((failed + 1))
+  grep -E 'pass |first frame|wait check|graphics API|GL_RENDERER|Graphics API|render loop|Using|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|applied to frame|layout|text measured|gui thread per block|gui thread parts|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility action|focus on|gen writes|qt (warning|critical)' "$dir/stream.txt" | head -n 160 | tee -a "$out/run.log"
+}
+
+pass warm rhi no
+pass rhi-1 rhi no
+pass sw-1 software no
+pass rhi-2 rhi no
+pass sw-2 software no
+pass rhi-3 rhi no
+pass sw-3 software no
+pass a11y rhi yes
+log "done, passes failed: $failed"
+[ "$failed" = 0 ]

@@ -1,9 +1,17 @@
 #define _GNU_SOURCE
 
+#include "gen.h"
+
+#ifndef __linux__
+
+int simplex_gen_pin_little(void) {
+  return 0;
+}
+
+#else
+
 #include <sched.h>
 #include <stdio.h>
-
-#include "gen.h"
 
 #define CORTEX_A55 0xd05
 
@@ -25,3 +33,5 @@ int simplex_gen_pin_little(void) {
   fclose(f);
   return n > 0 && sched_setaffinity(0, sizeof set, &set) == 0 ? n : 0;
 }
+
+#endif

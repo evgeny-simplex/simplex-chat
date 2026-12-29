@@ -14,6 +14,11 @@
 
 #include "stream.h"
 
+#ifdef _WIN32
+unsigned long __stdcall GetCurrentProcessorNumber(void);
+#define sched_getcpu() ((int)GetCurrentProcessorNumber())
+#endif
+
 #define CAPACITY 1200
 #define FIRST_RANGE 40
 #define TICK_NS 10000000ll
