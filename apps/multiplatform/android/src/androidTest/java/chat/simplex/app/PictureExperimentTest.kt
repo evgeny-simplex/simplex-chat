@@ -15,6 +15,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
 import android.util.Base64
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -54,6 +56,7 @@ class PictureExperimentTest {
     val parameters = ExperimentParameters.parse { arguments.getString(it) }
     assumeTrue("the out argument is not set", parameters != null)
     val instrumentation = InstrumentationRegistry.getInstrumentation()
+    if (parameters!!.memory != null) Os.prctl(OsConstants.PR_SET_DUMPABLE, 1, 0, 0, 0)
     ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
       scenario.onActivity {
         it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -62,7 +65,7 @@ class PictureExperimentTest {
           it.setTurnScreenOn(true)
         }
       }
-      PictureExperiment(AndroidExperiment(instrumentation), parameters!!, File(instrumentation.targetContext.cacheDir, EXPERIMENT_SOURCES_DIR)).run()
+      PictureExperiment(AndroidExperiment(instrumentation), parameters, File(instrumentation.targetContext.cacheDir, EXPERIMENT_SOURCES_DIR)).run()
     }
   }
 }
@@ -98,6 +101,7 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
     "memory_class_mb" to (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass.toString(),
     "cpuset" to procText("/proc/self/cpuset"),
     "interactive" to power.isInteractive.toString(),
+    "dumpable" to Os.prctl(OsConstants.PR_GET_DUMPABLE, 0, 0, 0, 0).toString(),
     "process" to "the app's process under instrumentation, with ComponentActivity resumed and shown when locked, and the screen kept on",
     "main_thread" to "the app's main thread, by Instrumentation.runOnMainSync for each operation",
     "master_send" to "chat_bench_master_resize_image_file_uri(path, 14000), then chat_bench_master_resize_image_file(path, 261120, -1) decoded from base64; " +
