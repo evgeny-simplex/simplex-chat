@@ -49,6 +49,8 @@ private const val Z_975 = 1.959963984540054
 
 private const val MAX_BLOCK_OPERATIONS = 10
 
+private const val MEMORY_OPERATIONS = 2
+
 private const val THERMAL_WAIT_NANOS = 120_000_000_000L
 
 private const val PLACEMENT_WAIT_NANOS = 10_000_000_000L
@@ -567,12 +569,20 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     val thread = thread(ExperimentCondition.Background)
     memory.side.sandboxInstances?.let { chatBenchConfigure(1, it) }
     results.line("DEVICE", "memory_reset", chatBenchResetPeakMemory())
-    results.line("DEVICE", "memory_after_reset_bytes", chatBenchPeakMemory())
-    val outcome = thread.call(work)
+    val afterReset = chatBenchPeakMemory()
+    results.line("DEVICE", "memory_after_reset_bytes", afterReset)
+    val outcomes = List(MEMORY_OPERATIONS) { thread.call(work).also { it.free() } }
     val peak = chatBenchPeakMemory()
-    outcome.free()
-    if (outcome is ExperimentOutcome.Failed) results.line("DEVICE", "failure:${memory.operation.id}:${memory.source}:${memory.side.id}:background", outcome.reason)
-    results.line("MEMORY", memory.operation.id, memory.source, memory.side.id, peak)
+    val afterClose = if (chatBenchResetPeakMemory() == 0) chatBenchPeakMemory() else null
+    outcomes.firstNotNullOfOrNull { it as? ExperimentOutcome.Failed }?.let {
+      results.line("DEVICE", "failure:${memory.operation.id}:${memory.source}:${memory.side.id}:background", it.reason)
+    }
+    results.line(
+      "DEVICE", "memory_operations",
+      "$MEMORY_OPERATIONS consecutive operations on one source; MEMORY: the peak over them, then the resident memory before them " +
+        "and after the last one's close, each read as the peak just after its reset"
+    )
+    results.line("MEMORY", memory.operation.id, memory.source, memory.side.id, peak, afterReset, afterClose)
     results.line("END", 0, 0, 0)
   }
 }
