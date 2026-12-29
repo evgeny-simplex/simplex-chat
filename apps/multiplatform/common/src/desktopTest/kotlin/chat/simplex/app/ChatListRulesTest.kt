@@ -269,7 +269,7 @@ class ChatListRulesTest {
   }
 
   @Test
-  fun listCountsCountUnreadAndImportantChats() = recorded("chat-list/events") { (lunch) ->
+  fun listCountsCountUnreadAndImportantChatsAtOnce() = recorded("chat-list/events") { (lunch) ->
     loadChats()
     assertEquals(listCounts("work", 3, 1) + listCounts("friends", 0, 0), listCounts())
     receive(lunch)
