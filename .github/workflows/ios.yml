@@ -62,7 +62,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout submodules
-        if: inputs.core || inputs.claude || inputs.backend
+        if: inputs.core || inputs.claude || inputs.backend || inputs.picture_experiment_ipa
         run: scripts/ci/submodules.sh --depth 1
 
       - name: Show runner
@@ -449,7 +449,7 @@ jobs:
       - name: Build iOS core with Nix
         id: ios-core
         if: ${{ !cancelled() && (inputs.nix || (steps.experiment-core-run.outcome == 'success' && steps.experiment-core-run.outputs.run-id == '')) }}
-        timeout-minutes: 300
+        timeout-minutes: ${{ inputs.picture_experiment_ipa && 350 || 300 }}
         shell: bash
         run: |
           curl --proto '=https' --tlsv1.2 -sSf -o "$RUNNER_TEMP/install" https://releases.nixos.org/nix/nix-2.35.6/install

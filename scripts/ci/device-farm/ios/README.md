@@ -25,14 +25,18 @@ The workflow ios-sim, with the inputs:
 | Input | Runs |
 |---|---|
 | `picture_experiment` | the experiment's operations, such as `send,row,preview,anim`, in the simulator with the simulator's core built at -O0, under the conditions main and background; the artifact `picture-experiment-simulator` |
-| `picture_experiment_ipa` | the iOS core built by Nix as for the App Store, or reused from an earlier run of the branch with the same sources, and the artifact `picture-experiment-ios`: SimpleX.ipa, PictureExperimentUITests.ipa, testspec.yml and xcode.txt |
+| `picture_experiment_ipa` | the iOS core built by Nix as for the App Store, or reused from an earlier run of the branch with the same sources, and the artifact `picture-experiment-ios`: SimpleX.ipa, PictureExperimentUITests.ipa, testspec.yml and xcode.txt; as the only input, without the simulator's core and the scripted test |
 
 ```sh
-gh workflow run ios-sim.yml --ref <branch> -f picture_experiment=send,row,preview,anim -f picture_experiment_ipa=true
+gh workflow run ios-sim.yml --ref <branch> -f picture_experiment=send,row,preview,anim
+gh workflow run ios-sim.yml --ref <branch> -f picture_experiment_ipa=true
 ```
 
-The iOS core is built by Nix after the simulator run, within the job's limit of 360 minutes;
-the earlier builds of this core on the fork took 26 to 28 minutes.
+The two inputs are given to separate runs, one after the other, as a newer run of ios-sim on a branch cancels the older one.
+The Nix build of the iOS core builds GHC 9.14.2 from source:
+2 h 23 min of the 3 h 26 min that a run of 28 Dec gave it before the job's limit of 360 minutes.
+In a run with `picture_experiment_ipa`, that build has 350 minutes;
+a core built before the job's limit is uploaded before the Device Farm build, and the next run uses it.
 
 ## Device Farm
 
