@@ -44,6 +44,8 @@ private const val CONFIDENCE_Z = 1.96
 
 private const val THERMAL_WAIT_NANOS = 120_000_000_000L
 
+private const val PLACEMENT_WAIT_NANOS = 10_000_000_000L
+
 private const val IDLE_MILLIS = 3000L
 
 private const val HEADROOM_MARGIN = 0.05f
@@ -228,9 +230,22 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
         ExperimentCondition.Big -> if (apple) Placement.Dedicated(0, QOS_CLASS_USER_INTERACTIVE) else cluster { it.max() }
       }
       placements[condition] = if (placement is Placement.Dedicated) {
-        val status = thread(condition).call { chatBenchSetThread(placement.cpuMask, placement.qos) }
+        val status = acceptedPlacement(condition, placement)
         if (status == 0) placement else Placement.Unavailable("chat_bench_set_thread returned $status")
       } else placement
+    }
+  }
+
+  private fun acceptedPlacement(condition: ExperimentCondition, placement: Placement.Dedicated): Int {
+    val start = platform.nanos()
+    while (true) {
+      val status = thread(condition).call { chatBenchSetThread(placement.cpuMask, placement.qos) }
+      val waited = platform.nanos() - start
+      if (status == 0 || waited >= PLACEMENT_WAIT_NANOS) {
+        results.line("DEVICE", "placement_${condition.id}", "chat_bench_set_thread(0x%x, 0x%x) returned %d after %d ms".format(placement.cpuMask, placement.qos, status, waited / 1_000_000))
+        return status
+      }
+      Thread.sleep(100)
     }
   }
 
@@ -257,7 +272,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "thermal_status_start", startThermal?.status)
     results.line("DEVICE", "thermal_headroom_start", startThermal?.headroom)
     results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: the worker takes the caller's placement, the host's hint off")
-    results.line("DEVICE", "excluded", "$EXCLUDED_CPU: ran on a CPU outside the condition's mask, $EXCLUDED_FAILED: the operation failed")
+    results.line("DEVICE", "excluded", "$EXCLUDED_CPU: ran on a CPU outside the condition's mask, $EXCLUDED_FAILED: the operation failed, or the condition's placement failed and the operation did not run")
     results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
     results.line("DEVICE", "idle", "a pause of ${IDLE_MILLIS / 1000} s before each group, written as its IDLE line")
     results.line("DEVICE", "energy_blocks", "after a group's timed blocks, each side of a showing operation with included operations runs 2 blocks of repeated operations as long as a timed block, in mirrored order of the sides, written as BLOCK lines of purpose $ENERGY without SAMPLE lines")
@@ -281,13 +296,12 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
 
   private fun buildGroups(): List<ExperimentGroup> {
     val masterAbsent = LinkedHashSet<String>()
-    val conditions = parameters.conditions.filter { placements.getValue(it) !is Placement.Unavailable }
     val groups = parameters.operations.flatMap { operation ->
       operation.sources.flatMap { name ->
         val source = sources.source(name)
         val sides = operation.sides.mapNotNull { side -> sideWork(side, operation, source)?.let { GroupSide(side, it) } }
         if (sides.none { it.side == ExperimentSide.Master }) masterAbsent += "${operation.id}/$name"
-        conditions.filter { operation.shows || it != ExperimentCondition.Main }.map { ExperimentGroup(operation, source, it, sides) }
+        parameters.conditions.filter { operation.shows || it != ExperimentCondition.Main }.map { ExperimentGroup(operation, source, it, sides) }
       }
     }
     results.line("DEVICE", "master_absent", masterAbsent.joinToString(","))
@@ -362,6 +376,15 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
   }
 
   private fun runBlock(group: ExperimentGroup, id: Int, run: Int, state: SideState) {
+    val failure = placementFailure(group.condition)
+    if (failure != null) {
+      val now = platform.nanos()
+      writeSample(group, id, run, state, Measured(ExperimentOutcome.Failed("placement: $failure"), now, 0, 0, 0, 0, 0, -1, -1), EXCLUDED_FAILED)
+      state.attempts++
+      state.done = true
+      writeBlock(id, state, now, now, 0, null, TIMED)
+      return
+    }
     val placement = placements.getValue(group.condition)
     val warmUp = state.blocks == 0
     val spent = block(group, id, state, TIMED) { measured, elapsed ->
@@ -378,19 +401,25 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
   }
 
   private fun runEnergyBlock(group: ExperimentGroup, id: Int, state: SideState) {
+    val failure = placementFailure(group.condition)
+    if (failure != null) {
+      failed(group, state.side.side, "placement before an energy block: $failure")
+      return
+    }
     block(group, id, state, ENERGY) { measured, elapsed ->
       if (measured.outcome is ExperimentOutcome.Failed) failed(group, state.side.side, "in an energy block: ${measured.outcome.reason}")
       elapsed < group.operation.blockNanos
     }
   }
 
+  private fun placementFailure(condition: ExperimentCondition): String? = when (val placement = placements.getValue(condition)) {
+    Placement.MainThread -> null
+    is Placement.Unavailable -> placement.reason
+    is Placement.Dedicated -> thread(condition).call { chatBenchSetThread(placement.cpuMask, placement.qos) }.takeIf { it != 0 }?.let { "chat_bench_set_thread returned $it" }
+  }
+
   private fun block(group: ExperimentGroup, id: Int, state: SideState, purpose: String, next: (Measured, Long) -> Boolean): Long {
     val thread = thread(group.condition)
-    val placement = placements.getValue(group.condition)
-    if (placement is Placement.Dedicated) {
-      val status = thread.call { chatBenchSetThread(placement.cpuMask, placement.qos) }
-      check(status == 0) { "chat_bench_set_thread returned $status for ${group.condition.id}" }
-    }
     state.side.side.sandboxInstances?.let { chatBenchConfigure(1, it) }
     val energy = chatBenchEnergyNj()
     val start = platform.nanos()

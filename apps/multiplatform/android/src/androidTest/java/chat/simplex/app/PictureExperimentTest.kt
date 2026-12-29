@@ -55,7 +55,13 @@ class PictureExperimentTest {
     assumeTrue("the out argument is not set", parameters != null)
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-      scenario.onActivity { it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+      scenario.onActivity {
+        it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= 27) {
+          it.setShowWhenLocked(true)
+          it.setTurnScreenOn(true)
+        }
+      }
       PictureExperiment(AndroidExperiment(instrumentation), parameters!!, File(instrumentation.targetContext.cacheDir, EXPERIMENT_SOURCES_DIR)).run()
     }
   }
@@ -91,7 +97,8 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
     "abis" to Build.SUPPORTED_ABIS.joinToString(","),
     "memory_class_mb" to (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass.toString(),
     "cpuset" to procText("/proc/self/cpuset"),
-    "process" to "the app's process under instrumentation, with ComponentActivity resumed and the screen kept on",
+    "interactive" to power.isInteractive.toString(),
+    "process" to "the app's process under instrumentation, with ComponentActivity resumed and shown when locked, and the screen kept on",
     "main_thread" to "the app's main thread, by Instrumentation.runOnMainSync for each operation",
     "master_send" to "chat_bench_master_resize_image_file_uri(path, 14000), then chat_bench_master_resize_image_file(path, 261120, -1) decoded from base64; " +
       "for an output either returns empty, as for WebP: ImageDecoder.decodeBitmap of the file, Bitmap.compress at 85, PNG when the bitmap has alpha, " +
