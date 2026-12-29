@@ -18,7 +18,7 @@ const val BENCH_ANIMATION_HEIGHT = 360
 const val BENCH_ANIMATION_FRAMES = 30
 const val BENCH_SECONDS = 5
 
-fun benchGif(): ByteArray {
+fun benchGif(frames: Int = BENCH_ANIMATION_FRAMES, delayCentiseconds: Int = 4): ByteArray {
   val (width, height) = BENCH_ANIMATION_WIDTH to BENCH_ANIMATION_HEIGHT
   val out = ByteArrayOutputStream()
   fun short(v: Int) { out.write(v and 0xFF); out.write(v shr 8 and 0xFF) }
@@ -26,19 +26,18 @@ fun benchGif(): ByteArray {
   short(width)
   short(height)
   out.write(byteArrayOf(0xF7.toByte(), 0, 0))
-  for (i in 0 until 256) out.write(byteArrayOf((i * 7).toByte(), (255 - i).toByte(), (i * 3).toByte()))
+  for (i in 0 until 256) benchPaletteRgb(i).let { out.write(byteArrayOf((it shr 16).toByte(), (it shr 8).toByte(), it.toByte())) }
   out.write(byteArrayOf(0x21, 0xFF.toByte(), 11) + "NETSCAPE2.0".toByteArray() + byteArrayOf(3, 1, 0, 0, 0))
-  repeat(BENCH_ANIMATION_FRAMES) { frame ->
+  repeat(frames) { frame ->
     out.write(byteArrayOf(0x21, 0xF9.toByte(), 4, 0))
-    short(4)
+    short(delayCentiseconds)
     out.write(byteArrayOf(0, 0, 0x2C))
     short(0)
     short(0)
     short(width)
     short(height)
     out.write(byteArrayOf(0, 8))
-    val pixels = IntArray(width * height) { i -> ((i % width + frame * 8) / 24 + (i / width) / 24 + (if ((i % width - frame * 12) * (i % width - frame * 12) + (i / width - 180) * (i / width - 180) < 1600) 128 else 0)) and 0xFF }
-    val data = lzw(pixels)
+    val data = lzw(benchFrameIndices(frame))
     for (start in data.indices step 255) {
       val end = minOf(start + 255, data.size)
       out.write(end - start)
@@ -48,6 +47,13 @@ fun benchGif(): ByteArray {
   }
   out.write(0x3B)
   return out.toByteArray()
+}
+
+fun benchPaletteRgb(index: Int): Int = ((index * 7) and 0xFF shl 16) or ((255 - index) and 0xFF shl 8) or ((index * 3) and 0xFF)
+
+fun benchFrameIndices(frame: Int): IntArray {
+  val width = BENCH_ANIMATION_WIDTH
+  return IntArray(width * BENCH_ANIMATION_HEIGHT) { i -> ((i % width + frame * 8) / 24 + (i / width) / 24 + (if ((i % width - frame * 12) * (i % width - frame * 12) + (i / width - 180) * (i / width - 180) < 1600) 128 else 0)) and 0xFF }
 }
 
 private fun lzw(pixels: IntArray): ByteArray {
