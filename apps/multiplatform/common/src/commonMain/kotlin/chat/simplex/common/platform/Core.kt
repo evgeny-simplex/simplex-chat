@@ -56,6 +56,9 @@ external fun chatBenchPeakMemory(): Long
 external fun chatBenchResetPeakMemory(): Int
 external fun chatBenchEnergyNj(): Long
 external fun chatBenchSandboxTotals(): LongArray
+external fun chatBenchSandboxCalls(): LongArray
+external fun chatBenchSandboxPlacement(): String
+external fun chatBenchSandboxBuild(): String
 external fun chatBenchMasterResizeImage(buffer: ByteBuffer, maxSize: Int, png: Int): String
 external fun chatBenchMasterResizeImageUri(buffer: ByteBuffer, maxSize: Int): String
 external fun chatBenchMasterResizeImageFile(path: String, maxSize: Int, png: Int): String

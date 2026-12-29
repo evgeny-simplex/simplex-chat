@@ -61,6 +61,9 @@ extern int64_t chat_bench_peak_memory(void);
 extern int chat_bench_reset_peak_memory(void);
 extern int64_t chat_bench_energy_nj(void);
 extern void chat_bench_sandbox_totals(int64_t totals[4]);
+extern void chat_bench_sandbox_calls(int64_t calls[4]);
+extern char *chat_bench_sandbox_placement(void);
+extern char *chat_bench_sandbox_build(void);
 extern char *chat_bench_master_resize_image(char *ptr, int length, int max_size, int png);
 extern char *chat_bench_master_resize_image_uri(char *ptr, int length, int max_size);
 extern char *chat_bench_master_resize_image_file(const char *path, int max_size, int png);
@@ -389,6 +392,25 @@ Java_chat_simplex_common_platform_CoreKt_chatBenchSandboxTotals(JNIEnv *env, jcl
     jlongArray res = (*env)->NewLongArray(env, 4);
     (*env)->SetLongArrayRegion(env, res, 0, 4, (const jlong *) totals);
     return res;
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchSandboxCalls(JNIEnv *env, jclass clazz) {
+    int64_t calls[4];
+    chat_bench_sandbox_calls(calls);
+    jlongArray res = (*env)->NewLongArray(env, 4);
+    (*env)->SetLongArrayRegion(env, res, 0, 4, (const jlong *) calls);
+    return res;
+}
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchSandboxPlacement(JNIEnv *env, jclass clazz) {
+    return decode_to_utf8_string(env, chat_bench_sandbox_placement());
+}
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatBenchSandboxBuild(JNIEnv *env, jclass clazz) {
+    return decode_to_utf8_string(env, chat_bench_sandbox_build());
 }
 
 JNIEXPORT jstring JNICALL
