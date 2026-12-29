@@ -172,11 +172,14 @@ func benchPaletteRgb(_ index: Int) -> UInt32 {
 
 func benchFrameIndices(_ frame: Int) -> [UInt8] {
     let width = BENCH_ANIMATION_WIDTH
-    return (0..<width * BENCH_ANIMATION_HEIGHT).map { i in
+    return (0..<width * BENCH_ANIMATION_HEIGHT).map { (i: Int) -> UInt8 in
         let x = i % width
         let y = i / width
-        let circle = (x - frame * 12) * (x - frame * 12) + (y - 180) * (y - 180) < 1600
-        return UInt8(((x + frame * 8) / 24 + y / 24 + (circle ? 128 : 0)) & 0xFF)
+        let dx = x - frame * 12
+        let dy = y - 180
+        let circle: Int = dx * dx + dy * dy < 1600 ? 128 : 0
+        let shade: Int = (x + frame * 8) / 24 + y / 24 + circle
+        return UInt8(shade & 0xFF)
     }
 }
 
