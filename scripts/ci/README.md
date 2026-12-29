@@ -634,7 +634,8 @@ The app's first start runs the database migrations of a new install before the i
 the session waits until the app's process uses at most 10 CPU ticks per 2 s for 6 s, at most 120 s, then stops it;
 each instrumented launch starts the chat controller again, without migrations.
 The main run ends at the latest 10 minutes before the limit;
-the idle phase, the trace's pull and the peak-memory launches follow, each launch started until 3 minutes before the limit.
+the idle phase, the trace's pull and the peak-memory launches follow,
+each launch started until 3 minutes before the limit.
 The session's files: main.tsv, main.log, memory.txt, memory-N.tsv and .log, idle.tsv, monitor.tsv, trace.pftrace,
 power.cfg and perfetto-start.txt, state-start and state-end, apks.txt with the APKs' SHA-256,
 package-app.txt and package-tests.txt from `dumpsys package`, and crash.txt.
