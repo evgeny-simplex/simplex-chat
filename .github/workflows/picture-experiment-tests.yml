@@ -1,0 +1,29 @@
+name: picture-experiment-tests
+
+on:
+  push:
+    branches:
+      - ep/sandbox-experiment-fix-infra-tests
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Unit tests of the analysis
+        run: python -I scripts/ci/test_picture_experiment.py -v
+      - name: Syntax of the session
+        run: bash -n scripts/ci/device-farm/android/session.sh
