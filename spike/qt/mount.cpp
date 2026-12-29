@@ -527,7 +527,7 @@ class Mount : public QObject {
                                              "  function openFor(row, px, py, bits, byKeys) {\n    while (count > 0) takeItem(0)\n    for (const old of made) old.destroy()\n    made = []\n"
                                              "    for (let k = 0; k < names.length; k++) {\n      if ((bits & (1 << k)) === 0) continue\n"
                                              "      const item = entry.createObject(null, { text: names[k], bit: 1 << k })\n      made.push(item)\n      addItem(item)\n    }\n"
-                                             "    popup(row, px, py)\n    if (byKeys) currentIndex = 0\n  }\n"
+                                             "    contentItem.focus = false\n    popup(row, px, py)\n    if (byKeys) currentIndex = 0\n  }\n"
                                              "  function itemNames() {\n    let s = []\n    for (let k = 0; k < count; k++) s.push(itemAt(k).text)\n    return s.join(\", \")\n  }\n}\n");
     menu = menuComponent->create();
     if (menu == nullptr) {
