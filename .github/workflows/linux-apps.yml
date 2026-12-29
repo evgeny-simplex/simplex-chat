@@ -638,7 +638,7 @@ jobs:
         timeout-minutes: 75
         env:
           PICTURE_EXPERIMENT_OPERATIONS: ${{ inputs.picture_experiment }}
-          PICTURE_EXPERIMENT_CONDITIONS: main,background
+          PICTURE_EXPERIMENT_CONDITIONS: main,background,big
           PICTURE_EXPERIMENT_SEED: 1
           PICTURE_EXPERIMENT_MINUTES: 60
         run: |
