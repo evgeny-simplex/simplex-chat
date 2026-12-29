@@ -244,7 +244,7 @@ class ChatListRulesTest {
   @Test
   fun searchIsTrimmedCaseInsensitiveAndIgnoresTheFilter() = runBlocking {
     loadChats()
-    assertEquals(inListOrder("cath"), shown(search = "  KITTY "))
+    assertEquals(inListOrder("pending"), shown(search = "  GRACE "))
     assertEquals(inListOrder("cath"), shown(search = "kitty", filter = ActiveFilter.PresetTag(PresetTagKind.FAVORITES)))
     assertEquals(labels() - listOf("dan", "frank"), shown(search = "kitty", showingLink = true))
   }
