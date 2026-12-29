@@ -78,6 +78,7 @@ function Pass($name, $backend, $a11y, $animator) {
   $dir = Join-Path $Out $name
   New-Item -ItemType Directory -Force $dir | Out-Null
   if ($backend -eq "software") { $env:QT_QUICK_BACKEND = "software" } else { Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue }
+  if ($name -like "novsync-*") { $env:QSG_NO_VSYNC = "1" } else { Remove-Item Env:QSG_NO_VSYNC -ErrorAction SilentlyContinue }
   $hold = if ($a11y) { 90 } else { 0 }
   $arguments = @("--out", $dir, "--pass", $name, "--hold", "$hold")
   if ($animator) { $arguments += "--animator" }
@@ -109,13 +110,13 @@ function Pass($name, $backend, $a11y, $animator) {
 
 Pass "warm" "rhi" $false $false
 Pass "rhi-1" "rhi" $false $false
-Pass "anim-1" "rhi" $false $true
+Pass "novsync-1" "rhi" $false $false
 Pass "sw-1" "software" $false $false
 Pass "rhi-2" "rhi" $false $false
-Pass "anim-2" "rhi" $false $true
+Pass "novsync-2" "rhi" $false $false
 Pass "sw-2" "software" $false $false
 Pass "rhi-3" "rhi" $false $false
-Pass "anim-3" "rhi" $false $true
+Pass "novsync-3" "rhi" $false $false
 Pass "sw-3" "software" $false $false
 Pass "a11y" "rhi" $true $false
 Log "done, passes failed: $failed"
