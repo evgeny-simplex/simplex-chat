@@ -1,0 +1,25 @@
+version: 0.1
+
+android_test_host: amazon_linux_2023
+
+phases:
+  install:
+    commands:
+      - echo "device $DEVICEFARM_DEVICE_NAME, Android $DEVICEFARM_DEVICE_OS_VERSION"
+      - adb devices
+
+  pre_test:
+    commands:
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH
+      - tar -xzf "$(find . -maxdepth 2 -name 'picture-experiment-*.tgz' | head -n 1)"
+      - ls -la package
+
+  test:
+    commands:
+      - set -o pipefail
+      - export PICTURE_EXPERIMENT_OPERATIONS=send,row,full,preview,anim PICTURE_EXPERIMENT_CONDITIONS=main,background,little,big PICTURE_EXPERIMENT_SEED=1 PICTURE_EXPERIMENT_REPEAT=0.05 PICTURE_EXPERIMENT_MINUTES=85
+      - cd $DEVICEFARM_TEST_PACKAGE_PATH
+      - timeout $(((PICTURE_EXPERIMENT_MINUTES + 5) * 60)) bash package/session.sh package "$DEVICEFARM_LOG_DIR/experiment" 2>&1 | tee "$DEVICEFARM_LOG_DIR/session.txt"
+
+artifacts:
+  - $DEVICEFARM_LOG_DIR

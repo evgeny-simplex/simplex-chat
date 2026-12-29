@@ -523,3 +523,142 @@ a Claude subscription token, and run after the scripted test.
 The environment's branch rule decides which branches may use it:
 elsewhere, a run that asks for Claude fails at the job's environment check, before the scripted test.
 The job summary gives the tokens and the cost at API prices.
+
+## Picture experiment
+
+The runs of [the experiment](../../plans/2026-12-28-sandbox-experiment.md) of master's picture code
+against the picture sandbox, by the Kotlin runner `PictureExperimentTest`:
+on the Pixel 8a in Device Farm, on Linux x86-64 and on macOS Arm in CI,
+and the analysis that makes the report's tables of their results.
+The iPhone's runs: [device-farm/ios](device-farm/ios/README.md).
+
+```mermaid
+flowchart LR
+  AE["android-emu<br>picture_experiment"] --> P["Device Farm package<br>apps, session.sh, testspec.yml"]
+  AE --> E["the session in the emulator<br>a check of the harness"]
+  P --> DF["df.py run<br>Pixel 8a"]
+  DF --> R["results, IDLE lines,<br>Perfetto trace"]
+  DL["desktop-linux<br>picture_experiment"] --> L["Linux x86-64"]
+  DL --> M["macos-latest"]
+  R --> A["picture-experiment.py<br>Markdown, JSON"]
+  L --> A
+  M --> A
+```
+
+### CI
+
+| Workflow | Runner | Steps | Artifact |
+|---|---|---|---|
+| `android-emu` | ubuntu-24.04, the Linux apps job | the Android core of the branch; the debug APK built again with `debuggable=false` in local.properties, so that ART runs it as an app that is not debuggable, checked by `aapt2 dump badging`, and its test APK; `device-farm/android/pack.sh`; the session of the package in the emulator with the input's operations under main and background; the unit tests and the analysis with the session's trace, in the job summary | `picture-experiment-android`: `device-farm/`, the three uploads and sha256.txt; `emulator/`, the session's files |
+| `desktop-linux` | ubuntu-24.04, the Linux apps job | `picture-experiment-desktop.sh` with the job's desktop core and JNI library, under main and background | `picture-experiment-linux` |
+| `desktop-linux` | macos-latest, the job `macos` | the desktop core by `scripts/desktop/build-lib-mac.sh`, as releases build it, the JNI library by Gradle, then `picture-experiment-desktop.sh` under main, background, little and big | `picture-experiment-macos` |
+
+The input `picture_experiment` names the operations, such as `send,row,full,preview,anim`; empty runs none.
+
+```sh
+gh workflow run android-emu.yml --ref <branch> -f picture_experiment=preview
+gh workflow run desktop-linux.yml --ref <branch> -f picture_experiment=send,row,full,preview,anim
+```
+
+`picture-experiment-desktop.sh <out dir>` runs `PictureExperimentTest` of desktopTest with the step's variables
+`PICTURE_SANDBOX_LIBS` and `PICTURE_EXPERIMENT_*`, and `PICTURE_EXPERIMENT_OUT` set to main.tsv,
+then one Gradle run, so one new test JVM, for each peak-memory measurement:
+each `operation/source/side` of main.tsv's SAMPLE lines, written to memory-N.tsv;
+then the unit tests and `picture-experiment.py --strict`, whose tables go to the job summary.
+The seed is 1 in every run; the fraction of groups repeated is the runner's default, 0.05.
+
+### Device Farm, Pixel 8a
+
+In scripts/ci/device-farm/android:
+
+| File | Use |
+|---|---|
+| session.sh | the session, on the Device Farm host or a runner with an emulator, through adb |
+| power.cfg | the Perfetto configuration: the power rails every 250 ms, cpufreq every 100 ms, written into the trace file every 5 s; session.sh adds the duration |
+| testspec.yml | the test spec, on `amazon_linux_2023`: the parameters as `PICTURE_EXPERIMENT_*`, and session.sh stopped after `PICTURE_EXPERIMENT_MINUTES` and 5 more |
+| pack.sh | `<app APK> <test APK> <out dir>`: picture-experiment-tests.zip, a zip of an npm-style tgz with both APKs, session.sh and power.cfg; picture-experiment-app.apk, for the run's app; testspec.yml; sha256.txt |
+| df.py | the driver, with the AWS CLI: `run`, and its steps `upload`, `schedule`, `wait`, `artifacts` and `delete-upload` |
+
+The parameters of testspec.yml:
+
+| Variable | Value |
+|---|---|
+| `PICTURE_EXPERIMENT_OPERATIONS` | send,row,full,preview,anim |
+| `PICTURE_EXPERIMENT_CONDITIONS` | main,background,little,big |
+| `PICTURE_EXPERIMENT_SEED` | 1 |
+| `PICTURE_EXPERIMENT_REPEAT` | 0.05 |
+| `PICTURE_EXPERIMENT_MINUTES` | 85, the session's limit |
+
+```mermaid
+sequenceDiagram
+  participant S as session.sh
+  participant D as device
+  S->>D: screen kept on; state-start: properties, CPUs, cpusets, thermal, battery, power rails' channels
+  S->>D: both apps removed, then the app and its test APK installed
+  S->>D: perfetto --background with power.cfg, until the limit
+  S->>S: 30 s idle, an IDLE line of CLOCK_BOOTTIME in idle.tsv
+  S->>D: am instrument PictureExperimentTest, until 15 min before the limit
+  D-->>S: EXPERIMENT lines: main.tsv, the output: main.log
+  S->>S: 30 s idle, an IDLE line
+  S->>D: perfetto stopped, trace.pftrace pulled
+  loop each operation/source/side of main.tsv's samples, while time is left
+    S->>D: am instrument with -e memory, in a new app process
+    D-->>S: memory-N.tsv
+  end
+  S->>D: state-end, logcat's crash buffer
+```
+
+The session exits with 1 when the apps do not install, when a results file has no END line
+or when a peak-memory measurement did not run.
+The results are the EXPERIMENT lines that the instrumentation streams;
+the runner's own file, in the app's cache, is not read, as the app is not debuggable.
+The session's files: main.tsv, main.log, memory.txt, memory-N.tsv and .log, idle.tsv, trace.pftrace,
+power.cfg and perfetto-start.txt, state-start and state-end, apks.txt with the APKs' SHA-256,
+package-app.txt and package-tests.txt from `dumpsys package`, and crash.txt.
+
+A run, after a passing `android-emu` run of the branch:
+
+```sh
+gh run download <run id> -n picture-experiment-android -D <dir>
+DEVICE_FARM_PROJECT=<project ARN> AWS_SHARED_CREDENTIALS_FILE=<credentials> AWS_CLI=<aws> \
+  python3 scripts/ci/device-farm/android/df.py run <dir>/device-farm <device ARN> <new dir>
+```
+
+`run` uploads the app, the test package and the test spec, schedules the run on the one device with the job's limit
+of `PICTURE_EXPERIMENT_MINUTES` and 10 more, waits, downloads the artifacts into the new directory,
+extracts the customer artifacts into its `customer` directory and deletes the uploads.
+The session's files are in `customer/Host_Machine_Files/$DEVICEFARM_LOG_DIR/experiment`,
+and its output in session.txt beside them. Their tables, in a virtual environment with `perfetto`:
+
+```sh
+python3 scripts/ci/picture-experiment.py --trace <session>/trace.pftrace --json <out>.json --markdown <out>.md \
+  <session>/main.tsv <session>/idle.tsv <session>/memory-*.tsv
+```
+
+### Analysis
+
+```sh
+python3 scripts/ci/picture-experiment.py [--trace trace.pftrace] [--json analysis.json] [--markdown analysis.md] [--strict] <results files>
+```
+
+- The results files: the launches of a runner, each from its DEVICE lines to its END line, with or without the prefix
+  `EXPERIMENT `, as the iPhone's experiment.txt has them, and the session's idle.tsv.
+- `--trace`: the trace of session.sh, read by the Python package `perfetto` (`pip install perfetto`); it applies to the
+  launches of an Android device whose blocks lie within the trace's power rails.
+- Per side, over the operations not excluded: n, mean, standard deviation, 95% interval of the mean by Student's t,
+  median, 90th percentile, minimum and maximum of the wall time; the mean processor time of the process,
+  of the calling thread, of the sandbox's workers and of its instances; the CPUs the operations ended on.
+- Per comparison of a sandbox side with master in the same group: the ratio of the means of the wall time,
+  of the processor time and of the energy, with the 95% interval of 2000 resamples of the blocks with samples,
+  each side resampled apart, or of the operations when a side has fewer than 5 such blocks.
+- Energy on the Pixel: the CPU rails `power.rails.cpu.*` of the trace, interpolated at each block's start and end,
+  less the idle power of the nearest idle interval: a gap between groups or a session's idle phase,
+  0.5 s trimmed at each end, at least 1 s long; per operation, the sum over the blocks with samples
+  over their operations, marked short under 2 s of such blocks; with the mean cpufreq of each cluster of
+  `cpu_capacity`. On Apple platforms, the process's energy of the BLOCK line's seventh field.
+- Peak memory of each MEMORY line, and over master's of the same operation and source;
+  the excluded operations per side and code; the repeated groups against their first run.
+- Checks, reported as errors, and with `--strict` exit 1: a launch without END, END counts unlike the lines read,
+  an aborted launch, a failed operation, a group without samples, samples without their BLOCK line,
+  sides of a shown picture with different sizes, and a source with different digests.
+- Tests, with synthetic results files: `python3 scripts/ci/test_picture_experiment.py`.

@@ -23,6 +23,10 @@ on:
         description: Also profile the core's open, frame and close of a preview with perf and bpftrace
         type: boolean
         default: false
+      picture_experiment:
+        description: Also the picture experiment with these operations, such as send,row,full,preview,anim, on this runner and on macos-latest
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -43,3 +47,172 @@ jobs:
       release: ${{ inputs.release }}
       bench: ${{ inputs.bench }}
       profile: ${{ inputs.profile }}
+      picture_experiment: ${{ inputs.picture_experiment }}
+
+  macos:
+    name: macOS desktop, picture experiment
+    if: inputs.picture_experiment != ''
+    runs-on: macos-latest
+    timeout-minutes: 360
+    env:
+      GHC_VER: 9.14.2
+      CABAL_VER: 3.16.1.0
+      OPENSSL: /opt/homebrew/opt/openssl@3.0
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Show runner
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.nperflevels hw.memsize
+          df -h /
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Compute cache keys
+        id: keys
+        run: |
+          toolchain=$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)
+          echo "toolchain=ghcup-macos-latest-aarch64-ghc$GHC_VER-cabal$CABAL_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "deps=deps-macos-latest-aarch64-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
+
+      - name: Restore toolchain from cache
+        id: restore-toolchain
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.keys.outputs.toolchain }}
+
+      - name: Prepare build
+        id: prepare
+        uses: ./.github/actions/prepare-build
+        with:
+          java_ver: 17
+          ghc_ver: ${{ env.GHC_VER }}
+          github_ref: ${{ github.ref }}
+
+      - name: Save toolchain to cache
+        if: steps.restore-toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.keys.outputs.toolchain }}
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: 17
+
+      - name: Install OpenSSL
+        run: brew install openssl@3.0
+
+      - name: Prepare cabal.project.local
+        run: |
+          cat > cabal.project.local << EOF
+          ignore-project: False
+
+          package simplexmq
+              extra-include-dirs: $OPENSSL/include
+              extra-lib-dirs: $OPENSSL/lib
+
+          package direct-sqlcipher
+              extra-include-dirs: $OPENSSL/include
+              extra-lib-dirs: $OPENSSL/lib
+              flags: +openssl
+          EOF
+          cat cabal.project.local
+
+      - name: Restore dependencies from cache
+        id: restore-deps
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.prepare.outputs.cabal-store }}
+          key: ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-
+            ${{ steps.keys.outputs.deps }}-
+
+      - name: Build desktop core
+        id: core
+        timeout-minutes: 240
+        run: SKIP_VLC=1 scripts/desktop/build-lib-mac.sh
+
+      - name: Compute dependency cache key
+        id: hash-deps
+        if: ${{ !cancelled() && steps.core.outcome != 'skipped' }}
+        run: echo "hash=$(ls '${{ steps.prepare.outputs.cabal-store }}'/ghc-*/ | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Save dependencies to cache
+        if: ${{ !cancelled() && steps.hash-deps.outcome == 'success' && steps.restore-deps.outputs.cache-matched-key != format('{0}-{1}-{2}', steps.keys.outputs.deps, github.ref_name, steps.hash-deps.outputs.hash) }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.prepare.outputs.cabal-store }}
+          key: ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-${{ steps.hash-deps.outputs.hash }}
+
+      - name: Restore Gradle cache
+        id: gradle-cache
+        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-macos-${{ hashFiles('apps/multiplatform/**/*.gradle.kts', 'apps/multiplatform/gradle.properties', 'apps/multiplatform/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-macos-
+
+      - name: Build the desktop JNI library and tests
+        id: build
+        if: ${{ !cancelled() && steps.core.outcome == 'success' }}
+        working-directory: apps/multiplatform
+        run: |
+          ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets -Pkotlin.compiler.execution.strategy=in-process :desktop:cmakeBuildAndCopy :common:compileTestKotlinDesktop
+          ls -la common/src/commonMain/cpp/desktop/libs/mac-aarch64
+          otool -L common/src/commonMain/cpp/desktop/libs/mac-aarch64/libapp-lib.dylib
+
+      - name: Save Gradle cache
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+
+      - name: Run the picture experiment on desktop
+        id: experiment
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 200
+        env:
+          PICTURE_SANDBOX_LIBS: ${{ github.workspace }}/apps/multiplatform/common/src/commonMain/cpp/desktop/libs/mac-aarch64
+          PICTURE_EXPERIMENT_OPERATIONS: ${{ inputs.picture_experiment }}
+          PICTURE_EXPERIMENT_CONDITIONS: main,background,little,big
+          PICTURE_EXPERIMENT_SEED: 1
+        run: scripts/ci/picture-experiment-desktop.sh "$RUNNER_TEMP/picture-experiment-desktop"
+
+      - name: Upload the desktop picture experiment
+        if: ${{ !cancelled() && steps.experiment.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: picture-experiment-macos
+          path: |
+            ${{ runner.temp }}/picture-experiment-desktop/*.tsv
+            ${{ runner.temp }}/picture-experiment-desktop/*.txt
+            ${{ runner.temp }}/picture-experiment-desktop/*.log
+            ${{ runner.temp }}/picture-experiment-desktop/*.xml
+            ${{ runner.temp }}/picture-experiment-desktop/analysis.*
+          retention-days: 30
+          if-no-files-found: warn

@@ -42,6 +42,10 @@ on:
         description: With bench, the JSON array of the Android core variants that android-emu built
         type: string
         default: '[]'
+      picture_experiment:
+        description: The operations of the picture experiment, such as send,row,full,preview,anim; empty runs none
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -402,6 +406,26 @@ jobs:
           ls -la "$RUNNER_TEMP/apk"
           unzip -l "$RUNNER_TEMP/apk/$APK" | grep -E ' lib/'
 
+      - name: Build Android apps for the picture experiment
+        id: experiment-apps
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' && inputs.picture_experiment != '' }}
+        working-directory: apps/multiplatform
+        run: |
+          echo "debuggable=false" > local.properties
+          ./gradlew --no-daemon --console=plain --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossDebug :android:assembleFossDebugAndroidTest
+          rm local.properties
+          apps=$RUNNER_TEMP/picture-experiment/apps
+          mkdir -p "$apps"
+          cp "android/build/intermediates/apk/foss/debug/$DEBUG_APK" "$apps/app.apk"
+          find android/build -name '*-androidTest.apk' -exec cp {} "$apps/tests.apk" \;
+          aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          "$aapt2" dump badging "$apps/app.apk" | grep -E "^(package|application-debuggable)"
+          if "$aapt2" dump badging "$apps/app.apk" | grep -q "^application-debuggable"; then
+            echo "::error::the picture experiment's app is debuggable"
+            exit 1
+          fi
+          ../../scripts/ci/device-farm/android/pack.sh "$apps/app.apk" "$apps/tests.apk" "$RUNNER_TEMP/picture-experiment/device-farm"
+
       - name: Save Gradle cache
         if: ${{ !cancelled() && (steps.kotlin.outcome == 'success' || steps.desktop-build.outcome == 'success' || steps.android-build.outcome == 'success') && steps.gradle-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
@@ -469,6 +493,31 @@ jobs:
       - name: Report picture benchmark
         if: ${{ !cancelled() && steps.desktop-tests.outcome == 'success' && inputs.bench }}
         run: cat "$RUNNER_TEMP/picture-bench.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run the picture experiment on desktop
+        id: desktop-experiment
+        if: ${{ !cancelled() && steps.desktop-build.outcome == 'success' && inputs.picture_experiment != '' }}
+        timeout-minutes: 180
+        env:
+          PICTURE_SANDBOX_LIBS: ${{ github.workspace }}/apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64
+          PICTURE_EXPERIMENT_OPERATIONS: ${{ inputs.picture_experiment }}
+          PICTURE_EXPERIMENT_CONDITIONS: main,background
+          PICTURE_EXPERIMENT_SEED: 1
+        run: scripts/ci/picture-experiment-desktop.sh "$RUNNER_TEMP/picture-experiment-desktop"
+
+      - name: Upload the desktop picture experiment
+        if: ${{ !cancelled() && steps.desktop-experiment.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: picture-experiment-linux
+          path: |
+            ${{ runner.temp }}/picture-experiment-desktop/*.tsv
+            ${{ runner.temp }}/picture-experiment-desktop/*.txt
+            ${{ runner.temp }}/picture-experiment-desktop/*.log
+            ${{ runner.temp }}/picture-experiment-desktop/*.xml
+            ${{ runner.temp }}/picture-experiment-desktop/analysis.*
+          retention-days: 30
+          if-no-files-found: warn
 
       - name: Run desktop smoke test
         id: desktop-smoke
@@ -581,6 +630,83 @@ jobs:
           name: android-picture-profile
           path: ${{ runner.temp }}/profile-package
           retention-days: 3
+          if-no-files-found: error
+
+      - name: Run the picture experiment's Device Farm session in the emulator
+        id: experiment-emulator
+        if: ${{ !cancelled() && steps.experiment-apps.outcome == 'success' && steps.android-smoke.outcome != 'skipped' }}
+        timeout-minutes: 75
+        env:
+          PICTURE_EXPERIMENT_OPERATIONS: ${{ inputs.picture_experiment }}
+          PICTURE_EXPERIMENT_CONDITIONS: main,background
+          PICTURE_EXPERIMENT_SEED: 1
+          PICTURE_EXPERIMENT_MINUTES: 60
+        run: |
+          package=$RUNNER_TEMP/picture-experiment/package
+          mkdir -p "$package"
+          unzip -q "$RUNNER_TEMP/picture-experiment/device-farm/picture-experiment-tests.zip" -d "$package"
+          tar -xzf "$(find "$package" -maxdepth 2 -name 'picture-experiment-*.tgz' | head -n 1)" -C "$package"
+          bash "$package/package/session.sh" "$package/package" "$RUNNER_TEMP/picture-experiment/emulator"
+
+      - name: Restore the trace processor of the picture experiment
+        id: perfetto-cache
+        if: ${{ !cancelled() && steps.experiment-emulator.outcome != 'skipped' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.local/share/perfetto/prebuilts
+          key: picture-experiment-trace-processor-0.60.0
+
+      - name: Analyse the picture experiment in the emulator
+        id: experiment-analysis
+        if: ${{ !cancelled() && steps.experiment-emulator.outcome != 'skipped' }}
+        run: |
+          python3 -I scripts/ci/test_picture_experiment.py
+          python3 -m venv "$RUNNER_TEMP/perfetto"
+          "$RUNNER_TEMP/perfetto/bin/pip" install --quiet perfetto==0.60.0
+          dir=$RUNNER_TEMP/picture-experiment/emulator
+          inputs=()
+          for file in "$dir/main.tsv" "$dir/idle.tsv" "$dir"/memory-*.tsv; do
+            if [ -f "$file" ]; then
+              inputs+=("$file")
+            fi
+          done
+          if [ "${#inputs[@]}" -eq 0 ]; then
+            echo "::error::the session in the emulator wrote no results"
+            exit 1
+          fi
+          if [ -f "$dir/trace.pftrace" ]; then
+            inputs+=(--trace "$dir/trace.pftrace")
+          fi
+          status=0
+          "$RUNNER_TEMP/perfetto/bin/python" -I scripts/ci/picture-experiment.py --strict --json "$dir/analysis.json" --markdown "$dir/analysis.md" "${inputs[@]}" || status=$?
+          {
+            echo "The picture experiment's Device Farm session in the emulator, under ARM translation: a check of the harness, not measurements."
+            echo
+            cat "$dir/analysis.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Save the trace processor of the picture experiment
+        if: ${{ !cancelled() && steps.experiment-analysis.outcome == 'success' && steps.perfetto-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.local/share/perfetto/prebuilts
+          key: picture-experiment-trace-processor-0.60.0
+
+      - name: Upload the picture experiment for Device Farm
+        if: ${{ !cancelled() && steps.experiment-apps.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: picture-experiment-android
+          path: |
+            ${{ runner.temp }}/picture-experiment/device-farm
+            ${{ runner.temp }}/picture-experiment/emulator
+          compression-level: 0
+          retention-days: 14
           if-no-files-found: error
 
       - name: Emulator state after a failed smoke test
