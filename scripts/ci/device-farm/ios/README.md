@@ -14,8 +14,7 @@ The UI test `PictureExperimentUITests` of the target Tests iOS launches it and r
 | webp-sources.sh | the WebP sources, which ImageIO does not encode on iOS: the runner's pixels as PPM, `cwebp -q 75` of the libwebp submodule, the animated WebP assembled as the Kotlin runner does, and manifest.txt naming the encoder |
 | webp-sources/main.swift | the tool of webp-sources.sh, compiled with apps/ios/SimpleXChat/PictureExperimentPixels.swift |
 | build.sh | the scheme SimpleX Picture Experiment built for testing in Release with `PICTURE_BENCH`, the WebP sources copied into SimpleX.app/PictureExperimentSources; for iphoneos, unsigned SimpleX.ipa and PictureExperimentUITests.ipa, built with Xcode 26.3 when the runner has it |
-| simulator.sh | the UI test in a new iPhone 17 simulator, with the parameters of its environment, then check-results.py |
-| check-results.py | each launch ends with END, without failures, every group has samples, the sides of each shown picture have one size; a table of the times |
+| simulator.sh | the UI test in a new iPhone 17 simulator with the operations of `PICTURE_EXPERIMENT_OPERATIONS`, the conditions, seed and repeat of testspec.yml and its peak-memory launches of those operations, within 180 minutes; then scripts/ci/picture-experiment.py with `--strict`, whose tables go to the job summary |
 | testspec.yml | the Device Farm test spec: the 42 peak-memory launches, then the groups, within 80 minutes |
 
 ## CI
@@ -24,7 +23,7 @@ The workflow ios-sim, with the inputs:
 
 | Input | Runs |
 |---|---|
-| `picture_experiment` | the experiment's operations, such as `send,row,preview,anim`, in the simulator with the simulator's core built at -O0, under the conditions main and background; the artifact `picture-experiment-simulator` |
+| `picture_experiment` | the experiment's operations, such as `send,row,preview,anim`, in the simulator with the simulator's core built at -O0, as simulator.sh runs them; the artifact `picture-experiment-simulator` |
 | `picture_experiment_ipa` | the iOS core built by Nix as for the App Store, or reused from an earlier run with the same sources, and the artifact `picture-experiment-ios`: SimpleX.ipa, PictureExperimentUITests.ipa, testspec.yml and xcode.txt; as the only input, without the simulator's core and the scripted test |
 | `cores_branch` | the branch whose earlier runs built the cores to reuse, such as `ep/sandbox-experiment-ios`; empty for this branch |
 
