@@ -1,6 +1,6 @@
 package chat.simplex.app
 
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -13,6 +13,8 @@ import chat.simplex.common.platform.ntfManager
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chatlist.*
 import chat.simplex.common.views.helpers.AnimatedViewState
+import chat.simplex.common.views.helpers.LocalAppBarHandler
+import chat.simplex.common.views.helpers.rememberAppBarHandler
 import chat.simplex.common.views.helpers.withBGApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -303,18 +305,20 @@ class ChatListRulesTest {
 
   @Test
   fun hiddenProfileIsLeftOutOfTheUnreadBadge() = runComposeUiTest {
-    runBlocking { loadChats() }
+    runBlocking { loadUsers() }
     val hidden = ChatModel.users.single { !it.user.activeUser }
     assertTrue(hidden.user.hidden)
     assertTrue(hidden.unreadCount > 0)
     setContent {
-      ChatListToolbar(MutableStateFlow(AnimatedViewState.GONE), LazyListState(), stopped = false) {}
+      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+        ChatListView(ChatModel, MutableStateFlow(AnimatedViewState.GONE), {}, false)
+      }
     }
     waitForIdle()
-    onAllNodesWithText("", useUnmergedTree = true).assertCountEquals(0)
+    val emptyTexts = onAllNodesWithText("", useUnmergedTree = true).fetchSemanticsNodes().size
     ChatModel.users[ChatModel.users.indexOf(hidden)] = hidden.copy(user = hidden.user.copy(viewPwdHash = null))
     waitForIdle()
-    onAllNodesWithText("", useUnmergedTree = true).assertCountEquals(1)
+    onAllNodesWithText("", useUnmergedTree = true).assertCountEquals(emptyTexts + 1)
   }
 
   @Test
@@ -352,17 +356,23 @@ class ChatListRulesTest {
   }
 
   private suspend fun loadChats() {
-    chatSendCmdRetry = { _, cmd, _ -> responses.getValue(cmd).toString() }
+    loadUsers()
     val chats = ChatController.apiGetChats(null)
-    val users = ChatController.listUsers(null)
     val tags = (json.decodeFromString<API>(responses.getValue("/_get tags 1").toString()).result as CR.ChatTags).userTags
+    withContext(Dispatchers.Main) {
+      ChatModel.chatsContext.updateChats(chats)
+      ChatModel.userTags.value = tags
+      ChatModel.updateChatTags(null)
+    }
+  }
+
+  private suspend fun loadUsers() {
+    chatSendCmdRetry = { _, cmd, _ -> responses.getValue(cmd).toString() }
+    val users = ChatController.listUsers(null)
     withContext(Dispatchers.Main) {
       ChatModel.currentUser.value = users.single { it.user.activeUser }.user
       ChatModel.users.clear()
       ChatModel.users.addAll(users)
-      ChatModel.chatsContext.updateChats(chats)
-      ChatModel.userTags.value = tags
-      ChatModel.updateChatTags(null)
     }
   }
 
