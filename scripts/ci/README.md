@@ -694,7 +694,8 @@ python3 scripts/ci/picture-experiment.py [--trace trace.pftrace] [--json analysi
   each side resampled apart, or of the operations when a side has fewer than 5 such blocks;
   the energy's interval when both sides have at least 5 blocks with energy, and short when either side's is.
   A comparison where either side has failed operations shows their counts and its ratios as not comparable,
-  as the means leave failed operations out; the failed operations of each side and condition,
+  as the means leave failed operations out, also when a side failed only in an energy block (the count marked +);
+  the failed operations of each side and condition, and of each peak-memory launch,
   with the first reason the runner wrote, are a table of their own.
   An animation that master shows as its first frame only (DEVICE `master_first_frame_only`) is left out of the ratios.
 - Energy per operation, over the energy-only blocks of row, full, preview and anim
