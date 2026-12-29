@@ -54,6 +54,7 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define LARGE_INPUT ((uint32_t)64 << 10)
 #define HEADER_GROWTH_PAGES 5
 #define MODULE_CHECK_NS 1000000u
+#define MAX_ELAPSED_NS ((uint64_t)60 * 1000000000u)
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
@@ -62,6 +63,7 @@ struct worker {
   sandbox *volatile session;
   Call call;
   void *argument;
+  int placed;
   int status;
   int running;
   int started;
@@ -85,7 +87,6 @@ struct worker {
   pid_t tid;
   clockid_t clock;
   int nice;
-  int placed;
   cpu_set_t affinity;
   int clamped;
   uint32_t util_min;
@@ -1308,7 +1309,8 @@ static void start_module_clock(sandbox *session)
   host_leave_module(session);
   cpu_ns = thread_cpu_ns(session->worker);
   lock_watchdog();
-  session->module_cpu_deadline_ns = cpu_ns + session->header_cpu_ns;
+  if (!session->module_cpu_deadline_ns || cpu_ns + session->header_cpu_ns < session->module_cpu_deadline_ns)
+    session->module_cpu_deadline_ns = cpu_ns + session->header_cpu_ns;
   set_interrupt(session, cpu_ns);
   unlock_watchdog();
   host_enter_module(session);
@@ -1336,6 +1338,8 @@ static void resume_module_clock(sandbox *session)
 
 static int arm(sandbox *session, worker *w)
 {
+  uint64_t cpu_ns;
+
   session->expired = 0;
   session->module_cpu_deadline_ns = 0;
   session->worker = w;
@@ -1343,7 +1347,13 @@ static int arm(sandbox *session, worker *w)
     return SANDBOX_OUT_OF_MEMORY;
   if (!deadline_handled() || !faults_kept())
     return SANDBOX_SIGNAL_HANDLER;
-  session->interrupt_ns = session->env.deadline_ns;
+  if (w->placed) {
+    cpu_ns = thread_cpu_ns(w);
+    session->module_cpu_deadline_ns = cpu_ns + session->timeout_ns;
+    session->interrupt_ns = next_interrupt(session, sandbox_now_ns(), cpu_ns);
+  } else {
+    session->interrupt_ns = session->env.deadline_ns;
+  }
   lock_watchdog();
   session->next_armed = watchdog.armed;
   watchdog.armed = session;
@@ -1556,21 +1566,22 @@ static void give_back(worker *w, const sandbox *session)
 
 int host_guarded(sandbox *session, Call call, void *argument)
 {
+  const int placed = atomic_load(&bench.placement) == PLACEMENT_CALLER;
   worker *w;
   int status;
 
   if (!(w = take_worker(session)))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
-  session->env.deadline_ns = sandbox_now_ns() + session->timeout_ns;
+  session->env.deadline_ns = sandbox_now_ns() + (placed ? MAX_ELAPSED_NS : session->timeout_ns);
   lock_worker(w);
   w->session = session;
   w->call = call;
   w->argument = argument;
+  w->placed = placed;
 #ifdef __APPLE__
   w->qos = qos_class_self();
 #elif defined(__linux__)
   w->nice = getpriority(PRIO_PROCESS, 0);
-  w->placed = atomic_load(&bench.placement) == PLACEMENT_CALLER;
   if (w->placed)
     read_placement(w);
 #endif

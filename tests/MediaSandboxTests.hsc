@@ -35,7 +35,7 @@ import Data.Maybe (fromMaybe, isNothing)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word32, Word64, Word8)
-import Foreign (Ptr, allocaArray, allocaBytes, castPtr, copyBytes, fillBytes, finalizeForeignPtr, free, freeStablePtr, mallocBytes, newStablePtr, nullPtr, peek, peekArray, peekByteOff, sizeOf, with, withArrayLen, withForeignPtr)
+import Foreign (Ptr, allocaArray, allocaBytes, castPtr, copyBytes, fillBytes, finalizeForeignPtr, free, freeStablePtr, mallocBytes, newStablePtr, nullPtr, peek, peekArray, peekByteOff, peekElemOff, pokeByteOff, sizeOf, with, withArrayLen, withForeignPtr)
 import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
@@ -146,6 +146,10 @@ mediaSandboxTests = do
       if os == "linux" then alone "testCallerPlacement" else pendingWith "the host copies the CPU affinity and utilization clamps on Linux and Android"
     it "should show and prepare pictures with one instance reset in place and with one instance reused as with a new instance per picture, and count the instances created" $
       alone "testInstanceModes"
+    it "should limit each call by the CPU time of its module, without its reads, a header read also by the header's limit, and each call by 60 s of elapsed time, with the caller's placement" $
+      alone "testCpuTimeLimits"
+    it "should complete a decode whose host thread waits for a CPU longer than the call's limit, with the caller's placement, as without the wait, and stop it at the limit without the caller's placement" $
+      if os == "linux" then alone "testStarvedDecode" else pendingWith "the test shares one CPU with a busy thread of a higher priority by the CPU affinity and nice of threads on Linux"
 
 aloneTests :: [(String, IO ())]
 aloneTests =
@@ -169,7 +173,9 @@ aloneTests =
     ("testEncryptedBackwardReads", testEncryptedBackwardReads),
     ("testBenchClocks", testBenchClocks),
     ("testCallerPlacement", testCallerPlacement),
-    ("testInstanceModes", testInstanceModes)
+    ("testInstanceModes", testInstanceModes),
+    ("testCpuTimeLimits", testCpuTimeLimits),
+    ("testStarvedDecode", testStarvedDecode)
   ]
 
 alone :: String -> Expectation
@@ -761,7 +767,6 @@ testHeaderDeadline = do
   where
     headerSpin size = testCallAs CallHeader defaultLimits {displayTime = fixed 2000} \l -> sandboxSpin l size
     bmp = BL.toStrict $ encodeBitmap $ photo (37, 23)
-    busyFor ns = sandboxNowNs >>= \start -> let spin = sandboxNowNs >>= \now -> when (now - start < ns) spin in spin
 
 testCallDeadlines :: IO ()
 testCallDeadlines = do
@@ -1718,6 +1723,59 @@ testInstanceModes = do
       pure (result, zipWith (-) atEnd atStart)
     sandboxTotals = allocaArray 4 \totals -> benchSandboxTotals totals >> peekArray 4 totals
 
+testCpuTimeLimits :: IO ()
+testCpuTimeLimits = do
+  jpeg <- encodeRGB 90 Nothing $ photo (136, 72)
+  hostLeft <- callDeadline
+  benchConfigure 1 0
+  callerLeft <- callDeadline
+  plain <- framesOf limits wholeBox (InputBytes jpeg)
+  busyReads <- framesOf limits wholeBox $ readerInput jpeg \offset p n -> busyFor 300000000 >> bytesReader jpeg offset p n
+  (spun, t1) <- timed $ spinSandbox limits
+  (headerLimited, t2) <- timed $ headerSpin 2000 50
+  (callLimited, t3) <- timed $ headerSpin 100 2000
+  (within (0.05 * deadlineFactor) (0.1 * deadlineFactor) <$> hostLeft, within 59 60 <$> callerLeft) `shouldBe` (Right True, Right True)
+  plain `shouldSatisfy` isRight
+  busyReads `shouldBe` plain
+  [spun, headerLimited, callLimited] `shouldBe` replicate 3 (Left (FRefused "deadline exceeded"))
+  t1 `shouldSatisfy` \t -> t >= 0.1 * deadlineFactor && t < 2
+  t2 `shouldSatisfy` \t -> t >= 0.05 * deadlineFactor && t < 1
+  t3 `shouldSatisfy` \t -> t >= 0.1 * deadlineFactor && t < 1.5
+  where
+    limits = defaultLimits {displayTime = fixed 100}
+    callDeadline = with 0 \left -> testCall limits (\l -> sandboxCallDeadline l left) >>= traverse (const $ peek left)
+    headerSpin callMs headerMs = testCallAs CallHeader defaultLimits {displayTime = fixed callMs} \l message -> do
+      #{poke sandbox_limits, header_cpu_ns} l (round (headerMs * 1000000 * deadlineFactor) :: Word64)
+      sandboxSpin l 65536 message
+    within low high ns = let s = fromIntegral ns / 1e9 :: Double in s > low && s <= high
+
+testStarvedDecode :: IO ()
+testStarvedDecode = do
+  jpeg <- encodeRGB 90 Nothing $ photo (2000, 1500)
+  expected <- framesOf limits wholeBox (InputBytes jpeg)
+  sandboxCrowdOneCpu 1 `shouldReturn` 0
+  (lowered, (starved, elapsed), workerNs, wallLimited) <- onOwnThread do
+    lowered <- sandboxSetNice 19
+    benchConfigure 1 0
+    cpuAtStart <- workerCpuNs
+    starved <- timed $ framesOf limits wholeBox (InputBytes jpeg)
+    cpuAtEnd <- workerCpuNs
+    benchConfigure 0 0
+    wallLimited <- framesOf limits wholeBox (InputBytes jpeg)
+    pure (lowered, starved, cpuAtEnd - cpuAtStart, wallLimited)
+  sandboxEndCrowd
+  putStrLn $
+    "A decode of a 2000 x 1500 JPEG with the caller's placement, its host thread at nice 19 on a CPU shared with a busy thread at nice 0: "
+      <> show (round (elapsed * 1000) :: Int) <> " ms of elapsed time, " <> show (workerNs `div` 1000000) <> " ms of the host thread's CPU time"
+  lowered `shouldBe` 0
+  expected `shouldSatisfy` isRight
+  starved `shouldBe` expected
+  workerNs `shouldSatisfy` (< 500000000)
+  void wallLimited `shouldBe` Left (FRefused "deadline exceeded")
+  where
+    limits = defaultLimits {displayTime = fixed 500}
+    workerCpuNs = allocaArray 4 \totals -> benchSandboxTotals totals >> peekElemOff totals 3
+
 maxImagePixels :: Int
 maxImagePixels = 2 ^ (28 :: Int)
 
@@ -1974,6 +2032,9 @@ timed action = do
   end <- sandboxNowNs
   pure (result, fromIntegral (end - start) / 1e9)
 
+busyFor :: Word64 -> IO ()
+busyFor ns = sandboxNowNs >>= \start -> let spin = sandboxNowNs >>= \now -> when (now - start < ns) spin in spin
+
 onOwnThread :: IO a -> IO a
 onOwnThread action = do
   done <- newEmptyMVar
@@ -2080,6 +2141,8 @@ foreign import ccall unsafe "sandbox_crowd_one_cpu" sandboxCrowdOneCpu :: Word32
 
 foreign import ccall unsafe "sandbox_end_crowd" sandboxEndCrowd :: IO ()
 
+foreign import ccall unsafe "sandbox_set_nice" sandboxSetNice :: CInt -> IO CInt
+
 foreign import ccall safe "sandbox_call_priority" sandboxCallPriority :: Ptr () -> CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_spin" sandboxSpin :: Ptr () -> CSize -> CString -> IO CInt
@@ -2115,6 +2178,8 @@ foreign import ccall unsafe "sandbox_now_ns" sandboxNowNs :: IO Word64
 foreign import ccall unsafe "sandbox_trunc_sat_lanes" truncSatLanes :: Ptr Float -> Ptr Word32 -> CSize -> IO ()
 
 foreign import ccall safe "sandbox_call_placement" sandboxCallPlacement :: Ptr () -> Word32 -> Ptr CInt -> Ptr CInt -> Ptr Word32 -> Ptr Word32 -> Ptr CInt -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_call_deadline" sandboxCallDeadline :: Ptr () -> Ptr Word64 -> CString -> IO CInt
 
 foreign import ccall safe "chat_bench_configure" benchConfigure :: CInt -> CInt -> IO ()
 

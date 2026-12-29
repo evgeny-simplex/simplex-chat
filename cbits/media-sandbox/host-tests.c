@@ -415,6 +415,16 @@ void sandbox_end_crowd(void)
 #endif
 }
 
+int sandbox_set_nice(int value)
+{
+#ifdef __linux__
+  return setpriority(PRIO_PROCESS, 0, value);
+#else
+  (void)value;
+  return -1;
+#endif
+}
+
 int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char *message)
 {
   Test test = {0, 0};
@@ -534,6 +544,18 @@ int sandbox_call_placement(const sandbox_limits *limits, uint32_t util_max, int 
   (void)message;
   return SANDBOX_INVALID_ARGUMENT;
 #endif
+}
+
+static void read_deadline(sandbox *session, void *argument)
+{
+  uint64_t *left_ns = argument;
+
+  *left_ns = session->env.deadline_ns - sandbox_now_ns();
+}
+
+int sandbox_call_deadline(const sandbox_limits *limits, uint64_t *left_ns, char *message)
+{
+  return run_test(limits, 0, read_deadline, left_ns, message);
 }
 
 void sandbox_trunc_sat_lanes(const float *lanes, uint32_t *truncated, size_t count)
