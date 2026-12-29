@@ -46,13 +46,16 @@ A side without a master path is run alone and marked: WebP on desktop, animated 
 - The harness sets the calling thread's placement; `chat_bench_configure` makes the sandbox's worker take the caller's placement on each call, and switches off the host's own hint.
 - With the caller's placement, the time limits of a sandbox call are measured in the worker's processor time,
   without its input reads, and only a cap of 60 s per call is measured in elapsed time (ep, 29 Dec).
+- With the caller's placement, the worker also takes the caller's scheduling policy and RT priority;
+  a call whose worker did not take the caller's placement is counted.
 - Both sides read their input inside the timer, and decode to the same output size.
 - Showing decodes to pixels in memory: drawing and GPU upload are excluded on both sides.
 
 ## 4. C interface of the harness
 
 ```c
-// placement: 0 as the branch; 1 the worker takes the caller's affinity, uclamp, nice and QoS, without the host's hint
+// placement: 0 as the branch; 1 the worker takes the caller's affinity, uclamp, nice, policy, RT priority and QoS, without the host's hint,
+// and each call's limits are measured in the worker's CPU time, with a cap of 60 s of elapsed time
 // instances: 0 a new instance per picture; 1 one instance reset in place; 2 one instance reused with its state
 void chat_bench_configure(int placement, int instances);
 
@@ -67,6 +70,14 @@ int chat_bench_reset_peak_memory(void);
 int64_t chat_bench_energy_nj(void);
 // totals since the start: instances created, ns creating them, ns freeing them, ns of the workers' CPU time
 void chat_bench_sandbox_totals(int64_t totals[4]);
+// since the previous call, of the calls with the caller's placement: the calls, the calls whose worker did not take it,
+// the CPUs where a worker started or ended a call (bit i for CPU i), the CPU where the last call ended
+void chat_bench_sandbox_calls(int64_t calls[4]);
+// JSON of a no-op call from the calling thread: placement, status, misplaced, and caller and worker,
+// each with policy, nice, rt_priority, util_min, util_max, cpus, cgroup and cpu on Linux and Android, qos, relative_priority and cpu on Apple
+char *chat_bench_sandbox_placement(void);
+// JSON of the sandbox's C compilation: optimized, optimized_for_size, memory, target, compiler
+char *chat_bench_sandbox_build(void);
 
 // master's pipeline, as master's chat_resize_image, chat_resize_image_uri, chat_resize_image_file and chat_resize_image_file_uri
 char *chat_bench_master_resize_image(char *data, int len, int maxSize, int png);
