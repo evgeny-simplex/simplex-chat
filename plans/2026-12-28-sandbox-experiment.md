@@ -44,6 +44,8 @@ A side without a master path is run alone and marked: WebP on desktop, animated 
   master's `Image.hs`, restored to `src/Simplex/Chat/Image.hs`, behind `chat_bench_master_*` exports with the semantics of master's `chat_resize_image*`;
   and the sandbox's exports of the branch.
 - The harness sets the calling thread's placement; `chat_bench_configure` makes the sandbox's worker take the caller's placement on each call, and switches off the host's own hint.
+- With the caller's placement, the time limits of a sandbox call are measured in the worker's processor time,
+  without its input reads, and only a cap of 60 s per call is measured in elapsed time (ep, 29 Dec).
 - Both sides read their input inside the timer, and decode to the same output size.
 - Showing decodes to pixels in memory: drawing and GPU upload are excluded on both sides.
 
