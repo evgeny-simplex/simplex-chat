@@ -446,7 +446,7 @@ testChatListRecordings ps = do
                 alice <## "dan: contact is deleted"
                 cath ##> "/_send #2 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"deploy\"}, \"priority\": 1}]"
                 cath <# "#ops !! deploy"
-                alice <# "#ops cath!!> deploy <muted>"
+                alice <# "#ops cath!!> deploy"
                 bob ##> "/_send #2 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"working\"}, \"priority\": -1}]"
                 bob <# "#club working"
                 alice <# "#club bob> working"
