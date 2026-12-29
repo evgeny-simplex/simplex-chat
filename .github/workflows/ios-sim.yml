@@ -15,6 +15,14 @@ on:
         description: Also render the previews with stub libraries
         type: boolean
         default: false
+      picture_experiment:
+        description: The picture experiment's operations to run in the simulator, such as send,row,preview,anim
+        type: string
+        default: ''
+      picture_experiment_ipa:
+        description: Build the picture experiment's app and UI test runner for Device Farm, with the iOS core built by Nix; as the only input, without the scripted test
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,6 +37,8 @@ jobs:
     uses: ./.github/workflows/ios.yml
     with:
       stubs: ${{ inputs.previews }}
-      core: true
+      core: ${{ !inputs.picture_experiment_ipa || inputs.picture_experiment != '' || inputs.claude || inputs.backend || inputs.previews }}
       claude: ${{ inputs.claude }}
       backend: ${{ inputs.backend }}
+      picture_experiment: ${{ inputs.picture_experiment }}
+      picture_experiment_ipa: ${{ inputs.picture_experiment_ipa }}

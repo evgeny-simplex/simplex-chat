@@ -31,6 +31,12 @@ VIDEO_FRAMES = [
     "SimpleXChat/ImageUtils.swift: copyCGImage",
 ]
 
+MASTER_SIDES_OF_THE_PICTURE_EXPERIMENT = (
+    ["SimpleXChat/PictureExperiment.swift: UIImage(data:"] * 9
+    + ["SimpleXChat/PictureExperiment.swift: CGImageSourceCreateImageAtIndex"] * 4
+    + ["SimpleXChat/PictureExperiment.swift: CGImageSourceCreateWithData"]
+)
+
 TESTS = {"SimpleX Snapshots", "SimpleX Unit Tests", "Tests iOS"}
 
 ios = Path(__file__).resolve().parents[1]
@@ -42,7 +48,7 @@ for path in sorted(ios.rglob("*.swift")):
     for line in path.read_text().splitlines():
         if not line.lstrip().startswith("//"):
             found += [f"{name.as_posix()}: {m.group(0)}" for m in DECODE.finditer(line)]
-allowed = BUNDLED_PICTURES + PICKED_PICTURES_OF_OTHER_FORMATS + CAMERA_PHOTOS + VIDEO_FRAMES
+allowed = BUNDLED_PICTURES + PICKED_PICTURES_OF_OTHER_FORMATS + CAMERA_PHOTOS + VIDEO_FRAMES + MASTER_SIDES_OF_THE_PICTURE_EXPERIMENT
 unexpected = [f for f in sorted(set(found)) if found.count(f) > allowed.count(f)]
 missing = [a for a in sorted(set(allowed)) if found.count(a) < allowed.count(a)]
 for site in unexpected:

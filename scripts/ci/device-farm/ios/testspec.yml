@@ -1,0 +1,42 @@
+version: 0.1
+
+ios_test_host: macos_sequoia
+
+phases:
+  install:
+    commands:
+      - devicefarm-cli use xcode 26
+      - sw_vers
+      - xcodebuild -version
+      - echo "device $DEVICEFARM_DEVICE_NAME, iOS $DEVICEFARM_DEVICE_OS_VERSION, $DEVICEFARM_DEVICE_UDID"
+
+  pre_test:
+    commands:
+      - (cd "$DEVICEFARM_XCTEST_BUILD_DIRECTORY" && ls -la && plutil -p "$DEVICEFARM_XCUITESTRUN_FILE" | head -n 80) || true
+
+  test:
+    commands:
+      - cd "$DEVICEFARM_XCTEST_BUILD_DIRECTORY"
+      - |-
+        TEST_RUNNER_PICTURE_EXPERIMENT_OPERATIONS=send,row,preview,anim \
+        TEST_RUNNER_PICTURE_EXPERIMENT_CONDITIONS=main,background,little,big \
+        TEST_RUNNER_PICTURE_EXPERIMENT_SEED=1 \
+        TEST_RUNNER_PICTURE_EXPERIMENT_REPEAT=0.05 \
+        TEST_RUNNER_PICTURE_EXPERIMENT_MINUTES=80 \
+        TEST_RUNNER_PICTURE_EXPERIMENT_MEMORY=send/jpeg-1280x960/master,send/jpeg-1280x960/sandbox-new,send/jpeg-4032x3024/master,send/jpeg-4032x3024/sandbox-new,send/jpeg-8064x6048/master,send/jpeg-8064x6048/sandbox-new,send/png-1179x2556/master,send/png-1179x2556/sandbox-new,send/png-4032x3024/master,send/png-4032x3024/sandbox-new,send/webp-1280x960/master,send/webp-1280x960/sandbox-new,send/webp-4032x3024/master,send/webp-4032x3024/sandbox-new,row/jpeg-sent/master,row/jpeg-sent/sandbox-new,row/jpeg-sent/sandbox-reset,row/jpeg-sent/sandbox-reuse,row/png-sent/master,row/png-sent/sandbox-new,row/png-sent/sandbox-reset,row/png-sent/sandbox-reuse,row/webp-1600x1200/master,row/webp-1600x1200/sandbox-new,row/webp-1600x1200/sandbox-reset,row/webp-1600x1200/sandbox-reuse,row/jpeg-4032x3024/master,row/jpeg-4032x3024/sandbox-new,row/jpeg-4032x3024/sandbox-reset,row/jpeg-4032x3024/sandbox-reuse,preview/jpeg-preview/master,preview/jpeg-preview/sandbox-new,preview/jpeg-preview/sandbox-reset,preview/jpeg-preview/sandbox-reuse,preview/png-preview/master,preview/png-preview/sandbox-new,preview/png-preview/sandbox-reset,preview/png-preview/sandbox-reuse,anim/gif-480x360/master,anim/gif-480x360/sandbox-new,anim/webp-480x360/master,anim/webp-480x360/sandbox-new \
+        xcodebuild test-without-building \
+          -destination id=$DEVICEFARM_DEVICE_UDID \
+          -xctestrun $DEVICEFARM_XCUITESTRUN_FILE \
+          -derivedDataPath $DEVICEFARM_DERIVED_DATA_PATH \
+          -resultBundlePath "$DEVICEFARM_LOG_DIR/picture-experiment.xcresult" \
+          -only-testing:"Tests iOS/PictureExperimentUITests/testPictureExperiment" 2>&1 | tee "$DEVICEFARM_LOG_DIR/xcodebuild.log"
+
+  post_test:
+    commands:
+      - grep -a 'EXPERIMENT ' "$DEVICEFARM_LOG_DIR/xcodebuild.log" | sed 's/^.*EXPERIMENT /EXPERIMENT /' > "$DEVICEFARM_LOG_DIR/experiment.txt" || true
+      - wc -l "$DEVICEFARM_LOG_DIR/experiment.txt" || true
+      - xcrun xcresulttool export attachments --path "$DEVICEFARM_LOG_DIR/picture-experiment.xcresult" --output-path "$DEVICEFARM_LOG_DIR/attachments" || true
+      - xcrun devicectl device copy from --device "$DEVICEFARM_DEVICE_UDID" --domain-type appDataContainer --domain-identifier chat.simplex.app --source Documents --destination "$DEVICEFARM_LOG_DIR/app-documents" || true
+
+artifacts:
+  - $DEVICEFARM_LOG_DIR

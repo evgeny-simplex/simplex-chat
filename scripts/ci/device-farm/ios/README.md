@@ -1,0 +1,66 @@
+# The picture experiment on the iPhone
+
+The Swift runner of the picture experiment (plans/2026-12-28-sandbox-experiment.md)
+is compiled only with the condition `PICTURE_BENCH`:
+apps/ios/SimpleXChat/PictureExperiment.swift and PictureExperimentPixels.swift in the framework that links the core,
+so that the core's `chat_bench_*` functions, called by no other code, are linked and exported,
+and apps/ios/Shared/PictureExperimentApp.swift, which starts it when the app is launched with `-experiment-out`.
+The UI test `PictureExperimentUITests` of the target Tests iOS launches it and receives its results.
+
+## Files
+
+| File | Use |
+|---|---|
+| webp-sources.sh | the WebP sources, which ImageIO does not encode on iOS: the runner's pixels as PPM, `cwebp -q 75` of the libwebp submodule, the animated WebP assembled as the Kotlin runner does, and manifest.txt naming the encoder |
+| webp-sources/main.swift | the tool of webp-sources.sh, compiled with apps/ios/SimpleXChat/PictureExperimentPixels.swift |
+| build.sh | the scheme SimpleX Picture Experiment built for testing in Release with `PICTURE_BENCH`, the WebP sources copied into SimpleX.app/PictureExperimentSources; for iphoneos, unsigned SimpleX.ipa and PictureExperimentUITests.ipa, built with Xcode 26.3 when the runner has it |
+| simulator.sh | the UI test in a new iPhone 17 simulator, with the parameters of its environment, then check-results.py |
+| check-results.py | each launch ends with END, without failures, every group has samples, the sides of each shown picture have one size; a table of the times |
+| testspec.yml | the Device Farm test spec: the 42 peak-memory launches, then the groups, within 80 minutes |
+
+## CI
+
+The workflow ios-sim, with the inputs:
+
+| Input | Runs |
+|---|---|
+| `picture_experiment` | the experiment's operations, such as `send,row,preview,anim`, in the simulator with the simulator's core built at -O0, under the conditions main and background; the artifact `picture-experiment-simulator` |
+| `picture_experiment_ipa` | the iOS core built by Nix as for the App Store, or reused from an earlier run of the branch with the same sources, and the artifact `picture-experiment-ios`: SimpleX.ipa, PictureExperimentUITests.ipa, testspec.yml and xcode.txt; as the only input, without the simulator's core and the scripted test |
+
+```sh
+gh workflow run ios-sim.yml --ref <branch> -f picture_experiment=send,row,preview,anim
+gh workflow run ios-sim.yml --ref <branch> -f picture_experiment_ipa=true
+```
+
+The two inputs are given to separate runs, one after the other, as a newer run of ios-sim on a branch cancels the older one.
+The Nix build of the iOS core builds GHC 9.14.2 from source: in a run of its own on 29 Dec it took 2 h 40 min,
+GHC 1 h 41 min of them; after the simulator's run on 28 Dec, the job's limit of 360 minutes stopped it at 3 h 26 min.
+In a run with `picture_experiment_ipa`, that build has 350 minutes;
+a core built before the job's limit is uploaded before the Device Farm build, and the next run uses it.
+The Device Farm build with that core took 18 min.
+
+## Device Farm
+
+A run of type `XCTEST_UI` on the Apple iPhone 14, with these uploads:
+
+| Upload type | File |
+|---|---|
+| `IOS_APP` | SimpleX.ipa |
+| `XCTEST_UI_TEST_PACKAGE` | PictureExperimentUITests.ipa |
+| `XCTEST_UI_TEST_SPEC` | testspec.yml |
+
+The test spec passes the parameters as `TEST_RUNNER_PICTURE_EXPERIMENT_<NAME>`:
+`OPERATIONS`, `CONDITIONS`, `SEED`, `REPEAT`, `MEMORY` (launches of one measurement each, separated by commas)
+and `MINUTES` (the time after which the UI test starts no launch and stops waiting).
+The UI test passes them to the app as `-experiment-<name> <value>`,
+with `-experiment-out`, a file in the app's Documents,
+and `-experiment-stream`, the port on the loopback interface on which the UI test receives the results.
+
+Artifacts, in the job's customer artifacts:
+
+| File | Contents |
+|---|---|
+| experiment.txt | the `EXPERIMENT` lines of all launches, in order |
+| attachments | the results file of each launch, attached by the UI test |
+| app-documents | the app's Documents, copied by devicectl when the host allows it |
+| xcodebuild.log | the output of the test run |
