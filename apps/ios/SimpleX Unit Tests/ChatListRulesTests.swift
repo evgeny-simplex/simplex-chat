@@ -239,6 +239,29 @@ final class ChatListRulesTests: RecordedAPITestCase {
     }
 
     @MainActor
+    func testHiddenProfileIsLeftOutOfTheUserPicker() throws {
+        let users = ChatModel.shared.users
+        let active = try XCTUnwrap(users.first { $0.user.activeUser })
+        var hidden = try XCTUnwrap(users.first { !$0.user.activeUser })
+        XCTAssertTrue(hidden.user.hidden)
+        XCTAssertEqual(UserPicker.otherUsers(users, currentUserId: active.user.userId).map(\.user.userId), [])
+        hidden.user.viewPwdHash = nil
+        XCTAssertEqual(UserPicker.otherUsers([active, hidden], currentUserId: active.user.userId).map(\.user.userId), [hidden.user.userId])
+    }
+
+    @MainActor
+    func testHiddenProfileIsLeftOutOfTheUnreadBadge() throws {
+        let users = ChatModel.shared.users
+        let active = try XCTUnwrap(users.first { $0.user.activeUser })
+        var hidden = try XCTUnwrap(users.first { !$0.user.activeUser })
+        XCTAssertTrue(hidden.user.hidden)
+        XCTAssertGreaterThan(hidden.unreadCount, 0)
+        XCTAssertTrue(ChatListView.allRead(users))
+        hidden.user.viewPwdHash = nil
+        XCTAssertFalse(ChatListView.allRead([active, hidden]))
+    }
+
+    @MainActor
     func testRowShowsTheTimeOfItsLastItem() throws {
         let bob = try chat("bob")
         var item = try XCTUnwrap(bob.chatItems.last)
