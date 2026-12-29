@@ -104,5 +104,5 @@ The iPhone's run stays within 85 metered minutes, Device Farm's setup included:
 
 The UI test ends its launches at the latest after the 72 minutes of `MINUTES`, so the run takes at most 83 minutes.
 The groups that the deadline leaves out are the last of the shuffled order, the repeats first;
-the results state their number in `DEVICE groups_not_started`.
+the results state their number in `DEVICE deadline_reached`.
 The run's execution timeout is at least 90 minutes.

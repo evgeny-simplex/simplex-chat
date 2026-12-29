@@ -341,7 +341,7 @@ public final class PictureExperiment {
             try runGroup(groups[index], id, order, run)
             ran += 1
         }
-        results.line("DEVICE", "groups_not_started", scheduled.count - ran)
+        if ran < scheduled.count { results.line("DEVICE", "deadline_reached", "\(scheduled.count - ran) of \(scheduled.count) groups not started") }
         results.line("DEVICE", "sandbox_instances_created", sandboxCounters { chat_bench_sandbox_totals($0) }[0])
         results.line("END", ran, results.samples, results.excluded)
     }
@@ -573,7 +573,7 @@ public final class PictureExperiment {
         guard case .dedicated = placement(.background) else { throw ExperimentError("the background condition is \(placement(.background).description)") }
         let thread = self.thread(.background)
         if let instances = memory.side.sandboxInstances { chat_bench_configure(1, instances) }
-        results.line("DEVICE", "memory_operations", "\(MEMORY_OPERATIONS) consecutive operations of the side on the source, on the background condition's thread; MEMORY: chat_bench_peak_memory after both, which is the peak footprint since chat_bench_reset_peak_memory; chat_bench_peak_memory just after that reset; task_vm_info's phys_footprint after the last operation's close")
+        results.line("DEVICE", "memory_operations", "\(MEMORY_OPERATIONS) consecutive operations of the side on the source, on the background condition's thread; MEMORY: the peak footprint over them, then the footprint before them and after the last one's close, each read as the peak just after its reset")
         results.line("DEVICE", "memory_reset", chat_bench_reset_peak_memory())
         let afterReset = chat_bench_peak_memory()
         results.line("DEVICE", "memory_after_reset_bytes", afterReset)
@@ -584,7 +584,7 @@ public final class PictureExperiment {
             }
         }
         let peak = chat_bench_peak_memory()
-        let afterClose = taskVmInfo()?.phys_footprint
+        let afterClose = chat_bench_reset_peak_memory() == 0 ? chat_bench_peak_memory() : nil
         if let failure = failures.first { results.line("DEVICE", "failure:\(memory.operation.rawValue):\(memory.source):\(memory.side.rawValue):background", failure) }
         results.line("MEMORY", memory.operation.rawValue, memory.source, memory.side.rawValue, peak, afterReset, afterClose)
         results.line("END", 0, 0, 0)
@@ -1363,16 +1363,12 @@ private func sysctlText(_ name: String) -> String {
 }
 
 private func addressSpaceEnd() -> String {
-    taskVmInfo().map { String(format: "%.3f GiB", Double($0.max_address) / Double(1 << 30)) } ?? "unreadable"
-}
-
-private func taskVmInfo() -> task_vm_info_data_t? {
     var info = task_vm_info_data_t()
     var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
     let status = withUnsafeMutablePointer(to: &info) {
         $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
     }
-    return status == KERN_SUCCESS ? info : nil
+    return status == KERN_SUCCESS ? String(format: "%.3f GiB", Double(info.max_address) / Double(1 << 30)) : "unreadable"
 }
 
 private func stillFormat(_ bytes: [UInt8]) -> String {
