@@ -29,6 +29,7 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.locks.LockSupport
 import kotlin.math.ceil
+import kotlin.math.pow
 import kotlin.math.sqrt
 import kotlin.random.Random
 
@@ -40,7 +41,7 @@ private const val SIDE_NANOS = 60_000_000_000L
 
 private const val PRECISION = 0.05
 
-private const val CONFIDENCE_Z = 1.96
+private const val Z_975 = 1.959963984540054
 
 private const val THERMAL_WAIT_NANOS = 120_000_000_000L
 
@@ -275,6 +276,11 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: the worker takes the caller's placement, the host's hint off")
     results.line("DEVICE", "excluded", "$EXCLUDED_CPU: ran on a CPU outside the condition's mask, $EXCLUDED_FAILED: the operation failed, or the condition's placement failed and the operation did not run")
     results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
+    results.line(
+      "DEVICE", "stopping_rule",
+      "a side stops at its cap of operations or ${SIDE_NANOS / 1_000_000_000} s, or after its minimum of operations once the 95% interval of its mean, " +
+        "by Student's t for n-1 degrees of freedom, is within ${(PRECISION * 100).toInt()}% of the mean"
+    )
     results.line("DEVICE", "idle", "a pause of ${IDLE_MILLIS / 1000} s before each group, written as its IDLE line")
     results.line("DEVICE", "energy_blocks", "after a group's timed blocks, each side of a showing operation with included operations runs 2 blocks of repeated operations as long as a timed block, in mirrored order of the sides, written as BLOCK lines of purpose $ENERGY without SAMPLE lines")
     results.line("DEVICE", "animation", "both sides decode each frame of an animation at its frame time, so the wall time of anim is paced, and its sides compare by processor time and energy")
@@ -620,7 +626,22 @@ private class SideState(val side: GroupSide) {
   fun stops(operation: ExperimentOperation, blockNanos: Long): Boolean =
     attempts >= operation.maxOperations || measuredNanos + blockNanos >= SIDE_NANOS || (count >= operation.minOperations && precise())
 
-  private fun precise(): Boolean = count >= 2 && CONFIDENCE_Z * sqrt(squares / (count - 1) / count) <= PRECISION * mean
+  private fun precise(): Boolean = count >= 2 && studentT975(count - 1) * sqrt(squares / (count - 1) / count) <= PRECISION * mean
+}
+
+private fun studentT975(degrees: Int): Double = when (degrees) {
+  1 -> 12.706204736174698
+  2 -> 4.302652729749464
+  else -> {
+    val z = Z_975
+    val terms = listOf(
+      (z.pow(3) + z) / 4,
+      (5 * z.pow(5) + 16 * z.pow(3) + 3 * z) / 96,
+      (3 * z.pow(7) + 19 * z.pow(5) + 17 * z.pow(3) - 15 * z) / 384,
+      (79 * z.pow(9) + 776 * z.pow(7) + 1482 * z.pow(5) - 1920 * z.pow(3) - 945 * z) / 92160
+    )
+    z + terms.withIndex().sumOf { (power, term) -> term / degrees.toDouble().pow(power + 1) }
+  }
 }
 
 private class Measured(
