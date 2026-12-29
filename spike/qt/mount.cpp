@@ -521,9 +521,11 @@ class Mount : public QObject {
     QQmlComponent *menuComponent = component(engine,
                                              "import QtQuick\nimport QtQuick.Controls.Basic\nMenu {\n  id: menu\n  popupType: Popup.Item\n  signal chosen(int bit)\n"
                                              "  readonly property var names: [\"Pin\", \"Mark read\", \"Delete\"]\n"
+                                             "  property var made: []\n"
                                              "  property Component entry: Component { MenuItem { property int bit: 0; onTriggered: menu.chosen(bit) } }\n"
-                                             "  function openFor(row, px, py, bits) {\n    while (count > 0) takeItem(0).destroy()\n"
-                                             "    for (let k = 0; k < names.length; k++) if (bits & (1 << k)) addItem(entry.createObject(menu, { text: names[k], bit: 1 << k }))\n"
+                                             "  function openFor(row, px, py, bits) {\n    while (count > 0) takeItem(0)\n    for (const old of made) old.destroy()\n    made = []\n"
+                                             "    for (let k = 0; k < names.length; k++) {\n      if ((bits & (1 << k)) === 0) continue\n"
+                                             "      const item = entry.createObject(null, { text: names[k], bit: 1 << k })\n      made.push(item)\n      addItem(item)\n    }\n"
                                              "    popup(row, px, py)\n  }\n"
                                              "  function itemNames() {\n    let s = []\n    for (let k = 0; k < count; k++) s.push(itemAt(k).text)\n    return s.join(\", \")\n  }\n}\n");
     menu = menuComponent->create();
@@ -544,7 +546,7 @@ class Mount : public QObject {
       say("context menu by %s on row %d: none", how, v->node);
       return;
     }
-    menuRow = v;
+    menuNode = v->node;
     QMetaObject::invokeMethod(menu, "openFor", Q_ARG(QVariant, QVariant::fromValue<QObject *>(v)), Q_ARG(QVariant, x), Q_ARG(QVariant, y), Q_ARG(QVariant, v->actions));
     say("context menu opened by %s on row %d, long press action %d", how, v->node, v->menuAction);
   }
@@ -644,10 +646,14 @@ class Mount : public QObject {
     }
   }
   void menuChosen(int bit) {
-    if (menuRow == nullptr) return;
+    auto it = attached.find(menuNode);
+    if (it == attached.end()) {
+      say("context menu choice %d: row %d not attached", bit, menuNode);
+      return;
+    }
     for (int k = 0; k < 3; k++) {
       if (bit == (1 << k)) {
-        input(menuRow, SIMPLEX_STREAM_EV_ACTION, bit, MENU_KINDS[k]);
+        input(it->second, SIMPLEX_STREAM_EV_ACTION, bit, MENU_KINDS[k]);
         return;
       }
     }
@@ -911,9 +917,14 @@ class Mount : public QObject {
   void bind(RowItem *v, int r) {
     int n = collect(r, 0);
     if (shapeOf(n) != v->shape) {
+      bool focused = v->hasActiveFocus();
       attached.erase(r);
       detach(v);
       attach(r, false);
+      if (focused) {
+        attached[r]->forceActiveFocus();
+        say("focus kept on row %d, attached again for its new shape", r);
+      }
       return;
     }
     fill(v, r, n);
@@ -1036,7 +1047,7 @@ class Mount : public QObject {
   int tapRow = 0;
   const char *tapKind = "";
   QObject *menu = nullptr;
-  RowItem *menuRow = nullptr;
+  int menuNode = 0;
 
  public:
   uint64_t started = 0;
