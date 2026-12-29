@@ -49,8 +49,8 @@ class Results:
         self.add("GROUP", group, operation, source, condition, self.groups, thermal, "", headroom)
         self.groups += 1
 
-    def idle(self, group: object, duration: int = 3 * SECOND) -> None:
-        self.add("IDLE", group, self.time, self.time + duration)
+    def idle(self, group: object, duration: int = 3 * SECOND, cpu: int = None) -> None:
+        self.add("IDLE", group, self.time, self.time + duration, *([cpu] if cpu is not None else []))
         self.time += duration
 
     def block(
@@ -171,10 +171,28 @@ class ComparisonTest(unittest.TestCase):
         self.assertAlmostEqual(compared["wall"]["ci"][0], 1.5)
         self.assertAlmostEqual(compared["wall"]["ci"][1], 1.5)
         self.assertAlmostEqual(compared["process_cpu"]["ratio"], 1.5)
+        self.assertAlmostEqual(compared["caller_worker_cpu"]["ratio"], 1.5)
+        self.assertIsNone(compared["process_cpu_less_idle"])
+        self.assertTrue(compared["comparable"])
         master = row(report["sides"], side="master")
         self.assertEqual(master["wall_ns"]["n"], 60)
         self.assertEqual(master["blocks"], 6)
         self.assertEqual(master["cpus"], {"8": 60})
+        self.assertAlmostEqual(master["caller_worker_cpu_ns"]["mean"], 6 * MS)
+
+    def test_processor_time_less_the_idle_pauses(self):
+        results = Results()
+        results.idle(0, cpu=300 * MS)
+        results.group(0)
+        results.sides(0, {"master": [[10 * MS], [10 * MS] * 5], "sandbox-new": [[15 * MS], [15 * MS] * 5]})
+        results.end()
+        report = analysed(results.text())
+        master = row(report["sides"], side="master")
+        self.assertAlmostEqual(master["idle_process_cpu_per_s"], 0.1 * SECOND)
+        self.assertAlmostEqual(master["process_cpu_less_idle_ns"]["mean"], 9 * MS)
+        compared = row(report["comparisons"], side="sandbox-new")
+        self.assertAlmostEqual(compared["process_cpu_less_idle"]["ratio"], 1.5)
+        self.assertIn("| Process CPU less idle |", experiment.render(report))
 
     def test_interval_from_resampled_blocks_is_deterministic(self):
         results = Results()
@@ -215,10 +233,19 @@ class ComparisonTest(unittest.TestCase):
         results.group(0)
         results.sides(0, {"master": [[10 * MS], [10 * MS] * 4], "sandbox-new": [[10 * MS], [10 * MS, 50 * MS, 60 * MS, 10 * MS]]}, excluded=(0, 1, 2, 0))
         results.end()
+        results.add("DEVICE", "failure:row:jpeg-sent:sandbox-new:big", "opened with status 2")
+        results.add("DEVICE", "failure:row:jpeg-sent:sandbox-reuse:big", "in an energy block: opened with status 5")
         report = analysed(results.text())
         self.assertEqual(report["errors"], [])
         self.assertEqual(row(report["sides"], side="sandbox-new")["wall_ns"]["max"], 10 * MS)
-        self.assertEqual([(item["side"], item["code"], item["count"]) for item in report["excluded"]], [("master", 1, 1), ("master", 2, 1), ("sandbox-new", 1, 1), ("sandbox-new", 2, 1)])
+        self.assertEqual([(item["side"], item["code"], item["count"]) for item in report["excluded"]], [("master", 1, 1), ("sandbox-new", 1, 1)])
+        failed = [(item["side"], item["failed"], item["attempts"], item["reason"]) for item in report["failed"]]
+        self.assertEqual(failed, [("master", 1, 4, None), ("sandbox-new", 1, 4, "opened with status 2"), ("sandbox-reuse", None, None, "in an energy block: opened with status 5")])
+        compared = row(report["comparisons"], side="sandbox-new")
+        self.assertEqual((compared["failed"], compared["comparable"]), ([1, 1], False))
+        markdown = experiment.render(report)
+        self.assertIn("| row | jpeg-sent | big | sandbox-new | not comparable | not comparable | not comparable | not comparable | 1 / 1 |", markdown)
+        self.assertIn("| 1 | row | jpeg-sent | big | sandbox-new | 1 | 4 | opened with status 2 |", markdown)
 
     def test_animation_wall_time_is_marked_paced(self):
         results = Results()
@@ -226,12 +253,32 @@ class ComparisonTest(unittest.TestCase):
         results.sides(0, {"master": [[SECOND], [SECOND] * 3], "sandbox-new": [[SECOND], [SECOND] * 3]}, operation="anim", source="gif-480x360")
         results.end()
         report = analysed(results.text())
-        self.assertTrue(row(report["comparisons"], side="sandbox-new")["paced"])
+        compared = row(report["comparisons"], side="sandbox-new")
+        self.assertTrue(compared["paced"])
+        self.assertIsNone(compared["wall"])
+        self.assertAlmostEqual(compared["process_cpu"]["ratio"], 1.0)
         self.assertTrue(row(report["sides"], side="master")["paced"])
         markdown = experiment.render(report)
-        self.assertIn("| anim | gif-480x360 | big | sandbox-new | 1.00 [1.00, 1.00] paced |", markdown)
+        self.assertIn("| anim | gif-480x360 | big | sandbox-new | paced | 1.00 [1.00, 1.00] |", markdown)
         self.assertIn("| anim | gif-480x360 | big | master | 3 | 1000 paced |", markdown)
         self.assertIn("Paced: both sides play each frame at its frame time", markdown)
+
+    def test_animation_shown_by_master_as_its_first_frame_is_left_out(self):
+        results = Results(model="iPhone14,7 iPhone", os="iOS 27.0", clock="clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)")
+        results.add("DEVICE", "master_first_frame_only", "anim/webp-480x360")
+        for group, source in ((0, "gif-480x360"), (1, "webp-480x360")):
+            results.group(group, operation="anim", source=source)
+            results.sides(group, {"master": [[SECOND], [SECOND] * 3], "sandbox-new": [[SECOND], [SECOND] * 3]}, operation="anim", source=source)
+        results.end()
+        report = analysed(results.text())
+        webp = row(report["comparisons"], source="webp-480x360")
+        self.assertEqual((webp["first_frame_only"], webp["comparable"]), (True, False))
+        self.assertTrue(row(report["comparisons"], source="gif-480x360")["comparable"])
+        markdown = experiment.render(report)
+        self.assertNotIn("| anim | webp-480x360 | big | sandbox-new | paced |", markdown)
+        self.assertIn("| anim | gif-480x360 | big | sandbox-new | paced |", markdown)
+        self.assertIn("Left out, as master's side shows only the first frame of the animation: anim/webp-480x360.", markdown)
+        self.assertIn("| anim | webp-480x360 | big | master | 3 | 1000 paced first frame |", markdown)
 
     def test_repeated_group(self):
         results = Results()
@@ -251,10 +298,13 @@ class ComparisonTest(unittest.TestCase):
 class RecordsTest(unittest.TestCase):
     def test_streamed_launches_with_memory(self):
         memory = []
-        for side, peak in (("master", 100 * 1048576), ("sandbox-new", 150 * 1048576)):
+        measured = (("master", 80, 100, None, None), ("sandbox-new", 90, 150, None, None), ("sandbox-reuse", 90, 130, 95, 140))
+        for side, after_reset, peak, kept, two in measured:
             launch = Results(memory=f"row/jpeg-sent/{side}")
             launch.source("jpeg-sent")
-            launch.add("MEMORY", "row", "jpeg-sent", side, peak)
+            launch.add("DEVICE", "memory_reset", 0)
+            launch.add("DEVICE", "memory_after_reset_bytes", after_reset * 1048576)
+            launch.add("MEMORY", "row", "jpeg-sent", side, peak * 1048576, *([kept * 1048576, two * 1048576] if kept else []))
             launch.add("END", 0, 0, 0)
             memory.append(launch.text("EXPERIMENT "))
         main = Results()
@@ -264,10 +314,22 @@ class RecordsTest(unittest.TestCase):
         main.end()
         report = analysed("".join(memory) + main.text("EXPERIMENT "))
         self.assertEqual(report["errors"], [])
-        self.assertEqual([launch["launch"] for launch in report["launches"]], [1, 2, 3])
+        self.assertEqual([launch["launch"] for launch in report["launches"]], [1, 2, 3, 4])
         self.assertEqual(list(report["devices"]), ["Google Pixel 8a, akita"])
-        self.assertAlmostEqual(row(report["memory"], side="sandbox-new")["over_master"], 1.5)
-        self.assertIsNone(row(report["memory"], side="master")["over_master"])
+        new = row(report["memory"], side="sandbox-new")
+        self.assertEqual((new["peak_bytes"], new["after_reset_bytes"], new["increase_bytes"]), (150 * 1048576, 90 * 1048576, 60 * 1048576))
+        self.assertAlmostEqual(new["increase_over_master"], 3.0)
+        self.assertIsNone(row(report["memory"], side="master")["increase_over_master"])
+        reuse = row(report["memory"], side="sandbox-reuse")
+        self.assertEqual((reuse["kept_after_close_bytes"], reuse["two_pictures_increase_bytes"]), (5 * 1048576, 50 * 1048576))
+        self.assertIn("| row | jpeg-sent | sandbox-new | 150 | 90.0 | 60.0 | 3.00 | - | - |", experiment.render(report))
+
+    def test_failed_reset_of_the_peak_memory(self):
+        launch = Results(memory="row/jpeg-sent/master")
+        launch.add("DEVICE", "memory_reset", -1)
+        launch.add("MEMORY", "row", "jpeg-sent", "master", 100)
+        launch.add("END", 0, 0, 0)
+        self.assertTrue(any("the reset of the peak memory returned -1" in error for error in analysed(launch.text())["errors"]))
 
     def test_checks(self):
         cut = Results()
@@ -287,8 +349,7 @@ class RecordsTest(unittest.TestCase):
         self.assertTrue(any("group 1, row/png-sent/big, has no samples" in error for error in errors), errors)
         self.assertTrue(any("aborted: java.lang.IllegalStateException" in error for error in errors), errors)
         self.assertFalse(any("failure:" in error for error in errors), errors)
-        self.assertEqual(len(report["failures"]), 1)
-        self.assertIn("failure:row:jpeg-sent:sandbox-new:big: opened with status 2", report["failures"][0])
+        self.assertEqual([(item["device"], item["side"], item["failed"], item["reason"]) for item in report["failed"]], [("Other phone", "sandbox-new", 0, "opened with status 2")])
 
     def test_sides_showing_different_sizes(self):
         results = Results()
@@ -327,33 +388,36 @@ class RecordsTest(unittest.TestCase):
         self.assertTrue(any("1 of 1 groups started with the thermal status above 0" in note for note in notes), notes)
 
 
-def rails_trace(blocks: list[tuple[int, int, float]], start: int, end: int, idle_w: float) -> object:
+IDLE_RAILS_W = {"power.rails.cpu.little": 0.05, "power.rails.ddr.a": 0.2, "power.rails.memory.interface": 0.02, "power.rails.system.fabric": 0.03}
+
+
+def rails_trace(blocks: list[tuple[int, int, float, float]], start: int, end: int, idle_w: float) -> object:
     step = 250 * MS
 
-    def power(time: int) -> float:
-        return idle_w + sum(extra for first, last, extra in blocks if first <= time < last)
+    def power(time: int, rail: str) -> float:
+        if rail == "power.rails.cpu.big":
+            return idle_w + sum(cpu for first, last, cpu, _ in blocks if first <= time < last)
+        if rail == "power.rails.ddr.a":
+            return IDLE_RAILS_W[rail] + sum(ddr for first, last, _, ddr in blocks if first <= time < last)
+        return IDLE_RAILS_W[rail]
 
-    big, little, display = [], [], []
-    energy_big, energy_little = 0.0, 0.0
+    rails = {name: [] for name in ["power.rails.cpu.big", *IDLE_RAILS_W]}
+    energy = {name: 0.0 for name in rails}
     for time in range(start, end + step, step):
-        if time > start:
-            energy_big += power(time - step) * 0.25 * 1e6
-            energy_little += 0.05 * 0.25 * 1e6
-        big.append((time, energy_big))
-        little.append((time, energy_little))
-        display.append((time, time / 1000))
+        for name, points in rails.items():
+            if time > start:
+                energy[name] += power(time - step, name) * 0.25 * 1e6
+            points.append((time, energy[name]))
     frequencies = {cpu: experiment.Series.of([(start, 500000.0 + cpu), (end, 500000.0 + cpu)]) for cpu in range(9)}
-    return experiment.Trace(
-        {"power.rails.cpu.big": experiment.Series.of(big), "power.rails.cpu.little": experiment.Series.of(little), "power.rails.display": experiment.Series.of(display)},
-        frequencies,
-    )
+    display = experiment.Series.of([(start, 0.0), (end, end / 1000)])
+    return experiment.Trace({**{name: experiment.Series.of(points) for name, points in rails.items()}, "power.rails.display": display}, frequencies)
 
 
 class EnergyTest(unittest.TestCase):
     TIMED_W = {"master": 5.0, "sandbox-new": 7.5}
-    ENERGY_W = {"master": 0.4, "sandbox-new": 0.8}
+    ENERGY_W = {"master": (0.4, 0.0), "sandbox-new": (0.8, 0.1)}
 
-    def build(self, operation: str = "row", pauses: bool = True) -> tuple[Results, list[tuple[int, int, float]]]:
+    def build(self, operation: str = "row", pauses: bool = True, energy_duration: int = 3 * SECOND) -> tuple[Results, list[tuple[int, int, float, float]]]:
         results = Results()
         results.time = 100 * SECOND
         powered = []
@@ -364,10 +428,12 @@ class EnergyTest(unittest.TestCase):
             for index in range(6):
                 for side in ("master", "sandbox-new") if index % 2 == 0 else ("sandbox-new", "master"):
                     start, end = results.block(group, side, index, [100 * MS] * 30, operation=operation, duration=3 * SECOND)
-                    powered.append((start, end, self.TIMED_W[side]))
+                    powered.append((start, end, self.TIMED_W[side], 0.0))
             for index, side in ((6, "master"), (6, "sandbox-new"), (7, "sandbox-new"), (7, "master")) if operation in experiment.SHOWING else ():
-                start, end = results.block(group, side, index, [0] * 40, operation=operation, duration=3 * SECOND, purpose="energy")
-                powered.append((start, end, self.ENERGY_W[side]))
+                start, end = results.block(group, side, index, [0] * 40, operation=operation, duration=energy_duration, purpose="energy")
+                powered.append((start, end, *self.ENERGY_W[side]))
+                if side == "master":
+                    powered.append((start, start + 200 * MS, 2.0, 0.0))
         results.end()
         return results, powered
 
@@ -377,21 +443,43 @@ class EnergyTest(unittest.TestCase):
         report = analysed(results.text(), trace=trace)
         self.assertEqual(report["errors"], [])
         self.assertEqual(report["energy"]["rails"], ["power.rails.cpu.big", "power.rails.cpu.little"])
+        self.assertEqual(report["energy"]["rail_groups"]["ddr"], ["power.rails.ddr.a"])
         self.assertEqual([item["group"] for item in report["energy"]["idle"]], ["0", "1"])
         for item in report["energy"]["idle"]:
             self.assertAlmostEqual(item["power_mw"], 150, places=6)
+            self.assertAlmostEqual(item["groups_power_mw"]["ddr"], 200, places=6)
         master = row(report["sides"], side="master")["energy"]
         self.assertEqual((master["method"], master["purpose"], master["blocks"]), ("rails", "energy", 4))
         self.assertAlmostEqual(master["net_uj_per_operation"], 0.4 * 3 / 40 * 1e6, places=3)
         self.assertAlmostEqual(master["gross_uj_per_operation"], 0.55 * 3 / 40 * 1e6, places=3)
+        self.assertAlmostEqual(master["operations"], 4 * 40 * 2.5 / 3, places=6)
+        self.assertAlmostEqual(master["measured_ns"], 4 * 2.5 * SECOND)
         self.assertFalse(master["short"])
+        sandbox = row(report["sides"], side="sandbox-new")["energy"]
+        for group, watts in {"cpu": 0.8, "ddr": 0.1, "interface": 0.0, "fabric": 0.0}.items():
+            self.assertAlmostEqual(sandbox["groups_uj_per_operation"][group], watts * 3 / 40 * 1e6, places=3)
+        self.assertAlmostEqual(sandbox["sum_uj_per_operation"], 0.9 * 3 / 40 * 1e6, places=3)
         frequencies = row(report["sides"], side="master")["frequencies_mhz"]
         self.assertEqual(list(frequencies), ["cpu0-3", "cpu4-7", "cpu8"])
         for name, mhz in {"cpu0-3": 500.0015, "cpu4-7": 500.0055, "cpu8": 500.008}.items():
             self.assertAlmostEqual(frequencies[name], mhz, places=6)
         compared = row(report["comparisons"], side="sandbox-new")
         self.assertAlmostEqual(compared["energy"]["ratio"], 2.0, places=6)
+        self.assertAlmostEqual(compared["energy_sum"]["ratio"], 2.25, places=6)
         self.assertIsNone(compared["energy"]["ci"])
+        self.assertFalse(compared["energy_short"])
+        markdown = experiment.render(report)
+        self.assertIn("| Operation | Source | Condition | Side | CPU | DDR | Memory interface | Fabric | Sum | CPU gross |", markdown)
+
+    def test_short_energy_blocks_marked_in_the_comparison(self):
+        results, powered = self.build(energy_duration=750 * MS)
+        trace = rails_trace(powered, 99 * SECOND, results.time + SECOND, idle_w=0.1)
+        report = analysed(results.text(), trace=trace)
+        master = row(report["sides"], side="master")["energy"]
+        self.assertTrue(master["short"])
+        self.assertAlmostEqual(master["net_uj_per_operation"], 0.4 * 0.75 / 40 * 1e6, places=3)
+        self.assertTrue(row(report["comparisons"], side="sandbox-new")["energy_short"])
+        self.assertIn("| 2.00 short | 2.25 short | 0 / 0 |", experiment.render(report))
 
     def test_sending_energy_from_timed_blocks_with_samples(self):
         results, powered = self.build(operation="send")
@@ -484,7 +572,7 @@ class OutputTest(unittest.TestCase):
         report = analysed(self.results().text())
         markdown = experiment.render(report)
         self.assertIn("### Sandbox over master", markdown)
-        self.assertIn("| row | jpeg-sent | big | sandbox-new | 1.50 [1.50, 1.50] | 1.50 [1.50, 1.50] | - | blocks | 6 / 6 |", markdown)
+        self.assertIn("| row | jpeg-sent | big | sandbox-new | 1.50 [1.50, 1.50] | 1.50 [1.50, 1.50] | 1.50 [1.50, 1.50] | - | 0 / 0 | blocks | 6 / 6 |", markdown)
         self.assertIn("| row | jpeg-sent | big | master | 60 | 10.0 | 0.000 | [10.0, 10.0] | 0.0% | 10.0 | 10.0 | 10.0 | 10.0 |", markdown)
         self.assertIn("Every launch ended with END", markdown)
         self.assertEqual(json.loads(json.dumps(report))["comparisons"][0]["side"], "sandbox-new")
