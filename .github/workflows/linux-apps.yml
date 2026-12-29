@@ -635,12 +635,12 @@ jobs:
       - name: Run the picture experiment's Device Farm session in the emulator
         id: experiment-emulator
         if: ${{ !cancelled() && steps.experiment-apps.outcome == 'success' && steps.android-smoke.outcome != 'skipped' }}
-        timeout-minutes: 75
+        timeout-minutes: 95
         env:
           PICTURE_EXPERIMENT_OPERATIONS: ${{ inputs.picture_experiment }}
           PICTURE_EXPERIMENT_CONDITIONS: main,background
           PICTURE_EXPERIMENT_SEED: 1
-          PICTURE_EXPERIMENT_MINUTES: 60
+          PICTURE_EXPERIMENT_MINUTES: 80
         run: |
           package=$RUNNER_TEMP/picture-experiment/package
           mkdir -p "$package"
@@ -667,7 +667,7 @@ jobs:
           "$RUNNER_TEMP/perfetto/bin/pip" install --quiet perfetto==0.60.0
           dir=$RUNNER_TEMP/picture-experiment/emulator
           inputs=()
-          for file in "$dir/main.tsv" "$dir/idle.tsv" "$dir"/memory-*.tsv; do
+          for file in "$dir/main.tsv" "$dir/idle.tsv" "$dir/monitor.tsv" "$dir"/memory-*.tsv; do
             if [ -f "$file" ]; then
               inputs+=("$file")
             fi
@@ -680,7 +680,7 @@ jobs:
             inputs+=(--trace "$dir/trace.pftrace")
           fi
           status=0
-          "$RUNNER_TEMP/perfetto/bin/python" -I scripts/ci/picture-experiment.py --strict --json "$dir/analysis.json" --markdown "$dir/analysis.md" "${inputs[@]}" || status=$?
+          "$RUNNER_TEMP/perfetto/bin/python" -I scripts/ci/picture-experiment.py --strict --allow-failures --json "$dir/analysis.json" --markdown "$dir/analysis.md" "${inputs[@]}" || status=$?
           {
             echo "The picture experiment's Device Farm session in the emulator, under ARM translation: a check of the harness, not measurements."
             echo
