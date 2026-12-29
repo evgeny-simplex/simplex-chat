@@ -83,6 +83,7 @@ function Pass($name, $backend, $a11y, $animator) {
   if ($animator) { $arguments += "--animator" }
   Log "${name}: backend $backend, accessibility $a11y, animator $animator"
   $p = Start-Process -FilePath $App -ArgumentList $arguments -PassThru -RedirectStandardOutput (Join-Path $dir "app.log") -RedirectStandardError (Join-Path $dir "app-err.log")
+  $null = $p.Handle
   if ($a11y) {
     for ($i = 0; $i -lt 600 -and -not (Test-Path (Join-Path $dir "ready")); $i++) { Start-Sleep -Milliseconds 250 }
     Accessibility $name $dir

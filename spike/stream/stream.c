@@ -11,10 +11,12 @@
 #include <string.h>
 #include <time.h>
 
+#ifndef WAKE_CLOCK
 #ifdef _WIN32
 #define WAKE_CLOCK CLOCK_REALTIME
 #else
 #define WAKE_CLOCK CLOCK_MONOTONIC
+#endif
 #endif
 
 enum { FREE, BUSY };

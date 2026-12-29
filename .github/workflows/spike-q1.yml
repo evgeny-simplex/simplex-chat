@@ -92,6 +92,16 @@ jobs:
           gcc -std=c11 -O2 -Wall -Wextra -pthread spike/stream/stream.c spike/stream/test.c -o stream-test.exe
           ./stream-test.exe
 
+      - name: Timed wait with each clock
+        shell: msys2 {0}
+        run: |
+          gcc -std=c11 -O2 -Wall -pthread -Ispike/stream spike/stream/stream.c spike/qt/ci/wait-check.c -o wait-realtime.exe
+          gcc -std=c11 -O2 -Wall -pthread -Ispike/stream -DWAKE_CLOCK=CLOCK_MONOTONIC spike/stream/stream.c spike/qt/ci/wait-check.c -o wait-monotonic.exe
+          echo "CLOCK_REALTIME (committed for Windows):"
+          ./wait-realtime.exe
+          echo "CLOCK_MONOTONIC (as on Linux and Android):"
+          ./wait-monotonic.exe
+
       - name: Build
         shell: msys2 {0}
         run: |

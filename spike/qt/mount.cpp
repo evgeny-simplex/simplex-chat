@@ -91,7 +91,7 @@ void say(const char *fmt, ...) {
 void qtMessage(QtMsgType type, const QMessageLogContext &, const QString &msg) {
   const char *kind = type == QtDebugMsg ? "debug" : type == QtInfoMsg ? "info" : type == QtWarningMsg ? "warning" : "critical";
   if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) qtWarnings++;
-  say("qt %s: %s", kind, qPrintable(msg));
+  say("qt %s: %s", kind, qUtf8Printable(msg));
 }
 
 struct RoleStyle {
@@ -216,8 +216,8 @@ class Series {
 struct Phase {
   std::string name;
   Series firstWriteToTake, applyTree, layout, measure, queue, main, mainOps, mainBinds, mainMoves, mainVisible, takeToApplied, appliedToSwap;
-  Series records, bytes, measures, opInts, frameOps, rowBinds, textSets;
-  Series frameTotal, frameInterval, frameRender, frameSync;
+  Series records, bytes, measures, opInts, frameOps, rowBinds, textSets, textSet;
+  Series frameTotal, frameInterval, frameRender, frameSync, scrollAttach;
   size_t over16 = 0, late = 0, skipped = 0, activeIntervals = 0;
 };
 
@@ -226,13 +226,14 @@ class Stats {
   void periodNs(uint64_t ns) { period = ns; }
   uint64_t periodNs() const { return period; }
 
-  void block(const Batch &b, int frames, int bound, int textSets, uint64_t start, uint64_t ops, uint64_t binds, uint64_t moves, uint64_t end) {
+  void block(const Batch &b, int frames, int bound, int textSets, uint64_t textNs, uint64_t start, uint64_t ops, uint64_t binds, uint64_t moves, uint64_t end) {
     std::lock_guard<std::mutex> g(lock);
     Phase &p = *current;
     p.opInts.add(b.ops.size());
     p.frameOps.add(frames);
     p.rowBinds.add(bound);
     p.textSets.add(textSets);
+    p.textSet.add(textNs);
     if (b.opened != 0) p.firstWriteToTake.add(b.take - b.opened);
     p.applyTree.add(b.applied - b.take);
     p.layout.add(b.laidOut - b.applied);
@@ -247,6 +248,11 @@ class Stats {
     p.records.add(b.records);
     p.bytes.add(b.bytes);
     p.measures.add(b.measures);
+  }
+
+  void scroll(uint64_t ns) {
+    std::lock_guard<std::mutex> g(lock);
+    current->scrollAttach.add(ns);
   }
 
   void frame(uint64_t total, uint64_t interval, bool active, uint64_t render, uint64_t sync, uint64_t appliedToSwap) {
@@ -291,6 +297,8 @@ class Stats {
     say("phase %s gui queue: %s", n, p.queue.ms().c_str());
     say("phase %s gui thread per block: %s", n, p.main.ms().c_str());
     say("phase %s gui thread parts: ops %s; row binds %s; moves %s; visible rows %s", n, p.mainOps.ms().c_str(), p.mainBinds.ms().c_str(), p.mainMoves.ms().c_str(), p.mainVisible.ms().c_str());
+    say("phase %s gui thread per scroll step that attached or recycled rows: %s", n, p.scrollAttach.ms().c_str());
+    say("phase %s gui thread setting texts on Text items per block: %s", n, p.textSet.ms().c_str());
     say("phase %s records per block: %s; bytes per block: %s; texts measured per block: %s", n, p.records.plain().c_str(), p.bytes.plain().c_str(), p.measures.plain().c_str());
     say("phase %s mount ints per block: %s; frames per block: %s; attached rows bound per block: %s; text items set per block: %s", n, p.opInts.plain().c_str(), p.frameOps.plain().c_str(), p.rowBinds.plain().c_str(), p.textSets.plain().c_str());
     say("phase %s frames: %zu, total over 16.7 ms %zu; intervals while animating %zu, late %zu, vsyncs skipped %zu", n, p.frameTotal.count(), p.over16, p.activeIntervals, p.late, p.skipped);
@@ -306,13 +314,18 @@ class Stats {
 };
 
 Stats stats;
-std::atomic<uint64_t> animatingUntil{0}, lastAnimating{0}, lastApplyEnd{0};
-std::atomic<bool> flickMoving{false};
+std::atomic<uint64_t> animatingSince{0}, animatingUntil{0}, movingSince{0}, lastAnimating{0}, lastApplyEnd{0};
 
 void animating(uint64_t ms) {
-  uint64_t until = now() + ms * MS, was = animatingUntil.load();
+  uint64_t t = now(), until = t + ms * MS, was = animatingUntil.load();
+  if (was < t) animatingSince = t;
   while (was < until && !animatingUntil.compare_exchange_weak(was, until)) {
   }
+}
+
+bool animatingAt(uint64_t t) {
+  uint64_t moving = movingSince.load();
+  return (moving != 0 && moving <= t) || (animatingSince.load() <= t && t < animatingUntil.load());
 }
 
 class Mount;
@@ -321,6 +334,7 @@ Mount *theMount;
 class RowItem : public QQuickItem {
   Q_OBJECT
   Q_PROPERTY(QString label READ label NOTIFY labelChanged)
+  Q_PROPERTY(bool animate READ animate NOTIFY animateChanged)
 
  public:
   explicit RowItem(QQuickItem *parent = nullptr) : QQuickItem(parent) { setActiveFocusOnTab(true); }
@@ -330,23 +344,31 @@ class RowItem : public QQuickItem {
     label_ = l;
     emit labelChanged();
   }
-  void stop(const char *animation) {
-    if (QObject *a = findChild<QObject *>(QLatin1String(animation))) QMetaObject::invokeMethod(a, "stop");
+  bool animate() const { return animate_; }
+  void placeAtOnce(const char *property, qreal value) {
+    animate_ = false;
+    emit animateChanged();
+    setProperty(property, value);
+    animate_ = true;
+    emit animateChanged();
+    if (std::strcmp(property, "y") == 0) moveUntil = 0;
   }
   Q_INVOKABLE void tapped();
 
   int node = 0, actions = 0, tapAction = 0;
-  uint64_t shape = 0;
+  uint64_t shape = 0, moveUntil = 0;
   std::vector<QQuickItem *> parts;
   std::vector<uint64_t> bound;
-  std::vector<int> roles, maxLines, paints;
+  std::vector<int> roles, maxLines, paints, textFormats;
   std::vector<float> radii;
 
  signals:
   void labelChanged();
+  void animateChanged();
 
  private:
   QString label_;
+  bool animate_ = true;
 };
 
 class RowAccessible : public QAccessibleObject, public QAccessibleActionInterface {
@@ -410,8 +432,8 @@ class Mount : public QObject {
     QByteArray row = QByteArrayLiteral(
         "import QtQuick\nimport SimplexSpike 1.0\nSpikeRow {\n"
         "  Accessible.role: Accessible.ListItem\n  Accessible.name: label\n  Accessible.focusable: true\n"
-        "  Behavior on y { MOVE { objectName: \"move\"; duration: 250; easing.type: Easing.OutQuad } }\n"
-        "  Behavior on opacity { NumberAnimation { objectName: \"fade\"; duration: 200 } }\n"
+        "  Behavior on y { enabled: animate; MOVE { duration: 250; easing.type: Easing.OutQuad } }\n"
+        "  Behavior on opacity { enabled: animate; NumberAnimation { duration: 200 } }\n"
         "  TapHandler { onTapped: parent.tapped() }\n}\n");
     rowComponent = component(engine, row.replace("MOVE", animator ? "YAnimator" : "NumberAnimation").constData());
     textComponent = component(engine, "import QtQuick\nText { textFormat: Text.PlainText; elide: Text.ElideRight; wrapMode: Text.NoWrap; maximumLineCount: 1 }\n");
@@ -460,14 +482,22 @@ class Mount : public QObject {
       return;
     }
     QAccessibleInterface *p = i->parent();
-    say("a11y first row: role %d, name \"%s\", actions [%s], parent role %d with %d children, rect %d,%d %dx%d", (int)i->role(), qPrintable(i->text(QAccessible::Name)),
-        i->actionInterface() != nullptr ? qPrintable(i->actionInterface()->actionNames().join(QLatin1String(", "))) : "", p != nullptr ? (int)p->role() : -1, p != nullptr ? p->childCount() : -1,
+    say("a11y first row: role %d, name \"%s\", actions [%s], parent role %d with %d children, rect %d,%d %dx%d", (int)i->role(), qUtf8Printable(i->text(QAccessible::Name)),
+        i->actionInterface() != nullptr ? qUtf8Printable(i->actionInterface()->actionNames().join(QLatin1String(", "))) : "", p != nullptr ? (int)p->role() : -1, p != nullptr ? p->childCount() : -1,
         i->rect().x(), i->rect().y(), i->rect().width(), i->rect().height());
   }
 
  public slots:
-  void scrolled() { updateVisible(); }
-  void movingChanged() { flickMoving = list->property("moving").toBool(); }
+  void scrolled() {
+    uint64_t t = now();
+    int before = created + recycled + attachedCount;
+    updateVisible();
+    if (created + recycled + attachedCount != before) {
+      orderItems();
+      stats.scroll(now() - t);
+    }
+  }
+  void movingChanged() { movingSince = list->property("moving").toBool() ? now() : 0; }
 
  private:
   QQmlComponent *component(QQmlEngine *engine, const char *qml) {
@@ -644,6 +674,7 @@ class Mount : public QObject {
     v->bound.assign(n, 0);
     v->roles.assign(n, -1);
     v->maxLines.assign(n, 1);
+    v->textFormats.assign(n, 0);
     v->paints.assign(n, -1);
     v->radii.assign(n, -1);
     return v;
@@ -660,13 +691,14 @@ class Mount : public QObject {
       c->setProperty("maximumLineCount", t.maxLines);
       v->maxLines[j] = t.maxLines;
     }
-    if (t.styled.isEmpty()) {
-      c->setProperty("textFormat", 0);
-      c->setProperty("text", t.text);
-    } else {
-      c->setProperty("textFormat", 4);
-      c->setProperty("text", t.styled);
+    uint64_t t0 = now();
+    int format = t.styled.isEmpty() ? 0 : 4;
+    if (v->textFormats[j] != format) {
+      c->setProperty("textFormat", format);
+      v->textFormats[j] = format;
     }
+    c->setProperty("text", format == 0 ? t.text : t.styled);
+    textSetNs += now() - t0;
     textSets++;
     qreal h = c->property("contentHeight").toReal();
     int lines = c->property("lineCount").toInt();
@@ -675,7 +707,7 @@ class Mount : public QObject {
     lineMismatch += linesDiffer;
     if ((heightDiffers || linesDiffer) && mismatchLogged < 8) {
       mismatchLogged++;
-      say("text item differs: node %u role %d, width %.2f, frame height %.2f, QTextLayout height %.2f and %d lines, Text item content height %.2f and %d lines: \"%s\"", t.node, t.role, c->width(), frameHeight, t.height, t.lines, h, lines, qPrintable(t.text.left(60)));
+      say("text item differs: node %u role %d, width %.2f, frame height %.2f, QTextLayout height %.2f and %d lines, Text item content height %.2f and %d lines: \"%s\"", t.node, t.role, c->width(), frameHeight, t.height, t.lines, h, lines, qUtf8Printable(t.text.left(60)));
     }
   }
 
@@ -729,11 +761,12 @@ class Mount : public QObject {
     int n = collect(r, 0);
     RowItem *v = obtain(shapeOf(n), n);
     fill(v, r, n);
-    v->setY(py[r] / dpr);
-    v->setOpacity(fadeIn ? 0.0 : 1.0);
+    v->placeAtOnce("y", py[r] / dpr);
+    v->placeAtOnce("opacity", fadeIn ? 0.0 : 1.0);
     v->setParentItem(content);
     v->setVisible(true);
     attached[r] = v;
+    attachedCount++;
     if (fadeIn) {
       v->setProperty("opacity", 1.0);
       animating(FADE_MS);
@@ -741,13 +774,22 @@ class Mount : public QObject {
   }
 
   void detach(RowItem *v) {
-    v->stop("move");
-    v->stop("fade");
+    v->placeAtOnce("y", v->y());
+    v->placeAtOnce("opacity", 1.0);
     v->setVisible(false);
     v->setParentItem(nullptr);
-    v->setOpacity(1.0);
     pool[v->shape].push_back(v);
     recycled++;
+  }
+
+  void orderItems() {
+    RowItem *previous = nullptr;
+    for (int r : rowOrder) {
+      auto it = attached.find(r);
+      if (it == attached.end()) continue;
+      if (previous != nullptr) it->second->stackAfter(previous);
+      previous = it->second;
+    }
   }
 
   void updateContentHeight() {
@@ -821,9 +863,10 @@ class Mount : public QObject {
   std::unordered_map<uint64_t, std::vector<RowItem *>> pool;
   std::unordered_set<int> animateIn, still, touchedSet;
   std::vector<int> touched, movedIds;
-  int rowsPx = 0, rowsMoved = 0, rowsMovedResized = 0, created = 0, recycled = 0;
+  int rowsPx = 0, rowsMoved = 0, rowsMovedResized = 0, created = 0, recycled = 0, attachedCount = 0;
   int textSets = 0, heightMismatch = 0, lineMismatch = 0, mismatchLogged = 0, movesAnimated = 0, movesAtOnce = 0, movesStill = 0, movesInterrupting = 0;
   double contentHeight = -1;
+  uint64_t textSetNs = 0;
   int scratch[64];
   bool scratchText[64];
   bool firstApplied = false;
@@ -856,6 +899,7 @@ void Mount::apply(const Batch &b) {
   uint64_t start = now();
   const std::vector<int32_t> &o = b.ops;
   int frames = 0, bound = 0, setsBefore = textSets;
+  uint64_t textNsBefore = textSetNs;
   auto f = [](int32_t bits) {
     float v;
     std::memcpy(&v, &bits, sizeof v);
@@ -963,13 +1007,13 @@ void Mount::apply(const Batch &b) {
     if (it == attached.end()) continue;
     RowItem *v = it->second;
     if (still.count(r) != 0) {
-      v->stop("move");
-      v->setY(py[r] / dpr);
+      v->placeAtOnce("y", py[r] / dpr);
       movesStill++;
       continue;
     }
-    QObject *move = v->findChild<QObject *>(QStringLiteral("move"));
-    if (move != nullptr && move->property("running").toBool()) movesInterrupting++;
+    uint64_t t = now();
+    if (t < v->moveUntil) movesInterrupting++;
+    v->moveUntil = t + MOVE_MS * MS;
     v->setProperty("y", py[r] / dpr);
     if (std::fabs(v->y() - py[r] / dpr) > 0.01) {
       movesAnimated++;
@@ -983,9 +1027,10 @@ void Mount::apply(const Batch &b) {
   uint64_t moves = now();
   updateContentHeight();
   updateVisible();
+  orderItems();
   uint64_t end = now();
   lastApplyEnd = end;
-  stats.block(b, frames, bound, textSets - setsBefore, start, ops, binds, moves, end);
+  stats.block(b, frames, bound, textSets - setsBefore, textSetNs - textNsBefore, start, ops, binds, moves, end);
   if (tapAnswered) {
     say("%s to applied: %.2f ms", tapKind, (end - tapNs) / 1e6);
     tapNs = 0;
@@ -1554,7 +1599,7 @@ class Scenario : public QObject {
       RowItem *v = mount->row(index);
       if (v != nullptr) {
         v->forceActiveFocus();
-        say("focus on the row at index %d: row %d, active focus %d, label \"%s\"", index, v->node, v->hasActiveFocus() ? 1 : 0, qPrintable(v->label()));
+        say("focus on the row at index %d: row %d, active focus %d, window active %d, label \"%s\"", index, v->node, v->hasActiveFocus() ? 1 : 0, window->isActive() ? 1 : 0, qUtf8Printable(v->label()));
       }
       at(300, [this, k] { focus(k + 1); });
       return;
@@ -1689,19 +1734,23 @@ int main(int argc, char **argv) {
   std::unique_ptr<Scenario> scenario;
 
   QObject::connect(&window, &QQuickWindow::afterAnimating, &window, [] { lastAnimating = now(); }, Qt::DirectConnection);
-  static uint64_t frameStart, syncStart, syncEnd, renderStart, renderEnd, lastSwap;
+  static uint64_t frameStart, syncStart, syncEnd, renderStart, lastSwap;
   QObject::connect(&window, &QQuickWindow::beforeSynchronizing, &window, [] {
     syncStart = now();
     frameStart = lastAnimating.load();
   }, Qt::DirectConnection);
   QObject::connect(&window, &QQuickWindow::afterSynchronizing, &window, [] { syncEnd = now(); }, Qt::DirectConnection);
   QObject::connect(&window, &QQuickWindow::beforeFrameBegin, &window, [] { renderStart = now(); }, Qt::DirectConnection);
-  QObject::connect(&window, &QQuickWindow::afterFrameEnd, &window, [] { renderEnd = now(); }, Qt::DirectConnection);
   QObject::connect(&window, &QQuickWindow::frameSwapped, &window, [&] {
     uint64_t t = now(), applied = lastApplyEnd.load();
-    bool active = lastSwap != 0 && (flickMoving.load() || lastSwap < animatingUntil.load());
-    stats.frame(frameStart != 0 && frameStart < t ? t - frameStart : 0, lastSwap != 0 ? t - lastSwap : 0, active, renderEnd > renderStart ? renderEnd - renderStart : 0, syncEnd > syncStart ? syncEnd - syncStart : 0,
+    bool active = lastSwap != 0 && animatingAt(lastSwap);
+    stats.frame(frameStart != 0 && frameStart < t ? t - frameStart : 0, lastSwap != 0 ? t - lastSwap : 0, active, renderStart != 0 && renderStart < t ? t - renderStart : 0, syncEnd > syncStart ? syncEnd - syncStart : 0,
                 applied > lastSwap && applied < t ? t - applied : 0);
+    static bool openLogged = false;
+    if (!openLogged && applied != 0 && applied < t) {
+      openLogged = true;
+      say("open: first frame with rows swapped %.2f ms after start", (t - started) / 1e6);
+    }
     lastSwap = t;
   }, Qt::DirectConnection);
 
@@ -1732,6 +1781,7 @@ int main(int argc, char **argv) {
   });
 
   window.show();
+  window.requestActivate();
   memoryReport("at start");
   int code = app.exec();
   say("exit %d", code);
