@@ -567,7 +567,7 @@
                       > $out/nix-support/hydra-build-products
                 '';
               });
-              "armv7a-android:lib:simplex-gen-hs" = genHsLib { pkgs' = android32Pkgs; arch = "armv7a"; flags = [ ]; };
+              "armv7a-android:lib:simplex-gen-hs" = genHsLib { pkgs' = android32Pkgs; arch = "armv7a"; flags = [ "-O1" ]; };
               "aarch64-android:lib:simplex-gen-hs" = genHsLib { pkgs' = androidPkgs; arch = "aarch64"; flags = [ "-optl-Wl,-z,max-page-size=16384" ]; };
             };
 
