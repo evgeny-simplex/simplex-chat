@@ -94,10 +94,10 @@ enum class StillFormat(val id: String, val quality: Int) {
 
 class ExperimentSource(val name: String, val format: String, val width: Int, val height: Int, val frames: Int, val file: File, val input: String)
 
-sealed class ExperimentOutcome {
-  class Shown(val width: Int, val height: Int, val bytes: Long) : ExperimentOutcome()
-  class Sent(val picture: ByteArray, val preview: String) : ExperimentOutcome()
-  class Failed(val reason: String) : ExperimentOutcome()
+sealed class ExperimentOutcome(val free: () -> Unit) {
+  class Shown(val width: Int, val height: Int, val bytes: Long, free: () -> Unit) : ExperimentOutcome(free)
+  class Sent(val picture: ByteArray, val preview: String, free: () -> Unit) : ExperimentOutcome(free)
+  class Failed(val reason: String, free: () -> Unit = {}) : ExperimentOutcome(free)
 }
 
 class ThermalState(val status: Int, val headroom: Float)
@@ -233,6 +233,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: the worker takes the caller's placement, the host's hint off")
     results.line("DEVICE", "excluded", "$EXCLUDED_CPU: ran on a CPU outside the condition's mask, $EXCLUDED_FAILED: the operation failed")
     results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
+    results.line("DEVICE", "freed", "the bitmaps of each operation are freed after its timer")
     results.line("DEVICE", "instance_ns", "ns creating and freeing sandbox instances, from chat_bench_sandbox_totals")
     results.flush()
   }
@@ -280,7 +281,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
 
   private fun sandboxSend(path: String): () -> ExperimentOutcome = {
     when (val prepared = json.decodeFromString(PreparedPicture.serializer(), nativeChatPrepareImage(path, -1, prepareOptions))) {
-      is PreparedPicture.Prepared -> prepared.picture?.let { ExperimentOutcome.Sent(Base64.getDecoder().decode(it), prepared.preview) } ?: ExperimentOutcome.Failed("prepared without a picture")
+      is PreparedPicture.Prepared -> prepared.picture?.let { ExperimentOutcome.Sent(Base64.getDecoder().decode(it), prepared.preview) {} } ?: ExperimentOutcome.Failed("prepared without a picture")
       is PreparedPicture.Refused -> ExperimentOutcome.Failed("refused: ${prepared.refusal}")
       is PreparedPicture.Transient -> ExperimentOutcome.Failed("transient: ${prepared.failure}")
       else -> ExperimentOutcome.Failed("prepared as ${prepared::class.simpleName}")
@@ -374,6 +375,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     val threadCpuEnd = chatBenchThreadCpuNs()
     val processCpuEnd = chatBenchProcessCpuNs()
     val totalsEnd = chatBenchSandboxTotals()
+    outcome.free()
     return Measured(
       outcome = outcome,
       startedNanos = started,
@@ -438,6 +440,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "memory_after_reset_bytes", chatBenchPeakMemory())
     val outcome = thread.call(work)
     val peak = chatBenchPeakMemory()
+    outcome.free()
     if (outcome is ExperimentOutcome.Failed) results.line("DEVICE", "failure:${memory.operation.id}:${memory.source}:${memory.side.id}:background", outcome.reason)
     results.line("MEMORY", memory.operation.id, memory.source, memory.side.id, peak)
     results.line("END", 0, 0, 0)

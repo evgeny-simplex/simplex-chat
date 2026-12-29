@@ -144,9 +144,9 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
     val bitmap = ImageBitmap(info[1], info[2], hasAlpha = info[5] != 0, colorSpace = if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb).asAndroidBitmap()
     repeat(frames) {
       val status = chatImageNextFrameBitmap(image, bitmap)
-      if (status < 0) return ExperimentOutcome.Failed("chatImageNextFrameBitmap returned $status")
+      if (status < 0) return ExperimentOutcome.Failed("chatImageNextFrameBitmap returned $status", bitmap::recycle)
     }
-    return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.byteCount.toLong() * frames)
+    return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.byteCount.toLong() * frames, bitmap::recycle)
   }
 
   override fun stream(lines: List<String>) {
@@ -155,12 +155,14 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
 
   private fun sendPicked(file: File): ExperimentOutcome {
     val uri = Uri.fromFile(file)
-    val preview = resizeImageFileToStrSize(file.absolutePath, EXPERIMENT_PREVIEW_MAX_SIZE) ?: getBitmapFromUri(uri)?.let { resizeImageToStrSize(it, EXPERIMENT_PREVIEW_MAX_SIZE) }
-    val picture = resizeImageFileToDataSize(file.absolutePath, MAX_IMAGE_SIZE) ?: getBitmapFromUri(uri)?.let { resizeImageToDataSize(it, it.hasAlpha, MAX_IMAGE_SIZE) }
+    val decoded = ArrayList<ImageBitmap>()
+    val preview = resizeImageFileToStrSize(file.absolutePath, EXPERIMENT_PREVIEW_MAX_SIZE) ?: getBitmapFromUri(uri)?.also(decoded::add)?.let { resizeImageToStrSize(it, EXPERIMENT_PREVIEW_MAX_SIZE) }
+    val picture = resizeImageFileToDataSize(file.absolutePath, MAX_IMAGE_SIZE) ?: getBitmapFromUri(uri)?.also(decoded::add)?.let { resizeImageToDataSize(it, it.hasAlpha, MAX_IMAGE_SIZE) }
+    val free = { decoded.forEach { it.asAndroidBitmap().recycle() } }
     return when {
-      preview == null -> ExperimentOutcome.Failed("master's pipeline made no preview")
-      picture == null -> ExperimentOutcome.Failed("master's pipeline made no picture")
-      else -> ExperimentOutcome.Sent(picture, preview)
+      preview == null -> ExperimentOutcome.Failed("master's pipeline made no preview", free)
+      picture == null -> ExperimentOutcome.Failed("master's pipeline made no picture", free)
+      else -> ExperimentOutcome.Sent(picture, preview, free)
     }
   }
 
@@ -187,7 +189,8 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
     val drawable = animatedDrawable(File(source.input).readBytes()) ?: return ExperimentOutcome.Failed("ImageDecoder made no animated drawable")
     val width = drawable.intrinsicWidth
     val height = drawable.intrinsicHeight
-    val canvas = Canvas(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888))
+    val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(frame)
     val schedule = FrameSchedule()
     drawable.setBounds(0, 0, width, height)
     drawable.callback = schedule
@@ -198,7 +201,7 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
       while (drawable.isRunning) {
         if (SystemClock.uptimeMillis() > deadline) {
           drawable.stop()
-          return ExperimentOutcome.Failed("the animation did not end within $ANIMATION_DEADLINE_MILLIS ms")
+          return ExperimentOutcome.Failed("the animation did not end within $ANIMATION_DEADLINE_MILLIS ms", frame::recycle)
         }
         schedule.next = 0L
         drawable.draw(canvas)
@@ -207,7 +210,7 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
     } finally {
       drawable.callback = null
     }
-    return ExperimentOutcome.Shown(width, height, width * height * 4L * source.frames)
+    return ExperimentOutcome.Shown(width, height, width * height * 4L * source.frames, frame::recycle)
   }
 
   private fun animatedDrawable(data: ByteArray): AnimatedImageDrawable? {
@@ -233,7 +236,7 @@ private class FrameSchedule : Drawable.Callback {
   override fun unscheduleDrawable(who: Drawable, what: Runnable) {}
 }
 
-private fun shown(image: ImageBitmap): ExperimentOutcome = ExperimentOutcome.Shown(image.width, image.height, image.asAndroidBitmap().byteCount.toLong())
+private fun shown(image: ImageBitmap): ExperimentOutcome = ExperimentOutcome.Shown(image.width, image.height, image.asAndroidBitmap().byteCount.toLong(), image.asAndroidBitmap()::recycle)
 
 private fun sampled(side: Int, sampleSize: Int, format: String): Int = when (format) {
   StillFormat.Jpeg.id -> (side + sampleSize - 1) / sampleSize

@@ -138,16 +138,16 @@ private class DesktopExperiment : ExperimentPlatform {
   override fun sandboxFrames(image: Long, info: IntArray, frames: Int): ExperimentOutcome {
     val bitmap = ImageBitmap(info[1], info[2], hasAlpha = info[5] != 0, colorSpace = if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb).asSkiaBitmap()
     repeat(frames) {
-      val pixels = bitmap.peekPixels() ?: return ExperimentOutcome.Failed("the frame's bitmap has no pixels")
+      val pixels = bitmap.peekPixels() ?: return ExperimentOutcome.Failed("the frame's bitmap has no pixels", bitmap::close)
       val status = try {
         chatImageNextFramePixels(image, pixels.addr, pixels.rowBytes, bitmap.height, if (bitmap.imageInfo.colorType == ColorType.BGRA_8888) 1 else 0)
       } finally {
         pixels.close()
         bitmap.notifyPixelsChanged()
       }
-      if (status < 0) return ExperimentOutcome.Failed("chatImageNextFramePixels returned $status")
+      if (status < 0) return ExperimentOutcome.Failed("chatImageNextFramePixels returned $status", bitmap::close)
     }
-    return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.width * bitmap.height * 4L * frames)
+    return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.width * bitmap.height * 4L * frames, bitmap::close)
   }
 
   override fun stream(lines: List<String>) = lines.forEach { println(it) }
@@ -156,7 +156,7 @@ private class DesktopExperiment : ExperimentPlatform {
 private fun sendPicked(path: String): ExperimentOutcome {
   val preview = resizeImageFileToStrSize(path, EXPERIMENT_PREVIEW_MAX_SIZE) ?: return ExperimentOutcome.Failed("master's pipeline made no preview")
   val picture = resizeImageFileToDataSize(path, MAX_IMAGE_SIZE) ?: return ExperimentOutcome.Failed("master's pipeline made no picture")
-  return ExperimentOutcome.Sent(picture, preview)
+  return ExperimentOutcome.Sent(picture, preview) {}
 }
 
 private fun loadedImage(path: String): ExperimentOutcome {
@@ -165,7 +165,7 @@ private fun loadedImage(path: String): ExperimentOutcome {
   return shown(decodeBoundedImage(data, MAX_THUMBNAIL_DIMENSION))
 }
 
-private fun shown(image: ImageBitmap): ExperimentOutcome = ExperimentOutcome.Shown(image.width, image.height, image.width * image.height * 4L)
+private fun shown(image: ImageBitmap): ExperimentOutcome = ExperimentOutcome.Shown(image.width, image.height, image.width * image.height * 4L, image.asSkiaBitmap()::close)
 
 private fun subsampled(source: ExperimentSource, sampleSize: Int): Pair<Int, Int> =
   (source.width + sampleSize - 1) / sampleSize to (source.height + sampleSize - 1) / sampleSize
@@ -265,7 +265,7 @@ private fun playedAnimation(path: String): ExperimentOutcome {
   try {
     val codec = animation.codec
     val bitmap = Bitmap()
-    if (!bitmap.allocPixels(codec.imageInfo.withColorAlphaType(ColorAlphaType.PREMUL))) return ExperimentOutcome.Failed("allocPixels refused the frame")
+    if (!bitmap.allocPixels(codec.imageInfo.withColorAlphaType(ColorAlphaType.PREMUL))) return ExperimentOutcome.Failed("allocPixels refused the frame", bitmap::close)
     var debt = 0
     for (i in animation.priorFrames.indices) {
       val startedDecoding = System.nanoTime()
@@ -273,9 +273,9 @@ private fun playedAnimation(path: String): ExperimentOutcome {
       val decodedIn = System.nanoTime() - startedDecoding
       debt = slowFrameDebt(debt, decodedIn > MAX_FRAME_DECODE_MS * 1_000_000)
       bitmap.asComposeImageBitmap()
-      if (debt >= MAX_SLOW_FRAME_DEBT) return ExperimentOutcome.Failed("playFrames stops at frame $i as too expensive to decode")
+      if (debt >= MAX_SLOW_FRAME_DEBT) return ExperimentOutcome.Failed("playFrames stops at frame $i as too expensive to decode", bitmap::close)
     }
-    return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.width * bitmap.height * 4L * animation.priorFrames.size)
+    return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.width * bitmap.height * 4L * animation.priorFrames.size, bitmap::close)
   } finally {
     animation.codec.close()
   }
