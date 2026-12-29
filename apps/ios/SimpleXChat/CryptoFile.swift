@@ -51,10 +51,10 @@ public func readCryptoFile(path: String, cryptoArgs: CryptoFileArgs) throws -> D
 }
 
 // Spec: spec/services/files.md#encryptCryptoFile
-public func encryptCryptoFile(fromPath: String, toPath: String) throws -> CryptoFileArgs {
+public func encryptCryptoFile(fromPath: String, toPath: String, ctrl: chat_ctrl? = nil) throws -> CryptoFileArgs {
     var cFromPath = fromPath.cString(using: .utf8)!
     var cToPath = toPath.cString(using: .utf8)!
-    let cjson = chat_encrypt_file(getChatCtrl(), &cFromPath, &cToPath)!
+    let cjson = chat_encrypt_file(ctrl ?? getChatCtrl(), &cFromPath, &cToPath)!
     let d = dataFromCString(cjson)! // TODO [unsafe]
     switch try jsonDecoder.decode(WriteFileResult.self, from: d) {
     case let .result(cfArgs): return cfArgs
