@@ -27,6 +27,7 @@ import java.util.Base64
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.locks.LockSupport
 import kotlin.math.ceil
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -106,6 +107,24 @@ sealed class ExperimentOutcome(val free: () -> Unit) {
   class Sent(val picture: ByteArray, val preview: String, free: () -> Unit) : ExperimentOutcome(free)
   class Failed(val reason: String, free: () -> Unit = {}) : ExperimentOutcome(free)
 }
+
+class PacedFrames {
+  private var due = System.nanoTime()
+
+  fun await() {
+    while (true) {
+      val left = due - System.nanoTime()
+      if (left <= 0) return
+      LockSupport.parkNanos(left)
+    }
+  }
+
+  fun shown(durationMs: Long) {
+    due += durationMs * 1_000_000
+  }
+}
+
+fun sandboxFrameDuration(declaredMs: Int): Long = if (declaredMs <= 10) 100L else declaredMs.toLong().coerceAtLeast(20L)
 
 class ThermalState(val status: Int, val headroom: Float)
 
@@ -242,6 +261,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
     results.line("DEVICE", "idle", "a pause of ${IDLE_MILLIS / 1000} s before each group, written as its IDLE line")
     results.line("DEVICE", "energy_blocks", "after a group's timed blocks, each side of a showing operation with included operations runs 2 blocks of repeated operations as long as a timed block, in mirrored order of the sides, written as BLOCK lines of purpose $ENERGY without SAMPLE lines")
+    results.line("DEVICE", "animation", "both sides decode each frame of an animation at its frame time, so the wall time of anim is paced, and its sides compare by processor time and energy")
     results.line("DEVICE", "freed", "the bitmaps of each operation are freed after its timer")
     results.line("DEVICE", "instance_ns", "ns creating and freeing sandbox instances, from chat_bench_sandbox_totals")
     results.flush()

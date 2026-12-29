@@ -102,8 +102,9 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
       "the EXIF orientation of JPEG and WebP read by android.media.ExifInterface, decodeStream; ARGB_8888 in place of HARDWARE, so without the GPU upload",
     "master_preview" to "base64ToBitmap of master without its cache",
     "master_anim" to "the file read, ImageDecoder.decodeDrawable with the software allocator, as coil 2.6.0's ImageDecoderDecoder without the GPU upload, " +
-      "the AnimatedImageDrawable played once on a software canvas by the condition's thread, which decodes each frame in draw at its time",
-    "sandbox_show" to "nativeChatImageOpen in a box of master's size, chatImageNextFrameBitmap into an ImageBitmap of the size it reports, nativeChatImageClose",
+      "the AnimatedImageDrawable played once on a software canvas by the condition's thread, which decodes each frame in draw at the time the drawable schedules it",
+    "sandbox_show" to "nativeChatImageOpen in a box of master's size, chatImageNextFrameBitmap into an ImageBitmap of the size it reports, nativeChatImageClose; " +
+      "an animation's frames each at the start plus the durations that chatImageNextFrameBitmap returned for the frames before it, by the app's frameDuration",
     "sandbox_send" to "nativeChatPrepareImage(path, -1, picked, the picture within 261120 bytes as auto, the preview within 14000), the JSON and the picture's base64 decoded"
   )
 
@@ -142,9 +143,12 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
 
   override fun sandboxFrames(image: Long, info: IntArray, frames: Int): ExperimentOutcome {
     val bitmap = ImageBitmap(info[1], info[2], hasAlpha = info[5] != 0, colorSpace = if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb).asAndroidBitmap()
+    val pacing = PacedFrames()
     repeat(frames) {
+      pacing.await()
       val status = chatImageNextFrameBitmap(image, bitmap)
       if (status < 0) return ExperimentOutcome.Failed("chatImageNextFrameBitmap returned $status", bitmap::recycle)
+      pacing.shown(sandboxFrameDuration(status))
     }
     return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.byteCount.toLong() * frames, bitmap::recycle)
   }
