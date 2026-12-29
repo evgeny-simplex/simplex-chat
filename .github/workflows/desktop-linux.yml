@@ -51,7 +51,7 @@ jobs:
 
   macos:
     name: macOS desktop, picture experiment
-    if: inputs.picture_experiment != ''
+    if: false
     runs-on: macos-26
     timeout-minutes: 360
     env:

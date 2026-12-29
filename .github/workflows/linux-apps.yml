@@ -503,6 +503,8 @@ jobs:
           PICTURE_EXPERIMENT_OPERATIONS: ${{ inputs.picture_experiment }}
           PICTURE_EXPERIMENT_CONDITIONS: main,background
           PICTURE_EXPERIMENT_SEED: 1
+          PICTURE_EXPERIMENT_DEADLINE: 90
+          PICTURE_EXPERIMENT_ENCRYPTED: 0
         run: scripts/ci/picture-experiment-desktop.sh "$RUNNER_TEMP/picture-experiment-desktop"
 
       - name: Upload the desktop picture experiment
