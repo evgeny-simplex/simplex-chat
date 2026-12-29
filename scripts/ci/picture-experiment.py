@@ -16,7 +16,10 @@ OPERATIONS = ["send", "row", "full", "preview", "anim"]
 CONDITIONS = ["main", "background", "little", "big"]
 SIDES = ["master", "sandbox-new", "sandbox-reset", "sandbox-reuse"]
 SHOWING = {"row", "full", "preview", "anim"}
-RECORDS = {"DEVICE", "SOURCE", "GROUP", "BLOCK", "SAMPLE", "MEMORY", "END", "IDLE"}
+PACED = {"anim"}
+RECORDS = {"DEVICE", "SOURCE", "GROUP", "BLOCK", "SAMPLE", "MEMORY", "END", "IDLE", "TEMPERATURE", "WAKEFULNESS"}
+HOST_RECORDS = {"TEMPERATURE", "WAKEFULNESS"}
+PURPOSES = {"timed", "energy"}
 STREAM_PREFIX = "EXPERIMENT "
 PRECISION = 0.05
 MIN_BLOCKS = 5
@@ -24,15 +27,23 @@ IDLE_TRIM_NS = 500_000_000
 IDLE_MIN_NS = 1_000_000_000
 ENERGY_MIN_NS = 2_000_000_000
 CPU_RAILS = "power.rails.cpu."
+CPU_TEMPERATURE = 0
+RISE_LIMIT_C = 1.0
+AWAKE = "Awake"
 Z_975 = 1.959963984540054
 
 SideKey = tuple[str, int, str, str, str, str]
 BlockId = tuple[str, int, str, int]
 Units = list[tuple[float, float]]
+Interval = tuple[str, int, int]
 
 
 def optional_int(text: str) -> Optional[int]:
     return int(text) if text.strip() else None
+
+
+def optional_float(text: str) -> Optional[float]:
+    return float(text) if text.strip() else None
 
 
 @dataclass
@@ -41,7 +52,9 @@ class Group:
     operation: str
     source: str
     condition: str
+    order: int
     thermal: str
+    headroom: Optional[float]
 
 
 @dataclass
@@ -51,6 +64,7 @@ class Block:
     end: int
     operations: int
     energy_nj: Optional[int]
+    purpose: str
 
 
 @dataclass
@@ -83,12 +97,24 @@ class Launch:
     blocks: dict[tuple[str, str, int], Block] = field(default_factory=dict)
     samples: list[Sample] = field(default_factory=list)
     memory: list[tuple[str, str, str, int]] = field(default_factory=list)
+    idle: list[Interval] = field(default_factory=list)
     end: Optional[tuple[int, int, int]] = None
     label: str = ""
 
     @property
     def name(self) -> str:
         return f"{self.file}, launch {self.number} ({self.device.get('memory') or self.device.get('operations', '?')})"
+
+    @property
+    def on_boottime(self) -> bool:
+        return self.device.get("clock", "").startswith("CLOCK_BOOTTIME")
+
+
+@dataclass
+class Host:
+    idle: list[Interval] = field(default_factory=list)
+    temperatures: list[tuple[int, str, int, float]] = field(default_factory=list)
+    wakefulness: list[tuple[int, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -155,7 +181,7 @@ class Trace:
 
     def covers(self, launch: Launch) -> bool:
         names = self.cpu_rails
-        if not launch.blocks or not names or not launch.device.get("os", "").startswith("Android"):
+        if not launch.blocks or not names or not launch.on_boottime:
             return False
         first = max(self.rails[name].times[0] for name in names)
         last = min(self.rails[name].times[-1] for name in names)
@@ -164,6 +190,7 @@ class Trace:
 
 @dataclass
 class Idle:
+    group: str
     start: int
     end: int
     power: float
@@ -176,6 +203,7 @@ class Side:
     samples: list[Sample] = field(default_factory=list)
     blocks: dict[BlockId, Block] = field(default_factory=dict)
     units: dict[BlockId, list[Sample]] = field(default_factory=dict)
+    energy_only: list[Block] = field(default_factory=list)
 
     @property
     def included(self) -> list[Sample]:
@@ -185,10 +213,14 @@ class Side:
     def measured(self) -> list[Block]:
         return [block for identity, block in self.blocks.items() if identity in self.units and block.operations > 0]
 
+    @property
+    def energy_blocks(self) -> list[Block]:
+        return self.energy_only if self.key[2] in SHOWING else self.measured
 
-def read_results(paths: list[Path]) -> tuple[list[Launch], list[tuple[int, int]], list[str]]:
+
+def read_results(paths: list[Path]) -> tuple[list[Launch], Host, list[str]]:
     launches: list[Launch] = []
-    idle: list[tuple[int, int]] = []
+    host = Host()
     problems: list[str] = []
     for path in paths:
         launch: Optional[Launch] = None
@@ -199,10 +231,11 @@ def read_results(paths: list[Path]) -> tuple[list[Launch], list[tuple[int, int]]
                 if kind not in RECORDS:
                     continue
                 try:
-                    if kind == "IDLE":
-                        idle.append((int(fields[1]), int(fields[2])))
+                    open_launch = launch is not None and launch.end is None
+                    if kind in HOST_RECORDS or (kind == "IDLE" and not open_launch):
+                        read_host(host, kind, fields)
                         continue
-                    if launch is None or launch.end is not None:
+                    if not open_launch:
                         launch = Launch(str(path), sum(1 for other in launches if other.file == str(path)) + 1)
                         launches.append(launch)
                     read_record(launch, kind, fields)
@@ -210,7 +243,16 @@ def read_results(paths: list[Path]) -> tuple[list[Launch], list[tuple[int, int]]
                     problems.append(f"{path}:{number}: an unreadable {kind} line: {error}")
     for launch in launches:
         launch.label = launch.device.get("model") or (launch.samples[0].device if launch.samples else Path(launch.file).name)
-    return launches, idle, problems
+    return launches, host, problems
+
+
+def read_host(host: Host, kind: str, fields: list[str]) -> None:
+    if kind == "IDLE":
+        host.idle.append((fields[1], int(fields[2]), int(fields[3])))
+    elif kind == "TEMPERATURE":
+        host.temperatures.append((int(fields[1]), fields[2], int(fields[3]), float(fields[4])))
+    elif kind == "WAKEFULNESS":
+        host.wakefulness.append((int(fields[1]), fields[2]))
 
 
 def read_record(launch: Launch, kind: str, fields: list[str]) -> None:
@@ -219,10 +261,13 @@ def read_record(launch: Launch, kind: str, fields: list[str]) -> None:
     elif kind == "SOURCE":
         launch.sources.append((fields[1], fields[2], fields[3], fields[4], fields[5], fields[6]))
     elif kind == "GROUP":
-        launch.groups[fields[1]] = Group(fields[1], fields[2], fields[3], fields[4], fields[6])
+        launch.groups[fields[1]] = Group(fields[1], fields[2], fields[3], fields[4], int(fields[5]), fields[6], optional_float(fields[8]))
     elif kind == "BLOCK":
-        energy = optional_int(fields[7]) if len(fields) > 7 else None
-        launch.blocks[(fields[1], fields[2], int(fields[3]))] = Block(fields[1], int(fields[4]), int(fields[5]), int(fields[6]), energy)
+        if fields[8] not in PURPOSES:
+            raise ValueError(f"the purpose {fields[8]!r}, not one of {sorted(PURPOSES)}")
+        launch.blocks[(fields[1], fields[2], int(fields[3]))] = Block(fields[1], int(fields[4]), int(fields[5]), int(fields[6]), optional_int(fields[7]), fields[8])
+    elif kind == "IDLE":
+        launch.idle.append((fields[1], int(fields[2]), int(fields[3])))
     elif kind == "SAMPLE":
         if len(fields) < 22:
             raise ValueError(f"{len(fields) - 1} fields, not 21")
@@ -355,6 +400,13 @@ def collect_sides(launches: list[Launch]) -> dict[SideKey, Side]:
                 side.blocks[identity] = block
             if sample.excluded == 0:
                 side.units.setdefault(identity, []).append(sample)
+        runs = {sample.group: sample.run for sample in launch.samples}
+        for (group_id, name, _), block in launch.blocks.items():
+            group = launch.groups.get(group_id)
+            if block.purpose == "energy" and group is not None and group_id in runs:
+                side = sides.get((launch.label, runs[group_id], group.operation, group.source, group.condition, name))
+                if side is not None:
+                    side.energy_only.append(block)
     return sides
 
 
@@ -406,7 +458,7 @@ class Energy:
 
     def known(self, side: Side) -> list[tuple[Block, str, float, float]]:
         result = []
-        for block in side.measured:
+        for block in side.energy_blocks:
             energy = self.block(block)
             if energy is not None and energy[2] is not None:
                 result.append((block, energy[0], energy[1], energy[2]))
@@ -425,11 +477,12 @@ class Energy:
         method = known[0][1]
         return {
             "method": method,
+            "purpose": known[0][0].purpose,
             "net_uj_per_operation": sum(net for _, _, _, net in known) / operations,
             "gross_uj_per_operation": sum(gross for _, _, gross, _ in known) / operations,
             "sd_uj_over_blocks": statistics.stdev(per_block) if len(per_block) > 1 else None,
             "blocks": len(known),
-            "blocks_without_energy": len(side.measured) - len(known),
+            "blocks_without_energy": len(side.energy_blocks) - len(known),
             "measured_ns": duration,
             "short": method == "rails" and duration < ENERGY_MIN_NS,
         }
@@ -442,7 +495,7 @@ class Energy:
             weighted, duration = 0.0, 0
             for cpu in cpus:
                 series = self.trace.frequencies.get(cpu)
-                for block in side.measured:
+                for block in side.energy_blocks:
                     mean = series.mean(block.start, block.end) if series is not None else None
                     if mean is not None:
                         weighted += mean * (block.end - block.start)
@@ -452,25 +505,63 @@ class Energy:
         return result or None
 
 
-def group_gaps(launch: Launch) -> list[tuple[int, int]]:
+def group_spans(launch: Launch) -> dict[str, tuple[int, int]]:
     spans: dict[str, tuple[int, int]] = {}
     for block in launch.blocks.values():
         span = spans.get(block.group)
         spans[block.group] = (min(span[0], block.start), max(span[1], block.end)) if span else (block.start, block.end)
-    ordered = sorted(spans.values())
-    return [(before[1], after[0]) for before, after in zip(ordered, ordered[1:]) if after[0] > before[1]]
+    return spans
 
 
-def idle_baseline(trace: Trace, intervals: list[tuple[int, int]]) -> list[Idle]:
+def idle_baseline(trace: Trace, intervals: list[Interval]) -> list[Idle]:
     result = []
-    for start, end in intervals:
+    for group, start, end in intervals:
         trimmed_start, trimmed_end = start + IDLE_TRIM_NS, end - IDLE_TRIM_NS
         if trimmed_end - trimmed_start < IDLE_MIN_NS:
             continue
         energy = trace.energy(trimmed_start, trimmed_end)
         if energy is not None:
-            result.append(Idle(trimmed_start, trimmed_end, energy / (trimmed_end - trimmed_start)))
+            result.append(Idle(group, trimmed_start, trimmed_end, energy / (trimmed_end - trimmed_start)))
     return result
+
+
+def hottest_cpu(host: Host) -> Series:
+    hottest: dict[int, float] = {}
+    for time, _, kind, value in host.temperatures:
+        if kind == CPU_TEMPERATURE:
+            hottest[time] = max(value, hottest.get(time, value))
+    return Series.of(list(hottest.items()))
+
+
+def group_rows(launch: Launch, hottest: Series) -> list[dict]:
+    spans = group_spans(launch)
+    started = hottest.at(min(start for start, _ in spans.values())) if spans and launch.on_boottime else None
+    rows = []
+    for group in sorted(launch.groups.values(), key=lambda group: group.order):
+        cpu = hottest.at(spans[group.id][0]) if group.id in spans and launch.on_boottime else None
+        rows.append(
+            {
+                "device": launch.label,
+                "launch": f"{launch.file}#{launch.number}",
+                "order": group.order,
+                "group": group.id,
+                "operation": group.operation,
+                "source": group.source,
+                "condition": group.condition,
+                "thermal_status": group.thermal,
+                "headroom": group.headroom,
+                "cpu_c": cpu,
+                "cpu_rise_c": cpu - started if cpu is not None and started is not None else None,
+            }
+        )
+    return rows
+
+
+def screen_errors(launches: list[Launch], host: Host) -> list[str]:
+    spans = [span for launch in launches if launch.on_boottime for span in group_spans(launch).values()]
+    during = [state for time, state in host.wakefulness if any(start <= time <= end for start, end in spans)]
+    asleep = [state for state in during if state != AWAKE]
+    return [f"the screen was {', '.join(sorted(set(asleep)))} at {len(asleep)} of {len(during)} host samples during groups"] if asleep else []
 
 
 def side_report(side: Side, energy: Energy) -> dict:
@@ -489,6 +580,7 @@ def side_report(side: Side, energy: Energy) -> dict:
         "samples": len(side.samples),
         "excluded": len(side.samples) - len(included),
         "blocks": len(side.units),
+        "paced": operation in PACED,
         "wall_ns": summary([sample.wall for sample in included]),
         "process_cpu_ns": summary([sample.process_cpu for sample in included if sample.process_cpu is not None]),
         "thread_cpu_ns": summary([sample.thread_cpu for sample in included if sample.thread_cpu is not None]),
@@ -523,6 +615,7 @@ def comparison(side: Side, master: Side, energy: Energy, seed: int, resamples: i
         "side": name,
         "resampled": "blocks" if by_block else "operations",
         "blocks": [len(side.units), len(master.units)],
+        "paced": operation in PACED,
         "wall": ratio(wall_units(side, by_block), wall_units(master, by_block), "wall", True),
         "process_cpu": ratio(cpu_units(side, by_block), cpu_units(master, by_block), "cpu", True),
         "energy": ratio(own_energy, master_energy, "energy", len(own_energy) >= MIN_BLOCKS and len(master_energy) >= MIN_BLOCKS),
@@ -607,7 +700,6 @@ def checks(launches: list[Launch], sides: dict[SideKey, Side], problems: list[st
             errors.append(f"{launch.name}: no END line, so the launch was stopped or cut")
         if "aborted" in launch.device:
             errors.append(f"{launch.name}: aborted: {launch.device['aborted']}")
-        errors += [f"{launch.name}: {key}: {value}" for key, value in launch.device.items() if key.startswith("failure:")]
         counted = (len(launch.groups), len(launch.samples), sum(1 for sample in launch.samples if sample.excluded != 0))
         if launch.end is not None and launch.end != counted:
             errors.append(f"{launch.name}: END counts {launch.end} differ from the lines read, {counted}")
@@ -636,6 +728,10 @@ def checks(launches: list[Launch], sides: dict[SideKey, Side], problems: list[st
     return errors
 
 
+def failures(launches: list[Launch]) -> list[str]:
+    return [f"{launch.name}: {key}: {value}" for launch in launches for key, value in launch.device.items() if key.startswith("failure:")]
+
+
 def side_order(launches: list[Launch]) -> Callable[[tuple], tuple]:
     sources: dict[tuple[str, str], int] = {}
     for launch in launches:
@@ -649,13 +745,15 @@ def side_order(launches: list[Launch]) -> Callable[[tuple], tuple]:
     return order
 
 
-def analyse(launches: list[Launch], idle: list[tuple[int, int]], trace: Optional[Trace], problems: list[str], seed: int, resamples: int) -> dict:
+def analyse(launches: list[Launch], host: Host, trace: Optional[Trace], problems: list[str], seed: int, resamples: int) -> dict:
     order = side_order(launches)
     sides = collect_sides(launches)
     keys = sorted(sides, key=order)
     traced = [launch for launch in launches if trace is not None and trace.covers(launch)]
-    baseline = idle_baseline(trace, idle + [gap for launch in traced for gap in group_gaps(launch)]) if traced else []
+    baseline = idle_baseline(trace, host.idle + [pause for launch in traced for pause in launch.idle]) if traced else []
     energy = Energy(trace if traced else None, baseline)
+    hottest = hottest_cpu(host)
+    groups: list[dict] = []
     notes = []
     if trace is not None and not trace.cpu_rails:
         notes.append("the trace has no CPU power rails")
@@ -667,6 +765,11 @@ def analyse(launches: list[Launch], idle: list[tuple[int, int]], trace: Optional
         warm = [group for group in launch.groups.values() if group.thermal not in ("", "0")]
         if warm:
             notes.append(f"{launch.name}: {len(warm)} of {len(launch.groups)} groups started with the thermal status above 0")
+        rows = group_rows(launch, hottest)
+        groups += rows
+        risen = [row for row in rows if row["cpu_rise_c"] is not None and row["cpu_rise_c"] > RISE_LIMIT_C]
+        if risen:
+            notes.append(f"{launch.name}: {len(risen)} of {len(launch.groups)} groups started more than {RISE_LIMIT_C:g} °C above the hottest CPU's temperature at the start of the run")
     devices: dict[str, dict[str, str]] = {}
     for launch in sorted(launches, key=lambda launch: -len(launch.samples)):
         devices.setdefault(launch.label, launch.device)
@@ -683,8 +786,9 @@ def analyse(launches: list[Launch], idle: list[tuple[int, int]], trace: Optional
         "energy": {
             "rails": trace.cpu_rails if trace is not None else [],
             "traced_launches": [f"{launch.file}#{launch.number}" for launch in traced],
-            "idle": [{"start_ns": item.start, "end_ns": item.end, "power_mw": item.power * 1e6} for item in baseline],
+            "idle": [{"group": item.group, "start_ns": item.start, "end_ns": item.end, "power_mw": item.power * 1e6} for item in baseline],
         },
+        "groups": groups,
         "sides": [side_report(sides[key], energy) for key in keys],
         "comparisons": [
             comparison(sides[key], sides[key[:5] + ("master",)], energy, seed, resamples) for key in keys if key[5] != "master" and key[:5] + ("master",) in sides
@@ -692,7 +796,8 @@ def analyse(launches: list[Launch], idle: list[tuple[int, int]], trace: Optional
         "repeats": [repeat_report(sides, key) for key in keys if key[1] == 2],
         "excluded": [row for key in keys for row in excluded_report(sides[key])],
         "memory": memory_report(launches, order),
-        "errors": checks(launches, sides, problems),
+        "errors": checks(launches, sides, problems) + screen_errors(launches, host),
+        "failures": failures(launches),
         "notes": notes,
     }
 
@@ -737,19 +842,32 @@ def where(row: dict) -> list[str]:
     return [row["operation"], row["source"], row["condition"], row["side"]]
 
 
+def paced(row: dict) -> str:
+    return " paced" if row["paced"] else ""
+
+
+def paced_legend(rows: list[dict]) -> list[str]:
+    return ["Paced: both sides play each frame at its frame time, so the wall time contains the frame delays; such sides compare by processor time and energy."] if any(row["paced"] for row in rows) else []
+
+
 def render_comparisons(rows: list[dict]) -> list[str]:
-    return [
-        "### Sandbox over master",
-        "",
-        "The ratio of each sandbox side's mean to master's in the same group, with its 95% interval from resampled blocks,",
-        f"or from resampled operations where a side has fewer than {MIN_BLOCKS} blocks with samples.",
-        "",
-    ] + table(
-        ["Operation", "Source", "Condition", "Side", "Wall time", "Processor time", "Energy", "Resampled", "Blocks"],
+    return (
         [
-            where(row) + [ratio_cell(row["wall"]), ratio_cell(row["process_cpu"]), ratio_cell(row["energy"]), row["resampled"], f"{row['blocks'][0]} / {row['blocks'][1]}"]
-            for row in rows
-        ],
+            "### Sandbox over master",
+            "",
+            "The ratio of each sandbox side's mean to master's in the same group, with its 95% interval from resampled blocks,",
+            f"or from resampled operations where a side has fewer than {MIN_BLOCKS} blocks with samples;",
+            f"the energy's interval where both sides have at least {MIN_BLOCKS} blocks with energy.",
+        ]
+        + paced_legend(rows)
+        + [""]
+        + table(
+            ["Operation", "Source", "Condition", "Side", "Wall time", "Processor time", "Energy", "Resampled", "Blocks"],
+            [
+                where(row) + [ratio_cell(row["wall"]) + paced(row), ratio_cell(row["process_cpu"]), ratio_cell(row["energy"]), row["resampled"], f"{row['blocks'][0]} / {row['blocks'][1]}"]
+                for row in rows
+            ],
+        )
     )
 
 
@@ -759,7 +877,7 @@ def render_wall(rows: list[dict]) -> list[str]:
         within = wall.get("half_width_fraction")
         return where(row) + [
             str(wall.get("n", 0)),
-            scaled(wall.get("mean"), 1e6),
+            scaled(wall.get("mean"), 1e6) + paced(row),
             scaled(wall.get("sd"), 1e6),
             interval(wall.get("ci"), 1e6),
             f"{within:.1%}" if within is not None else "-",
@@ -769,12 +887,16 @@ def render_wall(rows: list[dict]) -> list[str]:
             scaled(wall.get("max"), 1e6),
         ]
 
-    return [
-        "### Wall time per operation, ms",
-        "",
-        f"The 95% interval of the mean, by Student's t; Within: its half-width over the mean, which the runner aims to keep within {PRECISION:.0%}.",
-        "",
-    ] + table(["Operation", "Source", "Condition", "Side", "n", "Mean", "SD", "95% interval", "Within", "Median", "P90", "Min", "Max"], [cells(row) for row in rows])
+    return (
+        [
+            "### Wall time per operation, ms",
+            "",
+            f"The 95% interval of the mean, by Student's t; Within: its half-width over the mean, which the runner aims to keep within {PRECISION:.0%}.",
+        ]
+        + paced_legend(rows)
+        + [""]
+        + table(["Operation", "Source", "Condition", "Side", "n", "Mean", "SD", "95% interval", "Within", "Median", "P90", "Min", "Max"], [cells(row) for row in rows])
+    )
 
 
 def render_processor(rows: list[dict]) -> list[str]:
@@ -800,18 +922,19 @@ def render_processor(rows: list[dict]) -> list[str]:
 
 
 def render_energy(rows: list[dict], energy: dict) -> list[str]:
+    blocks = "the energy-only blocks of showing a picture and the timed blocks with samples of sending one"
     if rows[0]["energy"]["method"] == "rails":
         powers = sorted(item["power_mw"] for item in energy["idle"])
         if powers:
             spread = number(powers[0]) if number(powers[0]) == number(powers[-1]) else f"{number(powers[0])} to {number(powers[-1])}"
-            baseline = f", less the idle power of the nearest of {len(powers)} idle intervals, {spread} mW."
+            baseline = f", less the idle power of the nearest of {len(powers)} idle intervals, the pauses before groups and the session's idle phases, {spread} mW."
         else:
             baseline = ", without an idle baseline."
-        text =[f"The CPU power rails {', '.join(energy['rails'])}, summed over each block with samples{baseline}"]
+        text = [f"The CPU power rails {', '.join(energy['rails'])}, summed over {blocks}{baseline}"]
         if any(row["energy"]["short"] for row in rows):
             text.append(f"Short: under {ENERGY_MIN_NS / 1e9:g} s of measured blocks, where the edges between the rails' samples weigh most.")
     else:
-        text = ["The process's energy over each block with samples, from proc_pid_rusage."]
+        text = [f"The process's energy from proc_pid_rusage, summed over {blocks}."]
 
     def cells(row: dict) -> list[str]:
         side = row["energy"]
@@ -856,6 +979,22 @@ def render_repeats(rows: list[dict]) -> list[str]:
     )
 
 
+def render_groups(rows: list[dict]) -> list[str]:
+    return [
+        "### Groups",
+        "",
+        "Status and headroom: the thermal status and headroom at the group's start, as the runner read them;",
+        "CPU: the hottest CPU sensor of the host's samples at the group's first block; rise: over its value at the first group's.",
+        "",
+    ] + table(
+        ["Order", "Group", "Operation", "Source", "Condition", "Status", "Headroom", "CPU, °C", "Rise, °C"],
+        [
+            [str(row["order"]), row["group"], row["operation"], row["source"], row["condition"], row["thermal_status"] or "-", fraction(row["headroom"], 3), fraction(row["cpu_c"], 1), fraction(row["cpu_rise_c"], 1)]
+            for row in rows
+        ],
+    )
+
+
 def render_conditions(device: dict[str, str]) -> list[str]:
     return ["### Conditions", "", "The DEVICE lines of the launch with the most samples.", ""] + table(
         ["Key", "Value"], [[key, value.replace("|", "/")] for key, value in device.items() if not key.startswith("failure:")]
@@ -875,10 +1014,11 @@ def render_launches(rows: list[dict]) -> list[str]:
 def render(report: dict) -> str:
     lines = ["# Picture experiment", "", f"Intervals of ratios from {report['resamples']} resamples with the seed {report['seed']}.", ""]
     for label, device in report["devices"].items():
-        of_device = {key: [row for row in report[key] if row["device"] == label] for key in ("comparisons", "sides", "memory", "excluded", "repeats", "launches")}
+        of_device = {key: [row for row in report[key] if row["device"] == label] for key in ("comparisons", "sides", "memory", "excluded", "repeats", "groups", "launches")}
         comparisons = [row for row in of_device["comparisons"] if row["run"] == 1]
         sides = [row for row in of_device["sides"] if row["run"] == 1]
         energies = [row for row in sides if row["energy"]]
+        thermal = any(row["headroom"] is not None or row["cpu_c"] is not None for row in of_device["groups"])
         lines += [f"## {label}", ""]
         lines += render_comparisons(comparisons) if comparisons else []
         lines += render_wall(sides) + render_processor(sides)
@@ -886,28 +1026,30 @@ def render(report: dict) -> str:
         lines += render_memory(of_device["memory"]) if of_device["memory"] else []
         lines += render_excluded(of_device["excluded"], device.get("excluded", "as the runner states"))
         lines += render_repeats(of_device["repeats"]) if of_device["repeats"] else []
+        lines += render_groups(of_device["groups"]) if thermal else []
         lines += render_conditions(device) + render_launches(of_device["launches"])
     lines += ["## Checks", ""]
-    lines += [f"- error: {error}" for error in report["errors"]] + [f"- note: {note}" for note in report["notes"]]
-    if not report["errors"] and not report["notes"]:
+    lines += [f"- error: {error}" for error in report["errors"]] + [f"- failure: {failure}" for failure in report["failures"]] + [f"- note: {note}" for note in report["notes"]]
+    if not report["errors"] and not report["failures"] and not report["notes"]:
         lines.append("Every launch ended with END, its counts match its lines, and no check found a problem.")
     return "\n".join(lines) + "\n"
 
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Tables of the picture experiment from its results files and, for an Android device, its Perfetto trace.")
-    parser.add_argument("results", nargs="+", type=Path, help="results files and the session's IDLE lines; a line may start with 'EXPERIMENT '")
+    parser.add_argument("results", nargs="+", type=Path, help="results files and the session's idle.tsv and monitor.tsv; a line may start with 'EXPERIMENT '")
     parser.add_argument("--trace", type=Path, help="the Perfetto trace of the CPU power rails and cpufreq of an Android device")
     parser.add_argument("--json", type=Path, help="the analysis as JSON")
     parser.add_argument("--markdown", type=Path, help="the tables as Markdown, else on standard output")
     parser.add_argument("--resamples", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--strict", action="store_true", help="exit with 1 when a check finds an error")
+    parser.add_argument("--strict", action="store_true", help="exit with 1 when a check finds an error or an operation failed")
+    parser.add_argument("--allow-failures", action="store_true", help="with --strict, exit with 0 when operations failed and no check found an error")
     args = parser.parse_args(argv)
-    launches, idle, problems = read_results(args.results)
+    launches, host, problems = read_results(args.results)
     if not launches:
         problems.append("no results lines in " + ", ".join(str(path) for path in args.results))
-    report = analyse(launches, idle, read_trace(args.trace) if args.trace else None, problems, args.seed, args.resamples)
+    report = analyse(launches, host, read_trace(args.trace) if args.trace else None, problems, args.seed, args.resamples)
     if args.json:
         args.json.write_text(json.dumps(report, indent=1) + "\n")
     markdown = render(report)
@@ -915,7 +1057,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         args.markdown.write_text(markdown)
     else:
         sys.stdout.write(markdown)
-    return 1 if args.strict and report["errors"] else 0
+    return 1 if args.strict and (report["errors"] or (report["failures"] and not args.allow_failures)) else 0
 
 
 if __name__ == "__main__":
