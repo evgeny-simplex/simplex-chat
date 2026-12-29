@@ -14,6 +14,7 @@ deadline=$((SECONDS + minutes * 60))
 reserve=600
 idle_seconds=30
 monitor_seconds=10
+start_seconds=120
 app=chat.simplex.app
 tests=chat.simplex.app.test
 runner=$tests/androidx.test.runner.AndroidJUnitRunner
@@ -104,6 +105,28 @@ idle() {
   echo "idle $1: $start to $end ns of CLOCK_BOOTTIME"
 }
 
+start_app() {
+  local pid ticks previous=0 waited=0 quiet=0
+  shell am start -W -n "$app/.MainActivity" | grep -E '^(Status|TotalTime|WaitTime):'
+  pid=$(shell pidof -s "$app")
+  while [ "$waited" -lt "$start_seconds" ] && [ "$quiet" -lt 3 ]; do
+    sleep 2
+    waited=$((waited + 2))
+    ticks=$(shell cat "/proc/$pid/stat" | awk '/\) / { sub(/^.*\) /, ""); print $12 + $13 }')
+    if [ -z "$ticks" ]; then
+      break
+    fi
+    if [ $((ticks - previous)) -le 10 ]; then
+      quiet=$((quiet + 1))
+    else
+      quiet=0
+    fi
+    previous=$ticks
+  done
+  echo "app: process ${pid:-not found}, ${ticks:-no} CPU ticks after $waited s, the last $((quiet * 2)) s with at most 10 ticks per 2 s"
+  shell am force-stop "$app"
+}
+
 monitor() {
   while kill -0 "$$" 2> /dev/null; do
     shell 'cat /proc/uptime; dumpsys thermalservice; dumpsys power | grep -m 1 mWakefulness=' | awk '
@@ -148,6 +171,9 @@ if ! install_apps; then
   echo "error: the apps did not install"
   exit 1
 fi
+
+section "app"
+start_app
 
 section "trace"
 start_trace
