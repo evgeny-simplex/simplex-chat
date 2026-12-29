@@ -13,6 +13,8 @@ import chat.simplex.common.platform.chatBenchMasterResizeImageFileUri
 import chat.simplex.common.platform.chatBenchPeakMemory
 import chat.simplex.common.platform.chatBenchProcessCpuNs
 import chat.simplex.common.platform.chatBenchResetPeakMemory
+import chat.simplex.common.platform.chatBenchSandboxCalls
+import chat.simplex.common.platform.chatBenchSandboxPlacement
 import chat.simplex.common.platform.chatBenchSandboxTotals
 import chat.simplex.common.platform.chatBenchSetThread
 import chat.simplex.common.platform.chatBenchThreadCpuNs
@@ -20,6 +22,8 @@ import chat.simplex.common.platform.nativeChatImageClose
 import chat.simplex.common.platform.nativeChatImageOpen
 import chat.simplex.common.platform.nativeChatPrepareImage
 import chat.simplex.common.views.helpers.MAX_IMAGE_SIZE
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
@@ -61,13 +65,17 @@ private const val ANIMATION_FRAMES = 50
 
 private const val ANIMATION_DELAY_CENTISECONDS = 2
 
-private const val EXCLUDED_CPU = 1
+private const val EXCLUDED_PLACEMENT = 1
 
 private const val EXCLUDED_FAILED = 2
 
 private const val TIMED = "timed"
 
 private const val ENERGY = "energy"
+
+private val LINUX_PLACED_FIELDS = listOf("policy", "nice", "rt_priority", "util_min", "util_max", "cpus")
+
+private val APPLE_PLACED_FIELDS = listOf("qos")
 
 interface ExperimentNamed {
   val id: String
@@ -200,6 +208,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     PrepareImageOptions(picked = true, square = false, picture = PictureOptions(MAX_IMAGE_SIZE.toInt(), "auto"), previewMaxSize = EXPERIMENT_PREVIEW_MAX_SIZE.toInt())
   )
   private var startThermal: ThermalState? = null
+  private val apple = System.getProperty("os.name").orEmpty().startsWith("Mac")
 
   fun run() {
     try {
@@ -218,7 +227,6 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
   }
 
   private fun resolvePlacements(conditions: List<ExperimentCondition>) {
-    val apple = System.getProperty("os.name").orEmpty().startsWith("Mac")
     val capacities = if (apple) null else cpuValues("cpu_capacity") ?: cpuValues("cpufreq/cpuinfo_max_freq")
     fun cluster(value: (List<Long>) -> Long): Placement = when {
       capacities == null -> Placement.Unavailable("neither cpu_capacity nor cpuinfo_max_freq is readable")
@@ -232,11 +240,22 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
         ExperimentCondition.Little -> if (apple) Placement.Dedicated(0, QOS_CLASS_BACKGROUND) else cluster { it.min() }
         ExperimentCondition.Big -> if (apple) Placement.Dedicated(0, QOS_CLASS_USER_INTERACTIVE) else cluster { it.max() }
       }
-      placements[condition] = if (placement is Placement.Dedicated) {
+      val applied = if (placement is Placement.Dedicated) {
         val status = awaitPlacement(condition, placement)
         if (status == 0) placement else Placement.Unavailable("chat_bench_set_thread returned $status")
       } else placement
+      placements[condition] = if (applied is Placement.Unavailable) applied else workerPlacementFailure(condition)?.let { Placement.Unavailable(it) } ?: applied
     }
+  }
+
+  private fun workerPlacementFailure(condition: ExperimentCondition): String? {
+    val check = thread(condition).call { chatBenchSandboxPlacement() }
+    results.line("DEVICE", "placement_check_${condition.id}", check)
+    val placement = json.parseToJsonElement(check).jsonObject
+    val caller = placement.getValue("caller").jsonObject
+    val worker = placement["worker"] as? JsonObject ?: return "the sandbox's no-op call returned status ${placement["status"]}"
+    val differing = (if (apple) APPLE_PLACED_FIELDS else LINUX_PLACED_FIELDS).filter { caller[it] != worker[it] }
+    return if (differing.isEmpty()) null else "the sandbox's worker differs from the caller in ${differing.joinToString(", ")}"
   }
 
   private fun awaitPlacement(condition: ExperimentCondition, placement: Placement.Dedicated): Int {
@@ -276,7 +295,12 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "thermal_headroom_start", startThermal?.headroom)
     results.line("DEVICE", "energy_nj_start", chatBenchEnergyNj())
     results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: the worker takes the caller's placement, the host's hint off")
-    results.line("DEVICE", "excluded", "$EXCLUDED_CPU: ran on a CPU outside the condition's mask, $EXCLUDED_FAILED: the operation failed, or the condition's placement failed and the operation did not run")
+    results.line(
+      "DEVICE", "excluded",
+      "$EXCLUDED_PLACEMENT: the caller or a sandbox worker ran on a CPU outside the condition's mask, or a worker did not take the caller's placement, " +
+        "$EXCLUDED_FAILED: the operation failed, or the condition's placement failed or differed in the sandbox's worker and the operation did not run"
+    )
+    results.line("DEVICE", "sample_cpu", "the CPU where the operation ended: the calling thread's for master, the CPU where the sandbox's worker ended its last call for the sandbox")
     results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
     results.line("DEVICE", "timed_blocks", "each timed block after a side's first ends after $MAX_BLOCK_OPERATIONS operations or 3 s for showing and 5 s for sending, so that the sides alternate")
     results.line(
@@ -389,7 +413,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     val failure = placementFailure(group.condition)
     if (failure != null) {
       val now = platform.nanos()
-      writeSample(group, id, run, state, Measured(ExperimentOutcome.Failed("placement: $failure"), now, 0, 0, 0, 0, 0, -1, -1), EXCLUDED_FAILED)
+      writeSample(group, id, run, state, Measured(ExperimentOutcome.Failed("placement: $failure"), now, 0, 0, 0, 0, 0, -1, -1, SandboxCalls(0, 0, 0, -1)), EXCLUDED_FAILED)
       state.attempts++
       state.done = true
       writeBlock(id, state, now, now, 0, null, TIMED)
@@ -458,6 +482,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
 
   private fun measure(work: () -> ExperimentOutcome): Measured {
     val totals = chatBenchSandboxTotals()
+    chatBenchSandboxCalls()
     val processCpu = chatBenchProcessCpuNs()
     val threadCpu = chatBenchThreadCpuNs()
     val firstCpu = chatBenchCurrentCpu()
@@ -471,6 +496,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     val lastCpu = chatBenchCurrentCpu()
     val threadCpuEnd = chatBenchThreadCpuNs()
     val processCpuEnd = chatBenchProcessCpuNs()
+    val calls = chatBenchSandboxCalls()
     val totalsEnd = chatBenchSandboxTotals()
     outcome.free()
     return Measured(
@@ -482,13 +508,16 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
       workerCpuNanos = totalsEnd[3] - totals[3],
       instanceNanos = totalsEnd[1] - totals[1] + totalsEnd[2] - totals[2],
       firstCpu = firstCpu,
-      lastCpu = lastCpu
+      lastCpu = lastCpu,
+      calls = SandboxCalls(calls[0], calls[1], calls[2], calls[3].toInt())
     )
   }
 
   private fun exclusion(measured: Measured, placement: Placement): Int = when {
     measured.outcome is ExperimentOutcome.Failed -> EXCLUDED_FAILED
-    placement is Placement.Dedicated && placement.cpuMask != 0L && !(placement.allows(measured.firstCpu) && placement.allows(measured.lastCpu)) -> EXCLUDED_CPU
+    measured.calls.misplaced > 0 -> EXCLUDED_PLACEMENT
+    placement is Placement.Dedicated && placement.cpuMask != 0L &&
+      !(placement.allows(measured.firstCpu) && placement.allows(measured.lastCpu) && placement.allowsAll(measured.calls.cpus)) -> EXCLUDED_PLACEMENT
     else -> 0
   }
 
@@ -508,7 +537,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     }
     results.line(
       "SAMPLE", platform.device, run, id, group.operation.id, group.source.name, group.condition.id, side.id, state.blocks, state.attempts, excluded,
-      measured.wallNanos, measured.threadCpuNanos, measured.processCpuNanos, measured.workerCpuNanos, measured.instanceNanos, measured.lastCpu, "",
+      measured.wallNanos, measured.threadCpuNanos, measured.processCpuNanos, measured.workerCpuNanos, measured.instanceNanos, measured.cpu, "",
       output.first, output.second, output.third, measured.startedNanos
     )
     results.counted(excluded != 0)
@@ -573,6 +602,7 @@ private sealed class Placement {
   object MainThread : Placement()
   class Dedicated(val cpuMask: Long, val qos: Int) : Placement() {
     fun allows(cpu: Int): Boolean = cpu in 0..63 && (cpuMask ushr cpu) and 1L == 1L
+    fun allowsAll(cpus: Long): Boolean = (cpus and cpuMask.inv()) == 0L
   }
   class Unavailable(val reason: String) : Placement()
 
@@ -656,8 +686,13 @@ private class Measured(
   val workerCpuNanos: Long,
   val instanceNanos: Long,
   val firstCpu: Int,
-  val lastCpu: Int
-)
+  val lastCpu: Int,
+  val calls: SandboxCalls
+) {
+  val cpu: Int get() = if (calls.count > 0) calls.lastCpu else lastCpu
+}
+
+private class SandboxCalls(val count: Long, val misplaced: Long, val cpus: Long, val lastCpu: Int)
 
 private class ExperimentResults(file: File, private val platform: ExperimentPlatform) {
   private val writer = file.absoluteFile.apply { parentFile?.mkdirs() }.bufferedWriter()
