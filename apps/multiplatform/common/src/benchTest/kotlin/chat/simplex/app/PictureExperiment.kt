@@ -13,6 +13,7 @@ import chat.simplex.common.platform.chatBenchMasterResizeImageFileUri
 import chat.simplex.common.platform.chatBenchPeakMemory
 import chat.simplex.common.platform.chatBenchProcessCpuNs
 import chat.simplex.common.platform.chatBenchResetPeakMemory
+import chat.simplex.common.platform.chatBenchSandboxBuild
 import chat.simplex.common.platform.chatBenchSandboxCalls
 import chat.simplex.common.platform.chatBenchSandboxPlacement
 import chat.simplex.common.platform.chatBenchSandboxTotals
@@ -296,7 +297,11 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "thermal_status_start", startThermal?.status)
     results.line("DEVICE", "thermal_headroom_start", startThermal?.headroom)
     results.line("DEVICE", "energy_nj_start", chatBenchEnergyNj())
-    results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: the worker takes the caller's placement, the host's hint off")
+    results.line(
+      "DEVICE", "sandbox_placement",
+      "chat_bench_configure 1: the worker takes the caller's placement, the host's hint off, and each call's limits are in the worker's processor time, capped at 60 s elapsed"
+    )
+    results.line("DEVICE", "sandbox_build", chatBenchSandboxBuild())
     results.line(
       "DEVICE", "excluded",
       "$EXCLUDED_PLACEMENT: the caller or a sandbox worker ran on a CPU outside the condition's mask, or a worker did not take the caller's placement, " +
