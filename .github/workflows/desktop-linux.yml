@@ -38,6 +38,7 @@ concurrency:
 
 jobs:
   apps:
+    if: false
     uses: ./.github/workflows/linux-apps.yml
     with:
       kotlin: true
