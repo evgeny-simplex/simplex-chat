@@ -33,10 +33,11 @@ gh workflow run ios-sim.yml --ref <branch> -f picture_experiment_ipa=true
 ```
 
 The two inputs are given to separate runs, one after the other, as a newer run of ios-sim on a branch cancels the older one.
-The Nix build of the iOS core builds GHC 9.14.2 from source:
-2 h 23 min of the 3 h 26 min that a run of 28 Dec gave it before the job's limit of 360 minutes.
+The Nix build of the iOS core builds GHC 9.14.2 from source: in a run of its own on 29 Dec it took 2 h 40 min,
+GHC 1 h 41 min of them; after the simulator's run on 28 Dec, the job's limit of 360 minutes stopped it at 3 h 26 min.
 In a run with `picture_experiment_ipa`, that build has 350 minutes;
 a core built before the job's limit is uploaded before the Device Farm build, and the next run uses it.
+The Device Farm build with that core took 18 min.
 
 ## Device Farm
 
