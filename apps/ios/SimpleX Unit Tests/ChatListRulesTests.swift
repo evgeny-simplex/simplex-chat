@@ -221,10 +221,11 @@ final class ChatListRulesTests: RecordedAPITestCase {
     }
 
     @MainActor
-    func testListCountsCountUnreadAndImportantChats() async throws {
+    func testListCountsCountUnreadAndImportantChatsOneSecondAfterTheLastItem() async throws {
         let events = try recordedEvents("chat-list/events")
         XCTAssertEqual(listCounts(), ["work": [3, 1], "friends": [0, 0]])
         await processReceivedMsg(events[0])
+        XCTAssertEqual(listCounts(), ["work": [3, 1], "friends": [0, 0]])
         try? await waitFor { self.listCounts() == ["work": [3, 1], "friends": [1, 0]] }
         XCTAssertEqual(listCounts(), ["work": [3, 1], "friends": [1, 0]])
     }
