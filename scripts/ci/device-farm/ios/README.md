@@ -66,3 +66,24 @@ Artifacts, in the job's customer artifacts:
 | attachments | the results file of each launch, attached by the UI test |
 | app-documents | the app's Documents, copied by devicectl when the host allows it |
 | xcodebuild.log | the output of the test run |
+
+## Durations
+
+The test spec's matrix in the simulator, with the simulator's core built at -O0, on 29 Dec (ios-sim run 52540472467):
+
+| Part | Minutes |
+|---|---|
+| 42 peak-memory launches | 12.5, of them 8.5 in the 14 of send |
+| 56 groups: 23 send, 17 row, 8 preview, 8 anim | 93.3: send 61.8, row 16.4, anim 9.8, preview 5.3 |
+| of the groups: pauses of 3 s; energy blocks, 24 s per group of 4 sides and 13 to 16 s per anim group | 2.8; 12.3 |
+| the UI test | 105.9 |
+
+The groups of row, preview and anim end at the lengths of their blocks, at the caps of the stopping rule
+and, for anim, at the frame times, so the iPhone takes them about as the simulator does: 31.5 min with 1 repeat.
+Master's send takes 4 to 90 s in the simulator, as its core is built at -O0.
+With the desktop core's send times, master 1.6 to 2.3 s and the sandbox 0.9 to 1.5 s, 20 of each,
+a send group takes about 76 s: 21 groups and 2 repeats take 29 min, and 42 min at two thirds of that speed.
+Under little, on the efficiency cores, send may take up to 7 min more.
+With about 7 min of memory launches, the UI test takes 68 min, and up to 87 min in the slower case,
+in which the 80 minutes of `MINUTES` end the groups' launch before its last groups.
+The run meters the UI test with the installation and post_test phases; its execution timeout is at least 90 minutes.
