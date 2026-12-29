@@ -323,7 +323,7 @@ class RowItem : public QQuickItem {
   Q_PROPERTY(QString label READ label NOTIFY labelChanged)
 
  public:
-  explicit RowItem(QQuickItem *parent = nullptr) : QQuickItem(parent) {}
+  explicit RowItem(QQuickItem *parent = nullptr) : QQuickItem(parent) { setActiveFocusOnTab(true); }
   QString label() const { return label_; }
   void setLabel(const QString &l) {
     if (l == label_) return;
@@ -405,14 +405,15 @@ class Mount : public QObject {
   Q_OBJECT
 
  public:
-  Mount(QQuickWindow *window, QQuickItem *list, QQmlEngine *engine, qreal dpr) : window(window), list(list), dpr(dpr) {
+  Mount(QQuickWindow *window, QQuickItem *list, QQmlEngine *engine, qreal dpr, bool animator) : window(window), list(list), dpr(dpr) {
     content = list->property("contentItem").value<QQuickItem *>();
-    rowComponent = component(engine,
-                             "import QtQuick\nimport SimplexSpike 1.0\nSpikeRow {\n"
-                             "  Accessible.role: Accessible.ListItem\n  Accessible.name: label\n  Accessible.focusable: true\n  activeFocusOnTab: true\n"
-                             "  Behavior on y { NumberAnimation { objectName: \"move\"; duration: 250; easing.type: Easing.OutQuad } }\n"
-                             "  Behavior on opacity { NumberAnimation { objectName: \"fade\"; duration: 200 } }\n"
-                             "  TapHandler { onTapped: parent.tapped() }\n}\n");
+    QByteArray row = QByteArrayLiteral(
+        "import QtQuick\nimport SimplexSpike 1.0\nSpikeRow {\n"
+        "  Accessible.role: Accessible.ListItem\n  Accessible.name: label\n  Accessible.focusable: true\n"
+        "  Behavior on y { MOVE { objectName: \"move\"; duration: 250; easing.type: Easing.OutQuad } }\n"
+        "  Behavior on opacity { NumberAnimation { objectName: \"fade\"; duration: 200 } }\n"
+        "  TapHandler { onTapped: parent.tapped() }\n}\n");
+    rowComponent = component(engine, row.replace("MOVE", animator ? "YAnimator" : "NumberAnimation").constData());
     textComponent = component(engine, "import QtQuick\nText { textFormat: Text.PlainText; elide: Text.ElideRight; wrapMode: Text.NoWrap; maximumLineCount: 1 }\n");
     boxComponent = component(engine, "import QtQuick\nRectangle { }\n");
     connect(list, SIGNAL(contentYChanged()), this, SLOT(scrolled()));
@@ -448,6 +449,8 @@ class Mount : public QObject {
     size_t children = content->childItems().size();
     say("mount: rows %zu of %d, attached %zu, row items created %d, recycled %d, items under the list %zu; rows moved in pixels %d, of them with a changed pixel height %d", rowOrder.size(), count, attached.size(), created, recycled, children, rowsMoved, rowsMovedResized);
     say("text items: texts set %d, height differs from the engine frame by more than 0.5 px %d, line count differs from QTextLayout's %d", textSets, heightMismatch, lineMismatch);
+    say("row moves of attached rows: started by the Behavior on y %d, placed at once although written through it %d, placed at once for animation none %d; written while the row's move animation was running %d", movesAnimated, movesAtOnce, movesStill,
+        movesInterrupting);
     if (rowOrder.empty()) return;
     RowItem *v = row(0);
     if (v == nullptr) return;
@@ -819,7 +822,7 @@ class Mount : public QObject {
   std::unordered_set<int> animateIn, still, touchedSet;
   std::vector<int> touched, movedIds;
   int rowsPx = 0, rowsMoved = 0, rowsMovedResized = 0, created = 0, recycled = 0;
-  int textSets = 0, heightMismatch = 0, lineMismatch = 0, mismatchLogged = 0;
+  int textSets = 0, heightMismatch = 0, lineMismatch = 0, mismatchLogged = 0, movesAnimated = 0, movesAtOnce = 0, movesStill = 0, movesInterrupting = 0;
   double contentHeight = -1;
   int scratch[64];
   bool scratchText[64];
@@ -962,9 +965,17 @@ void Mount::apply(const Batch &b) {
     if (still.count(r) != 0) {
       v->stop("move");
       v->setY(py[r] / dpr);
+      movesStill++;
       continue;
     }
+    QObject *move = v->findChild<QObject *>(QStringLiteral("move"));
+    if (move != nullptr && move->property("running").toBool()) movesInterrupting++;
     v->setProperty("y", py[r] / dpr);
+    if (std::fabs(v->y() - py[r] / dpr) > 0.01) {
+      movesAnimated++;
+    } else {
+      movesAtOnce++;
+    }
     animating(MOVE_MS);
   }
   movedIds.clear();
@@ -1626,11 +1637,12 @@ int main(int argc, char **argv) {
     if (args[i] == QLatin1String("--pass")) pass = args[i + 1];
     if (args[i] == QLatin1String("--hold")) hold = args[i + 1].toInt();
   }
+  bool animator = args.contains(QStringLiteral("--animator"));
   QDir().mkpath(out);
   logFile = fopen(qPrintable(out + QStringLiteral("/stream.txt")), "w");
   qInstallMessageHandler(qtMessage);
-  say("pass %s: Qt %s, platform %s, QT_QUICK_BACKEND %s, cores %u", qPrintable(pass), qVersion(), qPrintable(QGuiApplication::platformName()), qgetenv("QT_QUICK_BACKEND").isEmpty() ? "unset" : qgetenv("QT_QUICK_BACKEND").constData(),
-      std::thread::hardware_concurrency());
+  say("pass %s: Qt %s, platform %s, QT_QUICK_BACKEND %s, cores %u, row moves by %s", qPrintable(pass), qVersion(), qPrintable(QGuiApplication::platformName()), qgetenv("QT_QUICK_BACKEND").isEmpty() ? "unset" : qgetenv("QT_QUICK_BACKEND").constData(),
+      std::thread::hardware_concurrency(), animator ? "YAnimator" : "NumberAnimation");
 
   baseFont = QGuiApplication::font();
   for (int r = 0; r < NROLES; r++) {
@@ -1670,7 +1682,7 @@ int main(int argc, char **argv) {
   say("screen %s, %dx%d, refresh rate %.2f Hz, device pixel ratio %.2f", screen != nullptr ? qPrintable(screen->name()) : "none", screen != nullptr ? screen->size().width() : 0, screen != nullptr ? screen->size().height() : 0, rate,
       window.devicePixelRatio());
 
-  Mount mount(&window, list, &engine, window.devicePixelRatio());
+  Mount mount(&window, list, &engine, window.devicePixelRatio(), animator);
   mount.started = started;
   theMount = &mount;
   std::unique_ptr<LayoutThread> layout;

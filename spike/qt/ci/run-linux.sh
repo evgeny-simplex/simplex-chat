@@ -26,9 +26,9 @@ log "glx: $(grep -E 'OpenGL renderer|OpenGL version' "$out/glxinfo.txt" | tr -s 
 
 failed=0
 pass() {
-  local name=$1 backend=$2 a11y=$3 dir=$out/$1 pid hold=0 code
+  local name=$1 backend=$2 a11y=$3 animator=${4:-} dir=$out/$1 pid hold=0 code
   mkdir -p "$dir"
-  log "$name: backend $backend, accessibility $a11y"
+  log "$name: backend $backend, accessibility $a11y ${animator:+, $animator}"
   (
     unset QT_QUICK_BACKEND DBUS_SESSION_BUS_ADDRESS QT_LINUX_ACCESSIBILITY_ALWAYS_ON
     [ "$backend" = software ] && export QT_QUICK_BACKEND=software
@@ -40,7 +40,7 @@ pass() {
       python3 "$here/atspi.py" listen 100 > "$dir/atspi-focus.txt" 2>&1 &
       hold=90
     fi
-    "$app" --out "$dir" --pass "$name" --hold "$hold" > "$dir/app.log" 2>&1 &
+    "$app" --out "$dir" --pass "$name" --hold "$hold" $animator > "$dir/app.log" 2>&1 &
     pid=$!
     if [ "$a11y" = yes ]; then
       for _ in $(seq 600); do
@@ -63,15 +63,18 @@ pass() {
     [ "$a11y" = yes ] && kill "$DBUS_SESSION_BUS_PID" 2> /dev/null
     exit "$code"
   ) || failed=$((failed + 1))
-  grep -E 'pass |first frame|wait check|graphics API|GL_RENDERER|Graphics API|render loop|Using|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|applied to frame|layout|text measured|gui thread per block|gui thread parts|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility action|focus on|gen writes|qt (warning|critical)' "$dir/stream.txt" | head -n 160 | tee -a "$out/run.log"
+  grep -E 'pass |first frame|wait check|graphics API|GL_RENDERER|Graphics API|render loop|Using|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|applied to frame|layout|text measured|gui thread per block|gui thread parts|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility action|focus on|gen writes|qt (warning|critical)|qml component|row component|row moves|tap target|flick ' "$dir/stream.txt" | head -n 160 | tee -a "$out/run.log"
 }
 
 pass warm rhi no
 pass rhi-1 rhi no
+pass anim-1 rhi no --animator
 pass sw-1 software no
 pass rhi-2 rhi no
+pass anim-2 rhi no --animator
 pass sw-2 software no
 pass rhi-3 rhi no
+pass anim-3 rhi no --animator
 pass sw-3 software no
 pass a11y rhi yes
 log "done, passes failed: $failed"

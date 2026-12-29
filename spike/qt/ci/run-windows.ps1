@@ -74,13 +74,15 @@ function Accessibility($name, $dir) {
 }
 
 $failed = 0
-function Pass($name, $backend, $a11y) {
+function Pass($name, $backend, $a11y, $animator) {
   $dir = Join-Path $Out $name
   New-Item -ItemType Directory -Force $dir | Out-Null
   if ($backend -eq "software") { $env:QT_QUICK_BACKEND = "software" } else { Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue }
   $hold = if ($a11y) { 90 } else { 0 }
-  Log "${name}: backend $backend, accessibility $a11y"
-  $p = Start-Process -FilePath $App -ArgumentList @("--out", $dir, "--pass", $name, "--hold", "$hold") -PassThru -RedirectStandardOutput (Join-Path $dir "app.log") -RedirectStandardError (Join-Path $dir "app-err.log")
+  $arguments = @("--out", $dir, "--pass", $name, "--hold", "$hold")
+  if ($animator) { $arguments += "--animator" }
+  Log "${name}: backend $backend, accessibility $a11y, animator $animator"
+  $p = Start-Process -FilePath $App -ArgumentList $arguments -PassThru -RedirectStandardOutput (Join-Path $dir "app.log") -RedirectStandardError (Join-Path $dir "app-err.log")
   if ($a11y) {
     for ($i = 0; $i -lt 600 -and -not (Test-Path (Join-Path $dir "ready")); $i++) { Start-Sleep -Milliseconds 250 }
     Accessibility $name $dir
@@ -95,7 +97,7 @@ function Pass($name, $backend, $a11y) {
     $script:failed++
   }
   Log "${name}: exit $($p.ExitCode)"
-  $pattern = 'pass |first frame|wait check|graphics API|Graphics API|render loop|Using|adapter|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|applied to frame|layout|text measured|gui thread per block|gui thread parts|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility action|focus on|gen writes|qt (warning|critical)'
+  $pattern = 'pass |first frame|wait check|graphics API|Graphics API|render loop|Using|adapter|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|applied to frame|layout|text measured|gui thread per block|gui thread parts|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility action|focus on|gen writes|qt (warning|critical)|qml component|row component|row moves|tap target|flick '
   $stream = Join-Path $dir "stream.txt"
   if (Test-Path $stream) {
     Get-Content $stream -Encoding utf8 | Select-String -Pattern $pattern | Select-Object -First 160 | ForEach-Object { Log $_.Line }
@@ -104,13 +106,16 @@ function Pass($name, $backend, $a11y) {
   }
 }
 
-Pass "warm" "rhi" $false
-Pass "rhi-1" "rhi" $false
-Pass "sw-1" "software" $false
-Pass "rhi-2" "rhi" $false
-Pass "sw-2" "software" $false
-Pass "rhi-3" "rhi" $false
-Pass "sw-3" "software" $false
-Pass "a11y" "rhi" $true
+Pass "warm" "rhi" $false $false
+Pass "rhi-1" "rhi" $false $false
+Pass "anim-1" "rhi" $false $true
+Pass "sw-1" "software" $false $false
+Pass "rhi-2" "rhi" $false $false
+Pass "anim-2" "rhi" $false $true
+Pass "sw-2" "software" $false $false
+Pass "rhi-3" "rhi" $false $false
+Pass "anim-3" "rhi" $false $true
+Pass "sw-3" "software" $false $false
+Pass "a11y" "rhi" $true $false
 Log "done, passes failed: $failed"
 exit $failed
