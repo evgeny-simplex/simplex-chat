@@ -415,12 +415,15 @@ void sandbox_end_crowd(void)
 #endif
 }
 
-int sandbox_set_nice(int value)
+int sandbox_set_scheduling(uint32_t policy, int nice)
 {
 #ifdef __linux__
-  return setpriority(PRIO_PROCESS, 0, value);
+  struct sched_attributes scheduling = {.size = sizeof(scheduling), .policy = policy, .nice = nice};
+
+  return (int)syscall(SYS_sched_setattr, 0, &scheduling, 0);
 #else
-  (void)value;
+  (void)policy;
+  (void)nice;
   return -1;
 #endif
 }

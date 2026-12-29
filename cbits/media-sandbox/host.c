@@ -1,6 +1,7 @@
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
 #endif
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,6 +65,7 @@ struct worker {
   Call call;
   void *argument;
   int placed;
+  int misplaced;
   int status;
   int running;
   int started;
@@ -88,9 +90,8 @@ struct worker {
   clockid_t clock;
   int nice;
   cpu_set_t affinity;
-  int clamped;
-  uint32_t util_min;
-  uint32_t util_max;
+  struct sched_attributes scheduling;
+  int caller_read;
 #endif
 };
 
@@ -1411,26 +1412,20 @@ static void clamp_utilization(uint32_t minimum)
 #endif
 
 #ifdef __linux__
-static void read_placement(worker *w)
+static int read_placement(worker *w)
 {
-  struct sched_attributes attributes = {.size = sizeof(attributes)};
-
-  sched_getaffinity(0, sizeof(w->affinity), &w->affinity);
-  w->clamped = syscall(__NR_sched_getattr, 0, &attributes, sizeof(attributes), 0) == 0;
-  w->util_min = attributes.util_min;
-  w->util_max = attributes.util_max;
+  w->scheduling = (struct sched_attributes){.size = sizeof(w->scheduling)};
+  return sched_getaffinity(0, sizeof(w->affinity), &w->affinity) == 0 &&
+         syscall(__NR_sched_getattr, 0, &w->scheduling, sizeof(w->scheduling), 0) == 0;
 }
 
-static void apply_placement(const worker *w)
+static int apply_placement(const worker *w)
 {
-  struct sched_attributes attributes = {.size = sizeof(attributes),
-                                        .flags = SCHED_FLAG_KEEP_ALL | SCHED_FLAG_UTIL_CLAMP_MIN | SCHED_FLAG_UTIL_CLAMP_MAX,
-                                        .util_min = w->util_min,
-                                        .util_max = w->util_max};
+  struct sched_attributes scheduling = w->scheduling;
 
-  sched_setaffinity(0, sizeof(w->affinity), &w->affinity);
-  if (w->clamped)
-    syscall(__NR_sched_setattr, 0, &attributes, 0);
+  scheduling.flags = scheduling.util_max ? SCHED_FLAG_UTIL_CLAMP_MIN | SCHED_FLAG_UTIL_CLAMP_MAX : 0;
+  return w->caller_read && sched_setaffinity(0, sizeof(w->affinity), &w->affinity) == 0 &&
+         syscall(__NR_sched_setattr, 0, &scheduling, 0) == 0;
 }
 #endif
 
@@ -1445,7 +1440,33 @@ static struct {
   _Atomic(int64_t) created;
   _Atomic(int64_t) creating_ns;
   _Atomic(int64_t) freeing_ns;
-} bench;
+  _Atomic(int64_t) calls;
+  _Atomic(int64_t) misplaced;
+  _Atomic(uint64_t) cpus;
+  atomic_int last_cpu;
+} bench = {.last_cpu = -1};
+
+int chat_bench_current_cpu(void)
+{
+#ifdef __linux__
+  return sched_getcpu();
+#elif defined(__APPLE__)
+  size_t cpu;
+
+  return pthread_cpu_number_np(&cpu) == 0 ? (int)cpu : -1;
+#else
+  return -1;
+#endif
+}
+
+static void note_cpu(void)
+{
+  const int cpu = chat_bench_current_cpu();
+
+  if (cpu >= 0 && cpu < 64)
+    atomic_fetch_or(&bench.cpus, (uint64_t)1 << cpu);
+  atomic_store(&bench.last_cpu, cpu);
+}
 
 static worker *all_workers;
 
@@ -1459,6 +1480,7 @@ void host_fail_next_worker_set(void)
 static void serve(worker *w)
 {
   const int set = !atomic_exchange(&fail_next_set, 0) && set_worker(w);
+  int misplaced = 0;
 
 #if defined(__linux__)
   w->tid = (pid_t)syscall(SYS_gettid);
@@ -1481,17 +1503,25 @@ static void serve(worker *w)
       wait_worker(w);
     unlock_worker(w);
 #ifdef __APPLE__
-    pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0);
+    misplaced = pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0) != 0;
 #elif defined(__linux__)
-    setpriority(PRIO_PROCESS, 0, w->nice);
+    misplaced = setpriority(PRIO_PROCESS, 0, w->nice) != 0;
     if (w->placed)
-      apply_placement(w);
+      misplaced = !apply_placement(w) || misplaced;
 #ifdef __ANDROID__
     else
       clamp_utilization(w->session->call != CALL_PREPARE && !w->session->frame_read ? MAX_UTILIZATION : 0);
 #endif
 #endif
+    w->misplaced = w->placed && misplaced;
+    if (w->placed) {
+      atomic_fetch_add(&bench.calls, 1);
+      atomic_fetch_add(&bench.misplaced, w->misplaced);
+      note_cpu();
+    }
     w->status = execute(w);
+    if (w->placed)
+      note_cpu();
     w->session = NULL;
     lock_worker(w);
     w->running = 0;
@@ -1583,7 +1613,7 @@ int host_guarded(sandbox *session, Call call, void *argument)
 #elif defined(__linux__)
   w->nice = getpriority(PRIO_PROCESS, 0);
   if (w->placed)
-    read_placement(w);
+    w->caller_read = read_placement(w);
 #endif
   w->running = 1;
   wake_worker(w);
@@ -2068,4 +2098,195 @@ void chat_bench_sandbox_totals(int64_t totals[4])
   for (w = all_workers; w; w = w->next_worker)
     totals[3] += (int64_t)thread_cpu_ns(w);
   unlock_pool();
+}
+
+void chat_bench_sandbox_calls(int64_t calls[4])
+{
+  calls[0] = atomic_exchange(&bench.calls, 0);
+  calls[1] = atomic_exchange(&bench.misplaced, 0);
+  calls[2] = (int64_t)atomic_exchange(&bench.cpus, 0);
+  calls[3] = atomic_exchange(&bench.last_cpu, -1);
+}
+
+#define THREAD_JSON_SIZE 4096
+
+typedef struct {
+  char *bytes;
+  size_t size;
+  size_t length;
+} Json;
+
+static void append_json(Json *json, const char *format, ...)
+{
+  va_list arguments;
+  int n;
+
+  if (json->length >= json->size)
+    return;
+  va_start(arguments, format);
+  n = vsnprintf(json->bytes + json->length, json->size - json->length, format, arguments);
+  va_end(arguments);
+  if (n > 0)
+    json->length += (size_t)n;
+}
+
+static void append_json_string(Json *json, const char *text)
+{
+  append_json(json, "\"");
+  for (; *text; text++)
+    append_json(json, *text == '"' || *text == '\\' ? "\\%c" : (unsigned char)*text < 0x20 ? "\\u%04x" : "%c", *text);
+  append_json(json, "\"");
+}
+
+static void describe_thread(Json *json)
+{
+#ifdef __linux__
+  struct sched_attributes scheduling = {.size = sizeof(scheduling)};
+  cpu_set_t affinity;
+  uint64_t cpus = 0;
+  char cgroup[1024];
+  FILE *file;
+  size_t length;
+  int cpu;
+#elif defined(__APPLE__)
+  qos_class_t qos;
+  int relative;
+#endif
+
+  append_json(json, "{");
+#ifdef __linux__
+  if (syscall(__NR_sched_getattr, 0, &scheduling, sizeof(scheduling), 0) == 0)
+    append_json(json, "\"policy\":%u,\"nice\":%d,\"rt_priority\":%u,\"util_min\":%u,\"util_max\":%u,", scheduling.policy, scheduling.nice,
+                scheduling.priority, scheduling.util_min, scheduling.util_max);
+  if (sched_getaffinity(0, sizeof(affinity), &affinity) == 0) {
+    for (cpu = 0; cpu < 64; cpu++)
+      if (CPU_ISSET(cpu, &affinity))
+        cpus |= (uint64_t)1 << cpu;
+    append_json(json, "\"cpus\":\"0x%llx\",", (unsigned long long)cpus);
+  }
+  if ((file = fopen("/proc/thread-self/cgroup", "r"))) {
+    length = fread(cgroup, 1, sizeof(cgroup) - 1, file);
+    cgroup[length] = 0;
+    fclose(file);
+    append_json(json, "\"cgroup\":");
+    append_json_string(json, cgroup);
+    append_json(json, ",");
+  }
+#elif defined(__APPLE__)
+  if (pthread_get_qos_class_np(pthread_self(), &qos, &relative) == 0)
+    append_json(json, "\"qos\":%d,\"relative_priority\":%d,", (int)qos, relative);
+#endif
+  append_json(json, "\"cpu\":%d}", chat_bench_current_cpu());
+}
+
+typedef struct {
+  Json json;
+  int misplaced;
+} Described;
+
+static void describe_worker(sandbox *session, void *argument)
+{
+  Described *described = argument;
+
+  host_leave_module(session);
+  described->misplaced = session->worker->misplaced;
+  describe_thread(&described->json);
+  host_enter_module(session);
+}
+
+char *chat_bench_sandbox_placement(void)
+{
+  char caller_bytes[THREAD_JSON_SIZE], worker_bytes[THREAD_JSON_SIZE] = "null";
+  Json caller = {caller_bytes, sizeof(caller_bytes), 0}, result = {malloc(2 * THREAD_JSON_SIZE + 128), 2 * THREAD_JSON_SIZE + 128, 0};
+  Described described = {{worker_bytes, sizeof(worker_bytes), 0}, 0};
+  sandbox *session = calloc(1, sizeof(*session));
+  int status = SANDBOX_OUT_OF_MEMORY;
+
+  describe_thread(&caller);
+  if (session && init_key() && host_handle_faults()) {
+    session->timeout_ns = 1000000000u;
+    status = host_guarded(session, describe_worker, &described);
+  }
+  free(session);
+  if (result.bytes)
+    append_json(&result, "{\"placement\":%d,\"status\":%d,\"misplaced\":%d,\"caller\":%s,\"worker\":%s}", atomic_load(&bench.placement), status,
+                described.misplaced, caller_bytes, worker_bytes);
+  return result.bytes;
+}
+
+static const char sandbox_build[] = "{\"optimized\":"
+#ifdef __OPTIMIZE__
+                                    "true"
+#else
+                                    "false"
+#endif
+                                    ",\"optimized_for_size\":"
+#ifdef __OPTIMIZE_SIZE__
+                                    "true"
+#else
+                                    "false"
+#endif
+                                    ",\"memory\":"
+#if WASM_RT_MEMCHECK_GUARD_PAGES
+                                    "\"guard pages\""
+#else
+                                    "\"bounds checks\""
+#endif
+                                    ",\"target\":\""
+#if defined(__x86_64__) || defined(_M_X64)
+                                    "x86-64"
+#elif defined(__aarch64__)
+                                    "aarch64"
+#elif defined(__arm__)
+                                    "arm"
+#endif
+#ifdef __SSE2__
+                                    " sse2"
+#endif
+#ifdef __SSE3__
+                                    " sse3"
+#endif
+#ifdef __SSSE3__
+                                    " ssse3"
+#endif
+#ifdef __SSE4_1__
+                                    " sse4.1"
+#endif
+#ifdef __SSE4_2__
+                                    " sse4.2"
+#endif
+#ifdef __AVX__
+                                    " avx"
+#endif
+#ifdef __AVX2__
+                                    " avx2"
+#endif
+#ifdef __FMA__
+                                    " fma"
+#endif
+#ifdef __AVX512F__
+                                    " avx512f"
+#endif
+#ifdef __ARM_NEON
+                                    " neon"
+#endif
+#ifdef __ARM_FEATURE_FMA
+                                    " fma"
+#endif
+                                    "\",\"compiler\":";
+
+char *chat_bench_sandbox_build(void)
+{
+  Json json = {malloc(THREAD_JSON_SIZE), THREAD_JSON_SIZE, 0};
+
+  if (!json.bytes)
+    return NULL;
+  append_json(&json, "%s", sandbox_build);
+#ifdef __VERSION__
+  append_json_string(&json, __VERSION__);
+#else
+  append_json(&json, "null");
+#endif
+  append_json(&json, "}");
+  return json.bytes;
 }

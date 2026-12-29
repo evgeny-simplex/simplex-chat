@@ -60,19 +60,6 @@ int chat_bench_set_thread(uint64_t cpu_mask, int qos)
 #endif
 }
 
-int chat_bench_current_cpu(void)
-{
-#ifdef __linux__
-  return sched_getcpu();
-#elif defined(__APPLE__)
-  size_t cpu;
-
-  return pthread_cpu_number_np(&cpu) == 0 ? (int)cpu : -1;
-#else
-  return -1;
-#endif
-}
-
 #ifndef _WIN32
 static int64_t clock_ns(clockid_t clock)
 {

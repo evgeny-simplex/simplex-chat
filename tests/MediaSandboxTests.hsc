@@ -20,6 +20,7 @@ import Control.Exception (AllocationLimitExceeded, bracket, try)
 import Control.Monad (forM, forM_, replicateM, replicateM_, unless, void, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Control.Monad.IO.Class (liftIO)
+import qualified Data.Aeson as J
 import Data.Bits (bit, complement, shiftR)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
@@ -31,6 +32,7 @@ import Data.Either (isLeft, isRight)
 import Data.Int (Int64)
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.List (isPrefixOf, isSuffixOf, sort)
+import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe, isNothing)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
@@ -150,6 +152,9 @@ mediaSandboxTests = do
       alone "testCpuTimeLimits"
     it "should complete a decode whose host thread waits for a CPU longer than the call's limit, with the caller's placement, as without the wait, and stop it at the limit without the caller's placement" $
       if os == "linux" then alone "testStarvedDecode" else pendingWith "the test shares one CPU with a busy thread of a higher priority by the CPU affinity and nice of threads on Linux"
+    it "should record the scheduling of the caller and of its host thread in a call with the caller's placement, count each call, the calls that did not take the caller's placement and the CPUs they ran on" $
+      if os == "linux" then alone "testPlacementRecord" else pendingWith "the host copies the scheduling policy, nice, CPU affinity and utilization clamps on Linux and Android"
+    it "should describe the compilation of the sandbox's C code" testSandboxBuild
 
 aloneTests :: [(String, IO ())]
 aloneTests =
@@ -175,7 +180,8 @@ aloneTests =
     ("testCallerPlacement", testCallerPlacement),
     ("testInstanceModes", testInstanceModes),
     ("testCpuTimeLimits", testCpuTimeLimits),
-    ("testStarvedDecode", testStarvedDecode)
+    ("testStarvedDecode", testStarvedDecode),
+    ("testPlacementRecord", testPlacementRecord)
   ]
 
 alone :: String -> Expectation
@@ -1755,7 +1761,7 @@ testStarvedDecode = do
   expected <- framesOf limits wholeBox (InputBytes jpeg)
   sandboxCrowdOneCpu 1 `shouldReturn` 0
   (lowered, (starved, elapsed), workerNs, wallLimited) <- onOwnThread do
-    lowered <- sandboxSetNice 19
+    lowered <- sandboxSetScheduling 0 19
     benchConfigure 1 0
     cpuAtStart <- workerCpuNs
     starved <- timed $ framesOf limits wholeBox (InputBytes jpeg)
@@ -1775,6 +1781,41 @@ testStarvedDecode = do
   where
     limits = defaultLimits {displayTime = fixed 500}
     workerCpuNs = allocaArray 4 \totals -> benchSandboxTotals totals >> peekElemOff totals 3
+
+testPlacementRecord :: IO ()
+testPlacementRecord = do
+  benchConfigure 1 0
+  _ <- sandboxCalls
+  (cpu, set, record, calls, canLower) <- onOwnThread do
+    cpu <- benchCurrentCpu
+    _ <- benchSetThread (bit $ fromIntegral cpu) 0
+    set <- sandboxSetScheduling 3 5
+    record <- placementRecord
+    calls <- sandboxCalls
+    canLower <- (== 0) <$> sandboxSetScheduling 0 0
+    pure (cpu, set, record, calls, canLower)
+  (refused, refusedCalls) <- onOwnThread $ (,) <$> placementRecord <*> sandboxCalls
+  let worker = threadOf "worker" record
+      misplaced = if canLower then 0 else 1 :: Int
+  set `shouldBe` 0
+  map (`M.lookup` record) ["placement", "status", "misplaced"] `shouldBe` map (Just . J.Number) [1, 0, 0]
+  threadOf "caller" record `shouldBe` worker
+  map (`M.lookup` worker) ["policy", "nice", "cpu"] `shouldBe` map (Just . J.Number) [3, 5, fromIntegral cpu]
+  calls `shouldBe` [1, 0, bit (fromIntegral cpu), fromIntegral cpu]
+  (M.lookup "misplaced" refused, take 2 refusedCalls) `shouldBe` (Just (J.Number $ fromIntegral misplaced), [1, fromIntegral misplaced])
+  where
+    placementRecord = bracket benchSandboxPlacement free B.packCString >>= either fail pure . J.eitherDecodeStrict'
+    sandboxCalls = allocaArray 4 \calls -> benchSandboxCalls calls >> peekArray 4 calls
+    threadOf :: String -> M.Map String J.Value -> M.Map String J.Value
+    threadOf name record = case J.fromJSON <$> M.lookup name record of
+      Just (J.Success thread) -> thread
+      _ -> M.empty
+
+testSandboxBuild :: IO ()
+testSandboxBuild = do
+  build <- bracket benchSandboxBuild free B.packCString >>= either fail pure . J.eitherDecodeStrict'
+  M.keys (build :: M.Map String J.Value) `shouldBe` ["compiler", "memory", "optimized", "optimized_for_size", "target"]
+  M.lookup "memory" build `shouldSatisfy` (`elem` [Just (J.String "guard pages"), Just (J.String "bounds checks")])
 
 maxImagePixels :: Int
 maxImagePixels = 2 ^ (28 :: Int)
@@ -2141,7 +2182,7 @@ foreign import ccall unsafe "sandbox_crowd_one_cpu" sandboxCrowdOneCpu :: Word32
 
 foreign import ccall unsafe "sandbox_end_crowd" sandboxEndCrowd :: IO ()
 
-foreign import ccall unsafe "sandbox_set_nice" sandboxSetNice :: CInt -> IO CInt
+foreign import ccall unsafe "sandbox_set_scheduling" sandboxSetScheduling :: Word32 -> CInt -> IO CInt
 
 foreign import ccall safe "sandbox_call_priority" sandboxCallPriority :: Ptr () -> CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> CString -> IO CInt
 
@@ -2184,6 +2225,12 @@ foreign import ccall safe "sandbox_call_deadline" sandboxCallDeadline :: Ptr () 
 foreign import ccall safe "chat_bench_configure" benchConfigure :: CInt -> CInt -> IO ()
 
 foreign import ccall safe "chat_bench_sandbox_totals" benchSandboxTotals :: Ptr Int64 -> IO ()
+
+foreign import ccall unsafe "chat_bench_sandbox_calls" benchSandboxCalls :: Ptr Int64 -> IO ()
+
+foreign import ccall safe "chat_bench_sandbox_placement" benchSandboxPlacement :: IO CString
+
+foreign import ccall unsafe "chat_bench_sandbox_build" benchSandboxBuild :: IO CString
 
 foreign import ccall unsafe "chat_bench_set_thread" benchSetThread :: Word64 -> CInt -> IO CInt
 
