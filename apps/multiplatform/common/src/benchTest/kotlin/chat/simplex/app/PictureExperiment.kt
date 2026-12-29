@@ -43,6 +43,8 @@ private const val PRECISION = 0.05
 
 private const val Z_975 = 1.959963984540054
 
+private const val MAX_BLOCK_OPERATIONS = 10
+
 private const val THERMAL_WAIT_NANOS = 120_000_000_000L
 
 private const val PLACEMENT_WAIT_NANOS = 10_000_000_000L
@@ -276,13 +278,14 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: the worker takes the caller's placement, the host's hint off")
     results.line("DEVICE", "excluded", "$EXCLUDED_CPU: ran on a CPU outside the condition's mask, $EXCLUDED_FAILED: the operation failed, or the condition's placement failed and the operation did not run")
     results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
+    results.line("DEVICE", "timed_blocks", "each timed block after a side's first ends after $MAX_BLOCK_OPERATIONS operations or 3 s for showing and 5 s for sending, so that the sides alternate")
     results.line(
       "DEVICE", "stopping_rule",
       "a side stops at its cap of operations or ${SIDE_NANOS / 1_000_000_000} s, or after its minimum of operations once the 95% interval of its mean, " +
         "by Student's t for n-1 degrees of freedom, is within ${(PRECISION * 100).toInt()}% of the mean"
     )
     results.line("DEVICE", "idle", "a pause of ${IDLE_MILLIS / 1000} s before each group, written as its IDLE line")
-    results.line("DEVICE", "energy_blocks", "after a group's timed blocks, each side of a showing operation with included operations runs 2 blocks of repeated operations as long as a timed block, in mirrored order of the sides, written as BLOCK lines of purpose $ENERGY without SAMPLE lines")
+    results.line("DEVICE", "energy_blocks", "after a group's timed blocks, each side of a showing operation with included operations runs 2 blocks of 3 s of repeated operations, in mirrored order of the sides, written as BLOCK lines of purpose $ENERGY without SAMPLE lines")
     results.line("DEVICE", "animation", "both sides decode each frame of an animation at its frame time, so the wall time of anim is paced, and its sides compare by processor time and energy")
     results.line("DEVICE", "freed", "the bitmaps of each operation are freed after its timer")
     results.line("DEVICE", "instance_ns", "ns creating and freeing sandbox instances, from chat_bench_sandbox_totals")
@@ -413,7 +416,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
           break
         }
       }
-      if (elapsed >= group.operation.blockNanos) break
+      if (elapsed >= group.operation.blockNanos || !warmUp && operations >= MAX_BLOCK_OPERATIONS) break
     }
     val end = platform.nanos()
     if (!warmUp) state.measuredNanos += end - start
