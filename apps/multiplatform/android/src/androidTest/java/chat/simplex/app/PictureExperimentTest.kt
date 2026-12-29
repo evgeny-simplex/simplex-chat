@@ -15,6 +15,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
 import android.util.Base64
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -54,9 +56,16 @@ class PictureExperimentTest {
     val parameters = ExperimentParameters.parse { arguments.getString(it) }
     assumeTrue("the out argument is not set", parameters != null)
     val instrumentation = InstrumentationRegistry.getInstrumentation()
+    if (parameters!!.memory != null) Os.prctl(OsConstants.PR_SET_DUMPABLE, 1, 0, 0, 0)
     ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-      scenario.onActivity { it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-      PictureExperiment(AndroidExperiment(instrumentation), parameters!!, File(instrumentation.targetContext.cacheDir, EXPERIMENT_SOURCES_DIR)).run()
+      scenario.onActivity {
+        it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= 27) {
+          it.setShowWhenLocked(true)
+          it.setTurnScreenOn(true)
+        }
+      }
+      PictureExperiment(AndroidExperiment(instrumentation), parameters, File(instrumentation.targetContext.cacheDir, EXPERIMENT_SOURCES_DIR)).run()
     }
   }
 }
@@ -91,7 +100,9 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
     "abis" to Build.SUPPORTED_ABIS.joinToString(","),
     "memory_class_mb" to (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass.toString(),
     "cpuset" to procText("/proc/self/cpuset"),
-    "process" to "the app's process under instrumentation, with ComponentActivity resumed and the screen kept on",
+    "interactive" to power.isInteractive.toString(),
+    "dumpable" to Os.prctl(OsConstants.PR_GET_DUMPABLE, 0, 0, 0, 0).toString(),
+    "process" to "the app's process under instrumentation, with ComponentActivity resumed and shown when locked, and the screen kept on",
     "main_thread" to "the app's main thread, by Instrumentation.runOnMainSync for each operation",
     "master_send" to "chat_bench_master_resize_image_file_uri(path, 14000), then chat_bench_master_resize_image_file(path, 261120, -1) decoded from base64; " +
       "for an output either returns empty, as for WebP: ImageDecoder.decodeBitmap of the file, Bitmap.compress at 85, PNG when the bitmap has alpha, " +
@@ -102,8 +113,9 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
       "the EXIF orientation of JPEG and WebP read by android.media.ExifInterface, decodeStream; ARGB_8888 in place of HARDWARE, so without the GPU upload",
     "master_preview" to "base64ToBitmap of master without its cache",
     "master_anim" to "the file read, ImageDecoder.decodeDrawable with the software allocator, as coil 2.6.0's ImageDecoderDecoder without the GPU upload, " +
-      "the AnimatedImageDrawable played once on a software canvas by the condition's thread, which decodes each frame in draw at its time",
-    "sandbox_show" to "nativeChatImageOpen in a box of master's size, chatImageNextFrameBitmap into an ImageBitmap of the size it reports, nativeChatImageClose",
+      "the AnimatedImageDrawable played once on a software canvas by the condition's thread, which decodes each frame in draw at the time the drawable schedules it",
+    "sandbox_show" to "nativeChatImageOpen in a box of master's size, chatImageNextFrameBitmap into an ImageBitmap of the size it reports, nativeChatImageClose; " +
+      "an animation's frames each at the start plus the durations that chatImageNextFrameBitmap returned for the frames before it, by the app's frameDuration",
     "sandbox_send" to "nativeChatPrepareImage(path, -1, picked, the picture within 261120 bytes as auto, the preview within 14000), the JSON and the picture's base64 decoded"
   )
 
@@ -142,11 +154,14 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
 
   override fun sandboxFrames(image: Long, info: IntArray, frames: Int): ExperimentOutcome {
     val bitmap = ImageBitmap(info[1], info[2], hasAlpha = info[5] != 0, colorSpace = if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb).asAndroidBitmap()
+    val pacing = PacedFrames()
     repeat(frames) {
+      pacing.await()
       val status = chatImageNextFrameBitmap(image, bitmap)
-      if (status < 0) return ExperimentOutcome.Failed("chatImageNextFrameBitmap returned $status")
+      if (status < 0) return ExperimentOutcome.Failed("chatImageNextFrameBitmap returned $status", bitmap::recycle)
+      pacing.shown(sandboxFrameDuration(status))
     }
-    return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.byteCount.toLong() * frames)
+    return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.byteCount.toLong() * frames, bitmap::recycle)
   }
 
   override fun stream(lines: List<String>) {
@@ -155,12 +170,14 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
 
   private fun sendPicked(file: File): ExperimentOutcome {
     val uri = Uri.fromFile(file)
-    val preview = resizeImageFileToStrSize(file.absolutePath, EXPERIMENT_PREVIEW_MAX_SIZE) ?: getBitmapFromUri(uri)?.let { resizeImageToStrSize(it, EXPERIMENT_PREVIEW_MAX_SIZE) }
-    val picture = resizeImageFileToDataSize(file.absolutePath, MAX_IMAGE_SIZE) ?: getBitmapFromUri(uri)?.let { resizeImageToDataSize(it, it.hasAlpha, MAX_IMAGE_SIZE) }
+    val decoded = ArrayList<ImageBitmap>()
+    val preview = resizeImageFileToStrSize(file.absolutePath, EXPERIMENT_PREVIEW_MAX_SIZE) ?: getBitmapFromUri(uri)?.also(decoded::add)?.let { resizeImageToStrSize(it, EXPERIMENT_PREVIEW_MAX_SIZE) }
+    val picture = resizeImageFileToDataSize(file.absolutePath, MAX_IMAGE_SIZE) ?: getBitmapFromUri(uri)?.also(decoded::add)?.let { resizeImageToDataSize(it, it.hasAlpha, MAX_IMAGE_SIZE) }
+    val free = { decoded.forEach { it.asAndroidBitmap().recycle() } }
     return when {
-      preview == null -> ExperimentOutcome.Failed("master's pipeline made no preview")
-      picture == null -> ExperimentOutcome.Failed("master's pipeline made no picture")
-      else -> ExperimentOutcome.Sent(picture, preview)
+      preview == null -> ExperimentOutcome.Failed("master's pipeline made no preview", free)
+      picture == null -> ExperimentOutcome.Failed("master's pipeline made no picture", free)
+      else -> ExperimentOutcome.Sent(picture, preview, free)
     }
   }
 
@@ -187,7 +204,8 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
     val drawable = animatedDrawable(File(source.input).readBytes()) ?: return ExperimentOutcome.Failed("ImageDecoder made no animated drawable")
     val width = drawable.intrinsicWidth
     val height = drawable.intrinsicHeight
-    val canvas = Canvas(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888))
+    val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(frame)
     val schedule = FrameSchedule()
     drawable.setBounds(0, 0, width, height)
     drawable.callback = schedule
@@ -198,7 +216,7 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
       while (drawable.isRunning) {
         if (SystemClock.uptimeMillis() > deadline) {
           drawable.stop()
-          return ExperimentOutcome.Failed("the animation did not end within $ANIMATION_DEADLINE_MILLIS ms")
+          return ExperimentOutcome.Failed("the animation did not end within $ANIMATION_DEADLINE_MILLIS ms", frame::recycle)
         }
         schedule.next = 0L
         drawable.draw(canvas)
@@ -207,7 +225,7 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
     } finally {
       drawable.callback = null
     }
-    return ExperimentOutcome.Shown(width, height, width * height * 4L * source.frames)
+    return ExperimentOutcome.Shown(width, height, width * height * 4L * source.frames, frame::recycle)
   }
 
   private fun animatedDrawable(data: ByteArray): AnimatedImageDrawable? {
@@ -233,7 +251,7 @@ private class FrameSchedule : Drawable.Callback {
   override fun unscheduleDrawable(who: Drawable, what: Runnable) {}
 }
 
-private fun shown(image: ImageBitmap): ExperimentOutcome = ExperimentOutcome.Shown(image.width, image.height, image.asAndroidBitmap().byteCount.toLong())
+private fun shown(image: ImageBitmap): ExperimentOutcome = ExperimentOutcome.Shown(image.width, image.height, image.asAndroidBitmap().byteCount.toLong(), image.asAndroidBitmap()::recycle)
 
 private fun sampled(side: Int, sampleSize: Int, format: String): Int = when (format) {
   StillFormat.Jpeg.id -> (side + sampleSize - 1) / sampleSize

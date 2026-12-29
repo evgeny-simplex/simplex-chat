@@ -7,6 +7,7 @@ import chat.simplex.common.platform.PrepareImageOptions
 import chat.simplex.common.platform.PreparedPicture
 import chat.simplex.common.platform.chatBenchConfigure
 import chat.simplex.common.platform.chatBenchCurrentCpu
+import chat.simplex.common.platform.chatBenchEnergyNj
 import chat.simplex.common.platform.chatBenchMasterResizeImageFile
 import chat.simplex.common.platform.chatBenchMasterResizeImageFileUri
 import chat.simplex.common.platform.chatBenchPeakMemory
@@ -26,6 +27,7 @@ import java.util.Base64
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.locks.LockSupport
 import kotlin.math.ceil
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -42,6 +44,10 @@ private const val CONFIDENCE_Z = 1.96
 
 private const val THERMAL_WAIT_NANOS = 120_000_000_000L
 
+private const val PLACEMENT_WAIT_NANOS = 10_000_000_000L
+
+private const val IDLE_MILLIS = 3000L
+
 private const val HEADROOM_MARGIN = 0.05f
 
 private const val QOS_CLASS_USER_INTERACTIVE = 0x21
@@ -55,6 +61,10 @@ private const val ANIMATION_DELAY_CENTISECONDS = 2
 private const val EXCLUDED_CPU = 1
 
 private const val EXCLUDED_FAILED = 2
+
+private const val TIMED = "timed"
+
+private const val ENERGY = "energy"
 
 interface ExperimentNamed {
   val id: String
@@ -94,11 +104,29 @@ enum class StillFormat(val id: String, val quality: Int) {
 
 class ExperimentSource(val name: String, val format: String, val width: Int, val height: Int, val frames: Int, val file: File, val input: String)
 
-sealed class ExperimentOutcome {
-  class Shown(val width: Int, val height: Int, val bytes: Long) : ExperimentOutcome()
-  class Sent(val picture: ByteArray, val preview: String) : ExperimentOutcome()
-  class Failed(val reason: String) : ExperimentOutcome()
+sealed class ExperimentOutcome(val free: () -> Unit) {
+  class Shown(val width: Int, val height: Int, val bytes: Long, free: () -> Unit) : ExperimentOutcome(free)
+  class Sent(val picture: ByteArray, val preview: String, free: () -> Unit) : ExperimentOutcome(free)
+  class Failed(val reason: String, free: () -> Unit = {}) : ExperimentOutcome(free)
 }
+
+class PacedFrames {
+  private var due = System.nanoTime()
+
+  fun await() {
+    while (true) {
+      val left = due - System.nanoTime()
+      if (left <= 0) return
+      LockSupport.parkNanos(left)
+    }
+  }
+
+  fun shown(durationMs: Long) {
+    due += durationMs * 1_000_000
+  }
+}
+
+fun sandboxFrameDuration(declaredMs: Int): Long = if (declaredMs <= 10) 100L else declaredMs.toLong().coerceAtLeast(20L)
 
 class ThermalState(val status: Int, val headroom: Float)
 
@@ -202,9 +230,22 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
         ExperimentCondition.Big -> if (apple) Placement.Dedicated(0, QOS_CLASS_USER_INTERACTIVE) else cluster { it.max() }
       }
       placements[condition] = if (placement is Placement.Dedicated) {
-        val status = thread(condition).call { chatBenchSetThread(placement.cpuMask, placement.qos) }
+        val status = awaitPlacement(condition, placement)
         if (status == 0) placement else Placement.Unavailable("chat_bench_set_thread returned $status")
       } else placement
+    }
+  }
+
+  private fun awaitPlacement(condition: ExperimentCondition, placement: Placement.Dedicated): Int {
+    val start = platform.nanos()
+    while (true) {
+      val status = thread(condition).call { chatBenchSetThread(placement.cpuMask, placement.qos) }
+      val waited = platform.nanos() - start
+      if (status == 0 || waited >= PLACEMENT_WAIT_NANOS) {
+        results.line("DEVICE", "placement_${condition.id}", "chat_bench_set_thread(0x%x, 0x%x) returned %d after %d ms".format(placement.cpuMask, placement.qos, status, waited / 1_000_000))
+        return status
+      }
+      Thread.sleep(100)
     }
   }
 
@@ -230,9 +271,14 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     startThermal = platform.thermal()
     results.line("DEVICE", "thermal_status_start", startThermal?.status)
     results.line("DEVICE", "thermal_headroom_start", startThermal?.headroom)
+    results.line("DEVICE", "energy_nj_start", chatBenchEnergyNj())
     results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: the worker takes the caller's placement, the host's hint off")
-    results.line("DEVICE", "excluded", "$EXCLUDED_CPU: ran on a CPU outside the condition's mask, $EXCLUDED_FAILED: the operation failed")
+    results.line("DEVICE", "excluded", "$EXCLUDED_CPU: ran on a CPU outside the condition's mask, $EXCLUDED_FAILED: the operation failed, or the condition's placement failed and the operation did not run")
     results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
+    results.line("DEVICE", "idle", "a pause of ${IDLE_MILLIS / 1000} s before each group, written as its IDLE line")
+    results.line("DEVICE", "energy_blocks", "after a group's timed blocks, each side of a showing operation with included operations runs 2 blocks of repeated operations as long as a timed block, in mirrored order of the sides, written as BLOCK lines of purpose $ENERGY without SAMPLE lines")
+    results.line("DEVICE", "animation", "both sides decode each frame of an animation at its frame time, so the wall time of anim is paced, and its sides compare by processor time and energy")
+    results.line("DEVICE", "freed", "the bitmaps of each operation are freed after its timer")
     results.line("DEVICE", "instance_ns", "ns creating and freeing sandbox instances, from chat_bench_sandbox_totals")
     results.flush()
   }
@@ -251,13 +297,12 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
 
   private fun buildGroups(): List<ExperimentGroup> {
     val masterAbsent = LinkedHashSet<String>()
-    val conditions = parameters.conditions.filter { placements.getValue(it) !is Placement.Unavailable }
     val groups = parameters.operations.flatMap { operation ->
       operation.sources.flatMap { name ->
         val source = sources.source(name)
         val sides = operation.sides.mapNotNull { side -> sideWork(side, operation, source)?.let { GroupSide(side, it) } }
         if (sides.none { it.side == ExperimentSide.Master }) masterAbsent += "${operation.id}/$name"
-        conditions.filter { operation.shows || it != ExperimentCondition.Main }.map { ExperimentGroup(operation, source, it, sides) }
+        parameters.conditions.filter { operation.shows || it != ExperimentCondition.Main }.map { ExperimentGroup(operation, source, it, sides) }
       }
     }
     results.line("DEVICE", "master_absent", masterAbsent.joinToString(","))
@@ -280,7 +325,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
 
   private fun sandboxSend(path: String): () -> ExperimentOutcome = {
     when (val prepared = json.decodeFromString(PreparedPicture.serializer(), nativeChatPrepareImage(path, -1, prepareOptions))) {
-      is PreparedPicture.Prepared -> prepared.picture?.let { ExperimentOutcome.Sent(Base64.getDecoder().decode(it), prepared.preview) } ?: ExperimentOutcome.Failed("prepared without a picture")
+      is PreparedPicture.Prepared -> prepared.picture?.let { ExperimentOutcome.Sent(Base64.getDecoder().decode(it), prepared.preview) {} } ?: ExperimentOutcome.Failed("prepared without a picture")
       is PreparedPicture.Refused -> ExperimentOutcome.Failed("refused: ${prepared.refusal}")
       is PreparedPicture.Transient -> ExperimentOutcome.Failed("transient: ${prepared.failure}")
       else -> ExperimentOutcome.Failed("prepared as ${prepared::class.simpleName}")
@@ -302,14 +347,21 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
   }
 
   private fun runGroup(group: ExperimentGroup, id: Int, order: Int, run: Int) {
+    val idleStart = platform.nanos()
+    Thread.sleep(IDLE_MILLIS)
+    results.line("IDLE", id, idleStart, platform.nanos())
     val thermal = awaitThermal()
-    results.line("GROUP", id, group.operation.id, group.source.name, group.condition.id, order, thermal?.status, "")
+    results.line("GROUP", id, group.operation.id, group.source.name, group.condition.id, order, thermal?.status, "", thermal?.headroom?.takeUnless { it.isNaN() })
     results.flush()
     val states = group.sides.shuffled(Random(parameters.seed + id)).map(::SideState)
     var forward = true
     while (states.any { !it.done }) {
       for (state in if (forward) states else states.asReversed()) if (!state.done) runBlock(group, id, run, state)
       forward = !forward
+    }
+    if (group.operation.shows) {
+      val measured = states.filter { it.count > 0 }
+      for (state in measured + measured.asReversed()) runEnergyBlock(group, id, state)
     }
   }
 
@@ -325,14 +377,20 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
   }
 
   private fun runBlock(group: ExperimentGroup, id: Int, run: Int, state: SideState) {
+    val failure = placementFailure(group.condition)
+    if (failure != null) {
+      val now = platform.nanos()
+      writeSample(group, id, run, state, Measured(ExperimentOutcome.Failed("placement: $failure"), now, 0, 0, 0, 0, 0, -1, -1), EXCLUDED_FAILED)
+      state.attempts++
+      state.done = true
+      writeBlock(id, state, now, now, 0, null, TIMED)
+      return
+    }
     val thread = thread(group.condition)
     val placement = placements.getValue(group.condition)
-    if (placement is Placement.Dedicated) {
-      val status = thread.call { chatBenchSetThread(placement.cpuMask, placement.qos) }
-      check(status == 0) { "chat_bench_set_thread returned $status for ${group.condition.id}" }
-    }
     state.side.side.sandboxInstances?.let { chatBenchConfigure(1, it) }
     val warmUp = state.blocks == 0
+    val energy = chatBenchEnergyNj()
     val start = platform.nanos()
     var operations = 0
     while (true) {
@@ -353,7 +411,38 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     }
     val end = platform.nanos()
     if (!warmUp) state.measuredNanos += end - start
-    results.line("BLOCK", id, state.side.side.id, state.blocks, start, end, operations)
+    writeBlock(id, state, start, end, operations, energySince(energy), TIMED)
+  }
+
+  private fun runEnergyBlock(group: ExperimentGroup, id: Int, state: SideState) {
+    val failure = placementFailure(group.condition)
+    if (failure != null) {
+      failed(group, state.side.side, "placement before an energy block: $failure")
+      return
+    }
+    val thread = thread(group.condition)
+    state.side.side.sandboxInstances?.let { chatBenchConfigure(1, it) }
+    val energy = chatBenchEnergyNj()
+    val start = platform.nanos()
+    var operations = 0
+    do {
+      val outcome = thread.call { measure(state.side.work) }.outcome
+      if (outcome is ExperimentOutcome.Failed) failed(group, state.side.side, "in an energy block: ${outcome.reason}")
+      operations++
+    } while (platform.nanos() - start < group.operation.blockNanos)
+    writeBlock(id, state, start, platform.nanos(), operations, energySince(energy), ENERGY)
+  }
+
+  private fun placementFailure(condition: ExperimentCondition): String? = when (val placement = placements.getValue(condition)) {
+    Placement.MainThread -> null
+    is Placement.Unavailable -> placement.reason
+    is Placement.Dedicated -> thread(condition).call { chatBenchSetThread(placement.cpuMask, placement.qos) }.takeIf { it != 0 }?.let { "chat_bench_set_thread returned $it" }
+  }
+
+  private fun energySince(start: Long): Long? = chatBenchEnergyNj().let { end -> if (start <= 0 || end <= 0) null else end - start }
+
+  private fun writeBlock(id: Int, state: SideState, start: Long, end: Long, operations: Int, energyNj: Long?, purpose: String) {
+    results.line("BLOCK", id, state.side.side.id, state.blocks, start, end, operations, energyNj, purpose)
     state.blocks++
     results.flush()
   }
@@ -374,6 +463,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     val threadCpuEnd = chatBenchThreadCpuNs()
     val processCpuEnd = chatBenchProcessCpuNs()
     val totalsEnd = chatBenchSandboxTotals()
+    outcome.free()
     return Measured(
       outcome = outcome,
       startedNanos = started,
@@ -403,8 +493,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
         Triple(size?.first, size?.second, outcome.picture.size.toLong())
       }
       is ExperimentOutcome.Failed -> {
-        val key = "failure:${group.operation.id}:${group.source.name}:${side.id}:${group.condition.id}"
-        if (failures.add(key)) results.line("DEVICE", key, outcome.reason)
+        failed(group, side, outcome.reason)
         Triple(null, null, null)
       }
     }
@@ -414,6 +503,11 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
       output.first, output.second, output.third, measured.startedNanos
     )
     results.counted(excluded != 0)
+  }
+
+  private fun failed(group: ExperimentGroup, side: ExperimentSide, reason: String) {
+    val key = "failure:${group.operation.id}:${group.source.name}:${side.id}:${group.condition.id}"
+    if (failures.add(key)) results.line("DEVICE", key, reason)
   }
 
   private fun writeOutputs(group: ExperimentGroup, side: ExperimentSide, sent: ExperimentOutcome.Sent) {
@@ -438,6 +532,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "memory_after_reset_bytes", chatBenchPeakMemory())
     val outcome = thread.call(work)
     val peak = chatBenchPeakMemory()
+    outcome.free()
     if (outcome is ExperimentOutcome.Failed) results.line("DEVICE", "failure:${memory.operation.id}:${memory.source}:${memory.side.id}:background", outcome.reason)
     results.line("MEMORY", memory.operation.id, memory.source, memory.side.id, peak)
     results.line("END", 0, 0, 0)
@@ -510,7 +605,8 @@ private class SideState(val side: GroupSide) {
   var attempts = 0
   var measuredNanos = 0L
   var done = false
-  private var count = 0
+  var count = 0
+    private set
   private var mean = 0.0
   private var squares = 0.0
 
