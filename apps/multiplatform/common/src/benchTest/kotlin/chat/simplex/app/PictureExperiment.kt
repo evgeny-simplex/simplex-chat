@@ -7,6 +7,7 @@ import chat.simplex.common.platform.PrepareImageOptions
 import chat.simplex.common.platform.PreparedPicture
 import chat.simplex.common.platform.chatBenchConfigure
 import chat.simplex.common.platform.chatBenchCurrentCpu
+import chat.simplex.common.platform.chatBenchEnergyNj
 import chat.simplex.common.platform.chatBenchMasterResizeImageFile
 import chat.simplex.common.platform.chatBenchMasterResizeImageFileUri
 import chat.simplex.common.platform.chatBenchPeakMemory
@@ -42,6 +43,8 @@ private const val CONFIDENCE_Z = 1.96
 
 private const val THERMAL_WAIT_NANOS = 120_000_000_000L
 
+private const val IDLE_MILLIS = 3000L
+
 private const val HEADROOM_MARGIN = 0.05f
 
 private const val QOS_CLASS_USER_INTERACTIVE = 0x21
@@ -55,6 +58,8 @@ private const val ANIMATION_DELAY_CENTISECONDS = 2
 private const val EXCLUDED_CPU = 1
 
 private const val EXCLUDED_FAILED = 2
+
+private const val TIMED = "timed"
 
 interface ExperimentNamed {
   val id: String
@@ -233,6 +238,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: the worker takes the caller's placement, the host's hint off")
     results.line("DEVICE", "excluded", "$EXCLUDED_CPU: ran on a CPU outside the condition's mask, $EXCLUDED_FAILED: the operation failed")
     results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
+    results.line("DEVICE", "idle", "a pause of ${IDLE_MILLIS / 1000} s before each group, written as its IDLE line")
     results.line("DEVICE", "freed", "the bitmaps of each operation are freed after its timer")
     results.line("DEVICE", "instance_ns", "ns creating and freeing sandbox instances, from chat_bench_sandbox_totals")
     results.flush()
@@ -303,8 +309,11 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
   }
 
   private fun runGroup(group: ExperimentGroup, id: Int, order: Int, run: Int) {
+    val idleStart = platform.nanos()
+    Thread.sleep(IDLE_MILLIS)
+    results.line("IDLE", id, idleStart, platform.nanos())
     val thermal = awaitThermal()
-    results.line("GROUP", id, group.operation.id, group.source.name, group.condition.id, order, thermal?.status, "")
+    results.line("GROUP", id, group.operation.id, group.source.name, group.condition.id, order, thermal?.status, "", thermal?.headroom?.takeUnless { it.isNaN() })
     results.flush()
     val states = group.sides.shuffled(Random(parameters.seed + id)).map(::SideState)
     var forward = true
@@ -334,6 +343,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     }
     state.side.side.sandboxInstances?.let { chatBenchConfigure(1, it) }
     val warmUp = state.blocks == 0
+    val energy = chatBenchEnergyNj()
     val start = platform.nanos()
     var operations = 0
     while (true) {
@@ -353,8 +363,9 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
       if (elapsed >= group.operation.blockNanos) break
     }
     val end = platform.nanos()
+    val energyEnd = chatBenchEnergyNj()
     if (!warmUp) state.measuredNanos += end - start
-    results.line("BLOCK", id, state.side.side.id, state.blocks, start, end, operations)
+    results.line("BLOCK", id, state.side.side.id, state.blocks, start, end, operations, if (energy < 0 || energyEnd < 0) null else energyEnd - energy, TIMED)
     state.blocks++
     results.flush()
   }
