@@ -11,8 +11,10 @@ seed=${PICTURE_EXPERIMENT_SEED:-1}
 repeat=${PICTURE_EXPERIMENT_REPEAT:-0.05}
 minutes=${PICTURE_EXPERIMENT_MINUTES:-85}
 deadline=$((SECONDS + minutes * 60))
-reserve=900
+reserve=600
 idle_seconds=30
+monitor_seconds=10
+start_seconds=120
 app=chat.simplex.app
 tests=chat.simplex.app.test
 runner=$tests/androidx.test.runner.AndroidJUnitRunner
@@ -50,8 +52,9 @@ state() {
   shell dumpsys battery > "$dir/battery.txt"
   shell dumpsys powerstats > "$dir/powerstats.txt"
   shell dumpsys power | grep -E 'mWakefulness=|Display Power|mStayOn=|mIsPowered=' > "$dir/power.txt"
+  shell dumpsys window policy | grep -E 'showing=|occluded=|secure=|mIsShowing=' > "$dir/keyguard.txt"
   shell 'top -b -n 1 | head -n 40' > "$dir/top.txt"
-  cat "$dir/properties.txt" "$dir/cpus.txt" "$dir/power.txt"
+  cat "$dir/properties.txt" "$dir/cpus.txt" "$dir/power.txt" "$dir/keyguard.txt"
   grep -m 1 'Thermal Status' "$dir/thermalservice.txt"
   grep -E '^ *(level|temperature|status|USB powered):' "$dir/battery.txt"
 }
@@ -98,8 +101,49 @@ idle() {
   start=$(uptime_ns)
   sleep "$idle_seconds"
   end=$(uptime_ns)
-  printf 'IDLE\t%s\t%s\n' "$start" "$end" >> "$out/idle.tsv"
+  printf 'IDLE\t%s\t%s\t%s\n' "$1" "$start" "$end" >> "$out/idle.tsv"
   echo "idle $1: $start to $end ns of CLOCK_BOOTTIME"
+}
+
+start_app() {
+  local pid ticks previous=0 waited=0 quiet=0
+  shell am start -W -n "$app/.MainActivity" | grep -E '^(Status|TotalTime|WaitTime):'
+  pid=$(shell pidof -s "$app")
+  while [ "$waited" -lt "$start_seconds" ] && [ "$quiet" -lt 3 ]; do
+    sleep 2
+    waited=$((waited + 2))
+    ticks=$(shell cat "/proc/$pid/stat" | awk '/\) / { sub(/^.*\) /, ""); print $12 + $13 }')
+    if [ -z "$ticks" ]; then
+      break
+    fi
+    if [ $((ticks - previous)) -le 10 ]; then
+      quiet=$((quiet + 1))
+    else
+      quiet=0
+    fi
+    previous=$ticks
+  done
+  echo "app: process ${pid:-not found}, ${ticks:-no} CPU ticks after $waited s, the last $((quiet * 2)) s with at most 10 ticks per 2 s"
+  shell am force-stop "$app"
+}
+
+monitor() {
+  while kill -0 "$$" 2> /dev/null; do
+    shell 'cat /proc/uptime; dumpsys thermalservice; dumpsys power | grep -m 1 mWakefulness=' | awk '
+      NR == 1 && $1 ~ /^[0-9]+\.[0-9][0-9]$/ { sub(/\./, "", $1); time = $1 "0000000" }
+      /^Current temperatures from HAL:/ { current = 1; next }
+      current && time != "" && /Temperature\{/ {
+        value = $0; sub(/.*mValue=/, "", value); sub(/,.*/, "", value)
+        kind = $0; sub(/.*mType=/, "", kind); sub(/,.*/, "", kind)
+        name = $0; sub(/.*mName=/, "", name); sub(/,.*/, "", name)
+        print "TEMPERATURE\t" time "\t" name "\t" kind "\t" value
+        next
+      }
+      { current = 0 }
+      time != "" && /mWakefulness=/ { sub(/.*mWakefulness=/, ""); print "WAKEFULNESS\t" time "\t" $0 }
+    ' >> "$out/monitor.tsv"
+    sleep "$monitor_seconds"
+  done
 }
 
 instrument() {
@@ -128,8 +172,15 @@ if ! install_apps; then
   exit 1
 fi
 
+section "app"
+start_app
+
 section "trace"
 start_trace
+: > "$out/monitor.tsv"
+monitor &
+monitor_pid=$!
+echo "monitor: the temperatures and the wakefulness every $monitor_seconds s"
 
 section "idle"
 idle before
@@ -160,6 +211,14 @@ while read -r measurement; do
   measured=$((measured + 1))
   instrument "memory-$measured" "$((left < 300 ? left : 300))" -e memory "$measurement" -e out "$results/memory-$measured.tsv"
 done < "$out/memory.txt"
+
+section "monitor"
+kill "$monitor_pid" 2> /dev/null
+awk -F '\t' '
+  $1 == "TEMPERATURE" { temperatures++ }
+  $1 == "WAKEFULNESS" { wakefulness[$3]++ }
+  END { printf "monitor: %d temperatures, wakefulness:", temperatures; for (state in wakefulness) printf " %s %d", state, wakefulness[state]; print "" }
+' "$out/monitor.tsv"
 
 section "device"
 state end

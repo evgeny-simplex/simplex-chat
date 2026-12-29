@@ -537,9 +537,9 @@ flowchart LR
   AE["android-emu<br>picture_experiment"] --> P["Device Farm package<br>apps, session.sh, testspec.yml"]
   AE --> E["the session in the emulator<br>a check of the harness"]
   P --> DF["df.py run<br>Pixel 8a"]
-  DF --> R["results, IDLE lines,<br>Perfetto trace"]
+  DF --> R["results, IDLE lines,<br>temperatures, Perfetto trace"]
   DL["desktop-linux<br>picture_experiment"] --> L["Linux x86-64"]
-  DL --> M["macos-latest"]
+  DL --> M["macos-26"]
   R --> A["picture-experiment.py<br>Markdown, JSON"]
   L --> A
   M --> A
@@ -549,9 +549,12 @@ flowchart LR
 
 | Workflow | Runner | Steps | Artifact |
 |---|---|---|---|
-| `android-emu` | ubuntu-24.04, the Linux apps job | the Android core of the branch; the debug APK built again with `debuggable=false` in local.properties, so that ART runs it as an app that is not debuggable, checked by `aapt2 dump badging`, and its test APK; `device-farm/android/pack.sh`; the session of the package in the emulator with the input's operations under main and background; the unit tests and the analysis with the session's trace, in the job summary | `picture-experiment-android`: `device-farm/`, the three uploads and sha256.txt; `emulator/`, the session's files |
+| `android-emu` | ubuntu-24.04, the Linux apps job | the Android core of the branch; the debug APK built again with `debuggable=false` in local.properties, so that ART runs it as an app that is not debuggable, checked by `aapt2 dump badging`, and its test APK; `device-farm/android/pack.sh`; the session of the package in the emulator with the input's operations under main and background, within 80 minutes; the unit tests and the analysis with the session's trace and `--allow-failures`, in the job summary | `picture-experiment-android`: `device-farm/`, the three uploads and sha256.txt; `emulator/`, the session's files |
 | `desktop-linux` | ubuntu-24.04, the Linux apps job | `picture-experiment-desktop.sh` with the job's desktop core and JNI library, under main and background | `picture-experiment-linux` |
-| `desktop-linux` | macos-latest, the job `macos` | the desktop core by `scripts/desktop/build-lib-mac.sh`, as releases build it, the JNI library by Gradle, then `picture-experiment-desktop.sh` under main, background, little and big | `picture-experiment-macos` |
+| `desktop-linux` | macos-26, the job `macos` | the desktop core by `scripts/desktop/build-lib-mac.sh`, as releases build it, the JNI library by Gradle, then `picture-experiment-desktop.sh` under main, background, little and big | `picture-experiment-macos` |
+
+In the emulator, under ARM translation, the sandbox's CPU deadline refuses the send of the 1179 × 2556 screenshot,
+so its analysis lists failed operations without failing the step.
 
 The input `picture_experiment` names the operations, such as `send,row,full,preview,anim`; empty runs none.
 
@@ -593,17 +596,24 @@ The parameters of testspec.yml:
 sequenceDiagram
   participant S as session.sh
   participant D as device
-  S->>D: screen kept on; state-start: properties, CPUs, cpusets, thermal, battery, power rails' channels
+  S->>D: screen woken and kept on while powered, keyguard dismissed
+  S->>D: state-start: properties, CPUs, cpusets, thermal, battery, power rails' channels, keyguard
   S->>D: both apps removed, then the app and its test APK installed
+  S->>D: MainActivity started, its chat controller's start and migrations awaited, then the app stopped
   S->>D: perfetto --background with power.cfg, until the limit
-  S->>S: 30 s idle, an IDLE line of CLOCK_BOOTTIME in idle.tsv
-  S->>D: am instrument PictureExperimentTest, until 15 min before the limit
-  D-->>S: EXPERIMENT lines: main.tsv, the output: main.log
-  S->>S: 30 s idle, an IDLE line
-  S->>D: perfetto stopped, trace.pftrace pulled
-  loop each operation/source/side of main.tsv's samples, while time is left
-    S->>D: am instrument with -e memory, in a new app process
-    D-->>S: memory-N.tsv
+  par every 10 s until the end
+    S->>D: /proc/uptime, dumpsys thermalservice, the wakefulness of dumpsys power
+    D-->>S: TEMPERATURE and WAKEFULNESS lines in monitor.tsv
+  and
+    S->>S: 30 s idle, the line IDLE before in idle.tsv
+    S->>D: am instrument PictureExperimentTest, until 10 min before the limit
+    D-->>S: EXPERIMENT lines: main.tsv, the output: main.log
+    S->>S: 30 s idle, the line IDLE after
+    S->>D: perfetto stopped, trace.pftrace pulled
+    loop each operation/source/side of main.tsv's samples, while time is left
+      S->>D: am instrument with -e memory, in a new app process
+      D-->>S: memory-N.tsv
+    end
   end
   S->>D: state-end, logcat's crash buffer
 ```
@@ -612,7 +622,20 @@ The session exits with 1 when the apps do not install, when a results file has n
 or when a peak-memory measurement did not run.
 The results are the EXPERIMENT lines that the instrumentation streams;
 the runner's own file, in the app's cache, is not read, as the app is not debuggable.
-The session's files: main.tsv, main.log, memory.txt, memory-N.tsv and .log, idle.tsv, trace.pftrace,
+The session's own lines, each with CLOCK_BOOTTIME in ns, which the analysis reads:
+
+```
+IDLE         before or after, start, end
+TEMPERATURE  time, sensor, type of dumpsys thermalservice (0 a CPU), °C
+WAKEFULNESS  time, mWakefulness of dumpsys power
+```
+
+The app's first start runs the database migrations of a new install before the idle phase:
+the session waits until the app's process uses at most 10 CPU ticks per 2 s for 6 s, at most 120 s, then stops it;
+each instrumented launch starts the chat controller again, without migrations.
+The main run ends at the latest 10 minutes before the limit;
+the idle phase, the trace's pull and the peak-memory launches follow, each launch started until 3 minutes before the limit.
+The session's files: main.tsv, main.log, memory.txt, memory-N.tsv and .log, idle.tsv, monitor.tsv, trace.pftrace,
 power.cfg and perfetto-start.txt, state-start and state-end, apks.txt with the APKs' SHA-256,
 package-app.txt and package-tests.txt from `dumpsys package`, and crash.txt.
 
@@ -632,33 +655,69 @@ and its output in session.txt beside them. Their tables, in a virtual environmen
 
 ```sh
 python3 scripts/ci/picture-experiment.py --trace <session>/trace.pftrace --json <out>.json --markdown <out>.md \
-  <session>/main.tsv <session>/idle.tsv <session>/memory-*.tsv
+  <session>/main.tsv <session>/idle.tsv <session>/monitor.tsv <session>/memory-*.tsv
 ```
 
 ### Analysis
 
 ```sh
-python3 scripts/ci/picture-experiment.py [--trace trace.pftrace] [--json analysis.json] [--markdown analysis.md] [--strict] <results files>
+python3 scripts/ci/picture-experiment.py [--trace trace.pftrace] [--json analysis.json] [--markdown analysis.md] [--strict [--allow-failures]] <results files>
 ```
 
 - The results files: the launches of a runner, each from its DEVICE lines to its END line, with or without the prefix
-  `EXPERIMENT `, as the iPhone's experiment.txt has them, and the session's idle.tsv.
-- `--trace`: the trace of session.sh, read by the Python package `perfetto` (`pip install perfetto`); it applies to the
-  launches of an Android device whose blocks lie within the trace's power rails.
+  `EXPERIMENT `, as the iPhone's experiment.txt has them, and the session's idle.tsv and monitor.tsv.
+  The runners' lines of the contract that the analysis reads beyond the SAMPLE line of the plan:
+
+  ```
+  GROUP   group, operation, source, condition, order index, thermal status, temperature or empty, headroom or empty
+  BLOCK   group, side, block, start ns, end ns, operations, energy nJ or empty, purpose: timed or energy
+  IDLE    group, start ns, end ns, the process's CPU ns over the pause, optional
+  MEMORY  operation, source, side, peak bytes, optional: bytes after the first picture closed, peak bytes over two pictures
+  ```
+
+  A runner pauses 3 s before each group and writes the pause as its IDLE line;
+  after a group's timed blocks, each side of row, full, preview and anim with included operations runs
+  2 blocks of 3 s of repeated operations, in mirrored order of the sides, as BLOCK lines of purpose energy.
+- `--trace`: the trace of session.sh, read by the Python package `perfetto` (`pip install perfetto`);
+  it applies to the launches whose DEVICE clock is CLOCK_BOOTTIME, those of an Android device,
+  with their blocks within the trace's power rails.
 - Per side, over the operations not excluded: n, mean, standard deviation, 95% interval of the mean by Student's t,
   median, 90th percentile, minimum and maximum of the wall time; the mean processor time of the process,
-  of the calling thread, of the sandbox's workers and of its instances; the CPUs the operations ended on.
+  of the process less its CPU per second in the IDLE pauses times the wall time, when the IDLE lines have it,
+  of the calling thread, of the sandbox's workers, of the caller and workers together, and of the sandbox's instances;
+  the CPUs the operations ended on.
+  The wall time of anim is marked paced: both sides play each frame at its frame time,
+  so its sides compare by processor time and energy, without a ratio of wall times.
 - Per comparison of a sandbox side with master in the same group: the ratio of the means of the wall time,
-  of the processor time and of the energy, with the 95% interval of 2000 resamples of the blocks with samples,
-  each side resampled apart, or of the operations when a side has fewer than 5 such blocks.
-- Energy on the Pixel: the CPU rails `power.rails.cpu.*` of the trace, interpolated at each block's start and end,
-  less the idle power of the nearest idle interval: a gap between groups or a session's idle phase,
-  0.5 s trimmed at each end, at least 1 s long; per operation, the sum over the blocks with samples
-  over their operations, marked short under 2 s of such blocks; with the mean cpufreq of each cluster of
-  `cpu_capacity`. On Apple platforms, the process's energy of the BLOCK line's seventh field.
-- Peak memory of each MEMORY line, and over master's of the same operation and source;
+  of the process's, the caller and workers' and the process less idle processor time, and of the energy,
+  with the 95% interval of 2000 resamples of the blocks with samples,
+  each side resampled apart, or of the operations when a side has fewer than 5 such blocks;
+  the energy's interval when both sides have at least 5 blocks with energy, and short when either side's is.
+  A comparison where either side has failed operations shows their counts and its ratios as not comparable,
+  as the means leave failed operations out; the failed operations of each side and condition,
+  with the first reason the runner wrote, are a table of their own.
+  An animation that master shows as its first frame only (DEVICE `master_first_frame_only`) is left out of the ratios.
+- Energy per operation, over the energy-only blocks of row, full, preview and anim
+  and over the timed blocks with samples of send: on the Pixel, the power rails of the trace in groups,
+  CPU `power.rails.cpu.*`, DDR `power.rails.ddr.*`, memory interface `power.rails.memory.interface`
+  and fabric `power.rails.system.fabric`, each and their sum,
+  interpolated at each block's start and end without the block's first and last 250 ms,
+  its operations scaled to the part kept, less each group's idle power in the nearest idle interval:
+  the IDLE pause before a group or a session's idle phase, 0.5 s trimmed at each end, at least 1 s long;
+  the sum over the blocks over their operations, marked short under 2 s of blocks;
+  with the mean cpufreq of each cluster of `cpu_capacity`.
+  On Apple platforms, the process's energy of the BLOCK line's seventh field.
+- Per group, when the device has a headroom or the host's temperatures:
+  the thermal status and headroom of its GROUP line,
+  and the hottest CPU sensor of monitor.tsv at the group's first block, interpolated between the 10 s samples,
+  and its rise over the first group's; a note counts the groups started more than 1 °C above.
+- Peak memory of each MEMORY line, its increase over `memory_after_reset_bytes` of its launch,
+  and that increase over master's of the same operation and source;
+  the memory left after the first picture and the peak over two pictures, each over the same, when the line has them;
   the excluded operations per side and code; the repeated groups against their first run.
 - Checks, reported as errors, and with `--strict` exit 1: a launch without END, END counts unlike the lines read,
-  an aborted launch, a failed operation, a group without samples, samples without their BLOCK line,
-  sides of a shown picture with different sizes, and a source with different digests.
+  an aborted launch, a `memory_reset` other than 0, a group without samples, samples without their BLOCK line,
+  sides of a shown picture with different sizes, a source with different digests,
+  and a WAKEFULNESS other than Awake during a group.
+  Failed operations are listed apart, and with `--strict` exit 1 unless `--allow-failures` is given.
 - Tests, with synthetic results files: `python3 scripts/ci/test_picture_experiment.py`.
