@@ -1,14 +1,14 @@
 #!/bin/bash
 
-# Finds the newest run of this branch, of the pull request's head repository or else of this repository, that uploaded
+# Finds the newest run of the branch given or this branch, of the pull request's head repository or else of this repository, that uploaded
 # an unexpired artifact with this name, and writes its id as run-id to GITHUB_OUTPUT. Needs GH_TOKEN with actions: read.
-# Usage: scripts/ci/ios-sim/earlier-run.sh <artifact name>
+# Usage: scripts/ci/ios-sim/earlier-run.sh <artifact name> [<branch>]
 # Artifacts of other branches and repositories are not used: their workflows could upload anything under this name.
 
 set -euo pipefail
 
 name=$1
-branch=${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}
+branch=${2:-${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}}
 head_repository=$(jq ".pull_request.head.repo.id // $GITHUB_REPOSITORY_ID" "$GITHUB_EVENT_PATH")
 run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" | jq -r --arg branch "$branch" --argjson head_repository "$head_repository" '
   [.artifacts[]

@@ -23,6 +23,10 @@ on:
         description: Build the picture experiment's app and UI test runner for Device Farm, with the iOS core built by Nix; as the only input, without the scripted test
         type: boolean
         default: false
+      cores_branch:
+        description: The branch whose earlier runs built the cores of the same sources to reuse, such as ep/sandbox-experiment-ios; empty for this branch
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -42,3 +46,4 @@ jobs:
       backend: ${{ inputs.backend }}
       picture_experiment: ${{ inputs.picture_experiment }}
       picture_experiment_ipa: ${{ inputs.picture_experiment_ipa }}
+      cores_branch: ${{ inputs.cores_branch }}

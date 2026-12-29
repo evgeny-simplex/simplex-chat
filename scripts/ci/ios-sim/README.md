@@ -12,7 +12,7 @@ Results: the job log, its summary (Claude's usage) and the artifacts `ios-sim-sm
 
 ## How long it takes, what it costs
 
-- The job, in its steps "Artifact names" to "Choose builds" (10 s), reads what the run asks for, names the core library and the backend after their sources, `hashFiles` over the Haskell sources, the picture sandbox's sources (`cbits/**`, `.gitmodules`), `cabal.project`, `simplex-chat.cabal` and the build script, and reuses an artifact of the same name that an earlier run of the same branch uploaded (30 days). So every run builds the core library, and the backend when asked, from the branch's own Haskell code, and rebuilds only when those sources change.
+- The job, in its steps "Artifact names" to "Choose builds" (10 s), reads what the run asks for, names the core library and the backend after their sources, `hashFiles` over the Haskell sources, the picture sandbox's sources (`cbits/**`, `.gitmodules`), `cabal.project`, `simplex-chat.cabal` and the build script, and reuses an artifact of the same name that an earlier run of the same branch uploaded (30 days), or of the branch that the input `cores_branch` names, for the cores. So every run builds the core library, and the backend when asked, from the branch's own Haskell code, and rebuilds only when those sources change.
 - It then builds what no earlier run built, and uploads it for later runs: `build-core.sh` (30–45 min) builds `lib:simplex-chat` with cabal and the iOS flags, as the Nix iOS build does, into the package `scripts/ios/prepare.sh` expects; `build-backend.sh` (20–45 min, only when asked) builds `simplex-chat`, `simplex-directory-service` and `smp-server`. `prepare-libs.sh` then marks the core library for the simulator (`mac2ios`). The Xcode build takes 8–22 min, the smoke test about 10 min, the snapshot tests with the core about 2 min, the backend start about 10 min when asked.
 - The Claude steps (only when asked, after the smoke test): a new simulator with the job's build and the smoke test, about 7 min, then the sessions (the smoke plan's took 2.6 min).
 
@@ -90,4 +90,4 @@ It writes what it seeded to `<work dir>/seed.md` (the Claude sessions get it) an
 ## Other files
 
 - `use-macos26-sdk.sh`: runner images from 20261013 add Command Line Tools with a macOS 27 SDK that Xcode 26.6's linker can't read; every macOS job points the default SDK back at macOS 26.5. The pinned `macos-26` label runs such an image.
-- `earlier-run.sh <artifact name>`: finds the newest run of this branch with that artifact, of the pull request's head repository or else of this repository; artifacts of other branches and repositories are never used.
+- `earlier-run.sh <artifact name> [<branch>]`: finds the newest run of the branch given, else of this branch, with that artifact, of the pull request's head repository or else of this repository; artifacts of other branches and repositories are never used.

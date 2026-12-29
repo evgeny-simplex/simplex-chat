@@ -15,12 +15,15 @@ udid=$(xcrun simctl create picture-experiment com.apple.CoreSimulator.SimDeviceT
 xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" -b > /dev/null
 
+spec() {
+  sed -n "s/^ *TEST_RUNNER_PICTURE_EXPERIMENT_$1=\([^ ]*\) .*/\1/p" scripts/ci/device-farm/ios/testspec.yml
+}
 export TEST_RUNNER_PICTURE_EXPERIMENT_OPERATIONS=$PICTURE_EXPERIMENT_OPERATIONS
-export TEST_RUNNER_PICTURE_EXPERIMENT_CONDITIONS=${PICTURE_EXPERIMENT_CONDITIONS:-main,background}
-export TEST_RUNNER_PICTURE_EXPERIMENT_SEED=${PICTURE_EXPERIMENT_SEED:-1}
-export TEST_RUNNER_PICTURE_EXPERIMENT_REPEAT=${PICTURE_EXPERIMENT_REPEAT:-0.05}
-export TEST_RUNNER_PICTURE_EXPERIMENT_MEMORY=${PICTURE_EXPERIMENT_MEMORY:-send/webp-1280x960/master,preview/png-preview/sandbox-reuse}
-export TEST_RUNNER_PICTURE_EXPERIMENT_MINUTES=${PICTURE_EXPERIMENT_MINUTES:-120}
+export TEST_RUNNER_PICTURE_EXPERIMENT_CONDITIONS=${PICTURE_EXPERIMENT_CONDITIONS:-$(spec CONDITIONS)}
+export TEST_RUNNER_PICTURE_EXPERIMENT_SEED=${PICTURE_EXPERIMENT_SEED:-$(spec SEED)}
+export TEST_RUNNER_PICTURE_EXPERIMENT_REPEAT=${PICTURE_EXPERIMENT_REPEAT:-$(spec REPEAT)}
+export TEST_RUNNER_PICTURE_EXPERIMENT_MEMORY=${PICTURE_EXPERIMENT_MEMORY:-$(spec MEMORY | tr , '\n' | grep -E "^(${PICTURE_EXPERIMENT_OPERATIONS//,/|})/" | paste -sd , -)}
+export TEST_RUNNER_PICTURE_EXPERIMENT_MINUTES=${PICTURE_EXPERIMENT_MINUTES:-180}
 
 set +e
 xcodebuild test-without-building \
@@ -37,13 +40,17 @@ xcrun simctl shutdown "$udid" || true
 xcrun simctl delete "$udid" || true
 
 set +e
-python3 -I scripts/ci/device-farm/ios/check-results.py "$out/experiment.txt" | tee "$out/check.md"
-check_status=${PIPESTATUS[0]}
+python3 -I scripts/ci/picture-experiment.py --strict --json "$out/analysis.json" --markdown "$out/analysis.md" "$out/experiment.txt"
+analysis_status=$?
 set -e
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  cat "$out/check.md" >> "$GITHUB_STEP_SUMMARY"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$out/analysis.md" ]; then
+  {
+    echo "Picture experiment in the simulator, with the simulator's core built at -O0: a check of the harness, not measurements."
+    echo
+    cat "$out/analysis.md"
+  } >> "$GITHUB_STEP_SUMMARY"
 fi
-echo "xcodebuild exit status $test_status, check exit status $check_status"
-if [ "$test_status" -ne 0 ] || [ "$check_status" -ne 0 ]; then
+echo "xcodebuild exit status $test_status, analysis exit status $analysis_status"
+if [ "$test_status" -ne 0 ] || [ "$analysis_status" -ne 0 ]; then
   exit 1
 fi

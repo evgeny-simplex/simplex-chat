@@ -11,6 +11,7 @@ private let SIDE_NANOS: Int64 = 60_000_000_000
 private let PRECISION = 0.05
 private let CONFIDENCE_Z = 1.96
 private let THERMAL_WAIT_NANOS: Int64 = 120_000_000_000
+private let IDLE_NANOS: Int64 = 3_000_000_000
 private let EXCLUDED_CPU = 1
 private let EXCLUDED_FAILED = 2
 private let ROW_ALIGNMENT = 64
@@ -243,6 +244,9 @@ public final class PictureExperiment {
         results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: the worker takes the caller's QoS, as the host does on Apple platforms in every mode")
         results.line("DEVICE", "excluded", "\(EXCLUDED_CPU): ran on a CPU outside the condition's mask, \(EXCLUDED_FAILED): the operation failed")
         results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
+        results.line("DEVICE", "idle", "a pause of \(IDLE_NANOS / 1_000_000_000) s of the experiment's thread before each group's thermal wait and GROUP line, written as its IDLE line")
+        let energyOperations = ExperimentOperation.allCases.filter(\.shows).map(\.rawValue).joined(separator: ", ")
+        results.line("DEVICE", "energy_blocks", "after the timed blocks of \(energyOperations), 2 blocks of \(ExperimentOperation.row.blockNanos / 1_000_000_000) s of each side with included operations, in mirrored order of the sides, with the 8th BLOCK field energy and without SAMPLE lines; the other blocks have it timed")
         results.line("DEVICE", "instance_ns", "ns creating and freeing sandbox instances, from chat_bench_sandbox_totals")
         results.line("DEVICE", "cpu", "the CPU number of pthread_cpu_number_np after the operation, by chat_bench_current_cpu; empty when it returns -1")
         results.line("DEVICE", "block_energy_nj", "the 7th field of BLOCK: the process's energy over the block from proc_pid_rusage, by chat_bench_energy_nj; empty when it returns -1")
@@ -279,9 +283,9 @@ public final class PictureExperiment {
             ("master_preview", "Data(base64Encoded:) and UIImage(data:) of master's imageFromBase64 without its cache, the decode forced as in master_row"),
             ("master_anim", "GIF: master's getLoadedImage, then the ImageIO calls of SwiftyGif 5e86193: setGifFromData at levelOfIntegrity 1, the first frame of setGifImage, " +
                 "and CGImageSourceCreateImageAtIndex for each entry of its display order, all before the first is shown when they fit the 50 MB of prepareCache, " +
-                "else each before it is shown; the first frame and each entry drawn into one bitmap context of the frame's size, without the waits between frames; " +
+                "else each before it is shown; the first frame and each entry drawn into one bitmap context of the frame's size, the entry k at k intervals after the first frame and the cache, the interval of an entry being the one that SwiftyGif's display refresh factor gives at the screen's maximum frame rate, so that the wall time is paced and the sides compare by processor time and energy; " +
                 "animated WebP: its first frame only, as master shows it, the decode forced as in master_row"),
-            ("sandbox_show", "chat_image_open in a box of master's size, chat_image_next_frame as BGRA into a buffer of the size it reports, with rows aligned to \(ROW_ALIGNMENT) bytes, chat_image_close"),
+            ("sandbox_show", "chat_image_open in a box of master's size, chat_image_next_frame as BGRA into a buffer of the size it reports, with rows aligned to \(ROW_ALIGNMENT) bytes, chat_image_close; an animation's frame decoded at the sum of the durations of the frames before it, each as chat_image_next_frame returned it, as 100 ms when 10 ms or less and at least 20 ms, as the app's player takes it, so that the wall time is paced"),
             ("sandbox_send", "chat_prepare_image(path, -1, picked, the picture within 261120 bytes as auto, the preview within 14000), the JSON and the picture's base64 decoded"),
             ("sources", "JPEG at quality 0.9 and PNG encoded by ImageIO at the start; GIF by the runner's own encoder; WebP bundled in the app"),
             ("sources_webp", manifest?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "no manifest"),
@@ -387,16 +391,25 @@ public final class PictureExperiment {
     }
 
     private func runGroup(_ group: ExperimentGroup, _ id: Int, _ order: Int, _ run: Int) throws {
+        let idleStart = experimentNanos()
+        waitUntil(idleStart + IDLE_NANOS)
+        results.line("IDLE", id, idleStart, experimentNanos())
         let thermal = awaitThermal()
-        results.line("GROUP", id, group.operation.rawValue, group.source.name, group.condition.rawValue, order, thermal?.status, "")
+        results.line("GROUP", id, group.operation.rawValue, group.source.name, group.condition.rawValue, order, thermal?.status, "", "")
         results.flush()
         let states = KotlinRandom(seed: parameters.seed + Int64(id)).shuffled(group.sides).map(SideState.init)
         var forward = true
         while states.contains(where: { !$0.done }) {
             for state in forward ? states : Array(states.reversed()) where !state.done {
-                try runBlock(group, id, run, state)
+                try runBlock(group, id, run, state, .timed)
             }
             forward.toggle()
+        }
+        if group.operation.shows {
+            let included = states.filter { $0.count > 0 }
+            for state in included + included.reversed() {
+                try runBlock(group, id, run, state, .energy)
+            }
         }
     }
 
@@ -414,7 +427,7 @@ public final class PictureExperiment {
         }
     }
 
-    private func runBlock(_ group: ExperimentGroup, _ id: Int, _ run: Int, _ state: SideState) throws {
+    private func runBlock(_ group: ExperimentGroup, _ id: Int, _ run: Int, _ state: SideState, _ purpose: BlockPurpose) throws {
         let thread = self.thread(group.condition)
         let placement = self.placement(group.condition)
         if case let .dedicated(cpuMask, qos) = placement {
@@ -422,7 +435,7 @@ public final class PictureExperiment {
             guard status == 0 else { throw ExperimentError("chat_bench_set_thread returned \(status) for \(group.condition.rawValue)") }
         }
         if let instances = state.side.side.sandboxInstances { chat_bench_configure(1, instances) }
-        let warmUp = state.blocks == 0
+        let sampled = purpose == .timed && state.blocks > 0
         let energyStart = chat_bench_energy_nj()
         let start = experimentNanos()
         var operations = 0
@@ -431,7 +444,7 @@ public final class PictureExperiment {
             let measured = thread.call { measure(work) }
             operations += 1
             let elapsed = experimentNanos() - start
-            if !warmUp {
+            if sampled {
                 let excluded = exclusion(measured, placement)
                 writeSample(group, id, run, state, measured, excluded)
                 state.attempts += 1
@@ -440,13 +453,15 @@ public final class PictureExperiment {
                     state.done = true
                     break
                 }
+            } else if purpose == .energy, case let .failed(reason) = measured.outcome {
+                recordFailure(group, state.side.side, "in an energy block: \(reason)")
             }
             if elapsed >= group.operation.blockNanos { break }
         }
         let end = experimentNanos()
         let energyEnd = chat_bench_energy_nj()
-        if !warmUp { state.measuredNanos += end - start }
-        results.line("BLOCK", id, state.side.side.rawValue, state.blocks, start, end, operations, energyStart >= 0 && energyEnd >= 0 ? energyEnd - energyStart : nil)
+        if sampled { state.measuredNanos += end - start }
+        results.line("BLOCK", id, state.side.side.rawValue, state.blocks, start, end, operations, energyStart >= 0 && energyEnd >= 0 ? energyEnd - energyStart : nil, purpose.rawValue)
         state.blocks += 1
         results.flush()
     }
@@ -468,8 +483,7 @@ public final class PictureExperiment {
             let size = stillSize([UInt8](picture))
             output = (size?.width, size?.height, picture.count)
         case let .failed(reason):
-            let key = "failure:\(group.operation.rawValue):\(group.source.name):\(side.rawValue):\(group.condition.rawValue)"
-            if failures.insert(key).inserted { results.line("DEVICE", key, reason) }
+            recordFailure(group, side, reason)
             output = (nil, nil, nil)
         }
         results.line(
@@ -478,6 +492,11 @@ public final class PictureExperiment {
             output.width, output.height, output.bytes, measured.startedNanos
         )
         results.counted(excluded != 0)
+    }
+
+    private func recordFailure(_ group: ExperimentGroup, _ side: ExperimentSide, _ reason: String) {
+        let key = "failure:\(group.operation.rawValue):\(group.source.name):\(side.rawValue):\(group.condition.rawValue)"
+        if failures.insert(key).inserted { results.line("DEVICE", key, reason) }
     }
 
     private func writeOutputs(_ group: ExperimentGroup, _ side: ExperimentSide, _ picture: Data, _ preview: String) {
@@ -555,11 +574,18 @@ private func sandboxFrames(_ image: UnsafeMutableRawPointer, _ info: chat_image_
     let rowBytes = alignedRowBytes(width)
     let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: rowBytes * height)
     defer { pixels.deallocate() }
+    var due = experimentNanos()
     for _ in 0..<frames {
-        let status = chat_image_next_frame(image, pixels, Int32(rowBytes), Int32(height), 1)
-        if status < 0 { return .failed("chat_image_next_frame returned \(status)") }
+        waitUntil(due)
+        let duration = chat_image_next_frame(image, pixels, Int32(rowBytes), Int32(height), 1)
+        if duration < 0 { return .failed("chat_image_next_frame returned \(duration)") }
+        due += sandboxFrameDuration(duration) * 1_000_000
     }
     return .shown(width: width, height: height, bytes: width * height * 4 * frames)
+}
+
+private func sandboxFrameDuration(_ declaredMs: Int32) -> Int64 {
+    declaredMs <= 10 ? 100 : Int64(max(declaredMs, 20))
 }
 
 private func alignedRowBytes(_ width: Int) -> Int {
@@ -568,6 +594,11 @@ private func alignedRowBytes(_ width: Int) -> Int {
 
 private func experimentNanos() -> Int64 {
     Int64(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW))
+}
+
+private func waitUntil(_ deadline: Int64) {
+    let remaining = deadline - experimentNanos()
+    if remaining > 0 { Thread.sleep(forTimeInterval: Double(remaining) / 1e9) }
 }
 
 private func masterSendPicked(_ url: URL) -> ExperimentOutcome {
@@ -625,12 +656,12 @@ private func masterPlayedAnimation(_ source: ExperimentSource, _ maximumFramesPe
         if let cgImage = image.cgImage { context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height)) }
     }
     show(UIImage(cgImage: first))
-    if gif.imageSize <= SWIFTY_GIF_MEMORY_LIMIT_MB {
-        gif.displayOrder.compactMap(frame).forEach(show)
-    } else {
-        for order in gif.displayOrder {
-            if let image = frame(order) { show(image) }
-        }
+    let cached = gif.imageSize <= SWIFTY_GIF_MEMORY_LIMIT_MB ? gif.displayOrder.map(frame) : nil
+    let started = experimentNanos()
+    for (entry, order) in gif.displayOrder.enumerated() {
+        waitUntil(started + Int64(entry) * gif.entryNanos)
+        let image = if let cached { cached[entry] } else { frame(order) }
+        if let image { show(image) }
     }
     return .shown(width: first.width, height: first.height, bytes: first.width * first.height * 4 * source.frames)
 }
@@ -746,16 +777,17 @@ private struct SwiftyGifTimeline {
     let source: CGImageSource
     let imageCount: Int
     let displayOrder: [Int]
+    let entryNanos: Int64
     let imageSize: Int
 
     static func parse(_ data: Data, _ maximumFramesPerSecond: Int) throws -> SwiftyGifTimeline? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let (imageCount, displayOrder) = frameDelay(try delayTimes(source), maximumFramesPerSecond)
+        let (imageCount, displayOrder, entryNanos) = frameDelay(try delayTimes(source), maximumFramesPerSecond)
         let imageSize = CGImageSourceCreateImageAtIndex(source, 0, nil).map { first in
             let size = UIImage(cgImage: first).size
             return Int(size.height * size.width * 4) * imageCount / 1_000_000
         }
-        return SwiftyGifTimeline(source: source, imageCount: imageCount, displayOrder: displayOrder, imageSize: imageSize ?? 0)
+        return SwiftyGifTimeline(source: source, imageCount: imageCount, displayOrder: displayOrder, entryNanos: entryNanos, imageSize: imageSize ?? 0)
     }
 
     private static func delayTimes(_ source: CGImageSource) throws -> [Float] {
@@ -784,7 +816,7 @@ private struct SwiftyGifTimeline {
         pointer.flatMap { (unsafeBitCast($0, to: AnyObject.self) as? NSNumber)?.floatValue }
     }
 
-    private static func frameDelay(_ frameDelays: [Float], _ maximumFramesPerSecond: Int) -> (imageCount: Int, displayOrder: [Int]) {
+    private static func frameDelay(_ frameDelays: [Float], _ maximumFramesPerSecond: Int) -> (imageCount: Int, displayOrder: [Int], entryNanos: Int64) {
         var delays = frameDelays
         var displayRefreshFactors = [60, 30, 20, 15, 12, 10, 6, 5, 4, 3, 2, 1]
         if maximumFramesPerSecond == 120 { displayRefreshFactors.insert(maximumFramesPerSecond, at: 0) }
@@ -810,10 +842,10 @@ private struct SwiftyGifTimeline {
                         oldIndex += 1
                     }
                 }
-                return (imageCount, displayOrder)
+                return (imageCount, displayOrder, Int64(Double(delayTime) * 1e9))
             }
         }
-        return (0, [])
+        return (0, [], 0)
     }
 }
 
@@ -891,6 +923,11 @@ private final class DedicatedExperimentThread: ExperimentThread {
     }
 }
 
+private enum BlockPurpose: String {
+    case timed
+    case energy
+}
+
 private struct GroupSide {
     let side: ExperimentSide
     let work: () throws -> ExperimentOutcome
@@ -909,7 +946,7 @@ private final class SideState {
     var attempts = 0
     var measuredNanos: Int64 = 0
     var done = false
-    private var count = 0
+    private(set) var count = 0
     private var mean = 0.0
     private var squares = 0.0
 

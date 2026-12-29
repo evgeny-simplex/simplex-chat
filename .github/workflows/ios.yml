@@ -29,6 +29,10 @@ on:
         description: The picture experiment's app and UI test runner for Device Farm, with the iOS core built by Nix
         type: boolean
         default: false
+      cores_branch:
+        description: The branch whose earlier runs built the cores to reuse; empty for this branch
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -74,6 +78,11 @@ jobs:
           xcrun --show-sdk-path
           ls /Library/Developer/CommandLineTools/SDKs || true
           xcrun simctl list runtimes
+
+      - name: Name the picture experiment's iOS core
+        id: experiment-core
+        if: ${{ !cancelled() && inputs.picture_experiment_ipa }}
+        run: echo "name=picture-experiment-ios-core-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**') }}" >> "$GITHUB_OUTPUT"
 
       - name: Claude scope
         if: inputs.claude
@@ -193,7 +202,8 @@ jobs:
         if: ${{ !cancelled() && (inputs.core || inputs.claude) }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/ci/ios-sim/earlier-run.sh "${{ steps.names.outputs.core }}"
+          CORES_BRANCH: ${{ inputs.cores_branch }}
+        run: scripts/ci/ios-sim/earlier-run.sh "${{ steps.names.outputs.core }}" "$CORES_BRANCH"
 
       - name: Find backend
         id: backend-run
@@ -416,7 +426,7 @@ jobs:
       - name: Run the picture experiment in the simulator
         id: experiment-simulator
         if: ${{ !cancelled() && inputs.picture_experiment != '' && steps.experiment-sources.outcome == 'success' && steps.libs.outcome == 'success' }}
-        timeout-minutes: 150
+        timeout-minutes: 240
         env:
           PICTURE_EXPERIMENT_OPERATIONS: ${{ inputs.picture_experiment }}
         run: |
@@ -434,17 +444,13 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-      - name: Name the picture experiment's iOS core
-        id: experiment-core
-        if: ${{ !cancelled() && inputs.picture_experiment_ipa }}
-        run: echo "name=picture-experiment-ios-core-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**') }}" >> "$GITHUB_OUTPUT"
-
       - name: Find the picture experiment's iOS core
         id: experiment-core-run
         if: ${{ !cancelled() && steps.experiment-core.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/ci/ios-sim/earlier-run.sh "${{ steps.experiment-core.outputs.name }}"
+          CORES_BRANCH: ${{ inputs.cores_branch }}
+        run: scripts/ci/ios-sim/earlier-run.sh "${{ steps.experiment-core.outputs.name }}" "$CORES_BRANCH"
 
       - name: Build iOS core with Nix
         id: ios-core
