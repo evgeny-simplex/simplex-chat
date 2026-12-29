@@ -49,6 +49,10 @@ def optional_float(text: str) -> Optional[float]:
     return float(text) if text.strip() else None
 
 
+def failure_key(operation: str, source: str, side: str, condition: str) -> str:
+    return f"failure:{operation}:{source}:{side}:{condition}"
+
+
 @dataclass
 class Group:
     id: str
@@ -233,6 +237,14 @@ class Side:
     @property
     def failed(self) -> int:
         return sum(1 for sample in self.samples if sample.excluded == FAILED)
+
+    @property
+    def failure_reason(self) -> Optional[str]:
+        return self.device.get(failure_key(self.key[2], self.key[3], self.key[5], self.key[4]))
+
+    @property
+    def failed_cell(self) -> str:
+        return f"{self.failed}+" if self.failed == 0 and self.failure_reason is not None else str(self.failed)
 
     @property
     def first_frame_only(self) -> bool:
@@ -691,6 +703,7 @@ def comparison(side: Side, master: Side, energy: Energy, seed: int, resamples: i
     label, run, operation, source, condition, name = side.key
     paced = operation in PACED
     failed = [side.failed, master.failed]
+    failed_elsewhere = [found.failure_reason is not None for found in (side, master)]
     return {
         "device": label,
         "run": run,
@@ -701,8 +714,10 @@ def comparison(side: Side, master: Side, energy: Energy, seed: int, resamples: i
         "resampled": "blocks" if by_block else "operations",
         "blocks": [len(side.units), len(master.units)],
         "failed": failed,
+        "failed_cells": [side.failed_cell, master.failed_cell],
+        "failure_reasons": failed_elsewhere,
         "first_frame_only": master.first_frame_only,
-        "comparable": not any(failed) and not master.first_frame_only,
+        "comparable": not any(failed) and not any(failed_elsewhere) and not master.first_frame_only,
         "paced": paced,
         "wall": None if paced else samples_ratio(wall, "wall"),
         "process_cpu": samples_ratio(process_cpu, "cpu"),
@@ -752,30 +767,35 @@ def excluded_report(side: Side) -> list[dict]:
 
 
 def failure_report(launches: list[Launch], sides: dict[SideKey, Side], keys: list[SideKey]) -> list[dict]:
-    reasons: dict[tuple[str, str], str] = {}
-    for launch in launches:
-        for key, reason in launch.device.items():
-            if key.startswith("failure:"):
-                reasons.setdefault((launch.label, key), reason)
+    def failure(label: str, run: object, key: str, failed: Optional[int], attempts: Optional[int], reason: Optional[str]) -> dict:
+        operation, source, name, condition = (key.split(":") + [""] * 5)[1:5]
+        return {"device": label, "run": run, "operation": operation, "source": source, "condition": condition, "side": name, "failed": failed, "attempts": attempts, "reason": reason}
+
     rows = []
+    matched = set()
     for key in keys:
         side = sides[key]
         label, run, operation, source, condition, name = key
-        reason = reasons.pop((label, f"failure:{operation}:{source}:{name}:{condition}"), None)
-        if side.failed or reason is not None:
-            rows.append({"device": label, "run": run, "operation": operation, "source": source, "condition": condition, "side": name, "failed": side.failed, "attempts": len(side.samples), "reason": reason})
-    for (label, key), reason in sorted(reasons.items()):
-        operation, source, name, condition = (key.split(":") + [""] * 5)[1:5]
-        rows.append({"device": label, "run": None, "operation": operation, "source": source, "condition": condition, "side": name, "failed": None, "attempts": None, "reason": reason})
+        matched.add((label, failure_key(operation, source, name, condition)))
+        if side.failed or side.failure_reason is not None:
+            rows.append(failure(label, run, failure_key(operation, source, name, condition), side.failed, len(side.samples), side.failure_reason))
+    for launch in launches:
+        memory = bool(launch.device.get("memory"))
+        for key, reason in launch.device.items():
+            if key.startswith("failure:") and (memory or (launch.label, key) not in matched):
+                rows.append(failure(launch.label, "memory" if memory else None, key, 1 if memory else None, 1 if memory else None, reason))
     return rows
 
 
 def memory_report(launches: list[Launch], order: Callable[[tuple], tuple]) -> list[dict]:
     measured = {}
+    failed = set()
     for launch in launches:
         after_reset = optional_int(launch.device.get("memory_after_reset_bytes", ""))
         for operation, source, side, peak, kept, peak_two in launch.memory:
             measured[(launch.label, operation, source, side)] = (peak, after_reset, kept, peak_two)
+            if any(key.startswith("failure:") for key in launch.device):
+                failed.add((launch.label, operation, source, side))
 
     def increase(peak: Optional[int], after_reset: Optional[int]) -> Optional[int]:
         return peak - after_reset if peak is not None and after_reset is not None else None
@@ -797,6 +817,7 @@ def memory_report(launches: list[Launch], order: Callable[[tuple], tuple]) -> li
                 "increase_over_master": own / masters if key[3] != "master" and own is not None and masters else None,
                 "kept_after_close_bytes": increase(kept, after_reset),
                 "two_pictures_increase_bytes": increase(peak_two, after_reset),
+                "failed": key in failed,
             }
         )
     return rows
@@ -998,7 +1019,7 @@ def render_comparisons(rows: list[dict]) -> list[str]:
 
     def cells(row: dict) -> list[str]:
         ratios = [cell(row) if row["comparable"] or (row["paced"] and name == "Wall time") else "not comparable" for name, cell in columns]
-        return where(row) + ratios + [f"{row['failed'][0]} / {row['failed'][1]}", row["resampled"], f"{row['blocks'][0]} / {row['blocks'][1]}"]
+        return where(row) + ratios + [" / ".join(row["failed_cells"]), row["resampled"], f"{row['blocks'][0]} / {row['blocks'][1]}"]
 
     return (
         [
@@ -1009,8 +1030,8 @@ def render_comparisons(rows: list[dict]) -> list[str]:
             f"the energy's interval where both sides have at least {MIN_BLOCKS} blocks with energy; short: under {ENERGY_MIN_NS / 1e9:g} s of either side's blocks.",
             "Process CPU: every thread of the process; caller + worker: the calling thread and the sandbox's workers;",
             "less idle: the process less its CPU per second in the pauses before groups, times the operation's wall time.",
-            "Failed: the failed operations of the sandbox side and of master; a cell with failures is not comparable,",
-            "as the means leave the failed operations out.",
+            "Failed: the failed operations of the sandbox side and of master in the timed blocks, + when one failed only in an energy block;",
+            "a cell with failures is not comparable, as the means leave the failed operations out.",
         ]
         + paced_legend(compared)
         + [""]
@@ -1133,19 +1154,25 @@ def render_memory(rows: list[dict]) -> list[str]:
         "One process per measurement, under the background condition. Increase: the peak less the memory after the peak's reset,",
         "the process's own memory before the operation; over master: the increase over master's of the same operation and source.",
         "Kept after close and two pictures: the memory left after the first picture closed and the peak over two pictures,",
-        "each less the memory after the reset, when the runner measures them.",
+        "each less the memory after the reset, when the runner measures them; failed: the measured operation failed.",
         "",
     ] + table(
         ["Operation", "Source", "Side", "Peak, MiB", "After reset, MiB", "Increase, MiB", "Increase over master", "Kept after close, MiB", "Two pictures, MiB"],
         [
-            [row["operation"], row["source"], row["side"], mib(row["peak_bytes"]), mib(row["after_reset_bytes"]), mib(row["increase_bytes"]), fraction(row["increase_over_master"], 2), mib(row["kept_after_close_bytes"]), mib(row["two_pictures_increase_bytes"])]
+            [row["operation"], row["source"], row["side"], mib(row["peak_bytes"]), mib(row["after_reset_bytes"]), mib(row["increase_bytes"]) + (" failed" if row["failed"] else ""), fraction(row["increase_over_master"], 2), mib(row["kept_after_close_bytes"]), mib(row["two_pictures_increase_bytes"])]
             for row in rows
         ],
     )
 
 
 def render_failed(rows: list[dict]) -> list[str]:
-    return ["### Failed operations", "", "Per side and condition: the failed operations of the timed blocks, their attempts, and the first reason the runner wrote.", ""] + table(
+    return [
+        "### Failed operations",
+        "",
+        "Per side and condition: the failed operations of the timed blocks, their attempts, and the first reason the runner wrote,",
+        "also of a side that failed only in an energy block; run memory: a peak-memory launch.",
+        "",
+    ] + table(
         ["Run", "Operation", "Source", "Condition", "Side", "Failed", "Attempts", "Reason"],
         [
             [str(row["run"] or "-")] + where(row) + [str(row["failed"]) if row["failed"] is not None else "-", str(row["attempts"]) if row["attempts"] is not None else "-", (row["reason"] or "-").replace("|", "/")]

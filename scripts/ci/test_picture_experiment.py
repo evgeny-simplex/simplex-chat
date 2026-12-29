@@ -247,6 +247,17 @@ class ComparisonTest(unittest.TestCase):
         self.assertIn("| row | jpeg-sent | big | sandbox-new | not comparable | not comparable | not comparable | not comparable | 1 / 1 |", markdown)
         self.assertIn("| 1 | row | jpeg-sent | big | sandbox-new | 1 | 4 | opened with status 2 |", markdown)
 
+    def test_failure_only_in_an_energy_block_is_not_comparable(self):
+        results = Results()
+        results.group(0)
+        results.sides(0, {"master": [[10 * MS], [10 * MS] * 4], "sandbox-new": [[10 * MS], [10 * MS] * 4]})
+        results.add("DEVICE", "failure:row:jpeg-sent:sandbox-new:big", "in an energy block: opened with status 5")
+        results.end()
+        report = analysed(results.text())
+        compared = row(report["comparisons"], side="sandbox-new")
+        self.assertEqual((compared["failed"], compared["failed_cells"], compared["comparable"]), ([0, 0], ["0+", "0"], False))
+        self.assertIn("| not comparable | 0+ / 0 |", experiment.render(report))
+
     def test_animation_wall_time_is_marked_paced(self):
         results = Results()
         results.group(0, operation="anim", source="gif-480x360")
@@ -305,6 +316,8 @@ class RecordsTest(unittest.TestCase):
             launch.add("DEVICE", "memory_reset", 0)
             launch.add("DEVICE", "memory_after_reset_bytes", after_reset * 1048576)
             launch.add("MEMORY", "row", "jpeg-sent", side, peak * 1048576, *([kept * 1048576, two * 1048576] if kept else []))
+            if side == "sandbox-reuse":
+                launch.add("DEVICE", "failure:row:jpeg-sent:sandbox-reuse:background", "chatImageNextFrameBitmap returned -1")
             launch.add("END", 0, 0, 0)
             memory.append(launch.text("EXPERIMENT "))
         main = Results()
@@ -321,8 +334,13 @@ class RecordsTest(unittest.TestCase):
         self.assertAlmostEqual(new["increase_over_master"], 3.0)
         self.assertIsNone(row(report["memory"], side="master")["increase_over_master"])
         reuse = row(report["memory"], side="sandbox-reuse")
-        self.assertEqual((reuse["kept_after_close_bytes"], reuse["two_pictures_increase_bytes"]), (5 * 1048576, 50 * 1048576))
-        self.assertIn("| row | jpeg-sent | sandbox-new | 150 | 90.0 | 60.0 | 3.00 | - | - |", experiment.render(report))
+        self.assertEqual((reuse["kept_after_close_bytes"], reuse["two_pictures_increase_bytes"], reuse["failed"]), (5 * 1048576, 50 * 1048576, True))
+        self.assertEqual(
+            [(item["run"], item["side"], item["condition"], item["reason"]) for item in report["failed"]], [("memory", "sandbox-reuse", "background", "chatImageNextFrameBitmap returned -1")]
+        )
+        markdown = experiment.render(report)
+        self.assertIn("| row | jpeg-sent | sandbox-new | 150 | 90.0 | 60.0 | 3.00 | - | - |", markdown)
+        self.assertIn("| row | jpeg-sent | sandbox-reuse | 130 | 90.0 | 40.0 failed | 2.00 | 5.00 | 50.0 |", markdown)
 
     def test_failed_reset_of_the_peak_memory(self):
         launch = Results(memory="row/jpeg-sent/master")
