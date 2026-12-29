@@ -271,6 +271,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     startThermal = platform.thermal()
     results.line("DEVICE", "thermal_status_start", startThermal?.status)
     results.line("DEVICE", "thermal_headroom_start", startThermal?.headroom)
+    results.line("DEVICE", "energy_nj_start", chatBenchEnergyNj())
     results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: the worker takes the caller's placement, the host's hint off")
     results.line("DEVICE", "excluded", "$EXCLUDED_CPU: ran on a CPU outside the condition's mask, $EXCLUDED_FAILED: the operation failed, or the condition's placement failed and the operation did not run")
     results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
@@ -438,7 +439,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     is Placement.Dedicated -> thread(condition).call { chatBenchSetThread(placement.cpuMask, placement.qos) }.takeIf { it != 0 }?.let { "chat_bench_set_thread returned $it" }
   }
 
-  private fun energySince(start: Long): Long? = chatBenchEnergyNj().let { end -> if (start < 0 || end < 0) null else end - start }
+  private fun energySince(start: Long): Long? = chatBenchEnergyNj().let { end -> if (start <= 0 || end <= 0) null else end - start }
 
   private fun writeBlock(id: Int, state: SideState, start: Long, end: Long, operations: Int, energyNj: Long?, purpose: String) {
     results.line("BLOCK", id, state.side.side.id, state.blocks, start, end, operations, energyNj, purpose)
