@@ -93,6 +93,34 @@ def act(name, index):
     print(f'row "{row.name}": actions {names}; {name}: {a.doAction(names.index(name))}')
 
 
+def by_role(acc, roles, found):
+    try:
+        if acc.getRoleName() in roles:
+            found.append(acc)
+        for i in range(acc.childCount):
+            child = acc.getChildAtIndex(i)
+            if child is not None:
+                by_role(child, roles, found)
+    except Exception:
+        pass
+    return found
+
+
+def menu(name):
+    app = application()
+    for m in by_role(app, ("menu", "popup menu"), []):
+        print(f'{m.getRoleName()} "{m.name}" [{states(m)}] children {m.childCount}')
+    entries = by_role(app, ("menu item",), [])
+    for e in entries:
+        print(f'  menu item "{e.name}" [{states(e)}] actions={actions(e)}')
+    target = [e for e in entries if e.name == name]
+    if not target:
+        print(f"menu items {len(entries)}; no item {name}")
+        return
+    a = target[0].queryAction()
+    print(f'menu items {len(entries)}: {[e.name for e in entries]}; {name} by action "{a.getName(0)}": {a.doAction(0)}')
+
+
 def listen(seconds):
     from gi.repository import GLib
 
@@ -116,5 +144,7 @@ if __name__ == "__main__":
         tree()
     elif command == "act":
         act(sys.argv[2], int(sys.argv[3]))
+    elif command == "menu":
+        menu(sys.argv[2])
     elif command == "listen":
         listen(int(sys.argv[2]))

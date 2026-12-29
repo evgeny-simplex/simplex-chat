@@ -33,6 +33,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -60,6 +61,7 @@ constexpr uint64_t MOVE_MS = 250, FADE_MS = 200;
 enum { OP_CREATE = 1, OP_DROP, OP_MOVE, OP_FRAME, OP_CHILDREN, OP_PAINT, OP_A11Y, OP_INPUT, OP_LIST };
 const char *const ACTION_NAMES[] = {"Pin", "Mark read", "Delete"};
 const char *const ACTION_KINDS[] = {"accessibility action Pin", "accessibility action Mark read", "accessibility action Delete"};
+const char *const MENU_KINDS[] = {"context menu Pin", "context menu Mark read", "context menu Delete"};
 
 uint64_t now() {
   return simplex_stream_now();
@@ -170,6 +172,7 @@ struct TextOut {
   QString text, styled;
   float height;
   int lines;
+  bool elided;
 };
 
 struct Batch {
@@ -216,10 +219,10 @@ class Series {
 
 struct Phase {
   std::string name;
-  Series firstWriteToTake, applyTree, layout, measure, queue, main, mainOps, mainBinds, mainMoves, mainVisible, takeToApplied, appliedToSwap;
-  Series records, bytes, measures, opInts, frameOps, rowBinds, textSets, textSet;
+  Series firstWriteToTake, applyTree, layout, measure, queue, main, mainOps, mainBinds, mainMoves, mainVisible, takeToApplied, appliedToSwap, takeToSwap;
+  Series records, bytes, measures, opInts, frameOps, rowBinds, textSets, textSet, rowFill;
   Series frameTotal, frameInterval, frameRender, frameSync, scrollAttach;
-  size_t over16 = 0, late = 0, skipped = 0, activeIntervals = 0;
+  size_t over16 = 0, late = 0, skipped = 0, activeIntervals = 0, over12 = 0;
 };
 
 class Stats {
@@ -256,7 +259,23 @@ class Stats {
     current->scrollAttach.add(ns);
   }
 
-  void frame(uint64_t total, uint64_t interval, bool active, uint64_t render, uint64_t sync, uint64_t appliedToSwap) {
+  void fill(uint64_t ns) {
+    std::lock_guard<std::mutex> g(lock);
+    current->rowFill.add(ns);
+  }
+
+  void applied(uint64_t take) {
+    std::lock_guard<std::mutex> g(lock);
+    appliedTakes.push_back(take);
+  }
+
+  void synced() {
+    std::lock_guard<std::mutex> g(lock);
+    syncedTakes.insert(syncedTakes.end(), appliedTakes.begin(), appliedTakes.end());
+    appliedTakes.clear();
+  }
+
+  void frame(uint64_t swap, uint64_t total, uint64_t interval, bool active, uint64_t render, uint64_t sync, uint64_t appliedToSwap) {
     std::lock_guard<std::mutex> g(lock);
     Phase &p = *current;
     p.frameTotal.add(total);
@@ -264,9 +283,12 @@ class Stats {
     p.frameRender.add(render);
     p.frameSync.add(sync);
     if (appliedToSwap != 0) p.appliedToSwap.add(appliedToSwap);
+    for (uint64_t take : syncedTakes) p.takeToSwap.add(swap - take);
+    syncedTakes.clear();
     if (total > 16700000) p.over16++;
     if (active && interval != 0) {
       p.activeIntervals++;
+      if (interval * 5 > period * 6) p.over12++;
       if (interval * 2 > period * 3) {
         p.late++;
         p.skipped += (size_t)std::llround((double)interval / (double)period) - 1;
@@ -292,6 +314,7 @@ class Stats {
     say("phase %s first write to take: %s", n, p.firstWriteToTake.ms().c_str());
     say("phase %s take to applied: %s", n, p.takeToApplied.ms().c_str());
     say("phase %s applied to frame swapped: %s", n, p.appliedToSwap.ms().c_str());
+    say("phase %s take to frame swapped: %s", n, p.takeToSwap.ms().c_str());
     say("phase %s apply to tree: %s", n, p.applyTree.ms().c_str());
     say("phase %s layout: %s", n, p.layout.ms().c_str());
     say("phase %s text measured by QTextLayout per block: %s", n, p.measure.ms().c_str());
@@ -300,9 +323,10 @@ class Stats {
     say("phase %s gui thread parts: ops %s; row binds %s; moves %s; visible rows %s", n, p.mainOps.ms().c_str(), p.mainBinds.ms().c_str(), p.mainMoves.ms().c_str(), p.mainVisible.ms().c_str());
     say("phase %s gui thread per scroll step that attached or recycled rows: %s", n, p.scrollAttach.ms().c_str());
     say("phase %s gui thread setting texts on Text items per block: %s", n, p.textSet.ms().c_str());
+    say("phase %s gui thread per row filled, parts placed and texts set: %s", n, p.rowFill.ms().c_str());
     say("phase %s records per block: %s; bytes per block: %s; texts measured per block: %s", n, p.records.plain().c_str(), p.bytes.plain().c_str(), p.measures.plain().c_str());
     say("phase %s mount ints per block: %s; frames per block: %s; attached rows bound per block: %s; text items set per block: %s", n, p.opInts.plain().c_str(), p.frameOps.plain().c_str(), p.rowBinds.plain().c_str(), p.textSets.plain().c_str());
-    say("phase %s frames: %zu, total over 16.7 ms %zu; intervals while animating %zu, late %zu, vsyncs skipped %zu", n, p.frameTotal.count(), p.over16, p.activeIntervals, p.late, p.skipped);
+    say("phase %s frames: %zu, total over 16.7 ms %zu; intervals while animating %zu, late %zu, vsyncs skipped %zu; over 1.2 periods %zu", n, p.frameTotal.count(), p.over16, p.activeIntervals, p.late, p.skipped, p.over12);
     say("phase %s frame total: %s", n, p.frameTotal.ms().c_str());
     say("phase %s frame interval: %s", n, p.frameInterval.ms().c_str());
     say("phase %s frame render: %s", n, p.frameRender.ms().c_str());
@@ -311,22 +335,72 @@ class Stats {
 
   std::mutex lock;
   std::unique_ptr<Phase> current = std::make_unique<Phase>();
+  std::vector<uint64_t> appliedTakes, syncedTakes;
   uint64_t period = 16666667;
 };
 
 Stats stats;
-std::atomic<uint64_t> animatingSince{0}, animatingUntil{0}, movingSince{0}, lastAnimating{0}, lastApplyEnd{0};
+std::atomic<uint64_t> lastAnimating{0}, lastApplyEnd{0};
+
+class MotionWindows {
+ public:
+  void motionStarted(uint64_t t) {
+    std::lock_guard<std::mutex> g(lock);
+    motion = push(t, UINT64_MAX);
+  }
+
+  void motionEnded(uint64_t t) {
+    std::lock_guard<std::mutex> g(lock);
+    if (motion >= 0 && windows[motion].until == UINT64_MAX) windows[motion].until = t;
+    motion = -1;
+  }
+
+  void animating(uint64_t t, uint64_t until) {
+    std::lock_guard<std::mutex> g(lock);
+    if (animation >= 0 && windows[animation].until >= t) {
+      windows[animation].until = std::max(windows[animation].until, until);
+    } else {
+      animation = push(t, until);
+    }
+  }
+
+  bool at(uint64_t t) {
+    std::lock_guard<std::mutex> g(lock);
+    for (const Window &w : windows) {
+      if (w.since != 0 && w.since <= t && t < w.until) return true;
+    }
+    return false;
+  }
+
+ private:
+  struct Window {
+    uint64_t since = 0, until = 0;
+  };
+
+  int push(uint64_t since, uint64_t until) {
+    int k = next;
+    next = (next + 1) % SIZE;
+    if (k == motion) motion = -1;
+    if (k == animation) animation = -1;
+    windows[k] = {since, until};
+    return k;
+  }
+
+  static constexpr int SIZE = 64;
+  std::mutex lock;
+  Window windows[SIZE];
+  int next = 0, motion = -1, animation = -1;
+};
+
+MotionWindows motionWindows;
 
 void animating(uint64_t ms) {
-  uint64_t t = now(), until = t + ms * MS, was = animatingUntil.load();
-  if (was < t) animatingSince = t;
-  while (was < until && !animatingUntil.compare_exchange_weak(was, until)) {
-  }
+  uint64_t t = now();
+  motionWindows.animating(t, t + ms * MS);
 }
 
 bool animatingAt(uint64_t t) {
-  uint64_t moving = movingSince.load();
-  return (moving != 0 && moving <= t) || (animatingSince.load() <= t && t < animatingUntil.load());
+  return motionWindows.at(t);
 }
 
 class Mount;
@@ -355,8 +429,9 @@ class RowItem : public QQuickItem {
     if (std::strcmp(property, "y") == 0) moveUntil = 0;
   }
   Q_INVOKABLE void tapped();
+  Q_INVOKABLE void contextMenu(qreal x, qreal y);
 
-  int node = 0, actions = 0, tapAction = 0;
+  int node = 0, actions = 0, tapAction = 0, menuAction = 0;
   uint64_t shape = 0, moveUntil = 0;
   std::vector<QQuickItem *> parts;
   std::vector<uint64_t> bound;
@@ -366,6 +441,9 @@ class RowItem : public QQuickItem {
  signals:
   void labelChanged();
   void animateChanged();
+
+ protected:
+  void keyPressEvent(QKeyEvent *event) override;
 
  private:
   QString label_;
@@ -435,15 +513,74 @@ class Mount : public QObject {
         "  Accessible.role: Accessible.ListItem\n  Accessible.name: label\n  Accessible.focusable: true\n"
         "  Behavior on y { enabled: animate; MOVE { duration: 250; easing.type: Easing.OutQuad } }\n"
         "  Behavior on opacity { enabled: animate; NumberAnimation { duration: 200 } }\n"
-        "  TapHandler { onTapped: parent.tapped() }\n}\n");
+        "  TapHandler { onTapped: parent.tapped() }\n"
+        "  TapHandler { acceptedButtons: Qt.RightButton; onTapped: (point, button) => parent.contextMenu(point.position.x, point.position.y) }\n}\n");
     rowComponent = component(engine, row.replace("MOVE", animator ? "YAnimator" : "NumberAnimation").constData());
     textComponent = component(engine, "import QtQuick\nText { textFormat: Text.PlainText; elide: Text.ElideRight; wrapMode: Text.NoWrap; maximumLineCount: 1 }\n");
     boxComponent = component(engine, "import QtQuick\nRectangle { }\n");
+    QQmlComponent *menuComponent = component(engine,
+                                             "import QtQuick\nimport QtQuick.Controls.Basic\nMenu {\n  id: menu\n  popupType: Popup.Item\n  signal chosen(int bit)\n"
+                                             "  readonly property var names: [\"Pin\", \"Mark read\", \"Delete\"]\n"
+                                             "  property Component entry: Component { MenuItem { property int bit: 0; onTriggered: menu.chosen(bit) } }\n"
+                                             "  function openFor(row, px, py, bits) {\n    while (count > 0) takeItem(0).destroy()\n"
+                                             "    for (let k = 0; k < names.length; k++) if (bits & (1 << k)) addItem(entry.createObject(menu, { text: names[k], bit: 1 << k }))\n"
+                                             "    popup(row, px, py)\n  }\n"
+                                             "  function itemNames() {\n    let s = []\n    for (let k = 0; k < count; k++) s.push(itemAt(k).text)\n    return s.join(\", \")\n  }\n}\n");
+    menu = menuComponent->create();
+    if (menu == nullptr) {
+      say("context menu component: %s", qPrintable(menuComponent->errorString()));
+    } else {
+      menu->setParent(this);
+      connect(menu, SIGNAL(chosen(int)), this, SLOT(menuChosen(int)));
+    }
     connect(list, SIGNAL(contentYChanged()), this, SLOT(scrolled()));
     connect(list, SIGNAL(movingChanged()), this, SLOT(movingChanged()));
   }
 
   void apply(const Batch &b);
+
+  void openMenu(RowItem *v, qreal x, qreal y, const char *how) {
+    if (menu == nullptr || v->menuAction == 0 || v->actions == 0) {
+      say("context menu by %s on row %d: none", how, v->node);
+      return;
+    }
+    menuRow = v;
+    QMetaObject::invokeMethod(menu, "openFor", Q_ARG(QVariant, QVariant::fromValue<QObject *>(v)), Q_ARG(QVariant, x), Q_ARG(QVariant, y), Q_ARG(QVariant, v->actions));
+    say("context menu opened by %s on row %d, long press action %d", how, v->node, v->menuAction);
+  }
+
+  void menuReport(const char *when) {
+    if (menu == nullptr) return;
+    QVariant names;
+    QMetaObject::invokeMethod(menu, "itemNames", Q_RETURN_ARG(QVariant, names));
+    QQuickItem *f = window->activeFocusItem();
+    QString focus = f == nullptr ? QStringLiteral("none") : QString::fromLatin1(f->metaObject()->className());
+    if (auto *r = qobject_cast<RowItem *>(f)) focus += QStringLiteral(" row ") + QString::number(r->node);
+    if (f != nullptr && f->property("text").isValid()) focus += QStringLiteral(" \"") + f->property("text").toString() + QStringLiteral("\"");
+    say("context menu %s: opened %d, items [%s], focus on %s", when, menu->property("opened").toBool() ? 1 : 0, qUtf8Printable(names.toString()), qUtf8Printable(focus));
+  }
+
+  bool menuOpened() const { return menu != nullptr && menu->property("opened").toBool(); }
+
+  void menuClose() {
+    if (menu != nullptr) QMetaObject::invokeMethod(menu, "close");
+  }
+
+  void menuPress(const QString &name) {
+    if (menu == nullptr) return;
+    int n = menu->property("count").toInt();
+    for (int k = 0; k < n; k++) {
+      QQuickItem *item = nullptr;
+      QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, k));
+      if (item == nullptr || item->property("text").toString() != name) continue;
+      QAccessibleInterface *i = QAccessible::queryAccessibleInterface(item);
+      QAccessibleActionInterface *a = i != nullptr ? i->actionInterface() : nullptr;
+      say("context menu item \"%s\": accessible role %d, actions [%s]", qUtf8Printable(name), i != nullptr ? (int)i->role() : -1, a != nullptr ? qUtf8Printable(a->actionNames().join(QLatin1String(", "))) : "");
+      if (a != nullptr) a->doAction(QAccessibleActionInterface::pressAction());
+      return;
+    }
+    say("context menu item \"%s\": not found", qUtf8Printable(name));
+  }
 
   void input(RowItem *v, int event, int action, const char *kind) {
     tapNs = now();
@@ -471,7 +608,8 @@ class Mount : public QObject {
   void report() {
     size_t children = content->childItems().size();
     say("mount: rows %zu of %d, attached %zu, row items created %d, recycled %d, items under the list %zu; rows moved in pixels %d, of them with a changed pixel height %d", rowOrder.size(), count, attached.size(), created, recycled, children, rowsMoved, rowsMovedResized);
-    say("text items: texts set %d, height differs from the engine frame by more than 0.5 px %d, line count differs from QTextLayout's %d", textSets, heightMismatch, lineMismatch);
+    say("text items: texts set %d, height differs from the engine frame by more than 0.5 px %d, line count differs from QTextLayout's %d, truncation differs from QTextLayout's elision %d, elided %d", textSets, heightMismatch, lineMismatch,
+        elisionMismatch, elidedTexts);
     say("row moves of attached rows: started by the Behavior on y %d, placed at once although written through it %d, placed at once for animation none %d; written while the row's move animation was running %d", movesAnimated, movesAtOnce, movesStill,
         movesInterrupting);
     if (rowOrder.empty()) return;
@@ -498,7 +636,22 @@ class Mount : public QObject {
       stats.scroll(now() - t);
     }
   }
-  void movingChanged() { movingSince = list->property("moving").toBool() ? now() : 0; }
+  void movingChanged() {
+    if (list->property("moving").toBool()) {
+      motionWindows.motionStarted(now());
+    } else {
+      motionWindows.motionEnded(now());
+    }
+  }
+  void menuChosen(int bit) {
+    if (menuRow == nullptr) return;
+    for (int k = 0; k < 3; k++) {
+      if (bit == (1 << k)) {
+        input(menuRow, SIMPLEX_STREAM_EV_ACTION, bit, MENU_KINDS[k]);
+        return;
+      }
+    }
+  }
 
  private:
   QQmlComponent *component(QQmlEngine *engine, const char *qml) {
@@ -521,6 +674,7 @@ class Mount : public QObject {
     paint.resize(n, 0);
     actions.resize(n, 0);
     tapAction.resize(n, 0);
+    longPress.resize(n, 0);
     py.resize(n, 0);
     ph.resize(n, 0);
     fx.resize(n, 0);
@@ -544,7 +698,7 @@ class Mount : public QObject {
     parentOf[id] = parentId;
     rowOf[id] = parentId == ROOT ? id : live(parentId) ? rowOf[parentId] : 0;
     kids[id].clear();
-    paint[id] = actions[id] = tapAction[id] = 0;
+    paint[id] = actions[id] = tapAction[id] = longPress[id] = 0;
     fx[id] = fy[id] = fw[id] = fh[id] = radius[id] = 0;
     py[id] = ph[id] = 0;
     text[id].reset();
@@ -703,16 +857,21 @@ class Mount : public QObject {
     textSets++;
     qreal h = c->property("contentHeight").toReal();
     int lines = c->property("lineCount").toInt();
-    bool heightDiffers = std::fabs(h - frameHeight) > 0.5, linesDiffer = lines != t.lines;
+    bool truncated = c->property("truncated").toBool();
+    bool heightDiffers = std::fabs(h - frameHeight) > 0.5, linesDiffer = lines != t.lines, elisionDiffers = truncated != t.elided;
     heightMismatch += heightDiffers;
     lineMismatch += linesDiffer;
-    if ((heightDiffers || linesDiffer) && mismatchLogged < 8) {
+    elisionMismatch += elisionDiffers;
+    elidedTexts += t.elided;
+    if ((heightDiffers || linesDiffer || elisionDiffers) && mismatchLogged < 8) {
       mismatchLogged++;
-      say("text item differs: node %u role %d, width %.2f, frame height %.2f, QTextLayout height %.2f and %d lines, Text item content height %.2f and %d lines: \"%s\"", t.node, t.role, c->width(), frameHeight, t.height, t.lines, h, lines, qUtf8Printable(t.text.left(60)));
+      say("text item differs: node %u role %d, width %.2f, frame height %.2f, QTextLayout height %.2f, %d lines, elided %d, Text item content height %.2f, %d lines, truncated %d: \"%s\"", t.node, t.role, c->width(), frameHeight, t.height, t.lines,
+          t.elided ? 1 : 0, h, lines, truncated ? 1 : 0, qUtf8Printable(t.text.left(60)));
     }
   }
 
   void fill(RowItem *v, int r, int n) {
+    uint64_t t0 = now();
     v->node = r;
     for (int j = 0; j < n; j++) {
       int id = scratch[j];
@@ -744,7 +903,9 @@ class Mount : public QObject {
     v->setLabel(label[r]);
     v->actions = actions[r];
     v->tapAction = tapAction[r];
+    v->menuAction = longPress[r];
     v->setSize(QSizeF(list->width(), ph[r] / dpr));
+    stats.fill(now() - t0);
   }
 
   void bind(RowItem *v, int r) {
@@ -853,7 +1014,7 @@ class Mount : public QObject {
   qreal dpr;
   QQmlComponent *rowComponent, *textComponent, *boxComponent;
   std::vector<bool> liveFlags, textKind;
-  std::vector<int> parentOf, rowOf, paint, actions, tapAction, py, ph;
+  std::vector<int> parentOf, rowOf, paint, actions, tapAction, longPress, py, ph;
   std::vector<float> fx, fy, fw, fh, radius;
   std::vector<std::vector<int>> kids;
   std::vector<std::shared_ptr<TextOut>> text;
@@ -865,7 +1026,7 @@ class Mount : public QObject {
   std::unordered_set<int> animateIn, still, touchedSet;
   std::vector<int> touched, movedIds;
   int rowsPx = 0, rowsMoved = 0, rowsMovedResized = 0, created = 0, recycled = 0, attachedCount = 0;
-  int textSets = 0, heightMismatch = 0, lineMismatch = 0, mismatchLogged = 0, movesAnimated = 0, movesAtOnce = 0, movesStill = 0, movesInterrupting = 0;
+  int textSets = 0, heightMismatch = 0, lineMismatch = 0, elisionMismatch = 0, elidedTexts = 0, mismatchLogged = 0, movesAnimated = 0, movesAtOnce = 0, movesStill = 0, movesInterrupting = 0;
   double contentHeight = -1;
   uint64_t textSetNs = 0;
   int scratch[64];
@@ -874,6 +1035,8 @@ class Mount : public QObject {
   uint64_t tapNs = 0;
   int tapRow = 0;
   const char *tapKind = "";
+  QObject *menu = nullptr;
+  RowItem *menuRow = nullptr;
 
  public:
   uint64_t started = 0;
@@ -881,6 +1044,20 @@ class Mount : public QObject {
 
 void RowItem::tapped() {
   theMount->input(this, SIMPLEX_STREAM_EV_TAP, tapAction, "tap");
+}
+
+void RowItem::contextMenu(qreal x, qreal y) {
+  theMount->openMenu(this, x, y, "the right button");
+}
+
+void RowItem::keyPressEvent(QKeyEvent *event) {
+  bool menuKey = event->key() == Qt::Key_Menu, shiftF10 = event->key() == Qt::Key_F10 && (event->modifiers() & Qt::ShiftModifier) != 0;
+  if (menuKey || shiftF10) {
+    theMount->openMenu(this, width() / 2, height() / 2, menuKey ? "the menu key" : "Shift+F10");
+    event->accept();
+    return;
+  }
+  QQuickItem::keyPressEvent(event);
 }
 
 void RowAccessible::doAction(const QString &name) {
@@ -963,6 +1140,7 @@ void Mount::apply(const Batch &b) {
       case OP_INPUT:
         if (live(o[i + 1])) {
           tapAction[o[i + 1]] = o[i + 2];
+          longPress[o[i + 1]] = o[i + 3];
           touch(rowOf[o[i + 1]]);
         }
         i += 4;
@@ -1032,6 +1210,7 @@ void Mount::apply(const Batch &b) {
   uint64_t end = now();
   lastApplyEnd = end;
   stats.block(b, frames, bound, textSets - setsBefore, textSetNs - textNsBefore, start, ops, binds, moves, end);
+  stats.applied(b.take);
   if (tapAnswered) {
     say("%s to applied: %.2f ms", tapKind, (end - tapNs) / 1e6);
     tapNs = 0;
@@ -1242,7 +1421,7 @@ class LayoutThread {
     tl.setTextOption(option);
     qreal lineWidth = bounded && e.maxLines > 1 ? (qreal)maxWidth : 1e6;
     qreal y = 0, longest = 0, first = 0, lastBaseline = 0, lastEnd = 0;
-    int lines = 0;
+    int lines = 0, consumed = 0;
     tl.beginLayout();
     while (lines < e.maxLines) {
       QTextLine line = tl.createLine();
@@ -1253,10 +1432,12 @@ class LayoutThread {
       lastBaseline = y + line.ascent();
       lastEnd = line.naturalTextWidth();
       longest = std::max(longest, line.naturalTextWidth());
+      consumed = line.textStart() + line.textLength();
       y += line.height();
       lines++;
     }
     tl.endLayout();
+    bool elided = e.maxLines > 1 ? consumed < e.text.size() : bounded && longest > (qreal)maxWidth + 0.01;
     if (lines == 0) {
       QFontMetricsF fm(font);
       y = fm.height();
@@ -1287,6 +1468,7 @@ class LayoutThread {
     if (e.pending >= 0) {
       pendingTexts[(size_t)e.pending]->height = m.height;
       pendingTexts[(size_t)e.pending]->lines = lines;
+      pendingTexts[(size_t)e.pending]->elided = elided;
     }
     measureNs += now() - t0;
     return m;
@@ -1611,7 +1793,70 @@ class Scenario : public QObject {
       at(300, [this, k] { focus(k + 1); });
       return;
     }
-    at(1000, [this] { idle(); });
+    at(1000, [this] { menu(); });
+  }
+
+  void key(Qt::Key k, Qt::KeyboardModifiers m = Qt::NoModifier) {
+    QKeyEvent press(QEvent::KeyPress, k, m), release(QEvent::KeyRelease, k, m);
+    QCoreApplication::sendEvent(window, &press);
+    QCoreApplication::sendEvent(window, &release);
+  }
+
+  void closeMenu(std::function<void()> next) {
+    key(Qt::Key_Escape);
+    at(400, [this, next] {
+      mount->menuReport("after Escape");
+      if (mount->menuOpened()) {
+        mount->menuClose();
+        say("context menu closed by close()");
+      }
+      at(300, next);
+    });
+  }
+
+  void menu() {
+    stats.phase("menu");
+    key(Qt::Key_Menu);
+    at(400, [this] {
+      mount->menuReport("after the menu key");
+      closeMenu([this] { menuByButton(); });
+    });
+  }
+
+  void menuByButton() {
+    RowItem *v = mount->row(mount->firstVisibleIndex() + 1);
+    if (v == nullptr) {
+      say("context menu by the right button: no row");
+      menuByShiftF10();
+      return;
+    }
+    QPointF p = v->mapToScene(QPointF(v->width() / 2, v->height() / 2));
+    QMouseEvent press(QEvent::MouseButtonPress, p, p, window->mapToGlobal(p), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, p, p, window->mapToGlobal(p), Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &release);
+    at(400, [this] {
+      mount->menuReport("after the right button");
+      closeMenu([this] { menuByShiftF10(); });
+    });
+  }
+
+  void menuByShiftF10() {
+    RowItem *v = mount->row(mount->firstVisibleIndex() + 4);
+    if (v != nullptr) v->forceActiveFocus();
+    key(Qt::Key_F10, Qt::ShiftModifier);
+    at(400, [this] {
+      mount->menuReport("after Shift+F10");
+      if (hold > 0) {
+        at(400, [this] { idle(); });
+        return;
+      }
+      mount->menuPress(QStringLiteral("Mark read"));
+      at(600, [this] {
+        mount->menuReport("after Mark read");
+        at(400, [this] { idle(); });
+      });
+    });
   }
 
   void idle() {
@@ -1745,13 +1990,14 @@ int main(int argc, char **argv) {
   QObject::connect(&window, &QQuickWindow::beforeSynchronizing, &window, [] {
     syncStart = now();
     frameStart = lastAnimating.load();
+    stats.synced();
   }, Qt::DirectConnection);
   QObject::connect(&window, &QQuickWindow::afterSynchronizing, &window, [] { syncEnd = now(); }, Qt::DirectConnection);
   QObject::connect(&window, &QQuickWindow::beforeFrameBegin, &window, [] { renderStart = now(); }, Qt::DirectConnection);
   QObject::connect(&window, &QQuickWindow::frameSwapped, &window, [&] {
     uint64_t t = now(), applied = lastApplyEnd.load();
     bool active = lastSwap != 0 && animatingAt(lastSwap);
-    stats.frame(frameStart != 0 && frameStart < t ? t - frameStart : 0, lastSwap != 0 ? t - lastSwap : 0, active, renderStart != 0 && renderStart < t ? t - renderStart : 0, syncEnd > syncStart ? syncEnd - syncStart : 0,
+    stats.frame(t, frameStart != 0 && frameStart < t ? t - frameStart : 0, lastSwap != 0 ? t - lastSwap : 0, active, renderStart != 0 && renderStart < t ? t - renderStart : 0, syncEnd > syncStart ? syncEnd - syncStart : 0,
                 applied > lastSwap && applied < t ? t - applied : 0);
     static bool openLogged = false;
     if (!openLogged && applied != 0 && applied < t) {

@@ -70,6 +70,32 @@ function Accessibility($name, $dir) {
     } else {
       Log "${name}: no Invoke pattern"
     }
+    $value = $null
+    if ($row.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value)) {
+      Log ("{0}: third row's Value pattern: value `"{1}`", read-only {2}" -f $name, $value.Current.Value, $value.Current.IsReadOnly)
+    }
+    $selection = $null
+    if ($row.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection)) {
+      Log ("{0}: third row's SelectionItem pattern: selected {1}" -f $name, $selection.Current.IsSelected)
+    }
+  }
+  Start-Sleep -Seconds 1
+  $menuCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Menu)
+  $menus = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $menuCond))
+  $itemCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)
+  $entries = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCond))
+  Log ("{0}: UI Automation menus {1}, menu items {2}: {3}" -f $name, $menus.Count, $entries.Count, (($entries | ForEach-Object { "`"$($_.Current.Name)`" patterns $(Patterns $_)" }) -join "; "))
+  $entry = $entries | Where-Object { $_.Current.Name -eq "Mark read" } | Select-Object -First 1
+  if (-not $entry) {
+    Log "${name}: no menu item Mark read"
+    return
+  }
+  $invoke = $null
+  if ($entry.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+    $invoke.Invoke()
+    Log "${name}: menu item Mark read invoked"
+  } else {
+    Log "${name}: menu item Mark read without Invoke pattern"
   }
 }
 
@@ -99,12 +125,25 @@ function Pass($name, $backend, $a11y, $animator) {
     $script:failed++
   }
   Log "${name}: exit $($p.ExitCode)"
-  $pattern = 'pass |first frame|wait check|graphics API|Graphics API|render loop|Using|adapter|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|applied to frame|layout|text measured|gui thread per block|gui thread parts|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility (action|press)|focus (set|moved)|gen writes|qt (warning|critical)|qml component|row component|row moves|tap target|flick '
+  $pattern = 'pass |first frame|wait check|graphics API|Graphics API|render loop|Using|adapter|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|take to frame swapped|applied to frame|layout|text measured|gui thread per block|gui thread parts|gui thread per row|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility (action|press)|focus (set|moved)|context menu|gen writes|qt (warning|critical)|qml component|row component|row moves|tap target|flick '
   $stream = Join-Path $dir "stream.txt"
-  if (Test-Path $stream) {
-    Get-Content $stream -Encoding utf8 | Select-String -Pattern $pattern | Select-Object -First 160 | ForEach-Object { Log $_.Line }
-  } else {
+  if (-not (Test-Path $stream)) {
     Log "${name}: no stream.txt"
+    $script:failed++
+    return
+  }
+  Get-Content $stream -Encoding utf8 | Select-String -Pattern $pattern | Select-Object -First 200 | ForEach-Object { Log $_.Line }
+  $text = Get-Content $stream -Raw -Encoding utf8
+  $problems = @()
+  if ($text -notmatch 'layout errors 0,') { $problems += 'no "layout errors 0"' }
+  $warnings = @(Select-String -Path $stream -Pattern 'qt (warning|critical):' | Where-Object { $_.Line -notmatch 'AtSpiAdaptor' }).Count
+  if ($warnings -ne 0) { $problems += "$warnings Qt warnings" }
+  $blocks = [regex]::Matches($text, 'records applied in (\d+) blocks')
+  if ($blocks.Count -eq 0 -or [int]$blocks[$blocks.Count - 1].Groups[1].Value -eq 0) { $problems += 'no blocks applied' }
+  if ($text -notmatch ' tap to applied: ') { $problems += 'no answer to the tap' }
+  if ($problems.Count -gt 0) {
+    Log ("error: {0} failed: {1}" -f $name, ($problems -join '; '))
+    $script:failed++
   }
 }
 

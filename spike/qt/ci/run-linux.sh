@@ -52,6 +52,9 @@ pass() {
       log "$name: $(tail -n 1 "$dir/atspi-tree.txt")"
       timeout 30 python3 "$here/atspi.py" act "Mark read" 2 > "$dir/atspi-act.txt" 2>&1
       log "$name: $(tail -n 1 "$dir/atspi-act.txt")"
+      sleep 1
+      timeout 30 python3 "$here/atspi.py" menu "Mark read" > "$dir/atspi-menu.txt" 2>&1
+      log "$name: $(tail -n 1 "$dir/atspi-menu.txt")"
       sleep 2
       touch "$dir/done"
     fi
@@ -64,7 +67,18 @@ pass() {
     [ "$a11y" = yes ] && kill "$DBUS_SESSION_BUS_PID" 2> /dev/null
     exit "$code"
   ) || failed=$((failed + 1))
-  grep -E 'pass |first frame|wait check|graphics API|GL_RENDERER|Graphics API|render loop|Using|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|applied to frame|layout|text measured|gui thread per block|gui thread parts|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility (action|press)|focus (set|moved)|gen writes|qt (warning|critical)|qml component|row component|row moves|tap target|flick ' "$dir/stream.txt" | head -n 160 | tee -a "$out/run.log"
+  grep -E 'pass |first frame|wait check|graphics API|GL_RENDERER|Graphics API|render loop|Using|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|take to frame swapped|applied to frame|layout|text measured|gui thread per block|gui thread parts|gui thread per row|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility (action|press)|focus (set|moved)|context menu|gen writes|qt (warning|critical)|qml component|row component|row moves|tap target|flick ' "$dir/stream.txt" | head -n 200 | tee -a "$out/run.log"
+  local problems= warnings applied
+  grep -q 'layout errors 0,' "$dir/stream.txt" || problems="$problems no \"layout errors 0\";"
+  warnings=$(grep -E 'qt (warning|critical):' "$dir/stream.txt" | grep -v -c 'AtSpiAdaptor')
+  [ "${warnings:-0}" = 0 ] || problems="$problems $warnings Qt warnings;"
+  applied=$(grep -o 'records applied in [0-9]* blocks' "$dir/stream.txt" | tail -n 1 | cut -d ' ' -f 4)
+  [ "${applied:-0}" -gt 0 ] || problems="$problems no blocks applied;"
+  grep -q ' tap to applied: ' "$dir/stream.txt" || problems="$problems no answer to the tap;"
+  if [ -n "$problems" ]; then
+    log "error: $name failed:$problems"
+    failed=$((failed + 1))
+  fi
 }
 
 pass warm rhi no
