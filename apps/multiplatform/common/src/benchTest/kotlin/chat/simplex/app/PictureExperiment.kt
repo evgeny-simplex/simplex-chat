@@ -166,6 +166,7 @@ class ExperimentParameters(
   val seed: Long,
   val repeat: Double,
   val memory: MemoryMeasurement?,
+  val deadline: Long?,
   val out: File
 ) {
   companion object {
@@ -180,6 +181,7 @@ class ExperimentParameters(
         seed = value("seed")?.toLong() ?: 0L,
         repeat = repeat,
         memory = value("memory")?.let { memoryMeasurement(it) },
+        deadline = value("deadline")?.toLong(),
         out = File(out)
       )
     }
@@ -212,6 +214,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
   )
   private var startThermal: ThermalState? = null
   private val apple = System.getProperty("os.name").orEmpty().startsWith("Mac")
+  private val deadlineNanos = parameters.deadline?.let { platform.nanos() + it * 1_000_000_000L }
 
   fun run() {
     try {
@@ -285,6 +288,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "seed", parameters.seed)
     results.line("DEVICE", "repeat", parameters.repeat)
     results.line("DEVICE", "memory", parameters.memory?.let { "${it.operation.id}/${it.source}/${it.side.id}" })
+    results.line("DEVICE", "deadline", parameters.deadline)
     results.line("DEVICE", "available_processors", Runtime.getRuntime().availableProcessors())
     cpuValues("cpu_capacity")?.let { results.line("DEVICE", "cpu_capacity", it.joinToString(",")) }
     cpuValues("cpufreq/cpuinfo_max_freq")?.let { results.line("DEVICE", "cpu_max_freq_khz", it.joinToString(",")) }
@@ -329,10 +333,18 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     val random = Random(parameters.seed)
     val first = groups.indices.shuffled(random)
     val again = first.shuffled(random).take(ceil(groups.size * parameters.repeat).toInt())
-    first.forEachIndexed { order, index -> runGroup(groups[index], index, order, 1) }
-    again.forEachIndexed { k, index -> runGroup(groups[index], groups.size + k, first.size + k, 2) }
+    val planned: List<() -> Unit> =
+      first.mapIndexed { order, index -> { runGroup(groups[index], index, order, 1) } } +
+        again.mapIndexed { k, index -> { runGroup(groups[index], groups.size + k, first.size + k, 2) } }
+    var started = 0
+    for (start in planned) {
+      if (deadlineNanos != null && platform.nanos() >= deadlineNanos) break
+      start()
+      started++
+    }
+    if (started < planned.size) results.line("DEVICE", "deadline_reached", "${planned.size - started} of ${planned.size} groups not started")
     results.line("DEVICE", "sandbox_instances_created", chatBenchSandboxTotals()[0])
-    results.line("END", first.size + again.size, results.samples, results.excluded)
+    results.line("END", started, results.samples, results.excluded)
   }
 
   private fun buildGroups(): List<ExperimentGroup> {
