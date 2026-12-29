@@ -1,5 +1,6 @@
 package chat.simplex.app
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -298,6 +299,22 @@ class ChatListRulesTest {
     waitForIdle()
     assertTrue(onAllNodesWithText(active.displayName).fetchSemanticsNodes().isNotEmpty())
     onAllNodesWithText(hidden.displayName).assertCountEquals(0)
+  }
+
+  @Test
+  fun hiddenProfileIsLeftOutOfTheUnreadBadge() = runComposeUiTest {
+    runBlocking { loadChats() }
+    val hidden = ChatModel.users.single { !it.user.activeUser }
+    assertTrue(hidden.user.hidden)
+    assertTrue(hidden.unreadCount > 0)
+    setContent {
+      ChatListToolbar(MutableStateFlow(AnimatedViewState.GONE), LazyListState(), stopped = false) {}
+    }
+    waitForIdle()
+    onAllNodesWithText("", useUnmergedTree = true).assertCountEquals(0)
+    ChatModel.users[ChatModel.users.indexOf(hidden)] = hidden.copy(user = hidden.user.copy(viewPwdHash = null))
+    waitForIdle()
+    onAllNodesWithText("", useUnmergedTree = true).assertCountEquals(1)
   }
 
   @Test
