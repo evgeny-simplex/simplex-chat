@@ -87,8 +87,9 @@ private class DesktopExperiment : ExperimentPlatform {
     "master_row" to "the file read, isImageFile and decodeBoundedImage(data, 1000), as master's getLoadedImage without its cache; WebP: none, as ImageIO has no WebP reader",
     "master_full" to "the file read and decodeBoundedImage(data, 4320), as master's getBitmapFromByteArray; WebP: none",
     "master_preview" to "base64ToBitmap of master without its cache, its image stream closed",
-    "master_anim" to "the file read, then openAnimation and the frames of playFrames of master's AnimatedImage.desktop.kt, without the waits between frames; animated WebP: none",
-    "sandbox_show" to "nativeChatImageOpen in a box of master's size, chatImageNextFramePixels into an ImageBitmap of the size it reports, nativeChatImageClose",
+    "master_anim" to "the file read, then openAnimation and the frames of playFrames of master's AnimatedImage.desktop.kt, each frame read at the start plus the frame delays of the frames before it; animated WebP: none",
+    "sandbox_show" to "nativeChatImageOpen in a box of master's size, chatImageNextFramePixels into an ImageBitmap of the size it reports, nativeChatImageClose; " +
+      "an animation's frames each at the start plus the durations that chatImageNextFramePixels returned for the frames before it, by the app's frameDuration",
     "sandbox_send" to "nativeChatPrepareImage(path, -1, picked, the picture within 261120 bytes as auto, the preview within 14000), the JSON and the picture's base64 decoded",
     "sources" to "encoded by Skia of Compose Desktop"
   )
@@ -137,17 +138,20 @@ private class DesktopExperiment : ExperimentPlatform {
 
   override fun sandboxFrames(image: Long, info: IntArray, frames: Int): ExperimentOutcome {
     val bitmap = ImageBitmap(info[1], info[2], hasAlpha = info[5] != 0, colorSpace = if (info[6] == 1) ColorSpaces.DisplayP3 else ColorSpaces.Srgb).asSkiaBitmap()
+    val pacing = PacedFrames()
     repeat(frames) {
-      val pixels = bitmap.peekPixels() ?: return ExperimentOutcome.Failed("the frame's bitmap has no pixels")
+      pacing.await()
+      val pixels = bitmap.peekPixels() ?: return ExperimentOutcome.Failed("the frame's bitmap has no pixels", bitmap::close)
       val status = try {
         chatImageNextFramePixels(image, pixels.addr, pixels.rowBytes, bitmap.height, if (bitmap.imageInfo.colorType == ColorType.BGRA_8888) 1 else 0)
       } finally {
         pixels.close()
         bitmap.notifyPixelsChanged()
       }
-      if (status < 0) return ExperimentOutcome.Failed("chatImageNextFramePixels returned $status")
+      if (status < 0) return ExperimentOutcome.Failed("chatImageNextFramePixels returned $status", bitmap::close)
+      pacing.shown(sandboxFrameDuration(status))
     }
-    return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.width * bitmap.height * 4L * frames)
+    return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.width * bitmap.height * 4L * frames, bitmap::close)
   }
 
   override fun stream(lines: List<String>) = lines.forEach { println(it) }
@@ -156,7 +160,7 @@ private class DesktopExperiment : ExperimentPlatform {
 private fun sendPicked(path: String): ExperimentOutcome {
   val preview = resizeImageFileToStrSize(path, EXPERIMENT_PREVIEW_MAX_SIZE) ?: return ExperimentOutcome.Failed("master's pipeline made no preview")
   val picture = resizeImageFileToDataSize(path, MAX_IMAGE_SIZE) ?: return ExperimentOutcome.Failed("master's pipeline made no picture")
-  return ExperimentOutcome.Sent(picture, preview)
+  return ExperimentOutcome.Sent(picture, preview) {}
 }
 
 private fun loadedImage(path: String): ExperimentOutcome {
@@ -165,7 +169,7 @@ private fun loadedImage(path: String): ExperimentOutcome {
   return shown(decodeBoundedImage(data, MAX_THUMBNAIL_DIMENSION))
 }
 
-private fun shown(image: ImageBitmap): ExperimentOutcome = ExperimentOutcome.Shown(image.width, image.height, image.width * image.height * 4L)
+private fun shown(image: ImageBitmap): ExperimentOutcome = ExperimentOutcome.Shown(image.width, image.height, image.width * image.height * 4L, image.asSkiaBitmap()::close)
 
 private fun subsampled(source: ExperimentSource, sampleSize: Int): Pair<Int, Int> =
   (source.width + sampleSize - 1) / sampleSize to (source.height + sampleSize - 1) / sampleSize
@@ -265,17 +269,20 @@ private fun playedAnimation(path: String): ExperimentOutcome {
   try {
     val codec = animation.codec
     val bitmap = Bitmap()
-    if (!bitmap.allocPixels(codec.imageInfo.withColorAlphaType(ColorAlphaType.PREMUL))) return ExperimentOutcome.Failed("allocPixels refused the frame")
+    if (!bitmap.allocPixels(codec.imageInfo.withColorAlphaType(ColorAlphaType.PREMUL))) return ExperimentOutcome.Failed("allocPixels refused the frame", bitmap::close)
+    val pacing = PacedFrames()
     var debt = 0
     for (i in animation.priorFrames.indices) {
+      pacing.await()
       val startedDecoding = System.nanoTime()
       codec.readPixels(bitmap, i, animation.priorFrames[i])
       val decodedIn = System.nanoTime() - startedDecoding
       debt = slowFrameDebt(debt, decodedIn > MAX_FRAME_DECODE_MS * 1_000_000)
       bitmap.asComposeImageBitmap()
-      if (debt >= MAX_SLOW_FRAME_DEBT) return ExperimentOutcome.Failed("playFrames stops at frame $i as too expensive to decode")
+      if (debt >= MAX_SLOW_FRAME_DEBT) return ExperimentOutcome.Failed("playFrames stops at frame $i as too expensive to decode", bitmap::close)
+      pacing.shown(animation.frameDelays[i])
     }
-    return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.width * bitmap.height * 4L * animation.priorFrames.size)
+    return ExperimentOutcome.Shown(bitmap.width, bitmap.height, bitmap.width * bitmap.height * 4L * animation.priorFrames.size, bitmap::close)
   } finally {
     animation.codec.close()
   }
