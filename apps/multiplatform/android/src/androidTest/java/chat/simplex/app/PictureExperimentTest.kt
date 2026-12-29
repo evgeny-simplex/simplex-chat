@@ -56,7 +56,6 @@ class PictureExperimentTest {
     val parameters = ExperimentParameters.parse { arguments.getString(it) }
     assumeTrue("the out argument is not set", parameters != null)
     val instrumentation = InstrumentationRegistry.getInstrumentation()
-    val before = dumpability()
     if (parameters!!.memory != null) Os.prctl(OsConstants.PR_SET_DUMPABLE, 1, 0, 0, 0)
     ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
       scenario.onActivity {
@@ -66,15 +65,12 @@ class PictureExperimentTest {
           it.setTurnScreenOn(true)
         }
       }
-      PictureExperiment(AndroidExperiment(instrumentation, before), parameters, File(instrumentation.targetContext.cacheDir, EXPERIMENT_SOURCES_DIR)).run()
+      PictureExperiment(AndroidExperiment(instrumentation), parameters, File(instrumentation.targetContext.cacheDir, EXPERIMENT_SOURCES_DIR)).run()
     }
   }
 }
 
-private fun dumpability(): String =
-  "dumpable ${Os.prctl(OsConstants.PR_GET_DUMPABLE, 0, 0, 0, 0)}, clear_refs uid ${Os.stat("/proc/self/clear_refs").st_uid}, process uid ${Os.getuid()}"
-
-private class AndroidExperiment(private val instrumentation: Instrumentation, private val probe: String) : ExperimentPlatform {
+private class AndroidExperiment(private val instrumentation: Instrumentation) : ExperimentPlatform {
   private val context = instrumentation.targetContext
   private val power = context.getSystemService(PowerManager::class.java)
 
@@ -105,8 +101,7 @@ private class AndroidExperiment(private val instrumentation: Instrumentation, pr
     "memory_class_mb" to (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass.toString(),
     "cpuset" to procText("/proc/self/cpuset"),
     "interactive" to power.isInteractive.toString(),
-    "probe_before" to probe,
-    "probe_after" to dumpability(),
+    "dumpable" to Os.prctl(OsConstants.PR_GET_DUMPABLE, 0, 0, 0, 0).toString(),
     "process" to "the app's process under instrumentation, with ComponentActivity resumed and shown when locked, and the screen kept on",
     "main_thread" to "the app's main thread, by Instrumentation.runOnMainSync for each operation",
     "master_send" to "chat_bench_master_resize_image_file_uri(path, 14000), then chat_bench_master_resize_image_file(path, 261120, -1) decoded from base64; " +
