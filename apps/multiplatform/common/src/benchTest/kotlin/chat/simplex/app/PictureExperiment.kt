@@ -1,6 +1,10 @@
 package chat.simplex.app
 
+import chat.simplex.common.model.CryptoFileArgs
+import chat.simplex.common.model.WriteFileResult
 import chat.simplex.common.model.json
+import chat.simplex.common.model.readCryptoFile
+import chat.simplex.common.platform.ChatCtrl
 import chat.simplex.common.platform.PictureOptions
 import chat.simplex.common.platform.PictureOrigin
 import chat.simplex.common.platform.PrepareImageOptions
@@ -19,10 +23,14 @@ import chat.simplex.common.platform.chatBenchSandboxPlacement
 import chat.simplex.common.platform.chatBenchSandboxTotals
 import chat.simplex.common.platform.chatBenchSetThread
 import chat.simplex.common.platform.chatBenchThreadCpuNs
+import chat.simplex.common.platform.chatEncryptFile
+import chat.simplex.common.platform.chatMigrateInit
 import chat.simplex.common.platform.nativeChatImageClose
 import chat.simplex.common.platform.nativeChatImageOpen
 import chat.simplex.common.platform.nativeChatPrepareImage
+import chat.simplex.common.views.helpers.DBMigrationResult
 import chat.simplex.common.views.helpers.MAX_IMAGE_SIZE
+import chat.simplex.common.views.helpers.MigrationConfirmation
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import java.io.ByteArrayOutputStream
@@ -116,7 +124,9 @@ enum class StillFormat(val id: String, val quality: Int) {
   Webp("webp", 75)
 }
 
-class ExperimentSource(val name: String, val format: String, val width: Int, val height: Int, val frames: Int, val file: File, val input: String)
+class ExperimentSource(val name: String, val format: String, val width: Int, val height: Int, val frames: Int, val file: File, val input: String, val cryptoArgs: CryptoFileArgs? = null) {
+  fun readFile(): ByteArray = cryptoArgs?.let { readCryptoFile(input, it) } ?: file.readBytes()
+}
 
 sealed class ExperimentOutcome(val free: () -> Unit) {
   class Shown(val width: Int, val height: Int, val bytes: Long, free: () -> Unit) : ExperimentOutcome(free)
@@ -167,6 +177,7 @@ class ExperimentParameters(
   val repeat: Double,
   val memory: MemoryMeasurement?,
   val deadline: Long?,
+  val encrypted: Boolean,
   val out: File
 ) {
   companion object {
@@ -182,6 +193,11 @@ class ExperimentParameters(
         repeat = repeat,
         memory = value("memory")?.let { memoryMeasurement(it) },
         deadline = value("deadline")?.toLong(),
+        encrypted = when (val encrypted = value("encrypted")) {
+          null, "1" -> true
+          "0" -> false
+          else -> throw IllegalArgumentException("encrypted $encrypted is neither 0 nor 1")
+        },
         out = File(out)
       )
     }
@@ -289,6 +305,11 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "repeat", parameters.repeat)
     results.line("DEVICE", "memory", parameters.memory?.let { "${it.operation.id}/${it.source}/${it.side.id}" })
     results.line("DEVICE", "deadline", parameters.deadline)
+    results.line("DEVICE", "encrypted", if (parameters.encrypted) 1 else 0)
+    results.line(
+      "DEVICE", "encryption",
+      "with encrypted 1, the sources of row and full are stored as chat_encrypt_file of a temporary chat controller writes them, as master's apps store received files by default"
+    )
     results.line("DEVICE", "available_processors", Runtime.getRuntime().availableProcessors())
     cpuValues("cpu_capacity")?.let { results.line("DEVICE", "cpu_capacity", it.joinToString(",")) }
     cpuValues("cpufreq/cpuinfo_max_freq")?.let { results.line("DEVICE", "cpu_max_freq_khz", it.joinToString(",")) }
@@ -351,7 +372,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     val masterAbsent = LinkedHashSet<String>()
     val groups = parameters.operations.flatMap { operation ->
       operation.sources.flatMap { name ->
-        val source = sources.source(name)
+        val source = storedSource(operation, name)
         val sides = operation.sides.mapNotNull { side -> sideWork(side, operation, source)?.let { GroupSide(side, it) } }
         if (sides.none { it.side == ExperimentSide.Master }) masterAbsent += "${operation.id}/$name"
         parameters.conditions.filter { operation.shows || it != ExperimentCondition.Main }.map { ExperimentGroup(operation, source, it, sides) }
@@ -370,10 +391,15 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
   private fun sideWork(side: ExperimentSide, operation: ExperimentOperation, source: ExperimentSource): (() -> ExperimentOutcome)? =
     if (side == ExperimentSide.Master) platform.masterSide(operation, source) else when (operation) {
       ExperimentOperation.Send -> sandboxSend(source.input)
-      ExperimentOperation.Row, ExperimentOperation.Full -> sandboxShow(source.input, PictureOrigin.Others, platform.masterSize(operation, source), animation = false)
-      ExperimentOperation.Preview -> sandboxShow(source.input, PictureOrigin.OthersPreview, platform.masterSize(operation, source), animation = false)
-      ExperimentOperation.Anim -> sandboxShow(source.input, PictureOrigin.Others, platform.masterSize(operation, source), animation = true)
+      ExperimentOperation.Row, ExperimentOperation.Full -> sandboxShow(source, PictureOrigin.Others, platform.masterSize(operation, source), animation = false)
+      ExperimentOperation.Preview -> sandboxShow(source, PictureOrigin.OthersPreview, platform.masterSize(operation, source), animation = false)
+      ExperimentOperation.Anim -> sandboxShow(source, PictureOrigin.Others, platform.masterSize(operation, source), animation = true)
     }
+
+  private fun storedSource(operation: ExperimentOperation, name: String): ExperimentSource = when (operation) {
+    ExperimentOperation.Row, ExperimentOperation.Full -> if (parameters.encrypted) sources.encrypted(name) else sources.source(name)
+    else -> sources.source(name)
+  }
 
   private fun sandboxSend(path: String): () -> ExperimentOutcome = {
     when (val prepared = json.decodeFromString(PreparedPicture.serializer(), nativeChatPrepareImage(path, -1, prepareOptions))) {
@@ -384,9 +410,9 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     }
   }
 
-  private fun sandboxShow(input: String, origin: PictureOrigin, box: Pair<Int, Int>, animation: Boolean): () -> ExperimentOutcome = {
+  private fun sandboxShow(source: ExperimentSource, origin: PictureOrigin, box: Pair<Int, Int>, animation: Boolean): () -> ExperimentOutcome = {
     val info = IntArray(7)
-    val image = nativeChatImageOpen(input, null, null, origin.code, box.first, box.second, info)
+    val image = nativeChatImageOpen(source.input, source.cryptoArgs?.fileKey, source.cryptoArgs?.fileNonce, origin.code, box.first, box.second, info)
     val status = info[0]
     if (status == 0 || status == 3 || status == 4) {
       try {
@@ -578,7 +604,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
   }
 
   private fun measureMemory(memory: MemoryMeasurement) {
-    val source = sources.source(memory.source)
+    val source = storedSource(memory.operation, memory.source)
     writeSources()
     val work = sideWork(memory.side, memory.operation, source) ?: throw IllegalArgumentException("${memory.operation.id}/${memory.source} has no ${memory.side.id} side here")
     val placement = placements.getValue(ExperimentCondition.Background)
@@ -763,10 +789,30 @@ private class ExperimentResults(file: File, private val platform: ExperimentPlat
 
 private class ExperimentSources(private val dir: File, private val platform: ExperimentPlatform) {
   private val sources = LinkedHashMap<String, ExperimentSource>()
+  private val encryptedSources = LinkedHashMap<String, ExperimentSource>()
   val made: Collection<ExperimentSource> get() = sources.values
   val generated = ArrayList<String>()
+  private val controller: ChatCtrl by lazy {
+    val migrated = chatMigrateInit(File(dir, "controller").absolutePath, "", MigrationConfirmation.YesUp.value)
+    val result = json.decodeFromString(DBMigrationResult.serializer(), migrated[0] as String)
+    check(result == DBMigrationResult.OK) { "the temporary chat controller did not start: $result" }
+    migrated[1] as ChatCtrl
+  }
 
   fun source(name: String): ExperimentSource = sources[name] ?: make(name).also { sources[name] = it }
+
+  fun encrypted(name: String): ExperimentSource = encryptedSources.getOrPut(name) {
+    val plain = source(name)
+    val file = File(dir, "${plain.file.name}.encrypted")
+    val keys = cached("${file.name}.json") { json.encodeToString(CryptoFileArgs.serializer(), encrypt(plain.file, file)).toByteArray() }
+    ExperimentSource(name, plain.format, plain.width, plain.height, plain.frames, file, file.absolutePath, json.decodeFromString(CryptoFileArgs.serializer(), keys.readText()))
+  }
+
+  private fun encrypt(from: File, to: File): CryptoFileArgs =
+    when (val written = json.decodeFromString(WriteFileResult.serializer(), chatEncryptFile(controller, from.absolutePath, to.absolutePath))) {
+      is WriteFileResult.Result -> written.cryptoArgs
+      is WriteFileResult.Error -> throw IllegalStateException("chat_encrypt_file refused ${from.name}: ${written.writeError}")
+    }
 
   private fun make(name: String): ExperimentSource = when (name) {
     "jpeg-1280x960" -> photo(name, StillFormat.Jpeg, 1280, 960, 1)

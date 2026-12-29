@@ -110,13 +110,13 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
       "without the ImageDecoder.decodeDrawable of each picked picture that master's processPickedMedia makes before these calls; " +
       "master's app passes chat_resize_image_fd_uri and chat_resize_image_fd a descriptor that it opens by the content resolver, " +
       "while the runner passes the file's path on both sides",
-    "master_row" to "the file read, isImageFile and decodeSampledBitmapFromByteArray(data, 1000, 1000), as master's getLoadedImage without its caches",
-    "master_full" to "the file read, boundedImageSize, then the steps of coil 2.6.0's BitmapFactoryDecoder: a copy of the bytes, a bounds pass, " +
+    "master_row" to "the file read, by readCryptoFile when encrypted, isImageFile and decodeSampledBitmapFromByteArray(data, 1000, 1000), as master's getLoadedImage without its caches",
+    "master_full" to "the file read, by readCryptoFile when encrypted, boundedImageSize, then the steps of coil 2.6.0's BitmapFactoryDecoder: a copy of the bytes, a bounds pass, " +
       "the EXIF orientation of JPEG and WebP read by android.media.ExifInterface, decodeStream; ARGB_8888 in place of HARDWARE, so without the GPU upload",
     "master_preview" to "base64ToBitmap of master without its cache",
     "master_anim" to "the file read, ImageDecoder.decodeDrawable with the software allocator, as coil 2.6.0's ImageDecoderDecoder without the GPU upload, " +
       "the AnimatedImageDrawable played once on a software canvas by the condition's thread, which decodes each frame in draw at the time the drawable schedules it",
-    "sandbox_show" to "nativeChatImageOpen in a box of master's size, chatImageNextFrameBitmap into an ImageBitmap of the size it reports, nativeChatImageClose; " +
+    "sandbox_show" to "nativeChatImageOpen, with the file's key and nonce when encrypted, in a box of master's size, chatImageNextFrameBitmap into an ImageBitmap of the size it reports, nativeChatImageClose; " +
       "an animation's frames each at the start plus the durations that chatImageNextFrameBitmap returned for the frames before it, by the app's frameDuration",
     "sandbox_send" to "nativeChatPrepareImage(path, -1, picked, the picture within 261120 bytes as auto, the preview within 14000), the JSON and the picture's base64 decoded"
   )
@@ -148,8 +148,8 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
 
   override fun masterSide(operation: ExperimentOperation, source: ExperimentSource): (() -> ExperimentOutcome)? = when (operation) {
     ExperimentOperation.Send -> ({ sendPicked(source.file) })
-    ExperimentOperation.Row -> ({ loadedImage(source.input) })
-    ExperimentOperation.Full -> ({ fullScreenImage(source.input) })
+    ExperimentOperation.Row -> ({ loadedImage(source) })
+    ExperimentOperation.Full -> ({ fullScreenImage(source) })
     ExperimentOperation.Preview -> ({ base64ToBitmap(source.input)?.let { shown(it) } ?: ExperimentOutcome.Failed("base64ToBitmap refused the preview") })
     ExperimentOperation.Anim -> ({ playedAnimation(source) })
   }
@@ -190,14 +190,14 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
       null
     }
 
-  private fun loadedImage(path: String): ExperimentOutcome {
-    val data = File(path).readBytes()
+  private fun loadedImage(source: ExperimentSource): ExperimentOutcome {
+    val data = source.readFile()
     if (!isImageFile(data)) return ExperimentOutcome.Failed("isImageFile refused the file")
     return shown(decodeSampledBitmapFromByteArray(data, 1000, 1000).asImageBitmap())
   }
 
-  private fun fullScreenImage(path: String): ExperimentOutcome {
-    val data = File(path).readBytes()
+  private fun fullScreenImage(source: ExperimentSource): ExperimentOutcome {
+    val data = source.readFile()
     val (width, height) = boundedImageSize(data)
     return shown(bitmapFactoryDecode(data, width, height).asImageBitmap())
   }

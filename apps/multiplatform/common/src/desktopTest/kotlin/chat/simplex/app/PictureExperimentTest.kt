@@ -84,11 +84,11 @@ private class DesktopExperiment : ExperimentPlatform {
     "main_thread" to "the AWT event dispatch thread, by EventQueue.invokeAndWait for each operation",
     "master_send" to "chat_bench_master_resize_image_file_uri(path, 14000), then chat_bench_master_resize_image_file(path, 261120, -1) decoded from base64, " +
       "as master's processPickedMedia and desktopSaveImageInTmp; WebP: none, as master's desktop app sends no WebP as a picture",
-    "master_row" to "the file read, isImageFile and decodeBoundedImage(data, 1000), as master's getLoadedImage without its cache; WebP: none, as ImageIO has no WebP reader",
-    "master_full" to "the file read and decodeBoundedImage(data, 4320), as master's getBitmapFromByteArray; WebP: none",
+    "master_row" to "the file read, by readCryptoFile when encrypted, isImageFile and decodeBoundedImage(data, 1000), as master's getLoadedImage without its cache; WebP: none, as ImageIO has no WebP reader",
+    "master_full" to "the file read, by readCryptoFile when encrypted, and decodeBoundedImage(data, 4320), as master's getBitmapFromByteArray; WebP: none",
     "master_preview" to "base64ToBitmap of master without its cache, its image stream closed",
     "master_anim" to "the file read, then openAnimation and the frames of playFrames of master's AnimatedImage.desktop.kt, each frame read at the start plus the frame delays of the frames before it; animated WebP: none",
-    "sandbox_show" to "nativeChatImageOpen in a box of master's size, chatImageNextFramePixels into an ImageBitmap of the size it reports, nativeChatImageClose; " +
+    "sandbox_show" to "nativeChatImageOpen, with the file's key and nonce when encrypted, in a box of master's size, chatImageNextFramePixels into an ImageBitmap of the size it reports, nativeChatImageClose; " +
       "an animation's frames each at the start plus the durations that chatImageNextFramePixels returned for the frames before it, by the app's frameDuration",
     "sandbox_send" to "nativeChatPrepareImage(path, -1, picked, the picture within 261120 bytes as auto, the preview within 14000), the JSON and the picture's base64 decoded",
     "sources" to "encoded by Skia of Compose Desktop"
@@ -130,8 +130,8 @@ private class DesktopExperiment : ExperimentPlatform {
   override fun masterSide(operation: ExperimentOperation, source: ExperimentSource): (() -> ExperimentOutcome)? =
     if (source.format == StillFormat.Webp.id) null else when (operation) {
       ExperimentOperation.Send -> ({ sendPicked(source.input) })
-      ExperimentOperation.Row -> ({ loadedImage(source.input) })
-      ExperimentOperation.Full -> ({ shown(decodeBoundedImage(File(source.input).readBytes(), MAX_IMAGE_DIMENSION)) })
+      ExperimentOperation.Row -> ({ loadedImage(source) })
+      ExperimentOperation.Full -> ({ shown(decodeBoundedImage(source.readFile(), MAX_IMAGE_DIMENSION)) })
       ExperimentOperation.Preview -> ({ base64ToBitmap(source.input)?.let { shown(it) } ?: ExperimentOutcome.Failed("base64ToBitmap refused the preview") })
       ExperimentOperation.Anim -> ({ playedAnimation(source.input) })
     }
@@ -163,8 +163,8 @@ private fun sendPicked(path: String): ExperimentOutcome {
   return ExperimentOutcome.Sent(picture, preview) {}
 }
 
-private fun loadedImage(path: String): ExperimentOutcome {
-  val data = File(path).readBytes()
+private fun loadedImage(source: ExperimentSource): ExperimentOutcome {
+  val data = source.readFile()
   if (!isImageFile(data)) return ExperimentOutcome.Failed("isImageFile refused the file")
   return shown(decodeBoundedImage(data, MAX_THUMBNAIL_DIMENSION))
 }
