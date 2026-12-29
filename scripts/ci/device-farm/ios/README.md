@@ -25,14 +25,17 @@ The workflow ios-sim, with the inputs:
 | Input | Runs |
 |---|---|
 | `picture_experiment` | the experiment's operations, such as `send,row,preview,anim`, in the simulator with the simulator's core built at -O0, under the conditions main and background; the artifact `picture-experiment-simulator` |
-| `picture_experiment_ipa` | the iOS core built by Nix as for the App Store, or reused from an earlier run of the branch with the same sources, and the artifact `picture-experiment-ios`: SimpleX.ipa, PictureExperimentUITests.ipa, testspec.yml and xcode.txt; as the only input, without the simulator's core and the scripted test |
+| `picture_experiment_ipa` | the iOS core built by Nix as for the App Store, or reused from an earlier run with the same sources, and the artifact `picture-experiment-ios`: SimpleX.ipa, PictureExperimentUITests.ipa, testspec.yml and xcode.txt; as the only input, without the simulator's core and the scripted test |
+| `cores_branch` | the branch whose earlier runs built the cores to reuse, such as `ep/sandbox-experiment-ios`; empty for this branch |
 
 ```sh
-gh workflow run ios-sim.yml --ref <branch> -f picture_experiment=send,row,preview,anim
+gh workflow run ios-sim.yml --ref <branch> -f picture_experiment=send,row,preview,anim -f picture_experiment_ipa=true -f cores_branch=ep/sandbox-experiment-ios
 gh workflow run ios-sim.yml --ref <branch> -f picture_experiment_ipa=true
 ```
 
-The two inputs are given to separate runs, one after the other, as a newer run of ios-sim on a branch cancels the older one.
+The iOS core's name is the hash of its sources before any build of the job,
+so that a run with both inputs, whose simulator core build generates files in cbits,
+finds the core of a run with `picture_experiment_ipa` alone.
 The Nix build of the iOS core builds GHC 9.14.2 from source: in a run of its own on 29 Dec it took 2 h 40 min,
 GHC 1 h 41 min of them; after the simulator's run on 28 Dec, the job's limit of 360 minutes stopped it at 3 h 26 min.
 In a run with `picture_experiment_ipa`, that build has 350 minutes;
