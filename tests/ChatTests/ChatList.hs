@@ -467,6 +467,9 @@ testChatListRecordings ps = do
                 alice <## "ok"
                 alice ##> "/create user alisa"
                 showActiveUser alice "alisa"
+                connectUsers alice dan
+                dan #> "@alisa hi alisa"
+                alice <# "dan> hi alisa"
                 alice ##> "/hide user my_password"
                 alice <## "current user alisa:"
                 alice <## "messages are hidden (use /tail to view)"
