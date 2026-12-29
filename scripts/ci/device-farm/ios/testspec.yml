@@ -22,7 +22,9 @@ phases:
         TEST_RUNNER_PICTURE_EXPERIMENT_CONDITIONS=main,background,little,big \
         TEST_RUNNER_PICTURE_EXPERIMENT_SEED=1 \
         TEST_RUNNER_PICTURE_EXPERIMENT_REPEAT=0.05 \
-        TEST_RUNNER_PICTURE_EXPERIMENT_MINUTES=80 \
+        TEST_RUNNER_PICTURE_EXPERIMENT_DEADLINE=3600 \
+        TEST_RUNNER_PICTURE_EXPERIMENT_ENCRYPTED=1 \
+        TEST_RUNNER_PICTURE_EXPERIMENT_MINUTES=72 \
         TEST_RUNNER_PICTURE_EXPERIMENT_MEMORY=send/jpeg-1280x960/master,send/jpeg-1280x960/sandbox-new,send/jpeg-4032x3024/master,send/jpeg-4032x3024/sandbox-new,send/jpeg-8064x6048/master,send/jpeg-8064x6048/sandbox-new,send/png-1179x2556/master,send/png-1179x2556/sandbox-new,send/png-4032x3024/master,send/png-4032x3024/sandbox-new,send/webp-1280x960/master,send/webp-1280x960/sandbox-new,send/webp-4032x3024/master,send/webp-4032x3024/sandbox-new,row/jpeg-sent/master,row/jpeg-sent/sandbox-new,row/jpeg-sent/sandbox-reset,row/jpeg-sent/sandbox-reuse,row/png-sent/master,row/png-sent/sandbox-new,row/png-sent/sandbox-reset,row/png-sent/sandbox-reuse,row/webp-1600x1200/master,row/webp-1600x1200/sandbox-new,row/webp-1600x1200/sandbox-reset,row/webp-1600x1200/sandbox-reuse,row/jpeg-4032x3024/master,row/jpeg-4032x3024/sandbox-new,row/jpeg-4032x3024/sandbox-reset,row/jpeg-4032x3024/sandbox-reuse,preview/jpeg-preview/master,preview/jpeg-preview/sandbox-new,preview/jpeg-preview/sandbox-reset,preview/jpeg-preview/sandbox-reuse,preview/png-preview/master,preview/png-preview/sandbox-new,preview/png-preview/sandbox-reset,preview/png-preview/sandbox-reuse,anim/gif-480x360/master,anim/gif-480x360/sandbox-new,anim/webp-480x360/master,anim/webp-480x360/sandbox-new \
         xcodebuild test-without-building \
           -destination id=$DEVICEFARM_DEVICE_UDID \

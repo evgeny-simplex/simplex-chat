@@ -14,8 +14,8 @@ The UI test `PictureExperimentUITests` of the target Tests iOS launches it and r
 | webp-sources.sh | the WebP sources, which ImageIO does not encode on iOS: the runner's pixels as PPM, `cwebp -q 75` of the libwebp submodule, the animated WebP assembled as the Kotlin runner does, and manifest.txt naming the encoder |
 | webp-sources/main.swift | the tool of webp-sources.sh, compiled with apps/ios/SimpleXChat/PictureExperimentPixels.swift |
 | build.sh | the scheme SimpleX Picture Experiment built for testing in Release with `PICTURE_BENCH`, the WebP sources copied into SimpleX.app/PictureExperimentSources; for iphoneos, unsigned SimpleX.ipa and PictureExperimentUITests.ipa, built with Xcode 26.3 when the runner has it |
-| simulator.sh | the UI test in a new iPhone 17 simulator with the operations of `PICTURE_EXPERIMENT_OPERATIONS`, the conditions, seed and repeat of testspec.yml and its peak-memory launches of those operations, within 180 minutes; then scripts/ci/picture-experiment.py with `--strict`, whose tables go to the job summary |
-| testspec.yml | the Device Farm test spec: the 42 peak-memory launches, then the groups, within 80 minutes |
+| simulator.sh | the UI test in a new iPhone 17 simulator with the operations of `PICTURE_EXPERIMENT_OPERATIONS`, the conditions, seed, repeat, deadline and encryption of testspec.yml and its peak-memory launches of those operations, within 180 minutes; then scripts/ci/picture-experiment.py with `--strict`, whose tables go to the job summary |
+| testspec.yml | the Device Farm test spec: the groups' launch, which starts no group after 3600 s, then the 42 peak-memory launches, within 72 minutes |
 
 ## CI
 
@@ -52,9 +52,14 @@ A run of type `XCTEST_UI` on the Apple iPhone 14, with these uploads:
 | `XCTEST_UI_TEST_SPEC` | testspec.yml |
 
 The test spec passes the parameters as `TEST_RUNNER_PICTURE_EXPERIMENT_<NAME>`:
-`OPERATIONS`, `CONDITIONS`, `SEED`, `REPEAT`, `MEMORY` (launches of one measurement each, separated by commas)
+`OPERATIONS`, `CONDITIONS`, `SEED`, `REPEAT`,
+`DEADLINE` (the seconds from the start of the groups' launch after which it starts no group, and ends with its END line),
+`ENCRYPTED` (1: the pictures of row and full are stored encrypted, as master's apps store received files, and both sides decrypt them),
+`MEMORY` (launches of one measurement each, separated by commas, after the groups' launch and with the sources it made;
+a peak-memory launch that makes a source fails)
 and `MINUTES` (the time after which the UI test starts no launch and stops waiting).
-The UI test passes them to the app as `-experiment-<name> <value>`,
+The UI test starts the groups' launch first, then the peak-memory launches,
+and passes the parameters to the app as `-experiment-<name> <value>`, `DEADLINE` to the groups' launch, `ENCRYPTED` to every launch,
 with `-experiment-out`, a file in the app's Documents,
 and `-experiment-stream`, the port on the loopback interface on which the UI test receives the results.
 
@@ -84,6 +89,20 @@ Master's send takes 4 to 90 s in the simulator, as its core is built at -O0.
 With the desktop core's send times, master 1.6 to 2.3 s and the sandbox 0.9 to 1.5 s, 20 of each,
 a send group takes about 76 s: 21 groups and 2 repeats take 29 min, and 42 min at two thirds of that speed.
 Under little, on the efficiency cores, send may take up to 7 min more.
-With about 7 min of memory launches, the UI test takes 68 min, and up to 87 min in the slower case,
-in which the 80 minutes of `MINUTES` end the groups' launch before its last groups.
-The run meters the UI test with the installation and post_test phases; its execution timeout is at least 90 minutes.
+So the groups take an estimated 60 to 80 min on the iPhone.
+
+The iPhone's run stays within 85 metered minutes, Device Farm's setup included:
+
+| Part | Minutes |
+|---|---|
+| Device Farm's setup before the test spec: total minus metered minutes of the project's 8 earlier iOS runs | 7 to 8 |
+| install and pre_test, and the installation of both apps by xcodebuild, estimated | 2 |
+| the groups' launch: no group starts after `DEADLINE`, and the last one ends within about 3 min | 60 to 63 |
+| the 42 peak-memory launches after it, about 8 s each, estimated | 6 |
+| post_test, estimated | 1 |
+| total | 76 to 80 |
+
+The UI test ends its launches at the latest after the 72 minutes of `MINUTES`, so the run takes at most 83 minutes.
+The groups that the deadline leaves out are the last of the shuffled order, the repeats first;
+the results state their number in `DEVICE groups_not_started`.
+The run's execution timeout is at least 90 minutes.
