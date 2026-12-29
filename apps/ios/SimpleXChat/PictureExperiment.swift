@@ -305,7 +305,7 @@ public final class PictureExperiment {
             ("screen_max_fps", "\(maximumFramesPerSecond)"),
             ("address_space_end", addressSpaceEnd()),
             ("energy_nj_start", "\(chat_bench_energy_nj())"),
-            ("process", "the app built with PICTURE_BENCH, launched with the experiment's arguments by the UI test PictureExperimentUITests; hs_init as the app does, the chat not started; a chat controller of a temporary database created before the first group when a source is encrypted, for chat_encrypt_file"),
+            ("process", "the app built with PICTURE_BENCH, launched with the experiment's arguments by the UI test PictureExperimentUITests; hs_init as the app does, the chat not started; for chat_encrypt_file, a chat controller of a temporary database in background mode, whose agent runs only its subscriber thread, created before the first group when a source is encrypted"),
             ("main_thread", "the app's main thread, by DispatchQueue.main.sync for each operation"),
             ("master_send", "chat_bench_master_resize_image_file_uri(path, 14000), then chat_bench_master_resize_image_file(path, 261120, -1) decoded from base64, as master's imagePreview and saveImageFile; " +
                 "for an output either returns empty, as for WebP: UIImage(data:) of the file, made once for both outputs, then imageHasAlpha, jpegData(0.85) or pngData, " +
@@ -1148,7 +1148,7 @@ private final class ExperimentSources {
         let database = directory.deletingLastPathComponent().appendingPathComponent(EXPERIMENT_DATABASE_DIR, isDirectory: true)
         try? FileManager.default.removeItem(at: database)
         try FileManager.default.createDirectory(at: database, withIntermediateDirectories: true)
-        let (result, created) = chatInitTemporaryDatabase(url: database.appendingPathComponent("simplex_v1"))
+        let (result, created) = chatInitTemporaryDatabase(url: database.appendingPathComponent("simplex_v1"), backgroundMode: true)
         guard result == .ok, let created else { throw ExperimentError("no chat controller with a temporary database: \(result)") }
         controller = created
         return created
