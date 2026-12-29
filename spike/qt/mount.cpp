@@ -364,10 +364,10 @@ class MotionWindows {
     }
   }
 
-  bool at(uint64_t t) {
+  bool at(uint64_t t, uint64_t period) {
     std::lock_guard<std::mutex> g(lock);
     for (const Window &w : windows) {
-      if (w.since != 0 && w.since <= t && t < w.until) return true;
+      if (w.since != 0 && w.since <= t && t + period <= w.until) return true;
     }
     return false;
   }
@@ -400,7 +400,7 @@ void animating(uint64_t ms) {
 }
 
 bool animatingAt(uint64_t t) {
-  return motionWindows.at(t);
+  return motionWindows.at(t, stats.periodNs());
 }
 
 class Mount;
