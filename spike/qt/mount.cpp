@@ -523,10 +523,11 @@ class Mount : public QObject {
                                              "  readonly property var names: [\"Pin\", \"Mark read\", \"Delete\"]\n"
                                              "  property var made: []\n"
                                              "  property Component entry: Component { MenuItem { property int bit: 0; onTriggered: menu.chosen(bit) } }\n"
-                                             "  function openFor(row, px, py, bits) {\n    while (count > 0) takeItem(0)\n    for (const old of made) old.destroy()\n    made = []\n"
+                                             "  Component.onCompleted: contentItem.parent.Accessible.name = \"Actions\"\n"
+                                             "  function openFor(row, px, py, bits, byKeys) {\n    while (count > 0) takeItem(0)\n    for (const old of made) old.destroy()\n    made = []\n"
                                              "    for (let k = 0; k < names.length; k++) {\n      if ((bits & (1 << k)) === 0) continue\n"
                                              "      const item = entry.createObject(null, { text: names[k], bit: 1 << k })\n      made.push(item)\n      addItem(item)\n    }\n"
-                                             "    popup(row, px, py)\n  }\n"
+                                             "    popup(row, px, py)\n    if (byKeys) currentIndex = 0\n  }\n"
                                              "  function itemNames() {\n    let s = []\n    for (let k = 0; k < count; k++) s.push(itemAt(k).text)\n    return s.join(\", \")\n  }\n}\n");
     menu = menuComponent->create();
     if (menu == nullptr) {
@@ -534,6 +535,8 @@ class Mount : public QObject {
     } else {
       menu->setParent(this);
       connect(menu, SIGNAL(chosen(int)), this, SLOT(menuChosen(int)));
+      auto *menuContent = menu->property("contentItem").value<QQuickItem *>();
+      menuBox = menuContent != nullptr ? menuContent->parentItem() : nullptr;
     }
     connect(list, SIGNAL(contentYChanged()), this, SLOT(scrolled()));
     connect(list, SIGNAL(movingChanged()), this, SLOT(movingChanged()));
@@ -541,25 +544,37 @@ class Mount : public QObject {
 
   void apply(const Batch &b);
 
-  void openMenu(RowItem *v, qreal x, qreal y, const char *how) {
+  void openMenu(RowItem *v, qreal x, qreal y, const char *how, bool byKeys) {
     if (menu == nullptr || v->menuAction == 0 || v->actions == 0) {
       say("context menu by %s on row %d: none", how, v->node);
       return;
     }
     menuNode = v->node;
-    QMetaObject::invokeMethod(menu, "openFor", Q_ARG(QVariant, QVariant::fromValue<QObject *>(v)), Q_ARG(QVariant, x), Q_ARG(QVariant, y), Q_ARG(QVariant, v->actions));
-    say("context menu opened by %s on row %d, long press action %d", how, v->node, v->menuAction);
+    QMetaObject::invokeMethod(menu, "openFor", Q_ARG(QVariant, QVariant::fromValue<QObject *>(v)), Q_ARG(QVariant, x), Q_ARG(QVariant, y), Q_ARG(QVariant, v->actions), Q_ARG(QVariant, byKeys));
+    QQuickItem *f = window->activeFocusItem();
+    bool focusEvent = f != nullptr && f == menuBox && QAccessible::isActive();
+    if (focusEvent) {
+      QAccessibleEvent ev(f, QAccessible::Focus);
+      QAccessible::updateAccessibility(&ev);
+    }
+    QAccessibleInterface *i = menuBox != nullptr ? QAccessible::queryAccessibleInterface(menuBox) : nullptr;
+    say("context menu opened by %s on row %d, long press action %d; menu \"%s\", accessible role %d; focus on %s%s", how, v->node, v->menuAction, i != nullptr ? qUtf8Printable(i->text(QAccessible::Name)) : "", i != nullptr ? (int)i->role() : -1,
+        qUtf8Printable(focusText()), focusEvent ? ", focus event sent for the menu" : "");
+  }
+
+  QString focusText() const {
+    QQuickItem *f = window->activeFocusItem();
+    QString focus = f == nullptr ? QStringLiteral("none") : QString::fromLatin1(f->metaObject()->className());
+    if (auto *r = qobject_cast<RowItem *>(f)) focus += QStringLiteral(" row ") + QString::number(r->node);
+    if (f != nullptr && f->property("text").isValid()) focus += QStringLiteral(" \"") + f->property("text").toString() + QStringLiteral("\"");
+    return focus;
   }
 
   void menuReport(const char *when) {
     if (menu == nullptr) return;
     QVariant names;
     QMetaObject::invokeMethod(menu, "itemNames", Q_RETURN_ARG(QVariant, names));
-    QQuickItem *f = window->activeFocusItem();
-    QString focus = f == nullptr ? QStringLiteral("none") : QString::fromLatin1(f->metaObject()->className());
-    if (auto *r = qobject_cast<RowItem *>(f)) focus += QStringLiteral(" row ") + QString::number(r->node);
-    if (f != nullptr && f->property("text").isValid()) focus += QStringLiteral(" \"") + f->property("text").toString() + QStringLiteral("\"");
-    say("context menu %s: opened %d, items [%s], focus on %s", when, menu->property("opened").toBool() ? 1 : 0, qUtf8Printable(names.toString()), qUtf8Printable(focus));
+    say("context menu %s: opened %d, items [%s], focus on %s", when, menu->property("opened").toBool() ? 1 : 0, qUtf8Printable(names.toString()), qUtf8Printable(focusText()));
   }
 
   bool menuOpened() const { return menu != nullptr && menu->property("opened").toBool(); }
@@ -1047,6 +1062,7 @@ class Mount : public QObject {
   int tapRow = 0;
   const char *tapKind = "";
   QObject *menu = nullptr;
+  QQuickItem *menuBox = nullptr;
   int menuNode = 0;
 
  public:
@@ -1058,13 +1074,13 @@ void RowItem::tapped() {
 }
 
 void RowItem::contextMenu(qreal x, qreal y) {
-  theMount->openMenu(this, x, y, "the right button");
+  theMount->openMenu(this, x, y, "the right button", false);
 }
 
 void RowItem::keyPressEvent(QKeyEvent *event) {
   bool menuKey = event->key() == Qt::Key_Menu, shiftF10 = event->key() == Qt::Key_F10 && (event->modifiers() & Qt::ShiftModifier) != 0;
   if (menuKey || shiftF10) {
-    theMount->openMenu(this, width() / 2, height() / 2, menuKey ? "the menu key" : "Shift+F10");
+    theMount->openMenu(this, width() / 2, height() / 2, menuKey ? "the menu key" : "Shift+F10", true);
     event->accept();
     return;
   }
@@ -1848,7 +1864,38 @@ class Scenario : public QObject {
     QCoreApplication::sendEvent(window, &release);
     at(400, [this] {
       mount->menuReport("after the right button");
-      closeMenu([this] { menuByShiftF10(); });
+      closeMenu([this] { menuByKeys(); });
+    });
+  }
+
+  void menuByKeys() {
+    int first = mount->firstVisibleIndex();
+    RowItem *v = nullptr;
+    for (int k : {2, 3, 5, 6, 7}) {
+      RowItem *r = mount->row(first + k);
+      if (r != nullptr && r->label().contains(QStringLiteral(" unread, "))) {
+        v = r;
+        break;
+      }
+    }
+    if (v == nullptr) {
+      say("context menu by keys: no unread row");
+      menuByShiftF10();
+      return;
+    }
+    v->forceActiveFocus();
+    key(Qt::Key_Menu);
+    at(400, [this] {
+      mount->menuReport("after the menu key on an unread row");
+      key(Qt::Key_Down);
+      at(300, [this] {
+        mount->menuReport("after Down");
+        key(Qt::Key_Return);
+        at(600, [this] {
+          mount->menuReport("after Return");
+          at(300, [this] { menuByShiftF10(); });
+        });
+      });
     });
   }
 

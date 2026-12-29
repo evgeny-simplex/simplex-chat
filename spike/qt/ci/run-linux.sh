@@ -75,6 +75,34 @@ pass() {
   applied=$(grep -o 'records applied in [0-9]* blocks' "$dir/stream.txt" | tail -n 1 | cut -d ' ' -f 4)
   [ "${applied:-0}" -gt 0 ] || problems="$problems no blocks applied;"
   grep -q ' tap to applied: ' "$dir/stream.txt" || problems="$problems no answer to the tap;"
+  local count
+  count=$(grep -c 'context menu opened by ' "$dir/stream.txt")
+  [ "$count" = 4 ] || problems="$problems $count menu openings of 4;"
+  grep -q 'context menu after the menu key: opened 1, .*focus on [A-Za-z_0-9]*MenuItem[A-Za-z_0-9]* "Pin"$' "$dir/stream.txt" || problems="$problems no focus on the first item after the menu key;"
+  grep -q 'context menu after the right button: opened 1, .*focus on QQuickPopupItem$' "$dir/stream.txt" || problems="$problems no focus on the menu after the right button;"
+  grep -q 'context menu after Down: opened 1, .*focus on [A-Za-z_0-9]*MenuItem[A-Za-z_0-9]* "Mark read"$' "$dir/stream.txt" || problems="$problems no focus on the second item after Down;"
+  grep -q 'context menu after Return: opened 0, .*focus on RowItem[A-Za-z_0-9]* row ' "$dir/stream.txt" || problems="$problems no return to the row after Return;"
+  grep -q 'context menu after Shift+F10: opened 1, .*focus on [A-Za-z_0-9]*MenuItem[A-Za-z_0-9]* "Pin"$' "$dir/stream.txt" || problems="$problems no focus on the first item after Shift+F10;"
+  count=$(grep -c 'context menu after Escape: opened 0, .*focus on RowItem[A-Za-z_0-9]* row ' "$dir/stream.txt")
+  [ "$count" = 2 ] || problems="$problems $count returns to the row after Escape of 2;"
+  count=$(grep -c ' context menu Mark read to applied: ' "$dir/stream.txt")
+  [ "$count" = 2 ] || problems="$problems $count menu choices applied of 2;"
+  count=$(grep -c ' focus kept on row ' "$dir/stream.txt")
+  [ "$count" -ge 2 ] || problems="$problems focus kept $count times, fewer than 2;"
+  count=$(grep -E -c 'focus (set|moved by Tab): the row at index [0-9]+ is row ([0-9]+); the focused row is \2,' "$dir/stream.txt")
+  [ "$count" = 5 ] || problems="$problems $count of 5 focus steps on the expected row;"
+  grep -q "line count differs from QTextLayout's 0, truncation differs from QTextLayout's elision 0," "$dir/stream.txt" || problems="$problems line count or elision differs;"
+  case "$name" in
+    dpr125-*) ;;
+    *) grep -q 'height differs from the engine frame by more than 0.5 px 0,' "$dir/stream.txt" || problems="$problems text heights differ;" ;;
+  esac
+  if [ "$a11y" = yes ]; then
+    python3 "$here/atspi.py" check "$dir/stream.txt" "$dir/atspi-focus.txt" > "$dir/atspi-check.txt" 2>&1 || problems="$problems an AT-SPI focus event missing at a menu step;"
+    tee -a "$out/run.log" < "$dir/atspi-check.txt"
+    grep -q ': True$' "$dir/atspi-act.txt" || problems="$problems the AT-SPI action failed;"
+    grep -q '^popup menu "Actions" ' "$dir/atspi-menu.txt" || problems="$problems no AT-SPI popup menu named Actions;"
+    grep -q ': True$' "$dir/atspi-menu.txt" || problems="$problems the AT-SPI press of the menu item failed;"
+  fi
   if [ -n "$problems" ]; then
     log "error: $name failed:$problems"
     failed=$((failed + 1))

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 
+import re
 import sys
 import time
-
-import pyatspi
 
 APP = "simplex_qt_spike"
 
@@ -124,22 +123,50 @@ def menu(name):
 def listen(seconds):
     from gi.repository import GLib
 
-    start = time.monotonic()
-
     def focused(event):
         if event.detail1 == 1:
             try:
-                print(f'{time.monotonic() - start:.3f} focused {event.source.getRoleName()} "{event.source.name}"', flush=True)
+                print(f'{time.monotonic():.3f} focused {event.source.getRoleName()} "{event.source.name}"', flush=True)
             except Exception as e:
-                print(f"{time.monotonic() - start:.3f} focused <error {e}>", flush=True)
+                print(f"{time.monotonic():.3f} focused <error {e}>", flush=True)
 
     pyatspi.Registry.registerEventListener(focused, "object:state-changed:focused")
     GLib.timeout_add_seconds(seconds, lambda: pyatspi.Registry.stop())
     pyatspi.Registry.start()
 
 
+def check(stream, events):
+    focus = []
+    with open(events, encoding="utf-8") as f:
+        for line in f:
+            m = re.match(r'([0-9.]+) focused (.*)', line.strip())
+            if m:
+                focus.append((float(m.group(1)), m.group(2)))
+    steps = []
+    with open(stream, encoding="utf-8") as f:
+        for line in f:
+            m = re.match(r'([0-9.]+) context menu opened by (.+?) on row', line)
+            if m:
+                how = m.group(2)
+                steps.append((float(m.group(1)), f"opening by {how}", 'popup menu "Actions"' if how == "the right button" else 'menu item "Pin"'))
+            m = re.match(r'([0-9.]+) context menu after Down: ', line)
+            if m:
+                steps.append((float(m.group(1)) - 0.3, "Down", 'menu item "Mark read"'))
+    missing = 0
+    for t, step, expected in steps:
+        seen = [(s - t, name) for s, name in focus if -0.2 <= s - t <= 0.5]
+        found = [d for d, name in seen if name == expected]
+        print(f"{step} at {t:.3f}: focus events {[f'{name} {d * 1000:+.0f} ms' for d, name in seen]}; {expected}: {'yes' if found else 'no'}")
+        missing += 0 if found else 1
+    print(f"menu steps {len(steps)}, without the expected focus event {missing}")
+    return 1 if missing or not steps else 0
+
+
 if __name__ == "__main__":
     command = sys.argv[1]
+    if command == "check":
+        sys.exit(check(sys.argv[2], sys.argv[3]))
+    import pyatspi
     if command == "tree":
         tree()
     elif command == "act":
