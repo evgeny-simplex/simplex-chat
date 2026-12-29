@@ -61,6 +61,8 @@ private const val EXCLUDED_FAILED = 2
 
 private const val TIMED = "timed"
 
+private const val ENERGY = "energy"
+
 interface ExperimentNamed {
   val id: String
 }
@@ -239,6 +241,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "excluded", "$EXCLUDED_CPU: ran on a CPU outside the condition's mask, $EXCLUDED_FAILED: the operation failed")
     results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
     results.line("DEVICE", "idle", "a pause of ${IDLE_MILLIS / 1000} s before each group, written as its IDLE line")
+    results.line("DEVICE", "energy_blocks", "after a group's timed blocks, each side of a showing operation with included operations runs 2 blocks of repeated operations as long as a timed block, in mirrored order of the sides, written as BLOCK lines of purpose $ENERGY without SAMPLE lines")
     results.line("DEVICE", "freed", "the bitmaps of each operation are freed after its timer")
     results.line("DEVICE", "instance_ns", "ns creating and freeing sandbox instances, from chat_bench_sandbox_totals")
     results.flush()
@@ -321,6 +324,10 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
       for (state in if (forward) states else states.asReversed()) if (!state.done) runBlock(group, id, run, state)
       forward = !forward
     }
+    if (group.operation.shows) {
+      val measured = states.filter { it.count > 0 }
+      for (state in measured + measured.asReversed()) runEnergyBlock(group, id, state)
+    }
   }
 
   private fun awaitThermal(): ThermalState? {
@@ -335,6 +342,29 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
   }
 
   private fun runBlock(group: ExperimentGroup, id: Int, run: Int, state: SideState) {
+    val placement = placements.getValue(group.condition)
+    val warmUp = state.blocks == 0
+    val spent = block(group, id, state, TIMED) { measured, elapsed ->
+      if (!warmUp) {
+        val excluded = exclusion(measured, placement)
+        writeSample(group, id, run, state, measured, excluded)
+        state.attempts++
+        if (excluded == 0) state.include(measured.wallNanos)
+        if (state.stops(group.operation, elapsed)) state.done = true
+      }
+      !state.done && elapsed < group.operation.blockNanos
+    }
+    if (!warmUp) state.measuredNanos += spent
+  }
+
+  private fun runEnergyBlock(group: ExperimentGroup, id: Int, state: SideState) {
+    block(group, id, state, ENERGY) { measured, elapsed ->
+      if (measured.outcome is ExperimentOutcome.Failed) failed(group, state.side.side, "in an energy block: ${measured.outcome.reason}")
+      elapsed < group.operation.blockNanos
+    }
+  }
+
+  private fun block(group: ExperimentGroup, id: Int, state: SideState, purpose: String, next: (Measured, Long) -> Boolean): Long {
     val thread = thread(group.condition)
     val placement = placements.getValue(group.condition)
     if (placement is Placement.Dedicated) {
@@ -342,30 +372,21 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
       check(status == 0) { "chat_bench_set_thread returned $status for ${group.condition.id}" }
     }
     state.side.side.sandboxInstances?.let { chatBenchConfigure(1, it) }
-    val warmUp = state.blocks == 0
     val energy = chatBenchEnergyNj()
     val start = platform.nanos()
     var operations = 0
-    while (true) {
+    do {
       val measured = thread.call { measure(state.side.work) }
       operations++
-      val elapsed = platform.nanos() - start
-      if (!warmUp) {
-        val excluded = exclusion(measured, placement)
-        writeSample(group, id, run, state, measured, excluded)
-        state.attempts++
-        if (excluded == 0) state.include(measured.wallNanos)
-        if (state.stops(group.operation, elapsed)) {
-          state.done = true
-          break
-        }
-      }
-      if (elapsed >= group.operation.blockNanos) break
-    }
+    } while (next(measured, platform.nanos() - start))
     val end = platform.nanos()
     val energyEnd = chatBenchEnergyNj()
-    if (!warmUp) state.measuredNanos += end - start
-    results.line("BLOCK", id, state.side.side.id, state.blocks, start, end, operations, if (energy < 0 || energyEnd < 0) null else energyEnd - energy, TIMED)
+    writeBlock(id, state, start, end, operations, if (energy < 0 || energyEnd < 0) null else energyEnd - energy, purpose)
+    return end - start
+  }
+
+  private fun writeBlock(id: Int, state: SideState, start: Long, end: Long, operations: Int, energyNj: Long?, purpose: String) {
+    results.line("BLOCK", id, state.side.side.id, state.blocks, start, end, operations, energyNj, purpose)
     state.blocks++
     results.flush()
   }
@@ -416,8 +437,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
         Triple(size?.first, size?.second, outcome.picture.size.toLong())
       }
       is ExperimentOutcome.Failed -> {
-        val key = "failure:${group.operation.id}:${group.source.name}:${side.id}:${group.condition.id}"
-        if (failures.add(key)) results.line("DEVICE", key, outcome.reason)
+        failed(group, side, outcome.reason)
         Triple(null, null, null)
       }
     }
@@ -427,6 +447,11 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
       output.first, output.second, output.third, measured.startedNanos
     )
     results.counted(excluded != 0)
+  }
+
+  private fun failed(group: ExperimentGroup, side: ExperimentSide, reason: String) {
+    val key = "failure:${group.operation.id}:${group.source.name}:${side.id}:${group.condition.id}"
+    if (failures.add(key)) results.line("DEVICE", key, reason)
   }
 
   private fun writeOutputs(group: ExperimentGroup, side: ExperimentSide, sent: ExperimentOutcome.Sent) {
@@ -524,7 +549,8 @@ private class SideState(val side: GroupSide) {
   var attempts = 0
   var measuredNanos = 0L
   var done = false
-  private var count = 0
+  var count = 0
+    private set
   private var mean = 0.0
   private var squares = 0.0
 
