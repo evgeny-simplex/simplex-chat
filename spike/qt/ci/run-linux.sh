@@ -63,7 +63,7 @@ pass() {
     [ "$a11y" = yes ] && kill "$DBUS_SESSION_BUS_PID" 2> /dev/null
     exit "$code"
   ) || failed=$((failed + 1))
-  grep -E 'pass |first frame|wait check|graphics API|GL_RENDERER|Graphics API|render loop|Using|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|applied to frame|layout|text measured|gui thread per block|gui thread parts|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility action|focus on|gen writes|qt (warning|critical)|qml component|row component|row moves|tap target|flick ' "$dir/stream.txt" | head -n 160 | tee -a "$out/run.log"
+  grep -E 'pass |first frame|wait check|graphics API|GL_RENDERER|Graphics API|render loop|Using|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|applied to frame|layout|text measured|gui thread per block|gui thread parts|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility (action|press)|focus (set|moved)|gen writes|qt (warning|critical)|qml component|row component|row moves|tap target|flick ' "$dir/stream.txt" | head -n 160 | tee -a "$out/run.log"
 }
 
 pass warm rhi no

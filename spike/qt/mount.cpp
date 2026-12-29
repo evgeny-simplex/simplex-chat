@@ -16,6 +16,7 @@
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QImage>
+#include <QKeyEvent>
 #include <QMetaProperty>
 #include <QMouseEvent>
 #include <QPointingDevice>
@@ -1597,10 +1598,16 @@ class Scenario : public QObject {
     if (k < 5) {
       int index = mount->firstVisibleIndex() + k;
       RowItem *v = mount->row(index);
-      if (v != nullptr) {
+      if (k == 0 && v != nullptr) {
         v->forceActiveFocus();
-        say("focus on the row at index %d: row %d, active focus %d, window active %d, label \"%s\"", index, v->node, v->hasActiveFocus() ? 1 : 0, window->isActive() ? 1 : 0, qUtf8Printable(v->label()));
+      } else {
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier), release(QEvent::KeyRelease, Qt::Key_Tab, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &press);
+        QCoreApplication::sendEvent(window, &release);
       }
+      auto *focused = qobject_cast<RowItem *>(window->activeFocusItem());
+      say("focus %s: the row at index %d is row %d; the focused row is %d, window active %d, label \"%s\"", k == 0 ? "set" : "moved by Tab", index, v != nullptr ? v->node : -1, focused != nullptr ? focused->node : -1, window->isActive() ? 1 : 0,
+          focused != nullptr ? qUtf8Printable(focused->label()) : "");
       at(300, [this, k] { focus(k + 1); });
       return;
     }

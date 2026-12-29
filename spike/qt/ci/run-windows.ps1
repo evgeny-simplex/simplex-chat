@@ -98,7 +98,7 @@ function Pass($name, $backend, $a11y, $animator) {
     $script:failed++
   }
   Log "${name}: exit $($p.ExitCode)"
-  $pattern = 'pass |first frame|wait check|graphics API|Graphics API|render loop|Using|adapter|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|applied to frame|layout|text measured|gui thread per block|gui thread parts|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility action|focus on|gen writes|qt (warning|critical)|qml component|row component|row moves|tap target|flick '
+  $pattern = 'pass |first frame|wait check|graphics API|Graphics API|render loop|Using|adapter|open:|phase (fling|burst|churn): |phase (fling|burst|churn) (frames|frame total|frame interval|take to applied|applied to frame|layout|text measured|gui thread per block|gui thread parts|records per block|mount ints)|to applied|records applied|layout errors|text item|mount:|a11y first row|memory at the end|accessibility (action|press)|focus (set|moved)|gen writes|qt (warning|critical)|qml component|row component|row moves|tap target|flick '
   $stream = Join-Path $dir "stream.txt"
   if (Test-Path $stream) {
     Get-Content $stream -Encoding utf8 | Select-String -Pattern $pattern | Select-Object -First 160 | ForEach-Object { Log $_.Line }
