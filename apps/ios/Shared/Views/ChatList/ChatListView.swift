@@ -359,9 +359,7 @@ struct ChatListView: View {
         ZStack(alignment: .topTrailing) {
             ProfileImage(imageStr: user.image, size: 32, color: Color(uiColor: .quaternaryLabel))
                 .padding([.top, .trailing], 3)
-            let allRead = chatModel.users
-                .filter { u in !u.user.activeUser && !u.user.hidden }
-                .allSatisfy { u in u.unreadCount == 0 }
+            let allRead = Self.allRead(chatModel.users)
             if !allRead {
                 unreadBadge(size: 12)
             }
@@ -370,7 +368,13 @@ struct ChatListView: View {
             userPickerShown = true
         }
     }
-    
+
+    static func allRead(_ users: [UserInfo]) -> Bool {
+        users
+            .filter { u in !u.user.activeUser && !u.user.hidden }
+            .allSatisfy { u in u.unreadCount == 0 }
+    }
+
     @ViewBuilder var trailingToolbarItem: some View {
         switch chatModel.chatRunning {
         case .some(true): NewChatMenuButton(showNewChatSheet: $showNewChatSheet)
