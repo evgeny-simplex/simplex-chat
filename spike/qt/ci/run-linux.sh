@@ -30,8 +30,9 @@ pass() {
   mkdir -p "$dir"
   log "$name: backend $backend, accessibility $a11y ${animator:+, $animator}"
   (
-    unset QT_QUICK_BACKEND DBUS_SESSION_BUS_ADDRESS QT_LINUX_ACCESSIBILITY_ALWAYS_ON
+    unset QT_QUICK_BACKEND DBUS_SESSION_BUS_ADDRESS QT_LINUX_ACCESSIBILITY_ALWAYS_ON QT_SCALE_FACTOR
     [ "$backend" = software ] && export QT_QUICK_BACKEND=software
+    case "$name" in dpr125-*) export QT_SCALE_FACTOR=1.25 ;; esac
     if [ "$a11y" = yes ]; then
       eval "$(dbus-launch --sh-syntax)"
       /usr/libexec/at-spi-bus-launcher --launch-immediately > "$dir/at-spi.log" 2>&1 &
@@ -76,6 +77,7 @@ pass sw-2 software no
 pass rhi-3 rhi no
 pass anim-3 rhi no --animator
 pass sw-3 software no
+pass dpr125-1 rhi no
 pass a11y rhi yes
 log "done, passes failed: $failed"
 [ "$failed" = 0 ]
