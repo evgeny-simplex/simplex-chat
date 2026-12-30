@@ -147,6 +147,7 @@ processAgentMessage _ "" (ERR e) =
   eToView $ chatErrorAgent e
 processAgentMessage _ connId (SSENT _ _) =
   toView $ CEvtServiceReplySent (AgentConnId connId)
+processAgentMessage "" _ OK = pure ()
 processAgentMessage corrId connId msg = do
   lockEntity <- critical connId (withStore (`getChatLockEntity` AgentConnId connId))
   withEntityLock "processAgentMessage" lockEntity $ do
