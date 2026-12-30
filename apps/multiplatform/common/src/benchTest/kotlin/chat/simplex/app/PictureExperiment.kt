@@ -63,6 +63,8 @@ private const val MEMORY_OPERATIONS = 2
 
 private const val THERMAL_WAIT_NANOS = 120_000_000_000L
 
+private const val THERMAL_WAIT_LAUNCH_NANOS = 300_000_000_000L
+
 private const val PLACEMENT_WAIT_NANOS = 10_000_000_000L
 
 private const val IDLE_MILLIS = 3000L
@@ -232,6 +234,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     PrepareImageOptions(picked = true, square = false, picture = PictureOptions(MAX_IMAGE_SIZE.toInt(), "auto"), previewMaxSize = EXPERIMENT_PREVIEW_MAX_SIZE.toInt())
   )
   private var startThermal: ThermalState? = null
+  private var thermalWaitLeft = THERMAL_WAIT_LAUNCH_NANOS
   private val apple = System.getProperty("os.name").orEmpty().startsWith("Mac")
   private val deadlineNanos = parameters.deadline?.let { platform.nanos() + it * 1_000_000_000L }
 
@@ -326,6 +329,12 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     startThermal = platform.thermal()
     results.line("DEVICE", "thermal_status_start", startThermal?.status)
     results.line("DEVICE", "thermal_headroom_start", startThermal?.headroom)
+    if (startThermal != null) results.line(
+      "DEVICE", "thermal_wait",
+      "after each group's pause, the runner waits until the thermal status is 0 and the thermal headroom at most $HEADROOM_MARGIN above its value at the start, " +
+        "read every second, at most ${THERMAL_WAIT_NANOS / 1_000_000_000} s per group and ${THERMAL_WAIT_LAUNCH_NANOS / 1_000_000_000} s over the launch; " +
+        "the GROUP line's thermal status and headroom are those when the group starts"
+    )
     results.line("DEVICE", "energy_nj_start", chatBenchEnergyNj())
     results.line(
       "DEVICE", "sandbox_placement",
@@ -467,12 +476,17 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
 
   private fun awaitThermal(): ThermalState? {
     val start = startThermal ?: return null
-    val deadline = platform.nanos() + THERMAL_WAIT_NANOS
-    while (true) {
-      val now = platform.thermal() ?: return null
-      val cool = now.status == 0 && (start.headroom.isNaN() || now.headroom <= start.headroom + HEADROOM_MARGIN)
-      if (cool || platform.nanos() >= deadline) return now
-      Thread.sleep(1000)
+    val waitStart = platform.nanos()
+    val deadline = waitStart + minOf(THERMAL_WAIT_NANOS, thermalWaitLeft)
+    try {
+      while (true) {
+        val now = platform.thermal() ?: return null
+        val cool = now.status == 0 && (start.headroom.isNaN() || now.headroom <= start.headroom + HEADROOM_MARGIN)
+        if (cool || platform.nanos() >= deadline) return now
+        Thread.sleep(1000)
+      }
+    } finally {
+      thermalWaitLeft -= platform.nanos() - waitStart
     }
   }
 
