@@ -87,7 +87,8 @@ private class DesktopExperiment : ExperimentPlatform {
     "master_row" to "the file read, by readCryptoFile when encrypted, isImageFile and decodeBoundedImage(data, 1000), as master's getLoadedImage without its cache; WebP: none, as ImageIO has no WebP reader",
     "master_full" to "the file read, by readCryptoFile when encrypted, and decodeBoundedImage(data, 4320), as master's getBitmapFromByteArray; WebP: none",
     "master_preview" to "base64ToBitmap of master without its cache, its image stream closed",
-    "master_anim" to "the file read, then openAnimation and the frames of playFrames of master's AnimatedImage.desktop.kt, each frame read at the start plus the frame delays of the frames before it; animated WebP: none",
+    "master_anim" to "the file read, by readCryptoFile when encrypted, as master's getLoadedImage, then openAnimation and the frames of playFrames of master's AnimatedImage.desktop.kt, " +
+      "each frame read at the start plus the frame delays of the frames before it; animated WebP: none",
     "sandbox_show" to "nativeChatImageOpen, with the file's key and nonce when encrypted, in a box of master's size, chatImageNextFramePixels into an ImageBitmap of the size it reports, nativeChatImageClose; " +
       "an animation's frames each at the start plus the durations that chatImageNextFramePixels returned for the frames before it, by the app's frameDuration",
     "sandbox_send" to "nativeChatPrepareImage(path, -1, picked, the picture within 261120 bytes as auto, the preview within 14000), the JSON and the picture's base64 decoded",
@@ -133,7 +134,7 @@ private class DesktopExperiment : ExperimentPlatform {
       ExperimentOperation.Row -> ({ loadedImage(source) })
       ExperimentOperation.Full -> ({ shown(decodeBoundedImage(source.readFile(), MAX_IMAGE_DIMENSION)) })
       ExperimentOperation.Preview -> ({ base64ToBitmap(source.input)?.let { shown(it) } ?: ExperimentOutcome.Failed("base64ToBitmap refused the preview") })
-      ExperimentOperation.Anim -> ({ playedAnimation(source.input) })
+      ExperimentOperation.Anim -> ({ playedAnimation(source.readFile()) })
     }
 
   override fun sandboxFrames(image: Long, info: IntArray, frames: Int): ExperimentOutcome {
@@ -264,8 +265,8 @@ private fun imageSampleSize(width: Int, height: Int, maxDimension: Int): Int {
 
 private class Animation(val codec: Codec, val priorFrames: IntArray, val frameDelays: LongArray)
 
-private fun playedAnimation(path: String): ExperimentOutcome {
-  val animation = openAnimation(File(path).readBytes()) ?: return ExperimentOutcome.Failed("openAnimation refused the file")
+private fun playedAnimation(data: ByteArray): ExperimentOutcome {
+  val animation = openAnimation(data) ?: return ExperimentOutcome.Failed("openAnimation refused the file")
   try {
     val codec = animation.codec
     val bitmap = Bitmap()

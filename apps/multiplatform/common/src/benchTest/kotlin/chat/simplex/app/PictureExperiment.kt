@@ -309,7 +309,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "encrypted", if (parameters.encrypted) 1 else 0)
     results.line(
       "DEVICE", "encryption",
-      "with encrypted 1, the sources of row and full are stored as chat_encrypt_file writes them, as master's apps store received files by default, " +
+      "with encrypted 1, the sources of row, full and anim are stored as chat_encrypt_file writes them, as master's apps store received files by default, " +
         "by a temporary chat controller in background mode, whose agent runs only its subscriber thread"
     )
     results.line("DEVICE", "available_processors", Runtime.getRuntime().availableProcessors())
@@ -404,7 +404,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     }
 
   private fun storedSource(operation: ExperimentOperation, name: String): ExperimentSource = when (operation) {
-    ExperimentOperation.Row, ExperimentOperation.Full -> if (parameters.encrypted) sources.encrypted(name) else sources.source(name)
+    ExperimentOperation.Row, ExperimentOperation.Full, ExperimentOperation.Anim -> if (parameters.encrypted) sources.encrypted(name) else sources.source(name)
     else -> sources.source(name)
   }
 

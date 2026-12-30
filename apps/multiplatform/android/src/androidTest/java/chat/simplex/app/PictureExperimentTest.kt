@@ -129,7 +129,7 @@ private class AndroidExperiment(private val instrumentation: Instrumentation, pr
     "master_full" to "the file read, by readCryptoFile when encrypted, boundedImageSize, then the steps of coil 2.6.0's BitmapFactoryDecoder: a copy of the bytes, a bounds pass, " +
       "the EXIF orientation of JPEG and WebP read by android.media.ExifInterface, decodeStream; ARGB_8888 in place of HARDWARE, so without the GPU upload",
     "master_preview" to "base64ToBitmap of master without its cache",
-    "master_anim" to "the file read, ImageDecoder.decodeDrawable with the software allocator, as coil 2.6.0's ImageDecoderDecoder without the GPU upload, " +
+    "master_anim" to "the file read, by readCryptoFile when encrypted, ImageDecoder.decodeDrawable with the software allocator, as coil 2.6.0's ImageDecoderDecoder without the GPU upload, " +
       "the AnimatedImageDrawable played once on a software canvas by the condition's thread, which decodes each frame in draw at the time the drawable schedules it",
     "sandbox_show" to "nativeChatImageOpen, with the file's key and nonce when encrypted, in a box of master's size, chatImageNextFrameBitmap into an ImageBitmap of the size it reports, nativeChatImageClose; " +
       "an animation's frames each at the start plus the durations that chatImageNextFrameBitmap returned for the frames before it, by the app's frameDuration",
@@ -218,7 +218,7 @@ private class AndroidExperiment(private val instrumentation: Instrumentation, pr
   }
 
   private fun playedAnimation(source: ExperimentSource): ExperimentOutcome {
-    val drawable = animatedDrawable(File(source.input).readBytes()) ?: return ExperimentOutcome.Failed("ImageDecoder made no animated drawable")
+    val drawable = animatedDrawable(source.readFile()) ?: return ExperimentOutcome.Failed("ImageDecoder made no animated drawable")
     val width = drawable.intrinsicWidth
     val height = drawable.intrinsicHeight
     val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)

@@ -54,7 +54,8 @@ A run of type `XCTEST_UI` on the Apple iPhone 14, with these uploads:
 The test spec passes the parameters as `TEST_RUNNER_PICTURE_EXPERIMENT_<NAME>`:
 `OPERATIONS`, `CONDITIONS`, `SEED`, `REPEAT`,
 `DEADLINE` (the seconds from the start of the groups' launch after which it starts no group, and ends with its END line),
-`ENCRYPTED` (1: the pictures of row and full are stored encrypted, as master's apps store received files, and both sides decrypt them),
+`ENCRYPTED` (1: the pictures of row, full and anim are stored encrypted, as master's apps store received files,
+and both sides decrypt them),
 `MEMORY` (launches of one measurement each, separated by commas, after the groups' launch and with the sources it made;
 a peak-memory launch that makes a source fails)
 and `MINUTES` (the time after which the UI test starts no launch and stops waiting).

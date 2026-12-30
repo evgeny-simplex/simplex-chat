@@ -322,7 +322,7 @@ public final class PictureExperiment {
                 "animated WebP: its first frame only, as master shows it, the decode forced as in master_row"),
             ("sandbox_show", "chat_image_open, with the key and nonce of an encrypted file, in a box of master's size, chat_image_next_frame as BGRA into a buffer of the size it reports, with rows aligned to \(ROW_ALIGNMENT) bytes, chat_image_close; an animation's frame decoded at the sum of the durations of the frames before it, each as chat_image_next_frame returned it, as 100 ms when 10 ms or less and at least 20 ms, as the app's player takes it, so that the wall time is paced"),
             ("sandbox_send", "chat_prepare_image(path, -1, picked, the picture within 261120 bytes as auto, the preview within 14000), the JSON and the picture's base64 decoded"),
-            ("sources", "JPEG at quality 0.9 and PNG encoded by ImageIO at the start; GIF by the runner's own encoder; WebP bundled in the app; with encrypted 1, the files of row and full encrypted by chat_encrypt_file, as master's apps store received files, and read by both sides with their key and nonce inside the timer"),
+            ("sources", "JPEG at quality 0.9 and PNG encoded by ImageIO at the start; GIF by the runner's own encoder; WebP bundled in the app; with encrypted 1, the files of row, full and anim encrypted by chat_encrypt_file, as master's apps store received files, and read by both sides with their key and nonce inside the timer"),
             ("sources_webp", manifest?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "no manifest"),
         ]
     }
@@ -366,7 +366,7 @@ public final class PictureExperiment {
     }
 
     private func operationSource(_ operation: ExperimentOperation, _ name: String) throws -> ExperimentSource {
-        try parameters.encrypted && [ExperimentOperation.row, .full].contains(operation) ? sources.encrypted(name) : sources.source(name)
+        try parameters.encrypted && [ExperimentOperation.row, .full, .anim].contains(operation) ? sources.encrypted(name) : sources.source(name)
     }
 
     private func writeSources() throws {
