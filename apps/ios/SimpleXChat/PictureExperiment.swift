@@ -277,7 +277,7 @@ public final class PictureExperiment {
         results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
         let showing = ExperimentOperation.row
         let sending = ExperimentOperation.send
-        results.line("DEVICE", "timed_blocks", "a timed block ends after \(showing.blockNanos / 1_000_000_000) s for showing and \(sending.blockNanos / 1_000_000_000) s for sending, and after the side's first block also after a fifth of the side's minimum of operations, \(showing.blockOperations) for showing and \(sending.blockOperations) for sending, so that a side with its minimum of operations has at least \(MIN_TIMED_BLOCKS) timed blocks")
+        results.line("DEVICE", "timed_blocks", "a timed block ends after \(showing.blockNanos / 1_000_000_000) s for showing and \(sending.blockNanos / 1_000_000_000) s for sending, and after the side's first block also after a fifth of the side's minimum of operations, \(showing.blockOperations) for showing and \(sending.blockOperations) for sending, so that a side with its minimum of operations has at least \(MIN_TIMED_BLOCKS) timed blocks; once a side of an operation for showing has stopped, it runs one operation, without SAMPLE and BLOCK lines, in its place of each later round of the sides that have not, so that their blocks follow other sides' operations as in the alternation")
         results.line("DEVICE", "stopping_rule", "a side stops when the 95% interval of its mean, by Student's t with n-1 degrees of freedom, is within \(Int(PRECISION * 100))% of the mean after \(showing.minOperations) operations for showing and \(sending.minOperations) for sending, at \(showing.maxOperations) and \(sending.maxOperations) operations, or after \(SIDE_NANOS / 1_000_000_000) s of its sampled blocks")
         results.line("DEVICE", "idle", "a pause of \(IDLE_NANOS / 1_000_000_000) s of the experiment's thread before each group's thermal wait and GROUP line, written as its IDLE line with the process's CPU ns over it")
         let energyOperations = ExperimentOperation.allCases.filter(\.shows).map(\.rawValue).joined(separator: ", ")
@@ -447,8 +447,12 @@ public final class PictureExperiment {
         let states = KotlinRandom(seed: parameters.seed + Int64(id)).shuffled(group.sides).map(SideState.init)
         var forward = true
         while states.contains(where: { !$0.done }) {
-            for state in forward ? states : Array(states.reversed()) where !state.done {
-                try runBlock(group, id, run, state)
+            for state in forward ? states : Array(states.reversed()) {
+                if !state.done {
+                    try runBlock(group, id, run, state)
+                } else if group.operation.shows && states.contains(where: { !$0.done }) {
+                    runUnsampledOperation(group, state)
+                }
             }
             forward.toggle()
         }
@@ -529,6 +533,14 @@ public final class PictureExperiment {
         let energyNj = energySince(energyStart)
         if let failure = repeated.failure { recordFailure(group, state.side.side, "in an energy block: \(failure)") }
         writeBlock(id, state, start, end, repeated.operations, energyNj, .energy)
+    }
+
+    private func runUnsampledOperation(_ group: ExperimentGroup, _ state: SideState) {
+        if let instances = state.side.side.sandboxInstances { chat_bench_configure(1, instances) }
+        let work = state.side.work
+        if case let .failed(reason) = thread(group.condition).call({ perform(work) }) {
+            recordFailure(group, state.side.side, "between other sides' blocks: \(reason)")
+        }
     }
 
     private func writeBlock(_ id: Int, _ state: SideState, _ start: Int64, _ end: Int64, _ operations: Int, _ energyNj: Int64?, _ purpose: BlockPurpose) {
