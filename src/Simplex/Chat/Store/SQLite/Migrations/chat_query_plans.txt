@@ -52,7 +52,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -92,7 +92,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -160,7 +160,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -242,7 +242,7 @@ SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH g USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH gp USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH mu USING INDEX idx_group_members_contact_id (contact_id=?)
+SEARCH mu USING INDEX idx_group_members_group_id_index_in_group (group_id=?)
 SEARCH pu USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH bp USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
 
@@ -288,7 +288,7 @@ SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH g USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH gp USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH mu USING INDEX idx_group_members_contact_id (contact_id=?)
+SEARCH mu USING INDEX idx_group_members_group_id_index_in_group (group_id=?)
 SEARCH pu USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH bp USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
 
@@ -419,7 +419,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -457,7 +457,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -495,7 +495,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -531,7 +531,7 @@ SCALAR SUBQUERY 1
 SEARCH i USING COVERING INDEX idx_chat_items_contacts_silent (user_id=? AND item_status=? AND contact_id>?)
 SEARCH ct USING INTEGER PRIMARY KEY (rowid=?)
 SCALAR SUBQUERY 2
-SEARCH i USING COVERING INDEX idx_chat_items_groups_priority (user_id=? AND item_status=? AND group_id>?)
+SEARCH i USING COVERING INDEX idx_chat_items_groups_priority (user_id=? AND item_status=?)
 SEARCH g USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
@@ -745,7 +745,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -782,7 +782,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -820,7 +820,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -858,7 +858,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -1058,7 +1058,7 @@ Query:
             WHERE user_id = ? AND item_status = ?
            GROUP BY user_id
 Plan:
-SEARCH chat_items USING COVERING INDEX idx_chat_items_group_scope_stats_all (user_id=? AND item_status=?)
+SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND item_status=?)
 
 Query: 
             SELECT author_group_member_id, forwarded_by_group_member_id
@@ -1097,7 +1097,7 @@ Query:
             LIMIT ?
           
 Plan:
-SEARCH chat_items USING INDEX idx_chat_items_groups_item_viewed (user_id=?)
+SEARCH chat_items USING INDEX idx_chat_items_timed_delete_at (user_id=?)
 USE TEMP B-TREE FOR ORDER BY
 
 Query: 
@@ -1108,7 +1108,7 @@ Query:
             LIMIT ?
           
 Plan:
-SEARCH chat_items USING INDEX idx_chat_items_groups_item_viewed (user_id=?)
+SEARCH chat_items USING INDEX idx_chat_items_timed_delete_at (user_id=?)
 USE TEMP B-TREE FOR ORDER BY
 
 Query: 
@@ -1291,6 +1291,7 @@ Query:
           
 Plan:
 SCAN s
+BLOOM FILTER ON r (local_display_name=?)
 SEARCH r USING AUTOMATIC PARTIAL COVERING INDEX (local_display_name=?)
 
 Query: 
@@ -1459,7 +1460,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -1498,7 +1499,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -1772,7 +1773,7 @@ Query:
           LIMIT ?
         
 Plan:
-SEARCH chat_items USING INDEX idx_chat_items_groups_item_viewed (user_id=?)
+SEARCH chat_items USING INDEX idx_chat_items_timed_delete_at (user_id=?)
 USE TEMP B-TREE FOR ORDER BY
 
 Query: 
@@ -2037,6 +2038,7 @@ Plan:
 SEARCH connections USING INDEX idx_connections_to_subscribe (user_id=?)
 LIST SUBQUERY 1
 SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
+CREATE BLOOM FILTER
 
 Query: 
           UPDATE contacts
@@ -2194,7 +2196,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -2232,7 +2234,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -2540,7 +2542,9 @@ MATERIALIZE SilentStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_silent (user_id=? AND item_status=? AND contact_id>?)
 SEARCH ct USING INDEX idx_contacts_chat_ts (user_id=?)
 SEARCH cp USING INTEGER PRIMARY KEY (rowid=?)
+BLOOM FILTER ON ChatStats (contact_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
+BLOOM FILTER ON SilentStats (contact_id=?)
 SEARCH SilentStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=?)
@@ -2584,7 +2588,9 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND it
 MATERIALIZE SilentStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_silent (user_id=? AND item_status=? AND contact_id>?)
 SEARCH ct USING INDEX idx_contacts_chat_ts (user_id=?)
+BLOOM FILTER ON ChatStats (contact_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
+BLOOM FILTER ON SilentStats (contact_id=?)
 SEARCH SilentStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=?)
@@ -2627,7 +2633,9 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND it
 MATERIALIZE SilentStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_silent (user_id=? AND item_status=? AND contact_id>?)
 SEARCH ct USING INDEX idx_contacts_chat_ts (user_id=? AND chat_ts<?)
+BLOOM FILTER ON ChatStats (contact_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
+BLOOM FILTER ON SilentStats (contact_id=?)
 SEARCH SilentStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=?)
@@ -2670,7 +2678,9 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND it
 MATERIALIZE SilentStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_silent (user_id=? AND item_status=? AND contact_id>?)
 SEARCH ct USING INDEX idx_contacts_chat_ts (user_id=? AND chat_ts>?)
+BLOOM FILTER ON ChatStats (contact_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
+BLOOM FILTER ON SilentStats (contact_id=?)
 SEARCH SilentStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=?)
@@ -2713,7 +2723,9 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND it
 MATERIALIZE SilentStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_silent (user_id=? AND item_status=? AND contact_id>?)
 SEARCH ct USING INDEX idx_contacts_chat_ts (user_id=?)
+BLOOM FILTER ON ChatStats (contact_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
+BLOOM FILTER ON SilentStats (contact_id=?)
 SEARCH SilentStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=?)
@@ -2756,7 +2768,9 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND it
 MATERIALIZE SilentStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_silent (user_id=? AND item_status=? AND contact_id>?)
 SEARCH ct USING INDEX idx_contacts_chat_ts (user_id=? AND chat_ts<?)
+BLOOM FILTER ON ChatStats (contact_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
+BLOOM FILTER ON SilentStats (contact_id=?)
 SEARCH SilentStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=?)
@@ -2799,7 +2813,9 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND it
 MATERIALIZE SilentStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_silent (user_id=? AND item_status=? AND contact_id>?)
 SEARCH ct USING INDEX idx_contacts_chat_ts (user_id=? AND chat_ts>?)
+BLOOM FILTER ON ChatStats (contact_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
+BLOOM FILTER ON SilentStats (contact_id=?)
 SEARCH SilentStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=?)
@@ -2842,7 +2858,9 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND it
 MATERIALIZE SilentStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_silent (user_id=? AND item_status=? AND contact_id>?)
 SEARCH ct USING INDEX idx_contacts_chat_ts (user_id=?)
+BLOOM FILTER ON ChatStats (contact_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
+BLOOM FILTER ON SilentStats (contact_id=?)
 SEARCH SilentStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=?)
@@ -2882,7 +2900,9 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND it
 MATERIALIZE SilentStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_silent (user_id=? AND item_status=? AND contact_id>?)
 SEARCH ct USING INDEX idx_contacts_chat_ts (user_id=? AND chat_ts<?)
+BLOOM FILTER ON ChatStats (contact_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
+BLOOM FILTER ON SilentStats (contact_id=?)
 SEARCH SilentStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=?)
@@ -2922,7 +2942,9 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND it
 MATERIALIZE SilentStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_silent (user_id=? AND item_status=? AND contact_id>?)
 SEARCH ct USING INDEX idx_contacts_chat_ts (user_id=? AND chat_ts>?)
+BLOOM FILTER ON ChatStats (contact_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
+BLOOM FILTER ON SilentStats (contact_id=?)
 SEARCH SilentStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=?)
@@ -2962,7 +2984,9 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND it
 MATERIALIZE SilentStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_silent (user_id=? AND item_status=? AND contact_id>?)
 SEARCH ct USING INDEX idx_contacts_chat_ts (user_id=?)
+BLOOM FILTER ON ChatStats (contact_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
+BLOOM FILTER ON SilentStats (contact_id=?)
 SEARCH SilentStats USING AUTOMATIC COVERING INDEX (contact_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=?)
@@ -3027,8 +3051,11 @@ MATERIALIZE ReportCount
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_msg_content_tag_deleted (user_id=? AND msg_content_tag=? AND item_deleted=? AND group_id>?)
 SEARCH g USING INDEX idx_groups_chat_ts (user_id=?)
 SEARCH gp USING INTEGER PRIMARY KEY (rowid=?)
+BLOOM FILTER ON ChatStats (group_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON PriorityStats (group_id=?)
 SEARCH PriorityStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON ReportCount (group_id=?)
 SEARCH ReportCount USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_group_scope_item_ts (user_id=? AND group_id=? AND group_scope_tag=? AND group_scope_group_member_id=?)
@@ -3086,8 +3113,11 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_priority (user_id=?
 MATERIALIZE ReportCount
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_msg_content_tag_deleted (user_id=? AND msg_content_tag=? AND item_deleted=? AND group_id>?)
 SEARCH g USING INDEX idx_groups_chat_ts (user_id=?)
+BLOOM FILTER ON ChatStats (group_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON PriorityStats (group_id=?)
 SEARCH PriorityStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON ReportCount (group_id=?)
 SEARCH ReportCount USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_group_scope_item_ts (user_id=? AND group_id=? AND group_scope_tag=? AND group_scope_group_member_id=?)
@@ -3144,8 +3174,11 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_priority (user_id=?
 MATERIALIZE ReportCount
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_msg_content_tag_deleted (user_id=? AND msg_content_tag=? AND item_deleted=? AND group_id>?)
 SEARCH g USING INDEX idx_groups_chat_ts (user_id=? AND chat_ts<?)
+BLOOM FILTER ON ChatStats (group_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON PriorityStats (group_id=?)
 SEARCH PriorityStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON ReportCount (group_id=?)
 SEARCH ReportCount USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_group_scope_item_ts (user_id=? AND group_id=? AND group_scope_tag=? AND group_scope_group_member_id=?)
@@ -3202,8 +3235,11 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_priority (user_id=?
 MATERIALIZE ReportCount
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_msg_content_tag_deleted (user_id=? AND msg_content_tag=? AND item_deleted=? AND group_id>?)
 SEARCH g USING INDEX idx_groups_chat_ts (user_id=? AND chat_ts>?)
+BLOOM FILTER ON ChatStats (group_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON PriorityStats (group_id=?)
 SEARCH PriorityStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON ReportCount (group_id=?)
 SEARCH ReportCount USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_group_scope_item_ts (user_id=? AND group_id=? AND group_scope_tag=? AND group_scope_group_member_id=?)
@@ -3260,8 +3296,11 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_priority (user_id=?
 MATERIALIZE ReportCount
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_msg_content_tag_deleted (user_id=? AND msg_content_tag=? AND item_deleted=? AND group_id>?)
 SEARCH g USING INDEX idx_groups_chat_ts (user_id=?)
+BLOOM FILTER ON ChatStats (group_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON PriorityStats (group_id=?)
 SEARCH PriorityStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON ReportCount (group_id=?)
 SEARCH ReportCount USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_group_scope_item_ts (user_id=? AND group_id=? AND group_scope_tag=? AND group_scope_group_member_id=?)
@@ -3318,8 +3357,11 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_priority (user_id=?
 MATERIALIZE ReportCount
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_msg_content_tag_deleted (user_id=? AND msg_content_tag=? AND item_deleted=? AND group_id>?)
 SEARCH g USING INDEX idx_groups_chat_ts (user_id=? AND chat_ts<?)
+BLOOM FILTER ON ChatStats (group_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON PriorityStats (group_id=?)
 SEARCH PriorityStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON ReportCount (group_id=?)
 SEARCH ReportCount USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_group_scope_item_ts (user_id=? AND group_id=? AND group_scope_tag=? AND group_scope_group_member_id=?)
@@ -3376,8 +3418,11 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_priority (user_id=?
 MATERIALIZE ReportCount
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_msg_content_tag_deleted (user_id=? AND msg_content_tag=? AND item_deleted=? AND group_id>?)
 SEARCH g USING INDEX idx_groups_chat_ts (user_id=? AND chat_ts>?)
+BLOOM FILTER ON ChatStats (group_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON PriorityStats (group_id=?)
 SEARCH PriorityStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON ReportCount (group_id=?)
 SEARCH ReportCount USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_group_scope_item_ts (user_id=? AND group_id=? AND group_scope_tag=? AND group_scope_group_member_id=?)
@@ -3434,8 +3479,11 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_priority (user_id=?
 MATERIALIZE ReportCount
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_msg_content_tag_deleted (user_id=? AND msg_content_tag=? AND item_deleted=? AND group_id>?)
 SEARCH g USING INDEX idx_groups_chat_ts (user_id=?)
+BLOOM FILTER ON ChatStats (group_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON PriorityStats (group_id=?)
 SEARCH PriorityStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON ReportCount (group_id=?)
 SEARCH ReportCount USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_group_scope_item_ts (user_id=? AND group_id=? AND group_scope_tag=? AND group_scope_group_member_id=?)
@@ -3489,8 +3537,11 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_priority (user_id=?
 MATERIALIZE ReportCount
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_msg_content_tag_deleted (user_id=? AND msg_content_tag=? AND item_deleted=? AND group_id>?)
 SEARCH g USING INDEX idx_groups_chat_ts (user_id=? AND chat_ts<?)
+BLOOM FILTER ON ChatStats (group_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON PriorityStats (group_id=?)
 SEARCH PriorityStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON ReportCount (group_id=?)
 SEARCH ReportCount USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_group_scope_item_ts (user_id=? AND group_id=? AND group_scope_tag=? AND group_scope_group_member_id=?)
@@ -3544,8 +3595,11 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_priority (user_id=?
 MATERIALIZE ReportCount
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_msg_content_tag_deleted (user_id=? AND msg_content_tag=? AND item_deleted=? AND group_id>?)
 SEARCH g USING INDEX idx_groups_chat_ts (user_id=? AND chat_ts>?)
+BLOOM FILTER ON ChatStats (group_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON PriorityStats (group_id=?)
 SEARCH PriorityStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON ReportCount (group_id=?)
 SEARCH ReportCount USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_group_scope_item_ts (user_id=? AND group_id=? AND group_scope_tag=? AND group_scope_group_member_id=?)
@@ -3599,8 +3653,11 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_priority (user_id=?
 MATERIALIZE ReportCount
 SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_msg_content_tag_deleted (user_id=? AND msg_content_tag=? AND item_deleted=? AND group_id>?)
 SEARCH g USING INDEX idx_groups_chat_ts (user_id=?)
+BLOOM FILTER ON ChatStats (group_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON PriorityStats (group_id=?)
 SEARCH PriorityStats USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
+BLOOM FILTER ON ReportCount (group_id=?)
 SEARCH ReportCount USING AUTOMATIC COVERING INDEX (group_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_group_scope_item_ts (user_id=? AND group_id=? AND group_scope_tag=? AND group_scope_group_member_id=?)
@@ -3635,6 +3692,7 @@ Plan:
 MATERIALIZE ChatStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id>?)
 SEARCH nf USING INDEX note_folders_user_id (user_id=?)
+BLOOM FILTER ON ChatStats (note_folder_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (note_folder_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=?)
@@ -3669,6 +3727,7 @@ Plan:
 MATERIALIZE ChatStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id>?)
 SEARCH nf USING INDEX note_folders_user_id (user_id=?)
+BLOOM FILTER ON ChatStats (note_folder_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (note_folder_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=?)
@@ -3703,6 +3762,7 @@ Plan:
 MATERIALIZE ChatStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id>?)
 SEARCH nf USING INDEX note_folders_user_id (user_id=?)
+BLOOM FILTER ON ChatStats (note_folder_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (note_folder_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=?)
@@ -3737,6 +3797,7 @@ Plan:
 MATERIALIZE ChatStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id>?)
 SEARCH nf USING INDEX note_folders_user_id (user_id=?)
+BLOOM FILTER ON ChatStats (note_folder_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (note_folder_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=?)
@@ -3771,6 +3832,7 @@ Plan:
 MATERIALIZE ChatStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id>?)
 SEARCH nf USING INDEX note_folders_user_id (user_id=?)
+BLOOM FILTER ON ChatStats (note_folder_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (note_folder_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=?)
@@ -3805,6 +3867,7 @@ Plan:
 MATERIALIZE ChatStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id>?)
 SEARCH nf USING INDEX note_folders_user_id (user_id=?)
+BLOOM FILTER ON ChatStats (note_folder_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (note_folder_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=?)
@@ -3839,6 +3902,7 @@ Plan:
 MATERIALIZE ChatStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id>?)
 SEARCH nf USING INDEX note_folders_user_id (user_id=?)
+BLOOM FILTER ON ChatStats (note_folder_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (note_folder_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=?)
@@ -3870,6 +3934,7 @@ Plan:
 MATERIALIZE ChatStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id>?)
 SEARCH nf USING INDEX note_folders_user_id (user_id=?)
+BLOOM FILTER ON ChatStats (note_folder_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (note_folder_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=?)
@@ -3901,6 +3966,7 @@ Plan:
 MATERIALIZE ChatStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id>?)
 SEARCH nf USING INDEX note_folders_user_id (user_id=?)
+BLOOM FILTER ON ChatStats (note_folder_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (note_folder_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=?)
@@ -3932,6 +3998,7 @@ Plan:
 MATERIALIZE ChatStats
 SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id>?)
 SEARCH nf USING INDEX note_folders_user_id (user_id=?)
+BLOOM FILTER ON ChatStats (note_folder_id=?)
 SEARCH ChatStats USING AUTOMATIC COVERING INDEX (note_folder_id=?) LEFT-JOIN
 CORRELATED SCALAR SUBQUERY 1
 SEARCH ci USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=?)
@@ -4867,7 +4934,7 @@ Query:
         WHERE group_member_id IN (SELECT group_member_id FROM group_members WHERE local_display_name = ?)
       
 Plan:
-SEARCH connections USING INDEX idx_connections_group_member_id (group_member_id=?)
+SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 LIST SUBQUERY 1
 SCAN group_members USING COVERING INDEX idx_group_members_user_id_local_display_name
 
@@ -5008,6 +5075,7 @@ SEARCH mu USING INDEX idx_group_members_contact_id (contact_id=?)
 SEARCH g USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH c USING INDEX idx_connections_to_subscribe (user_id=?)
 SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
+BLOOM FILTER ON ug (group_id=?)
 SEARCH ug USING AUTOMATIC COVERING INDEX (group_id=?)
 
 Query: 
@@ -5106,7 +5174,7 @@ SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_connection_id (connection_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_connection_id (connection_id=?)
 SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_member_conn_id (grp_direct_inv_from_member_conn_id=?)
 
 Query: 
@@ -5125,7 +5193,7 @@ SEARCH ct USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_connection_id (connection_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_connection_id (connection_id=?)
 SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_member_conn_id (grp_direct_inv_from_member_conn_id=?)
 
 Query: 
@@ -5144,7 +5212,7 @@ SEARCH c USING COVERING INDEX idx_connections_user_contact_link_id (user_contact
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_connection_id (connection_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_connection_id (connection_id=?)
 SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_member_conn_id (grp_direct_inv_from_member_conn_id=?)
 
 Query: 
@@ -5163,7 +5231,7 @@ SEARCH c USING COVERING INDEX idx_connections_user_contact_link_id (user_contact
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_connection_id (connection_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_connection_id (connection_id=?)
 SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_member_conn_id (grp_direct_inv_from_member_conn_id=?)
 
 Query: 
@@ -5182,8 +5250,10 @@ Plan:
 SEARCH contact_profiles USING COVERING INDEX idx_contact_profiles_user_id (user_id=?)
 LIST SUBQUERY 1
 SCAN temp_delete_members
+CREATE BLOOM FILTER
 LIST SUBQUERY 2
 SCAN temp_delete_members
+CREATE BLOOM FILTER
 USING INDEX idx_group_members_contact_profile_id FOR IN-OPERATOR
 USING INDEX idx_group_members_member_profile_id FOR IN-OPERATOR
 USING INDEX idx_contacts_contact_profile_id FOR IN-OPERATOR
@@ -5277,12 +5347,16 @@ Plan:
 SEARCH contact_profiles USING INTEGER PRIMARY KEY (rowid=?)
 LIST SUBQUERY 1
 SEARCH connections USING INDEX idx_connections_custom_user_profile_id (custom_user_profile_id=?)
+CREATE BLOOM FILTER
 LIST SUBQUERY 2
 SEARCH contacts USING COVERING INDEX sqlite_autoindex_contacts_2 (user_id=? AND contact_profile_id=?)
+CREATE BLOOM FILTER
 LIST SUBQUERY 3
 SEARCH contact_requests USING COVERING INDEX sqlite_autoindex_contact_requests_2 (user_id=? AND contact_profile_id=?)
+CREATE BLOOM FILTER
 LIST SUBQUERY 4
 SEARCH group_members USING INDEX idx_group_members_user_id (user_id=?)
+CREATE BLOOM FILTER
 SEARCH contact_requests USING COVERING INDEX idx_contact_requests_contact_profile_id (contact_profile_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_custom_user_profile_id (custom_user_profile_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_member_profile_id (member_profile_id=?)
@@ -5317,8 +5391,10 @@ Plan:
 SEARCH contact_profiles USING INTEGER PRIMARY KEY (rowid=?)
 LIST SUBQUERY 1
 SEARCH connections USING INDEX idx_connections_custom_user_profile_id (custom_user_profile_id=?)
+CREATE BLOOM FILTER
 LIST SUBQUERY 2
 SEARCH group_members USING INDEX idx_group_members_user_id (user_id=?)
+CREATE BLOOM FILTER
 SEARCH contact_requests USING COVERING INDEX idx_contact_requests_contact_profile_id (contact_profile_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_custom_user_profile_id (custom_user_profile_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_member_profile_id (member_profile_id=?)
@@ -5359,15 +5435,20 @@ LIST SUBQUERY 1
 SCAN temp_delete_members
 LIST SUBQUERY 2
 SCAN group_members USING COVERING INDEX idx_group_members_user_id_local_display_name
+CREATE BLOOM FILTER
 LIST SUBQUERY 3
 SCAN contacts USING COVERING INDEX sqlite_autoindex_contacts_1
+CREATE BLOOM FILTER
 USING INDEX sqlite_autoindex_users_2 FOR IN-OPERATOR
 LIST SUBQUERY 5
 SCAN groups USING COVERING INDEX sqlite_autoindex_groups_1
+CREATE BLOOM FILTER
 LIST SUBQUERY 6
 SCAN user_contact_links USING COVERING INDEX sqlite_autoindex_user_contact_links_1
+CREATE BLOOM FILTER
 LIST SUBQUERY 7
 SCAN contact_requests USING COVERING INDEX sqlite_autoindex_contact_requests_1
+CREATE BLOOM FILTER
 SEARCH contact_requests USING COVERING INDEX sqlite_autoindex_contact_requests_1 (user_id=? AND local_display_name=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_user_id_local_display_name (user_id=? AND local_display_name=?)
 SEARCH groups USING COVERING INDEX sqlite_autoindex_groups_1 (user_id=? AND local_display_name=?)
@@ -5392,6 +5473,7 @@ SEARCH uc USING INDEX idx_user_contact_links_group_id (group_id=?)
 SEARCH cr USING INDEX idx_contact_requests_user_contact_link_id (user_contact_link_id=?)
 LIST SUBQUERY 2
 SEARCH users USING INTEGER PRIMARY KEY (rowid=?)
+CREATE BLOOM FILTER
 SEARCH contact_requests USING COVERING INDEX sqlite_autoindex_contact_requests_1 (user_id=? AND local_display_name=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_user_id_local_display_name (user_id=? AND local_display_name=?)
 SEARCH groups USING COVERING INDEX sqlite_autoindex_groups_1 (user_id=? AND local_display_name=?)
@@ -5412,6 +5494,7 @@ SCALAR SUBQUERY 1
 SEARCH contact_requests USING INTEGER PRIMARY KEY (rowid=?)
 LIST SUBQUERY 2
 SEARCH users USING INTEGER PRIMARY KEY (rowid=?)
+CREATE BLOOM FILTER
 SEARCH contact_requests USING COVERING INDEX sqlite_autoindex_contact_requests_1 (user_id=? AND local_display_name=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_user_id_local_display_name (user_id=? AND local_display_name=?)
 SEARCH groups USING COVERING INDEX sqlite_autoindex_groups_1 (user_id=? AND local_display_name=?)
@@ -5454,18 +5537,25 @@ Plan:
 SEARCH display_names USING PRIMARY KEY (user_id=? AND local_display_name=?)
 LIST SUBQUERY 1
 SEARCH users USING COVERING INDEX sqlite_autoindex_users_2 (local_display_name=?)
+CREATE BLOOM FILTER
 LIST SUBQUERY 2
 SEARCH contacts USING COVERING INDEX sqlite_autoindex_contacts_1 (user_id=? AND local_display_name=?)
+CREATE BLOOM FILTER
 LIST SUBQUERY 3
 SEARCH groups USING COVERING INDEX sqlite_autoindex_groups_1 (user_id=? AND local_display_name=?)
+CREATE BLOOM FILTER
 LIST SUBQUERY 4
 SEARCH group_members USING COVERING INDEX idx_group_members_user_id_local_display_name (user_id=? AND local_display_name=?)
+CREATE BLOOM FILTER
 LIST SUBQUERY 5
 SEARCH user_contact_links USING COVERING INDEX sqlite_autoindex_user_contact_links_1 (user_id=? AND local_display_name=?)
+CREATE BLOOM FILTER
 LIST SUBQUERY 6
 SEARCH contact_requests USING COVERING INDEX sqlite_autoindex_contact_requests_1 (user_id=? AND local_display_name=?)
+CREATE BLOOM FILTER
 LIST SUBQUERY 7
 SEARCH contact_requests USING COVERING INDEX sqlite_autoindex_contact_requests_1 (user_id=? AND local_display_name=?)
+CREATE BLOOM FILTER
 SEARCH contact_requests USING COVERING INDEX sqlite_autoindex_contact_requests_1 (user_id=? AND local_display_name=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_user_id_local_display_name (user_id=? AND local_display_name=?)
 SEARCH groups USING COVERING INDEX sqlite_autoindex_groups_1 (user_id=? AND local_display_name=?)
@@ -5481,6 +5571,7 @@ Plan:
 SEARCH display_names USING PRIMARY KEY (user_id=? AND local_display_name=?)
 LIST SUBQUERY 1
 SEARCH users USING INTEGER PRIMARY KEY (rowid=?)
+CREATE BLOOM FILTER
 SEARCH contact_requests USING COVERING INDEX sqlite_autoindex_contact_requests_1 (user_id=? AND local_display_name=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_user_id_local_display_name (user_id=? AND local_display_name=?)
 SEARCH groups USING COVERING INDEX sqlite_autoindex_groups_1 (user_id=? AND local_display_name=?)
@@ -5498,10 +5589,11 @@ Plan:
 SEARCH files USING INDEX idx_files_user_id (user_id=?)
 LIST SUBQUERY 1
 SEARCH chat_items USING COVERING INDEX idx_chat_items_note_folder_has_link_created_at (user_id=? AND note_folder_id=?)
+CREATE BLOOM FILTER
 SEARCH file_badge_proofs USING COVERING INDEX idx_file_badge_proofs_file_id_kind (file_id=?)
 SEARCH extra_xftp_file_descriptions USING COVERING INDEX idx_extra_xftp_file_descriptions_file_id (file_id=?)
 SEARCH rcv_files USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_file_id (file_id=?)
+SEARCH snd_files USING PRIMARY KEY (file_id=?)
 SEARCH files USING COVERING INDEX idx_files_redirect_file_id (redirect_file_id=?)
 
 Query: 
@@ -6875,6 +6967,7 @@ Plan:
 SEARCH mu USING INDEX idx_group_members_contact_id (contact_id=?)
 LIST SUBQUERY 1
 SCAN json_each VIRTUAL TABLE INDEX 1:
+CREATE BLOOM FILTER
 SEARCH g USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH gp USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH pu USING INTEGER PRIMARY KEY (rowid=?)
@@ -7105,8 +7198,7 @@ Query:
               
 Plan:
 SEARCH m USING INDEX idx_group_members_group_id (user_id=? AND group_id=?)
-LIST SUBQUERY 1
-SCAN chat_items USING COVERING INDEX idx_chat_items_group_member_id
+USING INDEX idx_chat_items_group_member_id FOR IN-OPERATOR
 SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH c USING INDEX idx_connections_group_member_id (group_member_id=?) LEFT-JOIN
 SEARCH bp USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN
@@ -8136,7 +8228,7 @@ SCAN contacts USING COVERING INDEX sqlite_autoindex_contacts_1
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_connection_id (connection_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_connection_id (connection_id=?)
 SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_member_conn_id (grp_direct_inv_from_member_conn_id=?)
 
 Query: DELETE FROM connections WHERE user_id = ? AND connection_id = ?
@@ -8145,7 +8237,7 @@ SEARCH connections USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_connection_id (connection_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_connection_id (connection_id=?)
 SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_member_conn_id (grp_direct_inv_from_member_conn_id=?)
 
 Query: DELETE FROM connections WHERE user_id = ? AND group_member_id = ?
@@ -8154,7 +8246,7 @@ SEARCH connections USING INDEX idx_connections_group_member_id (group_member_id=
 SEARCH msg_deliveries USING COVERING INDEX idx_msg_deliveries_agent_msg_id (connection_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_connection_id (connection_id=?)
 SEARCH messages USING COVERING INDEX idx_messages_connection_id (connection_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_connection_id (connection_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_connection_id (connection_id=?)
 SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_member_conn_id (grp_direct_inv_from_member_conn_id=?)
 
 Query: DELETE FROM contact_profiles WHERE user_id = ? AND contact_profile_id = ?
@@ -8213,7 +8305,7 @@ SEARCH files USING COVERING INDEX idx_files_roster_transfer_id (roster_transfer_
 SEARCH file_badge_proofs USING COVERING INDEX idx_file_badge_proofs_file_id_kind (file_id=?)
 SEARCH extra_xftp_file_descriptions USING COVERING INDEX idx_extra_xftp_file_descriptions_file_id (file_id=?)
 SEARCH rcv_files USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_file_id (file_id=?)
+SEARCH snd_files USING PRIMARY KEY (file_id=?)
 SEARCH files USING COVERING INDEX idx_files_redirect_file_id (redirect_file_id=?)
 
 Query: DELETE FROM files WHERE user_id = ? AND contact_id = ?
@@ -8222,7 +8314,7 @@ SEARCH files USING INDEX idx_files_contact_id (contact_id=?)
 SEARCH file_badge_proofs USING COVERING INDEX idx_file_badge_proofs_file_id_kind (file_id=?)
 SEARCH extra_xftp_file_descriptions USING COVERING INDEX idx_extra_xftp_file_descriptions_file_id (file_id=?)
 SEARCH rcv_files USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_file_id (file_id=?)
+SEARCH snd_files USING PRIMARY KEY (file_id=?)
 SEARCH files USING COVERING INDEX idx_files_redirect_file_id (redirect_file_id=?)
 
 Query: DELETE FROM files WHERE user_id = ? AND group_id = ? AND file_type = ?
@@ -8231,7 +8323,7 @@ SEARCH files USING INDEX idx_files_group_id (group_id=?)
 SEARCH file_badge_proofs USING COVERING INDEX idx_file_badge_proofs_file_id_kind (file_id=?)
 SEARCH extra_xftp_file_descriptions USING COVERING INDEX idx_extra_xftp_file_descriptions_file_id (file_id=?)
 SEARCH rcv_files USING INTEGER PRIMARY KEY (rowid=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_file_id (file_id=?)
+SEARCH snd_files USING PRIMARY KEY (file_id=?)
 SEARCH files USING COVERING INDEX idx_files_redirect_file_id (redirect_file_id=?)
 
 Query: DELETE FROM group_member_badge_proofs WHERE group_member_id = ?
@@ -8263,7 +8355,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -8296,7 +8388,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -8329,7 +8421,7 @@ SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (
 SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
-SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING INDEX idx_snd_files_group_member_id (group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
 SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
@@ -8426,7 +8518,7 @@ SEARCH protocol_servers USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: DELETE FROM rcv_file_chunks WHERE file_id = ?
 Plan:
-SEARCH rcv_file_chunks USING COVERING INDEX idx_rcv_file_chunks_file_id (file_id=?)
+SEARCH rcv_file_chunks USING PRIMARY KEY (file_id=?)
 
 Query: DELETE FROM rcv_roster_transfers WHERE group_id = ?
 Plan:
@@ -8501,9 +8593,9 @@ SEARCH files USING COVERING INDEX idx_files_user_id (user_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_user_id (user_id=?)
 SEARCH groups USING COVERING INDEX sqlite_autoindex_groups_2 (user_id=?)
 SEARCH group_profiles USING COVERING INDEX idx_group_profiles_user_id (user_id=?)
-SEARCH known_servers USING COVERING INDEX sqlite_autoindex_known_servers_1 (user_id=?)
+SEARCH known_servers USING INDEX sqlite_autoindex_known_servers_1 (user_id=?)
 SEARCH contacts USING COVERING INDEX sqlite_autoindex_contacts_2 (user_id=?)
-SEARCH display_names USING COVERING INDEX sqlite_autoindex_display_names_2 (user_id=?)
+SEARCH display_names USING PRIMARY KEY (user_id=?)
 SEARCH contact_profiles USING COVERING INDEX idx_contact_profiles_user_id (user_id=?)
 
 Query: DROP TABLE IF EXISTS temp_delete_members
@@ -8717,8 +8809,7 @@ SEARCH groups USING INDEX sqlite_autoindex_groups_2 (user_id=?)
 Query: SELECT COUNT(1) FROM groups g WHERE g.use_relays = 1 AND g.roster_version IS NULL AND EXISTS (SELECT 1 FROM group_members r WHERE r.group_id = g.group_id AND r.member_role = 'relay' AND r.member_status = 'connected')
 Plan:
 SCAN g
-CORRELATED SCALAR SUBQUERY 1
-SEARCH r USING INDEX idx_group_members_group_id_index_in_group (group_id=?)
+SEARCH r EXISTS USING INDEX idx_group_members_group_id_index_in_group (group_id=?)
 
 Query: SELECT COUNT(1), COALESCE(SUM(user_mention), 0) FROM chat_items WHERE user_id = ? AND group_id = ?  AND group_scope_tag = ? AND group_scope_group_member_id IS NOT DISTINCT FROM ? AND  item_status = ? 
 Plan:

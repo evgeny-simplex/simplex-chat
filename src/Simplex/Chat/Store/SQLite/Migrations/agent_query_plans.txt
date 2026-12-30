@@ -75,7 +75,8 @@ Query:
               LIMIT 1
             
 Plan:
-SEARCH commands USING INDEX idx_commands_server_commands (host=? AND port=?)
+SEARCH commands USING INDEX idx_commands_conn_id (conn_id=?)
+USE TEMP B-TREE FOR ORDER BY
 
 Query: 
               SELECT rcpt_status, snd_message_body_id FROM snd_messages
@@ -130,7 +131,7 @@ Plan:
 SEARCH snd_message_bodies USING INTEGER PRIMARY KEY (rowid=?)
 SCALAR SUBQUERY 1
 SEARCH snd_messages USING COVERING INDEX idx_snd_messages_snd_message_body_id (snd_message_body_id=?)
-SEARCH snd_messages USING COVERING INDEX idx_snd_messages_snd_message_body_id (snd_message_body_id=?)
+SEARCH snd_messages USING INDEX idx_snd_messages_snd_message_body_id (snd_message_body_id=?)
 
 Query: 
             SELECT
@@ -518,8 +519,8 @@ Query:
        WHERE q.to_subscribe = 1 AND  c.deleted = 0 AND q.deleted = 0
 Plan:
 SEARCH q USING INDEX idx_rcv_queues_to_subscribe (to_subscribe=?)
-SEARCH s USING PRIMARY KEY (host=? AND port=?)
 SEARCH c USING PRIMARY KEY (conn_id=?)
+SEARCH s USING PRIMARY KEY (host=? AND port=?)
 USE TEMP B-TREE FOR DISTINCT
 
 Query: 
@@ -668,7 +669,7 @@ Query:
         RETURNING receive_attempts
       
 Plan:
-SEARCH rcv_messages USING COVERING INDEX idx_rcv_messages_conn_id_internal_id (conn_id=? AND internal_id=?)
+SEARCH rcv_messages USING PRIMARY KEY (conn_id=?)
 
 Query: 
       DELETE FROM address_ratchet_keys
@@ -692,7 +693,7 @@ Query:
       WHERE conn_id = ?
     
 Plan:
-SEARCH conn_confirmations USING COVERING INDEX idx_conn_confirmations_conn_id (conn_id=?)
+SEARCH conn_confirmations USING INDEX idx_conn_confirmations_conn_id (conn_id=?)
 
 Query: 
       DELETE FROM encrypted_rcv_message_hashes
@@ -720,12 +721,13 @@ Query:
       )
     
 Plan:
-SEARCH messages USING COVERING INDEX idx_messages_conn_id (conn_id=? AND internal_id=?)
+SCAN messages USING INDEX idx_messages_conn_id
 LIST SUBQUERY 1
 SEARCH messages USING INDEX idx_messages_internal_ts (internal_ts<?)
+CREATE BLOOM FILTER
 SEARCH snd_message_deliveries USING COVERING INDEX idx_snd_message_deliveries_conn_id_internal_id (conn_id=? AND internal_id=?)
-SEARCH snd_messages USING COVERING INDEX idx_snd_messages_conn_id_internal_id (conn_id=? AND internal_id=?)
-SEARCH rcv_messages USING COVERING INDEX idx_rcv_messages_conn_id_internal_id (conn_id=? AND internal_id=?)
+SEARCH snd_messages USING PRIMARY KEY (conn_id=?)
+SEARCH rcv_messages USING PRIMARY KEY (conn_id=?)
 
 Query: 
       INSERT INTO address_ratchet_keys
@@ -812,7 +814,7 @@ Query:
         (?,?,?,?,?,?,?,?,?,?)
     
 Plan:
-SEARCH messages USING COVERING INDEX idx_messages_conn_id_internal_rcv_id (conn_id=? AND internal_rcv_id=?)
+SEARCH messages USING PRIMARY KEY (conn_id=?)
 
 Query: 
       INSERT INTO rcv_queues
@@ -847,7 +849,7 @@ Query:
         (?,?,?,?,?,?,?,?)
     
 Plan:
-SEARCH messages USING COVERING INDEX idx_messages_conn_id_internal_snd_id (conn_id=? AND internal_snd_id=?)
+SEARCH messages USING PRIMARY KEY (conn_id=?)
 
 Query: 
       INSERT INTO snd_queues
@@ -1088,12 +1090,13 @@ Query:
       WHERE c.deleted = 0
     
 Plan:
-MATERIALIZE d
+CO-ROUTINE d
 SCAN snd_message_deliveries USING COVERING INDEX idx_snd_message_deliveries_expired
 SEARCH c USING INDEX idx_connections_deleted (deleted=?)
 SEARCH q USING INDEX idx_snd_queue_id (conn_id=?)
-SEARCH d USING AUTOMATIC COVERING INDEX (conn_id=? AND snd_queue_id=?)
 SEARCH s USING PRIMARY KEY (host=? AND port=?)
+BLOOM FILTER ON d (conn_id=? AND snd_queue_id=?)
+SEARCH d USING AUTOMATIC COVERING INDEX (conn_id=? AND snd_queue_id=?)
 
 Query: 
     SELECT
@@ -1136,8 +1139,8 @@ Query:
    WHERE q.conn_id = ? AND q.host = ? AND q.port = ? AND q.rcv_id = ? AND q.deleted = 0
 Plan:
 SEARCH q USING PRIMARY KEY (host=? AND port=? AND rcv_id=?)
-SEARCH s USING PRIMARY KEY (host=? AND port=?)
 SEARCH c USING PRIMARY KEY (conn_id=?)
+SEARCH s USING PRIMARY KEY (host=? AND port=?)
 
 Query: 
     SELECT c.user_id, COALESCE(q.server_key_hash, s.key_hash), q.conn_id, q.host, q.port, q.rcv_id, q.rcv_private_key, q.rcv_dh_secret,
@@ -1151,8 +1154,8 @@ Query:
    WHERE q.conn_id = ? AND q.host = ? AND q.port = ? AND q.rcv_id = ? AND q.deleted = 1
 Plan:
 SEARCH q USING PRIMARY KEY (host=? AND port=? AND rcv_id=?)
-SEARCH s USING PRIMARY KEY (host=? AND port=?)
 SEARCH c USING PRIMARY KEY (conn_id=?)
+SEARCH s USING PRIMARY KEY (host=? AND port=?)
 
 Query: 
     SELECT c.user_id, COALESCE(q.server_key_hash, s.key_hash), q.conn_id, q.host, q.port, q.rcv_id, q.rcv_private_key, q.rcv_dh_secret,
@@ -1181,8 +1184,8 @@ Query:
    WHERE q.host = ? AND q.port = ? AND q.rcv_id = ? AND q.deleted = 0
 Plan:
 SEARCH q USING PRIMARY KEY (host=? AND port=? AND rcv_id=?)
-SEARCH s USING PRIMARY KEY (host=? AND port=?)
 SEARCH c USING PRIMARY KEY (conn_id=?)
+SEARCH s USING PRIMARY KEY (host=? AND port=?)
 
 Query: 
     SELECT c.user_id, q.conn_id, q.rcv_id, q.rcv_private_key, q.status, c.enable_ntfs, q.client_notice_id,
@@ -1248,26 +1251,26 @@ SEARCH encrypted_rcv_message_hashes USING COVERING INDEX idx_encrypted_rcv_messa
 SEARCH snd_message_deliveries USING COVERING INDEX idx_snd_message_deliveries_conn_id_internal_id (conn_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_conn_id (conn_id=?)
 SEARCH ratchets USING PRIMARY KEY (conn_id=?)
-SEARCH conn_invitations USING COVERING INDEX idx_conn_invitations_contact_conn_id (contact_conn_id=?)
-SEARCH conn_confirmations USING COVERING INDEX idx_conn_confirmations_conn_id (conn_id=?)
-SEARCH messages USING COVERING INDEX idx_messages_conn_id (conn_id=?)
-SEARCH snd_queues USING COVERING INDEX idx_snd_queue_id (conn_id=?)
-SEARCH rcv_queues USING COVERING INDEX idx_rcv_queue_id (conn_id=?)
+SEARCH conn_invitations USING INDEX idx_conn_invitations_contact_conn_id (contact_conn_id=?)
+SEARCH conn_confirmations USING INDEX idx_conn_confirmations_conn_id (conn_id=?)
+SEARCH messages USING PRIMARY KEY (conn_id=?)
+SEARCH snd_queues USING INDEX idx_snd_queue_id (conn_id=?)
+SEARCH rcv_queues USING INDEX idx_rcv_queue_id (conn_id=?)
 
 Query: DELETE FROM connections WHERE user_id = 2
 Plan:
-SEARCH connections USING COVERING INDEX idx_connections_user (user_id=?)
+SEARCH connections USING INDEX idx_connections_user (user_id=?)
 SEARCH address_ratchet_keys USING COVERING INDEX idx_address_ratchet_keys (conn_id=?)
 SEARCH processed_ratchet_key_hashes USING COVERING INDEX idx_processed_ratchet_key_hashes_conn_id (conn_id=?)
 SEARCH encrypted_rcv_message_hashes USING COVERING INDEX idx_encrypted_rcv_message_hashes_hash (conn_id=?)
 SEARCH snd_message_deliveries USING COVERING INDEX idx_snd_message_deliveries_conn_id_internal_id (conn_id=?)
 SEARCH commands USING COVERING INDEX idx_commands_conn_id (conn_id=?)
 SEARCH ratchets USING PRIMARY KEY (conn_id=?)
-SEARCH conn_invitations USING COVERING INDEX idx_conn_invitations_contact_conn_id (contact_conn_id=?)
-SEARCH conn_confirmations USING COVERING INDEX idx_conn_confirmations_conn_id (conn_id=?)
-SEARCH messages USING COVERING INDEX idx_messages_conn_id (conn_id=?)
-SEARCH snd_queues USING COVERING INDEX idx_snd_queue_id (conn_id=?)
-SEARCH rcv_queues USING COVERING INDEX idx_rcv_queue_id (conn_id=?)
+SEARCH conn_invitations USING INDEX idx_conn_invitations_contact_conn_id (contact_conn_id=?)
+SEARCH conn_confirmations USING INDEX idx_conn_confirmations_conn_id (conn_id=?)
+SEARCH messages USING PRIMARY KEY (conn_id=?)
+SEARCH snd_queues USING INDEX idx_snd_queue_id (conn_id=?)
+SEARCH rcv_queues USING INDEX idx_rcv_queue_id (conn_id=?)
 
 Query: DELETE FROM deleted_snd_chunk_replicas WHERE created_at < ?
 Plan:
@@ -1285,8 +1288,8 @@ Query: DELETE FROM messages WHERE conn_id = ? AND internal_id = ?;
 Plan:
 SEARCH messages USING PRIMARY KEY (conn_id=? AND internal_id=?)
 SEARCH snd_message_deliveries USING COVERING INDEX idx_snd_message_deliveries_conn_id_internal_id (conn_id=? AND internal_id=?)
-SEARCH snd_messages USING COVERING INDEX idx_snd_messages_conn_id_internal_id (conn_id=? AND internal_id=?)
-SEARCH rcv_messages USING COVERING INDEX idx_rcv_messages_conn_id_internal_id (conn_id=? AND internal_id=?)
+SEARCH snd_messages USING PRIMARY KEY (conn_id=?)
+SEARCH rcv_messages USING PRIMARY KEY (conn_id=?)
 
 Query: DELETE FROM ntf_subscriptions WHERE conn_id = ?
 Plan:
@@ -1339,7 +1342,7 @@ SEARCH client_services USING COVERING INDEX idx_server_certs_user_id_host_port (
 SEARCH deleted_snd_chunk_replicas USING COVERING INDEX idx_deleted_snd_chunk_replicas_user_id (user_id=?)
 SEARCH snd_files USING COVERING INDEX idx_snd_files_user_id (user_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_user_id (user_id=?)
-SEARCH connections USING COVERING INDEX idx_connections_user (user_id=?)
+SEARCH connections USING INDEX idx_connections_user (user_id=?)
 
 Query: DELETE FROM users WHERE user_id = ?
 Plan:
@@ -1348,7 +1351,7 @@ SEARCH client_services USING COVERING INDEX idx_server_certs_user_id_host_port (
 SEARCH deleted_snd_chunk_replicas USING COVERING INDEX idx_deleted_snd_chunk_replicas_user_id (user_id=?)
 SEARCH snd_files USING COVERING INDEX idx_snd_files_user_id (user_id=?)
 SEARCH rcv_files USING COVERING INDEX idx_rcv_files_user_id (user_id=?)
-SEARCH connections USING COVERING INDEX idx_connections_user (user_id=?)
+SEARCH connections USING INDEX idx_connections_user (user_id=?)
 
 Query: INSERT INTO commands (host, port, corr_id, conn_id, command_tag, command, server_key_hash, created_at) VALUES (?,?,?,?,?,?,?,?)
 Plan:
@@ -1379,9 +1382,9 @@ Plan:
 SEARCH client_services USING COVERING INDEX idx_server_certs_host_port (host=? AND port=?)
 SEARCH inv_short_links USING COVERING INDEX idx_inv_short_links_link_id (host=? AND port=?)
 SEARCH commands USING COVERING INDEX idx_commands_server_commands (host=? AND port=?)
-SEARCH ntf_subscriptions USING COVERING INDEX idx_ntf_subscriptions_smp_host_smp_port (smp_host=? AND smp_port=?)
-SEARCH snd_queues USING COVERING INDEX idx_snd_queues_host_port (host=? AND port=?)
-SEARCH rcv_queues USING COVERING INDEX idx_rcv_queues_link_id (host=? AND port=?)
+SEARCH ntf_subscriptions USING INDEX idx_ntf_subscriptions_smp_host_smp_port (smp_host=? AND smp_port=?)
+SEARCH snd_queues USING PRIMARY KEY (host=? AND port=?)
+SEARCH rcv_queues USING PRIMARY KEY (host=? AND port=?)
 
 Query: INSERT INTO skipped_messages (conn_id, header_key, msg_n, msg_key) VALUES (?, ?, ?, ?)
 Plan:
@@ -1394,7 +1397,7 @@ Plan:
 
 Query: INSERT INTO snd_message_bodies (agent_msg) VALUES (?) RETURNING snd_message_body_id
 Plan:
-SEARCH snd_messages USING COVERING INDEX idx_snd_messages_snd_message_body_id (snd_message_body_id=?)
+SEARCH snd_messages USING INDEX idx_snd_messages_snd_message_body_id (snd_message_body_id=?)
 
 Query: INSERT INTO snd_message_deliveries (conn_id, snd_queue_id, internal_id) VALUES (?, ?, ?)
 Plan:
@@ -1667,7 +1670,7 @@ SEARCH rcv_files USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: UPDATE rcv_messages SET user_ack = ? WHERE conn_id = ? AND internal_id = ?
 Plan:
-SEARCH rcv_messages USING COVERING INDEX idx_rcv_messages_conn_id_internal_id (conn_id=? AND internal_id=?)
+SEARCH rcv_messages USING PRIMARY KEY (conn_id=?)
 
 Query: UPDATE rcv_queues SET delete_errors = delete_errors + 1 WHERE conn_id = ? AND rcv_queue_id = ?
 Plan:
@@ -1679,7 +1682,7 @@ SEARCH rcv_queues USING INDEX idx_rcv_queue_id (conn_id=? AND rcv_queue_id=?)
 
 Query: UPDATE rcv_queues SET rcv_primary = ? WHERE conn_id = ?
 Plan:
-SEARCH rcv_queues USING COVERING INDEX idx_rcv_queue_id (conn_id=?)
+SEARCH rcv_queues USING INDEX idx_rcv_queue_id (conn_id=?)
 
 Query: UPDATE rcv_queues SET rcv_primary = ?, replace_rcv_queue_id = ? WHERE conn_id = ? AND rcv_queue_id = ?
 Plan:
@@ -1691,7 +1694,7 @@ SEARCH rcv_queues USING PRIMARY KEY (host=? AND port=? AND rcv_id=?)
 
 Query: UPDATE rcv_queues SET to_subscribe = 0 WHERE to_subscribe = 1
 Plan:
-SEARCH rcv_queues USING COVERING INDEX idx_rcv_queues_to_subscribe (to_subscribe=?)
+SEARCH rcv_queues USING INDEX idx_rcv_queues_to_subscribe (to_subscribe=?)
 
 Query: UPDATE servers_stats SET servers_stats = ?, updated_at = ? WHERE servers_stats_id = 1
 Plan:
@@ -1731,15 +1734,15 @@ SEARCH snd_messages USING PRIMARY KEY (conn_id=? AND internal_snd_id=?)
 
 Query: UPDATE snd_messages SET retry_int_slow = ?, retry_int_fast = ? WHERE conn_id = ? AND internal_id = ?
 Plan:
-SEARCH snd_messages USING COVERING INDEX idx_snd_messages_conn_id_internal_id (conn_id=? AND internal_id=?)
+SEARCH snd_messages USING PRIMARY KEY (conn_id=?)
 
 Query: UPDATE snd_messages SET snd_message_body_id = NULL WHERE conn_id = ? AND internal_id = ?
 Plan:
-SEARCH snd_messages USING COVERING INDEX idx_snd_messages_conn_id_internal_id (conn_id=? AND internal_id=?)
+SEARCH snd_messages USING PRIMARY KEY (conn_id=?)
 
 Query: UPDATE snd_queues SET snd_primary = ? WHERE conn_id = ?
 Plan:
-SEARCH snd_queues USING COVERING INDEX idx_snd_queue_id (conn_id=?)
+SEARCH snd_queues USING INDEX idx_snd_queue_id (conn_id=?)
 
 Query: UPDATE snd_queues SET snd_primary = ?, replace_snd_queue_id = ? WHERE conn_id = ? AND snd_queue_id = ?
 Plan:
