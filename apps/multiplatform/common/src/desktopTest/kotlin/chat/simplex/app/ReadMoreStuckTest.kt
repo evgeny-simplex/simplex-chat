@@ -90,6 +90,7 @@ class ReadMoreStuckTest {
   fun readMoreOpensInTheConditionsOfSessionGroups() {
     for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest { session(layout) }
     for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest { sessionGroup(layout) }
+    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest { sessionLikeApp(layout) }
     val failed = attempts.filter { it.opened != it.expected }
     out.println(attempts.joinToString("\n") { "RM RESULT ${it.layout} ${it.label} item=${it.id} expected=${it.expected} opened=${it.opened} ${it.note}" })
     for (a in failed) out.println("RM FAILED ${a.layout} ${a.label} item=${a.id}\n${a.trace}")
@@ -259,10 +260,85 @@ class ReadMoreStuckTest {
     waitForIdle()
     attempt(layout, "steps below while scrolled up", 3005)
 
-    attempt(layout, "a step between press and release at the bottom", 3400) { addStep() }
+    runOnIdle { ChatModel.chatsContext.addToChatItems(long(3410, lines = 12, priority = -1, ts = base + 3_180_000)) }
+    waitForIdle()
+    attempt(layout, "a step between press and release at the bottom", 3410) { addStep() }
   }
 
-  private fun ComposeUiTest.show(layout: ChatLayoutMode, chat: State<Chat?>) {
+  private fun ComposeUiTest.sessionLikeApp(layout: ChatLayoutMode) {
+    val info = withCommands(chatInfo(recordedEvents()[0]) as ChatInfo.Group)
+    val items = (4001L..4015L).map { long(it, lines = 12, priority = -1) } + (4016L..4020L).map { unread(long(it, lines = 12, priority = -1)) }
+    val chat = derivedStateOf { ChatModel.chatsContext.chats.value.firstOrNull { it.chatInfo.id == ChatModel.chatId.value } }
+    runOnIdle {
+      ChatModel.chatsContext.updateChats(listOf(Chat(remoteHostId = null, chatInfo = info, chatItems = listOf(items.last()), chatStats = Chat.ChatStats(unreadCount = 5))))
+    }
+    show(layout, chat) { ids -> ChatModel.chatId.value?.let { ChatModel.chatsContext.markChatItemsRead(null, it, ids) } }
+    runOnIdle {
+      ChatModel.chatsContext.chatItems.replaceAll(items)
+      ChatModel.chatId.value = info.id
+    }
+    waitForIdle()
+    mainClock.advanceTimeBy(1000)
+    waitForIdle()
+    mark("unread after the delay: ${ChatModel.chatsContext.chatItems.value.count { it.isRcvNew }}")
+
+    attempt(layout, "app: newest", 4020)
+    var stepId = 4500L
+    fun arriveStep() {
+      stepId++
+      runOnIdle { arrive(unread(step(stepId, base + 4_200_000 + stepId))) }
+      mainClock.advanceTimeBy(300)
+    }
+    repeat(4) { arriveStep() }
+    waitForIdle()
+    attempt(layout, "app: unread steps arriving", 4019) { arriveStep() }
+
+    runOnIdle { moveUnread(4010) }
+    attempt(layout, "app: moved to the end unread", 4010)
+
+    runOnIdle { arrive(unread(long(4030, lines = 12, priority = -1, ts = base + 4_300_000))) }
+    waitForIdle()
+    attempt(layout, "app: press held 300 ms", 4030, hold = 300)
+    runOnIdle { arrive(unread(long(4031, lines = 12, priority = -1, ts = base + 4_310_000))) }
+    waitForIdle()
+    attempt(layout, "app: pointer moved 2 px during the press", 4031, jitter = true)
+    runOnIdle { arrive(unread(long(4032, lines = 12, priority = -1, ts = base + 4_320_000))) }
+    waitForIdle()
+    attempt(layout, "app: double click", 4032, double = true)
+    runOnIdle { arrive(unread(long(4033, lines = 12, priority = -1, ts = base + 4_330_000))) }
+    waitForIdle()
+    attempt(layout, "app: unread step between press and release at the bottom", 4033) { arriveStep() }
+    repeat(3) { arriveStep() }
+    runOnIdle { moveUnread(4005) }
+    repeat(3) { arriveStep() }
+    waitForIdle()
+    attempt(layout, "app: moved unread, then steps", 4005)
+    attempt(layout, "app: older read text after all that", 4002)
+  }
+
+  private fun unread(item: ChatItem): ChatItem = item.copy(meta = item.meta.copy(itemStatus = CIStatus.RcvNew()))
+
+  private fun preview(item: ChatItem) {
+    val chats = ChatModel.chatsContext.chats.value
+    val i = chats.indexOfFirst { it.chatInfo.id == ChatModel.chatId.value }
+    if (i >= 0) chats[i] = chats[i].copy(chatItems = listOf(item), chatStats = chats[i].chatStats.copy(unreadCount = chats[i].chatStats.unreadCount + 1))
+  }
+
+  private fun arrive(item: ChatItem) {
+    preview(item)
+    ChatModel.chatsContext.addToChatItems(item)
+  }
+
+  private fun moveUnread(id: Long) {
+    val prev = ChatModel.chatsContext.chatItems.value.first { it.id == id }
+    val moved = unread(prev.copy(meta = prev.meta.copy(itemTs = Instant.fromEpochMilliseconds(base + 5_000_000 + id))))
+    preview(moved)
+    ChatModel.chatsContext.chatItems.removeAllAndNotify { it.id == id }
+    ChatModel.chatsContext.addToChatItems(moved)
+    mark("moved $id to the end, unread")
+  }
+
+  private fun ComposeUiTest.show(layout: ChatLayoutMode, chat: State<Chat?>, markItemsRead: (List<Long>) -> Unit = { _ -> }) {
     val selection = SelectionManager()
     simplexWindowState.windowState = WindowState(size = DpSize(1024.dp, 768.dp))
     setContent {
@@ -273,7 +349,7 @@ class ReadMoreStuckTest {
           LocalSelectionManager provides selection,
           LocalChatLayout provides layout
         ) {
-          ChatOf(chat)
+          ChatOf(chat, markItemsRead)
         }
       }
     }
@@ -297,16 +373,19 @@ class ReadMoreStuckTest {
     mark("clicked outside, roots ${onAllNodes(isRoot()).fetchSemanticsNodes().size}")
   }
 
-  private fun ComposeUiTest.attempt(layout: ChatLayoutMode, label: String, id: Long, expected: Boolean = true, during: (() -> Unit)? = null) {
+  private fun ComposeUiTest.attempt(
+    layout: ChatLayoutMode, label: String, id: Long, expected: Boolean = true,
+    hold: Long = 0, jitter: Boolean = false, double: Boolean = false, during: (() -> Unit)? = null
+  ) {
     scrollTo(id)
-    val first = click(layout, label, id, expected, during)
+    val first = click(layout, label, id, expected, hold, jitter, double, during)
     if (first || !expected) return
     for (k in 1..3) {
-      if (click(layout, "$label, repeat $k", id, true, during)) return
+      if (click(layout, "$label, repeat $k", id, true, hold, jitter, double, during)) return
     }
   }
 
-  private fun ComposeUiTest.click(layout: ChatLayoutMode, label: String, id: Long, expected: Boolean, during: (() -> Unit)?): Boolean {
+  private fun ComposeUiTest.click(layout: ChatLayoutMode, label: String, id: Long, expected: Boolean, hold: Long, jitter: Boolean, double: Boolean, during: (() -> Unit)?): Boolean {
     val from = log.size()
     mark("click '$label' item=$id")
     val rm = readMoreOf(id)
@@ -321,9 +400,15 @@ class ReadMoreStuckTest {
     during?.invoke()
     mark("press")
     mainRoot().performMouseInput { press() }
+    if (hold > 0) mainClock.advanceTimeBy(hold)
+    if (jitter) mainRoot().performMouseInput { moveBy(Offset(2f, 1f)) }
     during?.invoke()
     mark("release")
     mainRoot().performMouseInput { release() }
+    if (double) {
+      mark("second click")
+      mainRoot().performMouseInput { press(); release() }
+    }
     waitForIdle()
     val opened = readMoreOf(id) == null
     mark("opened=$opened ${positions(id)}")
@@ -432,7 +517,7 @@ class ReadMoreStuckTest {
 }
 
 @Composable
-private fun ChatOf(chat: State<Chat?>) = BubblePreview {
+private fun ChatOf(chat: State<Chat?>, markItemsRead: (List<Long>) -> Unit) = BubblePreview {
   SimpleXTheme {
     ChatLayout(
       chatsCtx = ChatModel.chatsContext,
@@ -476,7 +561,7 @@ private fun ChatOf(chat: State<Chat?>) = BubblePreview {
       showItemDetails = { _, _ -> },
       addMembers = { _ -> },
       openGroupLink = {},
-      markItemsRead = { _ -> },
+      markItemsRead = markItemsRead,
       markChatRead = {},
       changeNtfsState = { _ -> },
       onSearchValueChanged = {},
