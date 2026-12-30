@@ -28,6 +28,7 @@ import chat.simplex.common.platform.chatMigrateInitKey
 import chat.simplex.common.platform.nativeChatImageClose
 import chat.simplex.common.platform.nativeChatImageOpen
 import chat.simplex.common.platform.nativeChatPrepareImage
+import chat.simplex.common.platform.rtsOptions
 import chat.simplex.common.views.helpers.DBMigrationResult
 import chat.simplex.common.views.helpers.MAX_IMAGE_SIZE
 import chat.simplex.common.views.helpers.MigrationConfirmation
@@ -300,6 +301,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
   private fun writeDevice() {
     platform.deviceLines().forEach { (key, value) -> results.line("DEVICE", key, value) }
     results.line("DEVICE", "clock", platform.clock)
+    results.line("DEVICE", "rts_options", rtsOptions())
     results.line("DEVICE", "operations", parameters.operations.joinToString(",") { it.id })
     results.line("DEVICE", "conditions", parameters.conditions.joinToString(",") { it.id })
     results.line("DEVICE", "seed", parameters.seed)

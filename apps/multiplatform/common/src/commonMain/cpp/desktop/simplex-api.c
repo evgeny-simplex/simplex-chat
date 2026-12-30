@@ -6,6 +6,15 @@
 // from the RTS
 void hs_init_with_rtsopts(int * argc, char **argv[]);
 
+static char rts_options[64];
+
+static void record_rts_options(int argc, char *argv[]) {
+    for (int i = 1; i < argc && strlen(rts_options) + strlen(argv[i]) + 2 <= sizeof(rts_options); i++) {
+        if (i > 1) strcat(rts_options, " ");
+        strcat(rts_options, argv[i]);
+    }
+}
+
 JNIEXPORT void JNICALL
 Java_chat_simplex_common_platform_CoreKt_initHS(JNIEnv *env, jclass clazz) {
 #ifdef _WIN32
@@ -16,7 +25,13 @@ Java_chat_simplex_common_platform_CoreKt_initHS(JNIEnv *env, jclass clazz) {
     char *argv[] = {"simplex", "+RTS", "-A4m", "-kc4k", "-xn", NULL}; // see android/simplex-api.c for details
 #endif
     char **pargv = argv;
+    record_rts_options(argc, argv);
     hs_init_with_rtsopts(&argc, &pargv);
+}
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_rtsOptions(JNIEnv *env, jclass clazz) {
+    return (*env)->NewStringUTF(env, rts_options);
 }
 
 // from simplex-chat

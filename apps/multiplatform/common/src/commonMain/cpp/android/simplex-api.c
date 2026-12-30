@@ -58,6 +58,15 @@ Java_chat_simplex_common_platform_CoreKt_pipeStdOutToSocket(JNIEnv *env, __unuse
     return ret;
 }
 
+static char rts_options[64];
+
+static void record_rts_options(int argc, char *argv[]) {
+    for (int i = 1; i < argc && strlen(rts_options) + strlen(argv[i]) + 2 <= sizeof(rts_options); i++) {
+        if (i > 1) strcat(rts_options, " ");
+        strcat(rts_options, argv[i]);
+    }
+}
+
 JNIEXPORT void JNICALL
 Java_chat_simplex_common_platform_CoreKt_initHS(__unused JNIEnv *env, __unused jclass clazz) {
     int argc = 5;
@@ -70,7 +79,13 @@ Java_chat_simplex_common_platform_CoreKt_initHS(__unused JNIEnv *env, __unused j
         NULL
     };
     char **pargv = argv;
+    record_rts_options(argc, argv);
     hs_init_with_rtsopts(&argc, &pargv);
+}
+
+JNIEXPORT jstring JNICALL
+Java_chat_simplex_common_platform_CoreKt_rtsOptions(JNIEnv *env, __unused jclass clazz) {
+    return (*env)->NewStringUTF(env, rts_options);
 }
 
 // from simplex-chat

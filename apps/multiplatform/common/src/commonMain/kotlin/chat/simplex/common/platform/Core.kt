@@ -16,6 +16,7 @@ import java.nio.ByteBuffer
 // ghc's rts
 // Spec: spec/architecture.md#initHS
 external fun initHS()
+external fun rtsOptions(): String
 
 external fun pipeStdOutToSocket(socketName: String) : Int
 
