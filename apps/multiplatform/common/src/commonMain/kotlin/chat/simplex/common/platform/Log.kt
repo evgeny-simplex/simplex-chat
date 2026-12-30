@@ -20,3 +20,15 @@ val debugLogEnabled: Boolean get() = appPrefs.logLevel.get() <= LogLevel.DEBUG &
 inline fun Log.d(tag: String, text: () -> String) {
   if (debugLogEnabled) d(tag, text())
 }
+
+expect fun appendReadMoreTrace(line: String)
+
+inline fun readMoreTrace(text: () -> String) {
+  val line = text()
+  if (debugLogEnabled) Log.d(TAG, line)
+  appendReadMoreTrace(line)
+}
+
+private val readMoreStates = HashMap<String, String>()
+
+fun readMoreStateChanged(key: String, state: String): Boolean = readMoreStates.put(key, state) != state

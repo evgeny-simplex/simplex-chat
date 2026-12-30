@@ -2499,20 +2499,21 @@ fun BoxScope.ChatItemsList(
         val itemContext = if (remember(text, item.meta.silent) { foldCandidate(text, foldLimits(item.meta)) }) {
           val readMore: () -> Unit = remember(item.id) {
             {
-              Log.d(TAG) { "RM readMore item=${item.id} extended=${System.identityHashCode(extendedItems)} had=${item.id in extendedItems.value} list=${System.identityHashCode(listState.value)} scope=${scope.isActive}" }
+              readMoreTrace { "RM readMore item=${item.id} extended=${System.identityHashCode(extendedItems)} had=${item.id in extendedItems.value} list=${System.identityHashCode(listState.value)} scope=${scope.isActive}" }
               try {
                 val top = listState.value.keepTopOfRow(item.id)
                 extendedItems.value += item.id
-                Log.d(TAG) { "RM readMore item=${item.id} top=$top has=${item.id in extendedItems.value}" }
+                readMoreTrace { "RM readMore item=${item.id} top=$top has=${item.id in extendedItems.value}" }
                 if (top != null) scope.launch { listState.value.placeTopOfRow(item.id, top) }
               } catch (e: Throwable) {
-                Log.d(TAG) { "RM readMore item=${item.id} threw ${e.stackTraceToString()}" }
+                readMoreTrace { "RM readMore item=${item.id} threw ${e.stackTraceToString()}" }
                 throw e
               }
             }
           }
           val extended = item.id in extendedItems.value
-          Log.d(TAG) { "RM row item=${item.id} index=$index key=${keyForItem(item)} readMore=${System.identityHashCode(readMore)} extended=${System.identityHashCode(extendedItems)} in=$extended chat=${chatInfo.id}" }
+          val rmState = "readMore=${System.identityHashCode(readMore)} extended=${System.identityHashCode(extendedItems)} in=$extended"
+          if (readMoreStateChanged("row ${item.id}", rmState)) readMoreTrace { "RM row item=${item.id} index=$index key=${keyForItem(item)} $rmState chat=${chatInfo.id}" }
           ItemContext(selectionIndex = index, readMore = if (extended) null else readMore, longText = remember(item.id) { mutableStateOf(false) }, editCommandMsg = editCommandMsg)
         } else {
           ItemContext(selectionIndex = index, editCommandMsg = editCommandMsg)
@@ -2611,14 +2612,14 @@ internal fun KeepChatPosition(listState: State<LazyListState>, mergedItems: Stat
     val changed = previous !== items
     if (changed && !state.isScrollInProgress && (!atBottom || selecting)) {
       if (atBottom && record.selectionNewestId == null) record.selectionNewestId = previous.items.firstOrNull()?.newest()?.item?.id
-      Log.d(TAG) { "RM keep top row, first visible ${state.firstVisibleItemIndex}" }
+      readMoreTrace { "RM keep top row, first visible ${state.firstVisibleItemIndex}" }
       state.keepTopRowInPlace(topPaddingToContentPx.value, previous, items)
     }
     val added = if (changed) addedNewest(previous, items) else null
     val follow = added != null && (added.chatDir.sent || atBottom && !selecting)
     val catchUp = !selecting && record.selectionNewestId?.let { state.firstVisibleItemIndex <= (items.indexInParentItems[it] ?: -1) } == true
     if (!selecting) record.selectionNewestId = null
-    if (follow || catchUp) Log.d(TAG) { "RM follow added=${added?.id} atBottom=$atBottom catchUp=$catchUp" }
+    if (follow || catchUp) readMoreTrace { "RM follow added=${added?.id} atBottom=$atBottom catchUp=$catchUp" }
     if (follow || catchUp) scope.launch {
       try {
         if (atBottom || catchUp) {

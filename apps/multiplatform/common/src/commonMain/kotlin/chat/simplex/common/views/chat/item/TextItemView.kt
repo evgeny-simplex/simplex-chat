@@ -255,7 +255,6 @@ fun ReadMoreFold(
   readMoreLine: @Composable () -> Unit,
   content: @Composable () -> Unit
 ) {
-  Log.d(TAG) { "RM fold readMore=${readMore?.let { System.identityHashCode(it) }}" }
   val line = with(LocalDensity.current) { lineHeight.toPx() }
   val maxHeight = (line * (limits.maxLines + 0.5f)).roundToInt()
   val shownHeight = (line * limits.shownLines).roundToInt()
@@ -309,7 +308,7 @@ private data class FoldedTextElement(
   override fun create() = FoldedTextNode(maxHeight, shownHeight, fadeHeight, folds, longText)
 
   override fun update(node: FoldedTextNode) {
-    if (node.folds != folds) Log.d(TAG) { "RM node=${System.identityHashCode(node)} update folds=$folds" }
+    if (node.folds != folds) readMoreTrace { "RM node=${System.identityHashCode(node)} update folds=$folds" }
     node.maxHeight = maxHeight
     node.shownHeight = shownHeight
     node.fadeHeight = fadeHeight
@@ -336,7 +335,7 @@ private class FoldedTextNode(
     val height = constraints.constrainHeight(if (folds && long) shownHeight else placeable.height)
     val clip = if (placeable.height > height) height else null
     if (folded != (folds && long) || clipHeight != clip) {
-      Log.d(TAG) { "RM node=${System.identityHashCode(this)} measure folds=$folds long=$long folded=${folds && long} clip=$clip" }
+      readMoreTrace { "RM node=${System.identityHashCode(this)} measure folds=$folds long=$long folded=${folds && long} clip=$clip" }
       folded = folds && long
       clipHeight = clip
       invalidateDraw()
@@ -784,14 +783,14 @@ fun MarkdownText (
               withAnnotation("EDIT_COMMAND") { a -> editCommandMsg?.invoke("/${a.item}") }
             }
             if (hasModals) {
-              Log.d(TAG) { "RM click offset=$offset modal=${annotatedText.getStringAnnotations("MODAL", offset, offset).map { it.item }} onReadMore=${onReadMore?.let { System.identityHashCode(it) }}" }
+              readMoreTrace { "RM click offset=$offset modal=${annotatedText.getStringAnnotations("MODAL", offset, offset).map { it.item }} onReadMore=${onReadMore?.let { System.identityHashCode(it) }}" }
               withAnnotation("MODAL") { a ->
                 (a.item.toIntOrNull()?.let { formattedText.getOrNull(it)?.format } as? Format.Modal)?.let { modal ->
                   if (modal.modalName == Format.Modal.Message) {
                     try {
                       onReadMore?.invoke()
                     } catch (e: Throwable) {
-                      Log.d(TAG) { "RM click onReadMore threw ${e.stackTraceToString()}" }
+                      readMoreTrace { "RM click onReadMore threw ${e.stackTraceToString()}" }
                       throw e
                     }
                   } else openMarkdownModal(modal)
@@ -802,11 +801,11 @@ fun MarkdownText (
           onHover = { offset ->
             val hasAnnotation: (String) -> Boolean = { tag -> annotatedText.hasStringAnnotations(tag, start = offset, end = offset) }
             val hand = hasAnnotation("WEB_URL") || hasAnnotation("SIMPLEX_URL") || hasAnnotation("OTHER_URL") || hasAnnotation("SIMPLEX_NAME") || hasAnnotation("SECRET") || hasAnnotation("COMMAND") || hasAnnotation("EDIT_COMMAND") || hasAnnotation("MODAL") || hasAnnotation("CHAIN_ADDRESS")
-            if (onReadMore != null && (icon.value == PointerIcon.Hand) != hand) Log.d(TAG) { "RM hover offset=$offset hand=$hand onReadMore=${System.identityHashCode(onReadMore)}" }
+            if (onReadMore != null && (icon.value == PointerIcon.Hand) != hand) readMoreTrace { "RM hover offset=$offset hand=$hand onReadMore=${System.identityHashCode(onReadMore)}" }
             icon.value = if (hand) PointerIcon.Hand else PointerIcon.Text
           },
           onHoverExit = {
-            if (onReadMore != null) Log.d(TAG) { "RM hover exit onReadMore=${System.identityHashCode(onReadMore)}" }
+            if (onReadMore != null) readMoreTrace { "RM hover exit onReadMore=${System.identityHashCode(onReadMore)}" }
             // reset icon.value too, or pointerHoverIcon re-displays a stale Hand on the next Enter
             icon.value = PointerIcon.Text
           },
@@ -895,8 +894,8 @@ fun ClickableText(
   val currentShouldConsumeEvent = rememberUpdatedState(shouldConsumeEvent)
   val currentTrace = rememberUpdatedState(trace)
   val inst = System.identityHashCode(layoutResult)
-  if (trace != null) Log.d(TAG) { "RM text inst=$inst $trace" }
-  val traceGesture: (String) -> Unit = { msg -> currentTrace.value?.let { t -> Log.d(TAG) { "RM gesture inst=$inst $t $msg" } } }
+  if (trace != null && readMoreStateChanged("text $inst", trace)) readMoreTrace { "RM text inst=$inst $trace" }
+  val traceGesture: (String) -> Unit = { msg -> currentTrace.value?.let { t -> readMoreTrace { "RM gesture inst=$inst $t $msg" } } }
   // to tell a moved pointer from text that shifted under a stationary pointer (see waitForUpOrCancellation)
   val textCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
   val pressIndicator = Modifier.pointerInput(Unit) {

@@ -548,7 +548,8 @@ fun CIMarkdownText(
       )
     }
     if (ctx.longText != null) {
-      Log.d(TAG) { "RM item=${ci.id} ctxReadMore=${ctx.readMore?.let { System.identityHashCode(it) }} live=${ci.meta.isLive}" }
+      val rmState = "ctxReadMore=${ctx.readMore?.let { System.identityHashCode(it) }} live=${ci.meta.isLive}"
+      if (readMoreStateChanged("item ${ci.id}", rmState)) readMoreTrace { "RM item=${ci.id} $rmState" }
       ReadMoreFold(foldLimits(ci.meta), style.lineHeight, ctx.readMore, ctx.longText, readMoreLine = {
         val readMore = stringResource(MR.strings.whats_new_read_more)
         MarkdownText(
