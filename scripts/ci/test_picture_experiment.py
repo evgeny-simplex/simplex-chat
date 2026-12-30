@@ -323,6 +323,7 @@ class RecordsTest(unittest.TestCase):
         main.source("jpeg-sent")
         main.group(0)
         main.sides(0, {"master": [[10 * MS], [10 * MS] * 5], "sandbox-new": [[20 * MS], [20 * MS] * 5]})
+        main.add("DEVICE", "master_send_bitmaps", "HARDWARE")
         main.end()
         report = analysed("".join(memory) + main.text("EXPERIMENT "))
         self.assertEqual(report["errors"], [])
@@ -344,6 +345,7 @@ class RecordsTest(unittest.TestCase):
         self.assertIn("| row | jpeg-sent | master | 100 | 80.0 | 20.0 | - | 2.00 | - |", markdown)
         self.assertIn("| row | jpeg-sent | sandbox-new | 150 | 90.0 | 60.0 | 3.00 | 0.000 | 0.00 |", markdown)
         self.assertIn("| row | jpeg-sent | sandbox-reuse | 130 | 90.0 | 40.0 failed | 2.00 | 5.00 | 2.50 |", markdown)
+        self.assertIn("as master's getBitmapFromUri, here into bitmaps of HARDWARE;\nVmHWM, the peak read here, leaves out the graphics memory of HARDWARE bitmaps.\n", markdown)
 
     def test_failed_reset_of_the_peak_memory(self):
         launch = Results(memory="row/jpeg-sent/master")
@@ -409,10 +411,17 @@ class RecordsTest(unittest.TestCase):
         self.assertTrue(any("1 of 1 groups started with the thermal status above 0" in note for note in notes), notes)
 
 
-IDLE_RAILS_W = {"power.rails.cpu.little": 0.05, "power.rails.ddr.a": 0.2, "power.rails.memory.interface": 0.02, "power.rails.system.fabric": 0.03}
+IDLE_RAILS_W = {
+    "power.rails.cpu.little": 0.05,
+    "power.rails.ddr.a": 0.2,
+    "power.rails.memory.interface": 0.02,
+    "power.rails.system.fabric": 0.03,
+    "power.rails.gpu": 0.01,
+    "power.rails.gpu.l2": 0.004,
+}
 
 
-def rails_trace(blocks: list[tuple[int, int, float, float]], start: int, end: int, idle_w: float) -> object:
+def rails_trace(blocks: list[tuple[int, int, float, float]], start: int, end: int, idle_w: float, gpu: list[tuple[int, int, float]] = ()) -> object:
     step = 250 * MS
 
     def power(time: int, rail: str) -> float:
@@ -420,6 +429,8 @@ def rails_trace(blocks: list[tuple[int, int, float, float]], start: int, end: in
             return idle_w + sum(cpu for first, last, cpu, _ in blocks if first <= time < last)
         if rail == "power.rails.ddr.a":
             return IDLE_RAILS_W[rail] + sum(ddr for first, last, _, ddr in blocks if first <= time < last)
+        if rail == "power.rails.gpu":
+            return IDLE_RAILS_W[rail] + sum(watts for first, last, watts in gpu if first <= time < last)
         return IDLE_RAILS_W[rail]
 
     rails = {name: [] for name in ["power.rails.cpu.big", *IDLE_RAILS_W]}
@@ -477,7 +488,7 @@ class EnergyTest(unittest.TestCase):
         self.assertAlmostEqual(master["measured_ns"], 4 * 2.5 * SECOND)
         self.assertFalse(master["short"])
         sandbox = row(report["sides"], side="sandbox-new")["energy"]
-        for group, watts in {"cpu": 0.8, "ddr": 0.1, "interface": 0.0, "fabric": 0.0}.items():
+        for group, watts in {"cpu": 0.8, "ddr": 0.1, "interface": 0.0, "fabric": 0.0, "gpu": 0.0}.items():
             self.assertAlmostEqual(sandbox["groups_uj_per_operation"][group], watts * 3 / 40 * 1e6, places=3)
         self.assertAlmostEqual(sandbox["sum_uj_per_operation"], 0.9 * 3 / 40 * 1e6, places=3)
         frequencies = row(report["sides"], side="master")["frequencies_mhz"]
@@ -490,7 +501,24 @@ class EnergyTest(unittest.TestCase):
         self.assertIsNone(compared["energy"]["ci"])
         self.assertFalse(compared["energy_short"])
         markdown = experiment.render(report)
-        self.assertIn("| Operation | Source | Condition | Side | CPU | DDR | Memory interface | Fabric | Sum | CPU gross |", markdown)
+        self.assertIn("| Operation | Source | Condition | Side | CPU | DDR | Memory interface | Fabric | GPU | Sum | CPU gross |", markdown)
+
+    def test_gpu_rails_are_a_group_and_in_the_sum(self):
+        results, powered = self.build()
+        gpu = [(first, last, 0.2) for first, last, cpu, ddr in powered if (cpu, ddr) == self.ENERGY_W["sandbox-new"]]
+        trace = rails_trace(powered, 99 * SECOND, results.time + SECOND, idle_w=0.1, gpu=gpu)
+        report = analysed(results.text(), trace=trace)
+        self.assertEqual(report["energy"]["rail_groups"]["gpu"], ["power.rails.gpu", "power.rails.gpu.l2"])
+        for item in report["energy"]["idle"]:
+            self.assertAlmostEqual(item["groups_power_mw"]["gpu"], 14, places=6)
+        sandbox = row(report["sides"], side="sandbox-new")["energy"]
+        self.assertAlmostEqual(sandbox["groups_uj_per_operation"]["gpu"], 0.2 * 3 / 40 * 1e6, places=3)
+        self.assertAlmostEqual(sandbox["sum_uj_per_operation"], 1.1 * 3 / 40 * 1e6, places=3)
+        self.assertAlmostEqual(row(report["sides"], side="master")["energy"]["groups_uj_per_operation"]["gpu"], 0.0, places=3)
+        compared = row(report["comparisons"], side="sandbox-new")
+        self.assertAlmostEqual(compared["energy"]["ratio"], 2.0, places=6)
+        self.assertAlmostEqual(compared["energy_sum"]["ratio"], 2.75, places=6)
+        self.assertIn("GPU power.rails.gpu, power.rails.gpu.l2", experiment.render(report))
 
     def test_short_energy_blocks_marked_in_the_comparison(self):
         results, powered = self.build(energy_duration=750 * MS)

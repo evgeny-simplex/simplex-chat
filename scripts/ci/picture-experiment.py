@@ -27,8 +27,8 @@ IDLE_TRIM_NS = 500_000_000
 IDLE_MIN_NS = 1_000_000_000
 BLOCK_TRIM_NS = 250_000_000
 ENERGY_MIN_NS = 2_000_000_000
-RAIL_GROUPS = {"cpu": "power.rails.cpu.", "ddr": "power.rails.ddr.", "interface": "power.rails.memory.interface", "fabric": "power.rails.system.fabric"}
-RAIL_NAMES = {"cpu": "CPU", "ddr": "DDR", "interface": "Memory interface", "fabric": "Fabric", "process": "Process"}
+RAIL_GROUPS = {"cpu": "power.rails.cpu.", "ddr": "power.rails.ddr.", "interface": "power.rails.memory.interface", "fabric": "power.rails.system.fabric", "gpu": "power.rails.gpu"}
+RAIL_NAMES = {"cpu": "CPU", "ddr": "DDR", "interface": "Memory interface", "fabric": "Fabric", "gpu": "GPU", "process": "Process"}
 FAILED = 2
 CPU_TEMPERATURE = 0
 RISE_LIMIT_C = 1.0
@@ -1152,10 +1152,11 @@ def render_energy(rows: list[dict], energy: dict) -> list[str]:
     )
 
 
-def render_memory(rows: list[dict]) -> list[str]:
+def render_memory(rows: list[dict], device: dict[str, str]) -> list[str]:
     def mib(value: Optional[int]) -> str:
         return scaled(value, 1048576)
 
+    bitmaps = device.get("master_send_bitmaps")
     return [
         "### Peak memory",
         "",
@@ -1163,8 +1164,14 @@ def render_memory(rows: list[dict]) -> list[str]:
         "Increase: the peak over both operations less the memory after the peak's reset, the process's own memory before them;",
         "kept after close: the memory after the second operation closed less the same; over master: each over master's of the same",
         "operation and source, where master's is above 0; failed: an operation of the measurement failed.",
-        "",
-    ] + table(
+    ] + (
+        [
+            f"Master's send of WebP decodes by ImageDecoder's default allocator, as master's getBitmapFromUri, here into bitmaps of {bitmaps};",
+            "VmHWM, the peak read here, leaves out the graphics memory of HARDWARE bitmaps.",
+        ]
+        if bitmaps
+        else []
+    ) + [""] + table(
         ["Operation", "Source", "Side", "Peak, MiB", "After reset, MiB", "Increase, MiB", "Increase over master", "Kept after close, MiB", "Kept over master"],
         [
             [row["operation"], row["source"], row["side"], mib(row["peak_bytes"]), mib(row["after_reset_bytes"]), mib(row["increase_bytes"]) + (" failed" if row["failed"] else ""), fraction(row["increase_over_master"], 2), mib(row["kept_after_close_bytes"]), fraction(row["kept_over_master"], 2)]
@@ -1253,7 +1260,7 @@ def render(report: dict) -> str:
         lines += render_comparisons(comparisons) if comparisons else []
         lines += render_wall(sides) + render_processor(sides)
         lines += render_energy(energies, report["energy"]) if energies else []
-        lines += render_memory(of_device["memory"]) if of_device["memory"] else []
+        lines += render_memory(of_device["memory"], device) if of_device["memory"] else []
         lines += render_failed(of_device["failed"]) if of_device["failed"] else []
         lines += render_excluded(of_device["excluded"], device.get("excluded", "as the runner states"))
         lines += render_repeats(of_device["repeats"]) if of_device["repeats"] else []

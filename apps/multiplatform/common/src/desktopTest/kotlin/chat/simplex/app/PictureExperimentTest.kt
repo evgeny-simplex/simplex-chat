@@ -95,6 +95,8 @@ private class DesktopExperiment : ExperimentPlatform {
     "sources" to "encoded by Skia of Compose Desktop"
   )
 
+  override fun observedLines(): List<Pair<String, String>> = emptyList()
+
   override fun encodeStill(format: StillFormat, width: Int, height: Int, alpha: Boolean, row: (Int, IntArray) -> Unit): ByteArray {
     val pixels = ByteArray(width * height * 4)
     val line = IntArray(width)

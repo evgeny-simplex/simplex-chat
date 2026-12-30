@@ -42,6 +42,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 private const val MAX_IMAGE_DIMENSION = 4320
@@ -87,6 +88,7 @@ class PictureExperimentTest {
 private class AndroidExperiment(private val instrumentation: Instrumentation, private val controllerWaitMillis: Long) : ExperimentPlatform {
   private val context = instrumentation.targetContext
   private val power = context.getSystemService(PowerManager::class.java)
+  private val sendBitmapConfigs = ConcurrentHashMap.newKeySet<String>()
 
   override val device: String = Build.MODEL
 
@@ -135,6 +137,9 @@ private class AndroidExperiment(private val instrumentation: Instrumentation, pr
       "an animation's frames each at the start plus the durations that chatImageNextFrameBitmap returned for the frames before it, by the app's frameDuration",
     "sandbox_send" to "nativeChatPrepareImage(path, -1, picked, the picture within 261120 bytes as auto, the preview within 14000), the JSON and the picture's base64 decoded"
   )
+
+  override fun observedLines(): List<Pair<String, String>> =
+    if (sendBitmapConfigs.isEmpty()) emptyList() else listOf("master_send_bitmaps" to sendBitmapConfigs.sorted().joinToString(","))
 
   override fun encodeStill(format: StillFormat, width: Int, height: Int, alpha: Boolean, row: (Int, IntArray) -> Unit): ByteArray {
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888, alpha)
@@ -200,7 +205,7 @@ private class AndroidExperiment(private val instrumentation: Instrumentation, pr
 
   private fun getBitmapFromUri(uri: Uri): ImageBitmap? =
     try {
-      ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)).asImageBitmap()
+      ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)).also { sendBitmapConfigs += "${it.config}" }.asImageBitmap()
     } catch (e: Exception) {
       null
     }

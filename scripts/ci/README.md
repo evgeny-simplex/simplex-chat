@@ -705,8 +705,8 @@ python3 scripts/ci/picture-experiment.py [--trace trace.pftrace] [--json analysi
   An animation that master shows as its first frame only (DEVICE `master_first_frame_only`) is left out of the ratios.
 - Energy per operation, over the energy-only blocks of row, full, preview and anim
   and over the timed blocks with samples of send: on the Pixel, the power rails of the trace in groups,
-  CPU `power.rails.cpu.*`, DDR `power.rails.ddr.*`, memory interface `power.rails.memory.interface`
-  and fabric `power.rails.system.fabric`, each and their sum,
+  CPU `power.rails.cpu.*`, DDR `power.rails.ddr.*`, memory interface `power.rails.memory.interface`,
+  fabric `power.rails.system.fabric` and GPU `power.rails.gpu` and `power.rails.gpu.l2`, each and their sum,
   interpolated at each block's start and end without the block's first and last 250 ms,
   its operations scaled to the part kept, less each group's idle power in the nearest idle interval:
   the IDLE pause before a group or a session's idle phase, 0.5 s trimmed at each end, at least 1 s long;
@@ -720,6 +720,8 @@ python3 scripts/ci/picture-experiment.py [--trace trace.pftrace] [--json analysi
 - Peak memory of each MEMORY line: the increase of its peak over its bytes after the reset,
   and the memory kept after close, the bytes after the second picture closed less the same,
   each over master's of the same operation and source;
+  on Android, the configs of the bitmaps into which master's WebP send decoded (DEVICE `master_send_bitmaps`),
+  as VmHWM leaves out the graphics memory of HARDWARE bitmaps;
   the excluded operations per side and code; the repeated groups against their first run.
 - Checks, reported as errors, and with `--strict` exit 1: a launch without END, END counts unlike the lines read,
   an aborted launch, a `memory_reset` other than 0, a group without samples, samples without their BLOCK line,

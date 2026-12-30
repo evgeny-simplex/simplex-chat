@@ -163,6 +163,7 @@ interface ExperimentPlatform {
   fun <T> onMain(work: () -> T): T
   fun thermal(): ThermalState?
   fun deviceLines(): List<Pair<String, String>>
+  fun observedLines(): List<Pair<String, String>>
   fun encodeStill(format: StillFormat, width: Int, height: Int, alpha: Boolean, row: (Int, IntArray) -> Unit): ByteArray
   fun masterSize(operation: ExperimentOperation, source: ExperimentSource): Pair<Int, Int>
   fun masterSide(operation: ExperimentOperation, source: ExperimentSource): (() -> ExperimentOutcome)?
@@ -379,6 +380,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     }
     if (started < planned.size) results.line("DEVICE", "deadline_reached", "${planned.size - started} of ${planned.size} groups not started")
     results.line("DEVICE", "sandbox_instances_created", chatBenchSandboxTotals()[0])
+    platform.observedLines().forEach { (key, value) -> results.line("DEVICE", key, value) }
     results.line("END", started, results.samples, results.excluded)
   }
 
@@ -653,6 +655,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
         "and after the last one's close, each read as the peak just after its reset"
     )
     results.line("MEMORY", memory.operation.id, memory.source, memory.side.id, peak, afterReset, afterClose)
+    platform.observedLines().forEach { (key, value) -> results.line("DEVICE", key, value) }
     results.line("END", 0, 0, 0)
   }
 }
