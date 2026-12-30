@@ -18,6 +18,8 @@ import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
 import Control.Monad (forM_, void, (>=>))
+import Control.Monad.Except (runExceptT)
+import Control.Monad.Reader (runReaderT)
 import Data.Aeson (ToJSON)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
@@ -32,6 +34,7 @@ import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
+import Simplex.Chat.Library.Subscriber (processAgentMessage)
 import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
@@ -39,6 +42,7 @@ import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
 import Simplex.Chat.Types (ChatPeerType (..), ContactId, Profile (peerType), VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
 import Simplex.Messaging.Agent.Env.SQLite
+import Simplex.Messaging.Agent.Protocol (AEvent (OK))
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (NetworkTimeout (..), defaultNetworkConfig)
@@ -97,6 +101,7 @@ chatDirectTests = do
     it "phone link" testPhoneLink
     it "commands with the edit flag from a bot" testBotEditCommand
     it "initial chat pagination" testChatPaginationInitial
+    it "OK of a message acknowledgement is not processed" testAckOkNotProcessed
   describe "batch send messages" $ do
     it "send multiple messages api" testSendMulti
     it "send multiple timed messages" testSendMultiTimed
@@ -445,6 +450,11 @@ testChatPaginationInitial = testChatOpts2 opts aliceProfile bobProfile $ \alice 
       testOpts
         { markRead = False
         }
+
+testAckOkNotProcessed :: HasCallStack => TestParams -> IO ()
+testAckOkNotProcessed ps =
+  withNewTestChat ps "alice" aliceProfile $ \TestCC {chatController = cc} ->
+    either (expectationFailure . show) pure =<< runReaderT (runExceptT $ processAgentMessage "" "nonexistent" OK) cc
 
 testDuplicateContactsSeparate :: HasCallStack => TestParams -> IO ()
 testDuplicateContactsSeparate =
