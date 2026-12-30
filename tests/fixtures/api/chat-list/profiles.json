@@ -1,0 +1,234 @@
+{
+  "commands": {
+    "/users": {
+      "result": {
+        "type": "usersList",
+        "users": [
+          {
+            "unreadCount": 6,
+            "user": {
+              "activeOrder": 6,
+              "activeUser": true,
+              "agentUserId": "1",
+              "autoAcceptGroupInvitations": false,
+              "autoAcceptMemberContacts": false,
+              "clientService": false,
+              "fullPreferences": {
+                "calls": {
+                  "allow": "yes"
+                },
+                "commands": [],
+                "files": {
+                  "allow": "always"
+                },
+                "fullDelete": {
+                  "allow": "no"
+                },
+                "reactions": {
+                  "allow": "yes"
+                },
+                "sessions": {
+                  "allow": "no"
+                },
+                "timedMessages": {
+                  "allow": "yes"
+                },
+                "voice": {
+                  "allow": "yes"
+                }
+              },
+              "localDisplayName": "alice",
+              "profile": {
+                "displayName": "alice",
+                "fullName": "",
+                "localAlias": "",
+                "preferences": {
+                  "calls": {
+                    "allow": "yes"
+                  },
+                  "commands": [],
+                  "files": {
+                    "allow": "always"
+                  },
+                  "fullDelete": {
+                    "allow": "no"
+                  },
+                  "reactions": {
+                    "allow": "yes"
+                  },
+                  "sessions": {
+                    "allow": "no"
+                  },
+                  "timedMessages": {
+                    "allow": "yes"
+                  },
+                  "voice": {
+                    "allow": "yes"
+                  }
+                },
+                "profileId": 1,
+                "shortDescr": "Alice"
+              },
+              "sendRcptsContacts": true,
+              "sendRcptsSmallGroups": true,
+              "showNtfs": true,
+              "userChatRelay": false,
+              "userContactId": 1,
+              "userId": 1
+            }
+          },
+          {
+            "unreadCount": 1,
+            "user": {
+              "activeOrder": 2,
+              "activeUser": false,
+              "agentUserId": "2",
+              "autoAcceptGroupInvitations": false,
+              "autoAcceptMemberContacts": false,
+              "clientService": false,
+              "fullPreferences": {
+                "calls": {
+                  "allow": "yes"
+                },
+                "commands": [],
+                "files": {
+                  "allow": "always"
+                },
+                "fullDelete": {
+                  "allow": "no"
+                },
+                "reactions": {
+                  "allow": "yes"
+                },
+                "sessions": {
+                  "allow": "no"
+                },
+                "timedMessages": {
+                  "allow": "yes"
+                },
+                "voice": {
+                  "allow": "yes"
+                }
+              },
+              "localDisplayName": "alisa",
+              "profile": {
+                "displayName": "alisa",
+                "fullName": "",
+                "localAlias": "",
+                "profileId": 9
+              },
+              "sendRcptsContacts": true,
+              "sendRcptsSmallGroups": true,
+              "showNtfs": false,
+              "userChatRelay": false,
+              "userContactId": 7,
+              "userId": 2,
+              "viewPwdHash": {
+                "hash": "hash",
+                "salt": "salt"
+              }
+            }
+          },
+          {
+            "unreadCount": 1,
+            "user": {
+              "activeOrder": 4,
+              "activeUser": false,
+              "agentUserId": "3",
+              "autoAcceptGroupInvitations": false,
+              "autoAcceptMemberContacts": false,
+              "clientService": false,
+              "fullPreferences": {
+                "calls": {
+                  "allow": "yes"
+                },
+                "commands": [],
+                "files": {
+                  "allow": "always"
+                },
+                "fullDelete": {
+                  "allow": "no"
+                },
+                "reactions": {
+                  "allow": "yes"
+                },
+                "sessions": {
+                  "allow": "no"
+                },
+                "timedMessages": {
+                  "allow": "yes"
+                },
+                "voice": {
+                  "allow": "yes"
+                }
+              },
+              "localDisplayName": "amy",
+              "profile": {
+                "displayName": "amy",
+                "fullName": "",
+                "localAlias": "",
+                "profileId": 12
+              },
+              "sendRcptsContacts": true,
+              "sendRcptsSmallGroups": true,
+              "showNtfs": false,
+              "userChatRelay": false,
+              "userContactId": 10,
+              "userId": 3
+            }
+          },
+          {
+            "unreadCount": 1,
+            "user": {
+              "activeOrder": 5,
+              "activeUser": false,
+              "agentUserId": "4",
+              "autoAcceptGroupInvitations": false,
+              "autoAcceptMemberContacts": false,
+              "clientService": false,
+              "fullPreferences": {
+                "calls": {
+                  "allow": "yes"
+                },
+                "commands": [],
+                "files": {
+                  "allow": "always"
+                },
+                "fullDelete": {
+                  "allow": "no"
+                },
+                "reactions": {
+                  "allow": "yes"
+                },
+                "sessions": {
+                  "allow": "no"
+                },
+                "timedMessages": {
+                  "allow": "yes"
+                },
+                "voice": {
+                  "allow": "yes"
+                }
+              },
+              "localDisplayName": "ann",
+              "profile": {
+                "displayName": "ann",
+                "fullName": "",
+                "localAlias": "",
+                "profileId": 15
+              },
+              "sendRcptsContacts": true,
+              "sendRcptsSmallGroups": true,
+              "showNtfs": true,
+              "userChatRelay": false,
+              "userContactId": 13,
+              "userId": 4
+            }
+          }
+        ]
+      }
+    }
+  },
+  "markdown": {},
+  "uris": {}
+}

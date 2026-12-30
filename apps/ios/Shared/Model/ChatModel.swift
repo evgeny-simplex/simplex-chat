@@ -1256,7 +1256,9 @@ final class ChatModel: ObservableObject {
         if let i = users.firstIndex(where: { $0.user.userId == user.userId }) {
             users[i].unreadCount += by
         }
-        NtfManager.shared.changeNtfBadgeCount(by: by)
+        if getUser(user.userId)?.showNotifications == true {
+            NtfManager.shared.changeNtfBadgeCount(by: by)
+        }
     }
 
     // Spec: spec/state.md#totalUnreadCountForAllUsers
@@ -1270,7 +1272,7 @@ final class ChatModel: ObservableObject {
             }
         }
         for u in users {
-            if !u.user.activeUser {
+            if !u.user.activeUser && u.user.showNotifications {
                 unread += u.unreadCount
             }
         }

@@ -10,7 +10,7 @@ import ChatTests.Groups (chatListRowsEqualChats, prepareChannel, setupRelay)
 import ChatTests.Profiles (connectBusinessCustomer)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.STM (newTVarIO)
+import Control.Concurrent.STM (newTVarIO, readTVarIO)
 import Control.Monad.Except (runExceptT)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.Text as T
@@ -537,4 +537,29 @@ testChatListRecordings ps = do
                   bob <# "#team cath> [edited] morning again"
                 apiFixture "chat-list/sent" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_send @3 text call you later"]}
                 cath <# "alice> call you later"
+                alice ##> "/create user amy"
+                showActiveUser alice "amy"
+                connectUsers alice eve
+                eve #> "@amy hi amy"
+                alice <# "eve> hi amy"
+                alice ##> "/mute user"
+                alice <## "current user amy:"
+                alice <## "messages are hidden (use /tail to view)"
+                alice <## "profile is visible"
+                alice ##> "/create user ann"
+                showActiveUser alice "ann"
+                connectUsers alice bob
+                bob #> "@ann hi ann"
+                alice <# "bob> hi ann"
+                alice ##> "/user alice"
+                showActiveUser alice "alice (Alice)"
+                apiFixture "chat-list/profiles" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/users"]}
+                eventsFixture "chat-list/profile-events" events $ do
+                  dan #> "@alisa are you there?"
+                  (length <$> readTVarIO events) `shouldEventuallyReturn` 1
+                  eve #> "@amy are you there?"
+                  (length <$> readTVarIO events) `shouldEventuallyReturn` 2
+                  bob #> "@ann are you there?"
+                  (alice, "ann") $<# "bob> are you there?"
+                  (length <$> readTVarIO events) `shouldEventuallyReturn` 3
                 dropOutputs [alice, bob, cath, dan, eve, biz, relay]

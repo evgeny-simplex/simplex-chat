@@ -297,7 +297,9 @@ NtfManager.shared.setNtfBadgeCount(chatModel.totalUnreadCountForAllUsers())
 // NSE updates badge based on its count
 ```
 
-`totalUnreadCountForAllUsers()` sums unread counts across all user profiles (not just the active user).
+`totalUnreadCountForAllUsers()` sums the unread counts of the active user profile
+and of the other profiles that show notifications (`User.showNotifications`),
+and `changeUnreadCounter(user:by:)` changes the badge only for such a profile.
 
 ### NSE Badge Handling
 

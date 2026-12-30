@@ -181,7 +181,7 @@ ChatTagsModel (singleton -- filter state)
 | `replaceChat(_ id:, _ chat:)` | Replace chat in list | [L608](../Shared/Model/ChatModel.swift#L608) |
 | `removeChat(_ id:)` | Remove chat from list | [L1217](../Shared/Model/ChatModel.swift#L1217) |
 | `popChat(_ id:)` | Move chat to top of list | [L1193](../Shared/Model/ChatModel.swift#L1193) |
-| `totalUnreadCountForAllUsers()` | Sum unread across all users | [L1093](../Shared/Model/ChatModel.swift#L1093) |
+| `totalUnreadCountForAllUsers()` | Sum unread of the active user and of other users that show notifications | [L1093](../Shared/Model/ChatModel.swift#L1093) |
 
 ---
 

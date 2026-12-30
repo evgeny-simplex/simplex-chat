@@ -276,6 +276,36 @@ final class ChatListRulesTests: RecordedAPITestCase {
     }
 
     @MainActor
+    func testAppIconBadgeCountsOnlyProfilesThatShowNotifications() async throws {
+        try recorded("chat-list/profiles")
+        let users = try await listUsersAsync()
+        let others = users.filter { !$0.user.activeUser }
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: others.map { (privacy($0.user), $0.unreadCount) }), ["hidden": 1, "muted": 1, "shown": 1])
+        ChatModel.shared.users = users.filter { $0.user.activeUser }
+        let activeProfileCount = ChatModel.shared.totalUnreadCountForAllUsers()
+        ChatModel.shared.users = users
+        XCTAssertEqual(ChatModel.shared.totalUnreadCountForAllUsers(), activeProfileCount + 1)
+    }
+
+    @MainActor
+    func testNewMessageChangesTheAppIconBadgeOnlyInProfilesThatShowNotifications() async throws {
+        try recorded("chat-list/profiles")
+        let users = try await listUsersAsync()
+        ChatModel.shared.users = users
+        let iconBadge = IconBadgeNtfManager()
+        NtfManager.shared = iconBadge
+        var badgeChanges: [String: Int] = [:]
+        for event in try recordedEvents("chat-list/profile-events") {
+            guard case let .newChatItems(ref, _) = event, let user = ChatModel.shared.getUser(ref.userId) else { return XCTFail("not a new item of a profile: \(event.responseType)") }
+            let before = iconBadge.count
+            await receive(event)
+            badgeChanges[privacy(user)] = iconBadge.count - before
+        }
+        XCTAssertEqual(badgeChanges, ["hidden": 0, "muted": 0, "shown": 1])
+        XCTAssertEqual(ChatModel.shared.users.map(\.unreadCount), users.map { $0.user.activeUser ? $0.unreadCount : $0.unreadCount + 1 })
+    }
+
+    @MainActor
     func testRowShowsTheTimeOfItsLastItem() throws {
         let bob = try chat("bob")
         var item = try XCTUnwrap(bob.chatItems.last)
@@ -345,6 +375,10 @@ final class ChatListRulesTests: RecordedAPITestCase {
         return Dictionary(uniqueKeysWithValues: tm.userTags.map { ($0.chatTagText, [tm.unreadTags[$0.chatTagId] ?? 0, tm.priorityTags[$0.chatTagId] ?? 0]) })
     }
 
+    private func privacy(_ user: User) -> String {
+        user.hidden ? "hidden" : user.showNtfs ? "shown" : "muted"
+    }
+
     @MainActor
     private func assertOrder(_ expected: [String], file: StaticString = #filePath, line: UInt = #line) async throws {
         try? await waitFor { self.labels() == expected }
@@ -370,5 +404,13 @@ final class ChatListRulesTests: RecordedAPITestCase {
         guard case var .direct(contact) = chatInfo else { return nil }
         contact.chatTs = chatTime
         return .direct(contact: contact)
+    }
+}
+
+private final class IconBadgeNtfManager: NtfManager {
+    var count = 0
+
+    override func changeNtfBadgeCount(by change: Int) {
+        count += change
     }
 }
