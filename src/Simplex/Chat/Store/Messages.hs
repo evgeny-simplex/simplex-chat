@@ -106,12 +106,12 @@ module Simplex.Chat.Store.Messages
     getDirectCIWithReactions,
     getDirectChatItemBySharedMsgId,
     getGroupChatItemBySharedMsgId_,
-    getDirectChatItemsByAgentMsgId,
+    getDirectSndItemStatusesByAgentMsgId,
     getGroupChatItem,
     getGroupCIWithReactions,
     getGroupChatItemBySharedMsgId,
     getGroupMemberCIBySharedMsgId,
-    getGroupChatItemsByAgentMsgId,
+    getGroupSndItemStatusesByAgentMsgId,
     getGroupMemberChatItemLast,
     getLocalChatItem,
     updateLocalChatItem',
@@ -2745,10 +2745,15 @@ getDirectChatItemBySharedMsgId db user@User {userId} contactId sharedMsgId = do
   itemId <- getDirectChatItemIdBySharedMsgId_ db userId contactId sharedMsgId
   getDirectChatItem db user contactId itemId
 
-getDirectChatItemsByAgentMsgId :: DB.Connection -> User -> ContactId -> Int64 -> AgentMsgId -> IO [CChatItem 'CTDirect]
-getDirectChatItemsByAgentMsgId db user contactId connId msgId = do
+getDirectSndItemStatusesByAgentMsgId :: DB.Connection -> User -> ContactId -> Int64 -> AgentMsgId -> IO [(ChatItemId, CIStatus 'MDSnd)]
+getDirectSndItemStatusesByAgentMsgId db User {userId} contactId =
+  getSndItemStatusesByAgentMsgId db "SELECT chat_item_id, item_status FROM chat_items WHERE user_id = ? AND contact_id = ? AND chat_item_id = ? AND item_sent = ?" userId contactId
+
+getSndItemStatusesByAgentMsgId :: DB.Connection -> Query -> UserId -> Int64 -> Int64 -> AgentMsgId -> IO [(ChatItemId, CIStatus 'MDSnd)]
+getSndItemStatusesByAgentMsgId db q userId chatId connId msgId = do
   itemIds <- getChatItemIdsByAgentMsgId db connId msgId
-  catMaybes <$> mapM (fmap eitherToMaybe . runExceptT . getDirectChatItem db user contactId) itemIds
+  rows <- concat <$> mapM (\itemId -> DB.query db q (userId, chatId, itemId, MDSnd)) itemIds
+  pure $ mapMaybe (\case (itemId, ACIStatus SMDSnd st) -> Just (itemId, st); _ -> Nothing) rows
 
 getDirectChatItemIdBySharedMsgId_ :: DB.Connection -> UserId -> Int64 -> SharedMsgId -> ExceptT StoreError IO Int64
 getDirectChatItemIdBySharedMsgId_ db userId contactId sharedMsgId =
@@ -3181,10 +3186,9 @@ getGroupMemberCIBySharedMsgId db user@User {userId} g@GroupInfo {groupId} member
         (GCUserMember, userId, groupId, memberId, sharedMsgId)
   getGroupCIWithReactions db user g itemId
 
-getGroupChatItemsByAgentMsgId :: DB.Connection -> User -> GroupInfo -> Int64 -> AgentMsgId -> IO [CChatItem 'CTGroup]
-getGroupChatItemsByAgentMsgId db user g connId msgId = do
-  itemIds <- getChatItemIdsByAgentMsgId db connId msgId
-  catMaybes <$> mapM (fmap eitherToMaybe . runExceptT . getGroupChatItem db user g) itemIds
+getGroupSndItemStatusesByAgentMsgId :: DB.Connection -> User -> GroupInfo -> Int64 -> AgentMsgId -> IO [(ChatItemId, CIStatus 'MDSnd)]
+getGroupSndItemStatusesByAgentMsgId db User {userId} GroupInfo {groupId} =
+  getSndItemStatusesByAgentMsgId db "SELECT chat_item_id, item_status FROM chat_items WHERE user_id = ? AND group_id = ? AND chat_item_id = ? AND item_sent = ?" userId groupId
 
 getGroupChatItem :: DB.Connection -> User -> GroupInfo -> ChatItemId -> ExceptT StoreError IO (CChatItem 'CTGroup)
 getGroupChatItem db User {userId, userContactId} g@GroupInfo {groupId} itemId = ExceptT $ do
