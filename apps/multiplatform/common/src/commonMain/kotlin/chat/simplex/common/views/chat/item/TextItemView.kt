@@ -806,6 +806,7 @@ fun MarkdownText (
             icon.value = if (hand) PointerIcon.Hand else PointerIcon.Text
           },
           onHoverExit = {
+            if (onReadMore != null) Log.d(TAG) { "RM hover exit onReadMore=${System.identityHashCode(onReadMore)}" }
             // reset icon.value too, or pointerHoverIcon re-displays a stale Hand on the next Enter
             icon.value = PointerIcon.Text
           },

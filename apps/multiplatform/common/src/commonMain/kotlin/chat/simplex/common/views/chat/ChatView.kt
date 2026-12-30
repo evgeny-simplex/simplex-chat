@@ -2611,12 +2611,14 @@ internal fun KeepChatPosition(listState: State<LazyListState>, mergedItems: Stat
     val changed = previous !== items
     if (changed && !state.isScrollInProgress && (!atBottom || selecting)) {
       if (atBottom && record.selectionNewestId == null) record.selectionNewestId = previous.items.firstOrNull()?.newest()?.item?.id
+      Log.d(TAG) { "RM keep top row, first visible ${state.firstVisibleItemIndex}" }
       state.keepTopRowInPlace(topPaddingToContentPx.value, previous, items)
     }
     val added = if (changed) addedNewest(previous, items) else null
     val follow = added != null && (added.chatDir.sent || atBottom && !selecting)
     val catchUp = !selecting && record.selectionNewestId?.let { state.firstVisibleItemIndex <= (items.indexInParentItems[it] ?: -1) } == true
     if (!selecting) record.selectionNewestId = null
+    if (follow || catchUp) Log.d(TAG) { "RM follow added=${added?.id} atBottom=$atBottom catchUp=$catchUp" }
     if (follow || catchUp) scope.launch {
       try {
         if (atBottom || catchUp) {

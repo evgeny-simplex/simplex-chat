@@ -387,7 +387,7 @@ fun BoxScope.SelectionHandler(
                 do { initialEvent = awaitPointerEvent(PointerEventPass.Initial).changes.first() } while (!initialEvent.pressed)
                 val localStart = initialEvent.position
                 val windowStart = localStart + manager.viewportPosition
-                Log.d(TAG) { "RM selection press pos=$localStart state=${manager.selectionState} consumed=${initialEvent.isConsumed}" }
+                Log.d(TAG) { "RM selection press pos=$localStart item=${resolveIndexAtY(listState.value, localStart.y)?.let { mergedItems.value.items.getOrNull(it)?.newest()?.item?.id }} state=${manager.selectionState} consumed=${initialEvent.isConsumed}" }
                 if (manager.selectionState == SelectionState.Selected) initialEvent.consume()
                 var totalDrag = Offset.Zero
 

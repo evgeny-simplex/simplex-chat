@@ -92,9 +92,12 @@ class ReadMoreStuckTest {
     for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest { sessionGroup(layout) }
     for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest { sessionLikeApp(layout) }
     val failed = attempts.filter { it.opened != it.expected }
-    out.println(attempts.joinToString("\n") { "RM RESULT ${it.layout} ${it.label} item=${it.id} expected=${it.expected} opened=${it.opened} ${it.note}" })
-    for (a in failed) out.println("RM FAILED ${a.layout} ${a.label} item=${a.id}\n${a.trace}")
-    assertTrue(failed.isEmpty(), failed.joinToString("\n\n") { "${it.layout} ${it.label} item=${it.id}: expected opened=${it.expected}, was ${it.opened} ${it.note}\n${relevant(it.trace, it.id)}" })
+    val results = attempts.joinToString("\n") { "RM RESULT ${it.layout::class.simpleName} ${it.label} item=${it.id} expected=${it.expected} opened=${it.opened} ${it.note}" }
+    val traced = attempts.filter { it.opened != it.expected || it.label.contains("between hover and press") }
+    fail(
+      "attempts ${attempts.size}, not as expected ${failed.size}\n$results\n\n" +
+        traced.joinToString("\n\n") { "TRACE ${it.layout::class.simpleName} ${it.label} item=${it.id}: expected opened=${it.expected}, was ${it.opened} ${it.note}\n${relevant(it.trace, it.id)}" }
+    )
   }
 
   private fun ComposeUiTest.session(layout: ChatLayoutMode) {
@@ -262,7 +265,11 @@ class ReadMoreStuckTest {
 
     runOnIdle { ChatModel.chatsContext.addToChatItems(long(3410, lines = 12, priority = -1, ts = base + 3_180_000)) }
     waitForIdle()
-    attempt(layout, "a step between press and release at the bottom", 3410) { addStep() }
+    attempt(layout, "a step between press and release at the bottom", 3410, how = Press(beforeRelease = { addStep() }))
+    runOnIdle { ChatModel.chatsContext.addToChatItems(long(3411, lines = 12, priority = -1, ts = base + 3_190_000)) }
+    waitForIdle()
+    attempt(layout, "a step between hover and press at the bottom", 3411, expected = false, how = Press(beforePress = { addStep() }))
+    attempt(layout, "the next click after a step between hover and press", 3411)
   }
 
   private fun ComposeUiTest.sessionLikeApp(layout: ChatLayoutMode) {
@@ -298,16 +305,20 @@ class ReadMoreStuckTest {
 
     runOnIdle { arrive(unread(long(4030, lines = 12, priority = -1, ts = base + 4_300_000))) }
     waitForIdle()
-    attempt(layout, "app: press held 300 ms", 4030, hold = 300)
+    attempt(layout, "app: press held 300 ms", 4030, how = Press(hold = 300))
     runOnIdle { arrive(unread(long(4031, lines = 12, priority = -1, ts = base + 4_310_000))) }
     waitForIdle()
-    attempt(layout, "app: pointer moved 2 px during the press", 4031, jitter = true)
+    attempt(layout, "app: pointer moved 2 px during the press", 4031, how = Press(jitter = true))
     runOnIdle { arrive(unread(long(4032, lines = 12, priority = -1, ts = base + 4_320_000))) }
     waitForIdle()
-    attempt(layout, "app: double click", 4032, double = true)
+    attempt(layout, "app: double click", 4032, how = Press(double = true))
     runOnIdle { arrive(unread(long(4033, lines = 12, priority = -1, ts = base + 4_330_000))) }
     waitForIdle()
-    attempt(layout, "app: unread step between press and release at the bottom", 4033) { arriveStep() }
+    attempt(layout, "app: unread step between press and release at the bottom", 4033, how = Press(beforeRelease = { arriveStep() }))
+    runOnIdle { arrive(unread(long(4034, lines = 12, priority = -1, ts = base + 4_340_000))) }
+    waitForIdle()
+    attempt(layout, "app: unread step between hover and press at the bottom", 4034, expected = false, how = Press(beforePress = { arriveStep() }))
+    attempt(layout, "app: the next click after a step between hover and press", 4034)
     repeat(3) { arriveStep() }
     runOnIdle { moveUnread(4005) }
     repeat(3) { arriveStep() }
@@ -373,19 +384,21 @@ class ReadMoreStuckTest {
     mark("clicked outside, roots ${onAllNodes(isRoot()).fetchSemanticsNodes().size}")
   }
 
+  private class Press(val hold: Long = 0, val jitter: Boolean = false, val double: Boolean = false, val beforePress: (() -> Unit)? = null, val beforeRelease: (() -> Unit)? = null)
+
   private fun ComposeUiTest.attempt(
     layout: ChatLayoutMode, label: String, id: Long, expected: Boolean = true,
-    hold: Long = 0, jitter: Boolean = false, double: Boolean = false, during: (() -> Unit)? = null
+    how: Press = Press(), during: (() -> Unit)? = null
   ) {
     scrollTo(id)
-    val first = click(layout, label, id, expected, hold, jitter, double, during)
+    val first = click(layout, label, id, expected, how, during)
     if (first || !expected) return
     for (k in 1..3) {
-      if (click(layout, "$label, repeat $k", id, true, hold, jitter, double, during)) return
+      if (click(layout, "$label, repeat $k", id, true, how, during)) return
     }
   }
 
-  private fun ComposeUiTest.click(layout: ChatLayoutMode, label: String, id: Long, expected: Boolean, hold: Long, jitter: Boolean, double: Boolean, during: (() -> Unit)?): Boolean {
+  private fun ComposeUiTest.click(layout: ChatLayoutMode, label: String, id: Long, expected: Boolean, how: Press, during: (() -> Unit)?): Boolean {
     val from = log.size()
     mark("click '$label' item=$id")
     val rm = readMoreOf(id)
@@ -398,14 +411,16 @@ class ReadMoreStuckTest {
     mainRoot().performMouseInput { moveTo(at) }
     waitForIdle()
     during?.invoke()
+    how.beforePress?.invoke()
     mark("press")
     mainRoot().performMouseInput { press() }
-    if (hold > 0) mainClock.advanceTimeBy(hold)
-    if (jitter) mainRoot().performMouseInput { moveBy(Offset(2f, 1f)) }
+    if (how.hold > 0) mainClock.advanceTimeBy(how.hold)
+    if (how.jitter) mainRoot().performMouseInput { moveBy(Offset(2f, 1f)) }
     during?.invoke()
+    how.beforeRelease?.invoke()
     mark("release")
     mainRoot().performMouseInput { release() }
-    if (double) {
+    if (how.double) {
       mark("second click")
       mainRoot().performMouseInput { press(); release() }
     }
@@ -503,10 +518,10 @@ class ReadMoreStuckTest {
   private fun mark(text: String) = println("RM TEST $text")
 
   private fun relevant(trace: String, id: Long): String =
-    trace.lines().filter { line ->
+    trace.lines().map { it.removePrefix("D: ") }.filter { line ->
       line.startsWith("RM TEST") || line.startsWith("RM gesture") || line.startsWith("RM click") || line.startsWith("RM readMore") ||
-        line.startsWith("RM selection") || line.startsWith("RM hover") || line.startsWith("RM node") ||
-        line.startsWith("RM row item=$id ") || line.startsWith("RM item=$id ") || line.startsWith("RM text")
+        line.startsWith("RM selection") || line.startsWith("RM hover") || line.startsWith("RM node") || line.startsWith("RM follow") ||
+        line.startsWith("RM keep") || line.startsWith("RM row item=$id ") || line.startsWith("RM item=$id ") || line.startsWith("RM text")
     }.takeLast(200).joinToString("\n")
 
   private val placed = SemanticsMatcher("is placed") { it.layoutInfo.isPlaced }
