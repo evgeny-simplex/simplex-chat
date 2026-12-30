@@ -98,18 +98,19 @@ a send group takes about 76 s: 21 groups and 2 repeats take 29 min, and 42 min a
 Under little, on the efficiency cores, send may take up to 7 min more.
 So the groups take an estimated 60 to 80 min on the iPhone.
 
-The iPhone's run stays within 85 metered minutes, Device Farm's setup included:
+The iPhone's run stays within 85 minutes of Device Farm's `deviceMinutes.total`:
 
 | Part | Minutes |
 |---|---|
-| Device Farm's setup before the test spec: total minus metered minutes of the project's 8 earlier iOS runs | 7 to 8 |
+| the part of the total outside the metered minutes: total minus metered minutes of the project's 8 earlier iOS runs | 6.2 to 8.3 |
 | install and pre_test, and the installation of both apps by xcodebuild, estimated | 2 |
 | the groups' launch: no group starts after `DEADLINE`, and the last one ends within about 3 min | 60 to 63 |
 | the 42 peak-memory launches after it, about 8 s each, estimated | 6 |
 | post_test, estimated | 1 |
-| total | 76 to 80 |
+| total | 75 to 80 |
 
-The UI test ends its launches at the latest after the 72 minutes of `MINUTES`, so the run takes at most 83 minutes.
+The UI test ends its launches at the latest after the 72 minutes of `MINUTES`,
+so the run takes at most 83.3 minutes with the largest part outside the metered minutes observed.
 The groups that the deadline leaves out are the last of the shuffled order, the repeats first;
 the results state their number in `DEVICE deadline_reached`.
 The run's execution timeout is at least 90 minutes.
