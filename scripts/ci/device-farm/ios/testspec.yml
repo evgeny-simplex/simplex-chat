@@ -1,11 +1,11 @@
 version: 0.1
 
-ios_test_host: macos_sequoia
+ios_test_host: macos_tahoe
 
 phases:
   install:
     commands:
-      - devicefarm-cli use xcode 26
+      - devicefarm-cli use xcode 27
       - sw_vers
       - xcodebuild -version
       - echo "device $DEVICEFARM_DEVICE_NAME, iOS $DEVICEFARM_DEVICE_OS_VERSION, $DEVICEFARM_DEVICE_UDID"

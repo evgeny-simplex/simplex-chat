@@ -53,6 +53,9 @@ A run of type `XCTEST_UI` on the Apple iPhone 14, with these uploads:
 | `XCTEST_UI_TEST_PACKAGE` | PictureExperimentUITests.ipa |
 | `XCTEST_UI_TEST_SPEC` | testspec.yml |
 
+The test spec runs on the host `macos_tahoe` with Xcode 27, the only host of Device Farm for iOS 27,
+which the iPhone 14 runs since December 2026; the apps are built with Xcode 26.3.
+
 The test spec passes the parameters as `TEST_RUNNER_PICTURE_EXPERIMENT_<NAME>`:
 `OPERATIONS`, `CONDITIONS`, `SEED`, `REPEAT`,
 `DEADLINE` (the seconds from the start of the groups' launch after which it starts no group, and ends with its END line),
