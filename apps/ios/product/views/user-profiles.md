@@ -84,8 +84,8 @@ Validation alerts: `duplicateUserError`, `invalidDisplayNameError`, `createUserE
 | Visibility | Description |
 |---|---|
 | Public | Normal profile, always visible in the list |
-| Hidden | Protected by password; not shown unless password entered in search field |
-| Muted | Notifications suppressed; visual indicator in profile list |
+| Hidden | Protected by password; not shown unless password entered in search field; unread messages left out of the app icon badge while inactive |
+| Muted | Notifications suppressed and unread messages left out of the app icon badge while inactive; visual indicator in profile list |
 
 ### Hidden Profile Password Management
 

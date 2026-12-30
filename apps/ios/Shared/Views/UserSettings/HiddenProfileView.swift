@@ -44,6 +44,7 @@ struct HiddenProfileView: View {
                                 let u = try await apiHideUser(user.userId, viewPwd: hidePassword)
                                 await MainActor.run {
                                     m.updateUser(u)
+                                    NtfManager.shared.setNtfBadgeCount(m.totalUnreadCountForAllUsers())
                                     dismiss()
                                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                                         withAnimation { profileHidden = true }

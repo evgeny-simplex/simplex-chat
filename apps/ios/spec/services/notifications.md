@@ -283,7 +283,7 @@ Batch notification for multiple events -- navigates to the app without specific 
 
 ## 7. Badge Management
 
-The app icon badge shows the total unread message count:
+The app icon badge shows the unread message count of the profiles that show notifications:
 
 ```swift
 // Updated when:
@@ -295,6 +295,9 @@ NtfManager.shared.setNtfBadgeCount(chatModel.totalUnreadCountForAllUsers())
 
 // 3. NSE receives notification:
 // NSE updates badge based on its count
+
+// 4. A profile is hidden, unhidden, muted or unmuted:
+NtfManager.shared.setNtfBadgeCount(m.totalUnreadCountForAllUsers())
 ```
 
 `totalUnreadCountForAllUsers()` sums the unread counts of the active user profile

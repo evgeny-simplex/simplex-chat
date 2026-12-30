@@ -279,12 +279,17 @@ final class ChatListRulesTests: RecordedAPITestCase {
     func testAppIconBadgeCountsOnlyProfilesThatShowNotifications() async throws {
         try recorded("chat-list/profiles")
         let users = try await listUsersAsync()
+        let active = users.filter { $0.user.activeUser }
         let others = users.filter { !$0.user.activeUser }
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: others.map { (privacy($0.user), $0.unreadCount) }), ["hidden": 1, "muted": 1, "shown": 1])
-        ChatModel.shared.users = users.filter { $0.user.activeUser }
+        ChatModel.shared.users = active
         let activeProfileCount = ChatModel.shared.totalUnreadCountForAllUsers()
-        ChatModel.shared.users = users
-        XCTAssertEqual(ChatModel.shared.totalUnreadCountForAllUsers(), activeProfileCount + 1)
+        var added: [String: Int] = [:]
+        for u in others {
+            ChatModel.shared.users = active + [u]
+            added[privacy(u.user)] = ChatModel.shared.totalUnreadCountForAllUsers() - activeProfileCount
+        }
+        XCTAssertEqual(added, ["hidden": 0, "muted": 0, "shown": 1])
     }
 
     @MainActor
@@ -303,6 +308,20 @@ final class ChatListRulesTests: RecordedAPITestCase {
         }
         XCTAssertEqual(badgeChanges, ["hidden": 0, "muted": 0, "shown": 1])
         XCTAssertEqual(ChatModel.shared.users.map(\.unreadCount), users.map { $0.user.activeUser ? $0.unreadCount : $0.unreadCount + 1 })
+    }
+
+    @MainActor
+    func testReadChatOfMutedActiveProfileChangesTheAppIconBadgeBeforeTheChatStarts() async throws {
+        try recorded("chat-list/muted-active")
+        let user = try XCTUnwrap(try apiGetActiveUser())
+        XCTAssertEqual(privacy(user), "muted")
+        ChatModel.shared.currentUser = user
+        ChatModel.shared.users = []
+        ChatModel.shared.updateChats(try await apiGetChatsAsync())
+        let iconBadge = IconBadgeNtfManager()
+        NtfManager.shared = iconBadge
+        ChatModel.shared.markAllChatItemsRead(ChatModel.shared.im, try chat("eve").chatInfo)
+        XCTAssertEqual(iconBadge.count, -1)
     }
 
     @MainActor

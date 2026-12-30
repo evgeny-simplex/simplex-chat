@@ -546,6 +546,7 @@ testChatListRecordings ps = do
                 alice <## "current user amy:"
                 alice <## "messages are hidden (use /tail to view)"
                 alice <## "profile is visible"
+                apiFixture "chat-list/muted-active" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/u", "/_get chats 3 pcc=on"]}
                 alice ##> "/create user ann"
                 showActiveUser alice "ann"
                 connectUsers alice bob
