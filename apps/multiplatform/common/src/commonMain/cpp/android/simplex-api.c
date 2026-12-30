@@ -69,13 +69,14 @@ static void record_rts_options(int argc, char *argv[]) {
 
 JNIEXPORT void JNICALL
 Java_chat_simplex_common_platform_CoreKt_initHS(__unused JNIEnv *env, __unused jclass clazz) {
-    int argc = 5;
+    int argc = 6;
     char *argv[] = {
         "simplex",
         "+RTS", // requires `hs_init_with_rtsopts`
         "-A4m", // chunk size for new allocations
         "-kc4k",
         "-xn", // non-moving GC
+        "-I0",
         NULL
     };
     char **pargv = argv;
