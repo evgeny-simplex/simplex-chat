@@ -281,7 +281,7 @@ public final class PictureExperiment {
         results.line("DEVICE", "stopping_rule", "a side stops when the 95% interval of its mean, by Student's t with n-1 degrees of freedom, is within \(Int(PRECISION * 100))% of the mean after \(showing.minOperations) operations for showing and \(sending.minOperations) for sending, at \(showing.maxOperations) and \(sending.maxOperations) operations, or after \(SIDE_NANOS / 1_000_000_000) s of its sampled blocks")
         results.line("DEVICE", "idle", "a pause of \(IDLE_NANOS / 1_000_000_000) s of the experiment's thread before each group's thermal wait and GROUP line, written as its IDLE line with the process's CPU ns over it")
         let energyOperations = ExperimentOperation.allCases.filter(\.shows).map(\.rawValue).joined(separator: ", ")
-        results.line("DEVICE", "energy_blocks", "after the timed blocks of \(energyOperations), 2 blocks of \(ExperimentOperation.row.blockNanos / 1_000_000_000) s of each side with included operations, in mirrored order of the sides, with the 8th BLOCK field energy and without SAMPLE lines; the other blocks have it timed")
+        results.line("DEVICE", "energy_blocks", "after the timed blocks of \(energyOperations), 2 blocks of \(ExperimentOperation.row.blockNanos / 1_000_000_000) s of each side with included operations, in mirrored order of the sides, each one call on the condition's thread that repeats the side's operation until the block's length has passed since its start, without the clock and counter reads of a timed operation, with the 8th BLOCK field energy and without SAMPLE lines; the other blocks have it timed")
         results.line("DEVICE", "instance_ns", "ns creating and freeing sandbox instances, from chat_bench_sandbox_totals")
         results.line("DEVICE", "cpu", "the CPU where the worker's last sandbox call of the operation ended, by chat_bench_sandbox_calls; for an operation without sandbox calls, the CPU of the calling thread after it, by chat_bench_current_cpu; empty when -1")
         results.line("DEVICE", "block_energy_nj", "the 7th field of BLOCK: the process's energy over the block from proc_pid_rusage, by chat_bench_energy_nj; empty when it returns -1")
@@ -447,14 +447,14 @@ public final class PictureExperiment {
         var forward = true
         while states.contains(where: { !$0.done }) {
             for state in forward ? states : Array(states.reversed()) where !state.done {
-                try runBlock(group, id, run, state, .timed)
+                try runBlock(group, id, run, state)
             }
             forward.toggle()
         }
         if group.operation.shows {
             let included = states.filter { $0.count > 0 }
             for state in included + included.reversed() {
-                try runBlock(group, id, run, state, .energy)
+                runEnergyBlock(group, id, state)
             }
         }
     }
@@ -473,23 +473,19 @@ public final class PictureExperiment {
         }
     }
 
-    private func runBlock(_ group: ExperimentGroup, _ id: Int, _ run: Int, _ state: SideState, _ purpose: BlockPurpose) throws {
+    private func runBlock(_ group: ExperimentGroup, _ id: Int, _ run: Int, _ state: SideState) throws {
         if let failure = placementFailure(group.condition, placement(group.condition)) {
-            if purpose == .energy {
-                recordFailure(group, state.side.side, "placement before an energy block: \(failure)")
-                return
-            }
             let now = experimentNanos()
             let notRun = Measured(outcome: .failed("placement: \(failure)"), startedNanos: now, wallNanos: 0, threadCpuNanos: 0, processCpuNanos: 0, workerCpuNanos: 0, instanceNanos: 0, cpu: -1, misplacedCalls: 0)
             writeSample(group, id, run, state, notRun, EXCLUDED_FAILED)
             state.attempts += 1
             state.done = true
-            writeBlock(id, state, now, now, 0, nil, purpose)
+            writeBlock(id, state, now, now, 0, nil, .timed)
             return
         }
         let thread = self.thread(group.condition)
         if let instances = state.side.side.sandboxInstances { chat_bench_configure(1, instances) }
-        let sampled = purpose == .timed && state.blocks > 0
+        let sampled = state.blocks > 0
         let energyStart = chat_bench_energy_nj()
         let start = experimentNanos()
         var operations = 0
@@ -507,15 +503,31 @@ public final class PictureExperiment {
                     state.done = true
                     break
                 }
-            } else if purpose == .energy, case let .failed(reason) = measured.outcome {
-                recordFailure(group, state.side.side, "in an energy block: \(reason)")
             }
             if elapsed >= group.operation.blockNanos || (sampled && operations == group.operation.blockOperations) { break }
         }
         let end = experimentNanos()
-        let energyEnd = chat_bench_energy_nj()
+        let energyNj = energySince(energyStart)
         if sampled { state.measuredNanos += end - start }
-        writeBlock(id, state, start, end, operations, energyStart >= 0 && energyEnd >= 0 ? energyEnd - energyStart : nil, purpose)
+        writeBlock(id, state, start, end, operations, energyNj, .timed)
+    }
+
+    private func runEnergyBlock(_ group: ExperimentGroup, _ id: Int, _ state: SideState) {
+        if let failure = placementFailure(group.condition, placement(group.condition)) {
+            recordFailure(group, state.side.side, "placement before an energy block: \(failure)")
+            return
+        }
+        let thread = self.thread(group.condition)
+        if let instances = state.side.side.sandboxInstances { chat_bench_configure(1, instances) }
+        let work = state.side.work
+        let blockNanos = group.operation.blockNanos
+        let energyStart = chat_bench_energy_nj()
+        let start = experimentNanos()
+        let repeated = thread.call { repeatOperations(work, from: start, for: blockNanos) }
+        let end = experimentNanos()
+        let energyNj = energySince(energyStart)
+        if let failure = repeated.failure { recordFailure(group, state.side.side, "in an energy block: \(failure)") }
+        writeBlock(id, state, start, end, repeated.operations, energyNj, .energy)
     }
 
     private func writeBlock(_ id: Int, _ state: SideState, _ start: Int64, _ end: Int64, _ operations: Int, _ energyNj: Int64?, _ purpose: BlockPurpose) {
@@ -599,13 +611,7 @@ private func measure(_ work: () throws -> ExperimentOutcome) -> Measured {
     let processCpu = chat_bench_process_cpu_ns()
     let threadCpu = chat_bench_thread_cpu_ns()
     let started = experimentNanos()
-    let outcome = autoreleasepool { () -> ExperimentOutcome in
-        do {
-            return try work()
-        } catch {
-            return .failed("\(error)")
-        }
-    }
+    let outcome = perform(work)
     let ended = experimentNanos()
     let callerCpu = chat_bench_current_cpu()
     let threadCpuEnd = chat_bench_thread_cpu_ns()
@@ -623,6 +629,32 @@ private func measure(_ work: () throws -> ExperimentOutcome) -> Measured {
         cpu: calls[0] > 0 ? calls[3] : Int64(callerCpu),
         misplacedCalls: calls[1]
     )
+}
+
+private func perform(_ work: () throws -> ExperimentOutcome) -> ExperimentOutcome {
+    autoreleasepool { () -> ExperimentOutcome in
+        do {
+            return try work()
+        } catch {
+            return .failed("\(error)")
+        }
+    }
+}
+
+private func repeatOperations(_ work: () throws -> ExperimentOutcome, from start: Int64, for nanos: Int64) -> (operations: Int, failure: String?) {
+    var operations = 0
+    var failure: String?
+    repeat {
+        let outcome = perform(work)
+        operations += 1
+        if failure == nil, case let .failed(reason) = outcome { failure = reason }
+    } while experimentNanos() - start < nanos
+    return (operations, failure)
+}
+
+private func energySince(_ start: Int64) -> Int64? {
+    let end = chat_bench_energy_nj()
+    return start >= 0 && end >= 0 ? end - start : nil
 }
 
 private func sandboxCounters(_ read: (UnsafeMutablePointer<Int64>?) -> Void) -> [Int64] {
