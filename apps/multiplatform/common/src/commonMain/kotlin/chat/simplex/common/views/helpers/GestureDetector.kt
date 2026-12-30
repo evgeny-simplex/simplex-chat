@@ -47,8 +47,8 @@ suspend fun PointerInputScope.detectGesture(
   onLongPress: ((Offset) -> Unit)? = null,
   onPress: suspend PressGestureScope.(Offset) -> Unit = NoPressGesture,
   positionInWindow: (() -> Offset)? = null,
-  shouldConsumeEvent: (Offset) -> Boolean,
-  trace: ((String) -> Unit)? = null
+  trace: ((String) -> Unit)? = null,
+  shouldConsumeEvent: (Offset) -> Boolean
 ) = coroutineScope {
   val pressScope = PressGestureScopeImpl(this@detectGesture)
   trace?.invoke("gesture start scope=${System.identityHashCode(pressScope)} ${pressScope.state}")

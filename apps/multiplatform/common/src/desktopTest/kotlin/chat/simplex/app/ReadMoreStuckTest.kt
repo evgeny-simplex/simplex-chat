@@ -34,9 +34,12 @@ import chat.simplex.common.views.helpers.AppBarHandler
 import chat.simplex.common.views.helpers.AppBarHeight
 import chat.simplex.common.views.helpers.AttachmentOption
 import chat.simplex.common.views.helpers.LocalAppBarHandler
+import chat.simplex.common.views.helpers.ParsedFormattedText
 import chat.simplex.common.views.helpers.rememberAppBarHandler
 import kotlinx.datetime.Instant
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Rule
 import org.junit.rules.Timeout
 import java.io.ByteArrayOutputStream
@@ -86,6 +89,7 @@ class ReadMoreStuckTest {
   @Test
   fun readMoreOpensInTheConditionsOfSessionGroups() {
     for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest { session(layout) }
+    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest { sessionGroup(layout) }
     val failed = attempts.filter { it.opened != it.expected }
     out.println(attempts.joinToString("\n") { "RM RESULT ${it.layout} ${it.label} item=${it.id} expected=${it.expected} opened=${it.opened} ${it.note}" })
     for (a in failed) out.println("RM FAILED ${a.layout} ${a.label} item=${a.id}\n${a.trace}")
@@ -97,30 +101,9 @@ class ReadMoreStuckTest {
     val other = info.copy(groupInfo = info.groupInfo.copy(groupId = 2))
     val itemsA = (1001L..1030L).map { long(it) }
     val itemsB = (2001L..2005L).map { long(it) }
-    val selection = SelectionManager()
     val chat = mutableStateOf<Chat?>(null)
-    simplexWindowState.windowState = WindowState(size = DpSize(1024.dp, 768.dp))
-    setContent {
-      SimpleXTheme {
-        AppBarHandler.appBarMaxHeightPx = with(LocalDensity.current) { AppBarHeight.roundToPx() }
-        CompositionLocalProvider(
-          LocalAppBarHandler provides rememberAppBarHandler(),
-          LocalSelectionManager provides selection,
-          LocalChatLayout provides layout
-        ) {
-          ChatOf(chat)
-        }
-      }
-    }
-    fun open(c: ChatInfo, items: List<ChatItem>) {
-      runOnIdle {
-        ChatModel.chatsContext.chatItems.replaceAll(items)
-        ChatModel.chatId.value = c.id
-        chat.value = Chat.sampleData.copy(chatInfo = c)
-      }
-      waitForIdle()
-    }
-    open(info, itemsA)
+    show(layout, chat)
+    showChat(chat, info, itemsA)
 
     attempt(layout, "newest", 1030)
     attempt(layout, "second newest", 1029)
@@ -171,7 +154,7 @@ class ReadMoreStuckTest {
     runOnIdle {
       val gone = ChatModel.chatsContext.chatItems.value.first { it.id == 1017L }
       ChatModel.chatsContext.chatItems.removeAllAndNotify { it.id == gone.id && it.meta.createdAt == gone.meta.createdAt }
-      ChatModel.chatsContext.addToChatItems(long(1050, ts = base + 100_000))
+      ChatModel.chatsContext.addToChatItems(long(1050, ts = base + 2_000_000))
     }
     waitForIdle()
     attempt(layout, "deleted and posted again", 1050)
@@ -184,15 +167,15 @@ class ReadMoreStuckTest {
     waitForIdle()
     attempt(layout, "new messages below while scrolled up", 1010)
 
-    open(other, itemsB)
+    showChat(chat, other, itemsB)
     attempt(layout, "another chat", 2005)
-    open(info, itemsA)
+    showChat(chat, info, itemsA)
     attempt(layout, "chat opened again", 1030)
     attempt(layout, "chat opened again, older", 1024)
 
     runOnIdle { chat.value = null; ChatModel.chatId.value = null }
     waitForIdle()
-    open(info, itemsA)
+    showChat(chat, info, itemsA)
     attempt(layout, "chat closed and opened", 1023)
 
     scrollTo(1022)
@@ -220,6 +203,89 @@ class ReadMoreStuckTest {
       clickOutside()
     }
     attempt(layout, "after a long press on Read more", 1016)
+  }
+
+  private fun ComposeUiTest.sessionGroup(layout: ChatLayoutMode) {
+    val info = withCommands(chatInfo(recordedEvents()[0]) as ChatInfo.Group)
+    val (codeText, codeParsed) = recordedMarkdown().entries.single()
+    markers[3200] = "100" + "x".repeat(20)
+    val code = ChatItem.getSampleData(3200, CIDirection.GroupRcv(GroupMember.sampleData), Instant.fromEpochMilliseconds(base + 3_100_000), text = codeText, status = CIStatus.RcvRead(), priority = -1)
+      .copy(formattedText = codeParsed.formattedText, markdownBlocks = codeParsed.markdownBlocks)
+    val items = (3001L..3020L).flatMap { listOf(long(it, lines = 12, priority = -1), step(it + 100, base + it * 1000 + 500)) } + code
+    val chat = mutableStateOf<Chat?>(null)
+    show(layout, chat)
+    showChat(chat, info, items)
+
+    attempt(layout, "code block answer", 3200)
+    attempt(layout, "silent text", 3020)
+
+    var stepId = 3500L
+    fun addStep() {
+      stepId++
+      runOnIdle { ChatModel.chatsContext.addToChatItems(step(stepId, base + 3_200_000 + stepId)) }
+      mainClock.advanceTimeBy(100)
+    }
+    val liveId = 3300L
+    runOnIdle { ChatModel.chatsContext.addToChatItems(long(liveId, lines = 3, live = true, priority = -1, ts = base + 3_150_000)) }
+    waitForIdle()
+    var liveLines = 3
+    repeat(12) {
+      liveLines++
+      runOnIdle { replace(long(liveId, lines = liveLines, live = true, priority = -1, ts = base + 3_150_000)) }
+      addStep()
+    }
+    waitForIdle()
+    attempt(layout, "silent live text growing, steps below", liveId) {
+      liveLines++
+      runOnIdle { replace(long(liveId, lines = liveLines, live = true, priority = -1, ts = base + 3_150_000)) }
+      addStep()
+    }
+
+    val doneId = 3310L
+    runOnIdle { ChatModel.chatsContext.addToChatItems(long(doneId, lines = 12, live = true, priority = -1, ts = base + 3_160_000)) }
+    waitForIdle()
+    runOnIdle { replace(long(doneId, lines = 30, priority = 0, ts = base + 3_160_000)) }
+    waitForIdle()
+    attempt(layout, "live text completed and marked important", doneId)
+
+    runOnIdle { ChatModel.chatsContext.addToChatItems(long(3400, lines = 12, priority = -1, ts = base + 3_170_000)) }
+    repeat(5) { addStep() }
+    waitForIdle()
+    moveToEnd(3400, 1)
+    attempt(layout, "agent message moved below the answer", 3400)
+
+    scrollTo(3005)
+    repeat(10) { addStep() }
+    waitForIdle()
+    attempt(layout, "steps below while scrolled up", 3005)
+
+    attempt(layout, "a step between press and release at the bottom", 3400) { addStep() }
+  }
+
+  private fun ComposeUiTest.show(layout: ChatLayoutMode, chat: State<Chat?>) {
+    val selection = SelectionManager()
+    simplexWindowState.windowState = WindowState(size = DpSize(1024.dp, 768.dp))
+    setContent {
+      SimpleXTheme {
+        AppBarHandler.appBarMaxHeightPx = with(LocalDensity.current) { AppBarHeight.roundToPx() }
+        CompositionLocalProvider(
+          LocalAppBarHandler provides rememberAppBarHandler(),
+          LocalSelectionManager provides selection,
+          LocalChatLayout provides layout
+        ) {
+          ChatOf(chat)
+        }
+      }
+    }
+  }
+
+  private fun ComposeUiTest.showChat(chat: MutableState<Chat?>, c: ChatInfo, items: List<ChatItem>) {
+    runOnIdle {
+      ChatModel.chatsContext.chatItems.replaceAll(items)
+      ChatModel.chatId.value = c.id
+      chat.value = Chat.sampleData.copy(chatInfo = c)
+    }
+    waitForIdle()
   }
 
   private fun ComposeUiTest.mainRoot(): SemanticsNodeInteraction = onAllNodes(isRoot())[0]
@@ -295,7 +361,7 @@ class ReadMoreStuckTest {
   private fun ComposeUiTest.moveToEnd(id: Long, step: Int) {
     runOnIdle {
       val prev = ChatModel.chatsContext.chatItems.value.first { it.id == id }
-      val moved = prev.copy(meta = prev.meta.copy(itemTs = Instant.fromEpochMilliseconds(base + 200_000 + id * 10 + step)))
+      val moved = prev.copy(meta = prev.meta.copy(itemTs = Instant.fromEpochMilliseconds(base + 3_000_000 + id * 10 + step)))
       ChatModel.chatsContext.chatItems.removeAllAndNotify { it.id == id }
       ChatModel.chatsContext.addToChatItems(moved)
     }
@@ -309,18 +375,32 @@ class ReadMoreStuckTest {
     if (i >= 0) items[i] = item
   }
 
-  private fun long(id: Long, lines: Int = 40, live: Boolean = false, edit: Int = 0, ts: Long = base + id * 1000): ChatItem =
+  private fun long(id: Long, lines: Int = 40, live: Boolean = false, edit: Int = 0, priority: Int? = null, ts: Long = base + id * 1000): ChatItem =
     ChatItem.getSampleData(
       id, CIDirection.GroupRcv(GroupMember.sampleData), Instant.fromEpochMilliseconds(ts),
       text = (1..lines).joinToString("\n") { "msg-$id: line $it" + if (edit > 0) " edit $edit" else "" },
-      status = CIStatus.RcvRead(), itemLive = live, itemEdited = edit > 0
+      status = CIStatus.RcvRead(), itemLive = live, itemEdited = edit > 0, priority = priority
     )
 
   private fun short(id: Long): ChatItem =
     ChatItem.getSampleData(id, CIDirection.GroupRcv(GroupMember.sampleData), Instant.fromEpochMilliseconds(base + id * 1000), text = "short $id", status = CIStatus.RcvRead())
 
+  private fun step(id: Long, ts: Long): ChatItem =
+    ChatItem.getSampleData(id, CIDirection.GroupRcv(GroupMember.sampleData), Instant.fromEpochMilliseconds(ts), text = "step $id 2.0 s", status = CIStatus.RcvRead(), priority = -1)
+
+  private fun withCommands(info: ChatInfo.Group): ChatInfo.Group =
+    info.copy(groupInfo = info.groupInfo.copy(groupProfile = info.groupInfo.groupProfile.copy(
+      groupPreferences = GroupPreferences(commands = listOf(ChatBotCommand.Command("stop", "Stop", null)))
+    )))
+
+  private fun recordedMarkdown(): Map<String, ParsedFormattedText> =
+    Json.parseToJsonElement(fixtureText("read-more")).jsonObject.getValue("markdown").jsonObject
+      .mapValues { (_, parsed) -> json.decodeFromString(ParsedFormattedText.serializer(), parsed.toString()) }
+
+  private val markers = mutableMapOf<Long, String>()
+
   private fun ComposeUiTest.msgNode(id: Long): SemanticsNode? =
-    onAllNodes(hasText("msg-$id:", substring = true) and placed, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+    onAllNodes(hasText(markers[id] ?: "msg-$id:", substring = true) and placed, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
 
   private fun ComposeUiTest.readMoreOf(id: Long): SemanticsNode? {
     val bottom = msgNode(id)?.boundsInRoot?.bottom ?: return null
