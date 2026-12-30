@@ -1,0 +1,414 @@
+package chat.simplex.app
+
+import androidx.compose.material.ModalBottomSheetValue
+import androidx.compose.material.rememberModalBottomSheetState
+import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollToKeyAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowState
+import chat.simplex.common.model.*
+import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.platform.LogLevel
+import chat.simplex.common.platform.ntfManager
+import chat.simplex.common.simplexWindowState
+import chat.simplex.common.ui.theme.SimpleXTheme
+import chat.simplex.common.views.chat.*
+import chat.simplex.common.views.chat.item.*
+import chat.simplex.common.views.helpers.AppBarHandler
+import chat.simplex.common.views.helpers.AppBarHeight
+import chat.simplex.common.views.helpers.AttachmentOption
+import chat.simplex.common.views.helpers.LocalAppBarHandler
+import chat.simplex.common.views.helpers.rememberAppBarHandler
+import kotlinx.datetime.Instant
+import kotlinx.serialization.decodeFromString
+import org.junit.Rule
+import org.junit.rules.Timeout
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
+import kotlin.math.abs
+import kotlin.test.*
+
+@OptIn(ExperimentalTestApi::class)
+class ReadMoreStuckTest {
+  @get:Rule
+  val timeout: Timeout = Timeout.seconds(900)
+
+  private val developerTools = appPrefs.developerTools.get()
+  private val logLevel = appPrefs.logLevel.get()
+  private val out = System.out
+  private val log = ByteArrayOutputStream()
+  private val attempts = mutableListOf<Attempt>()
+  private val base = Instant.parse("2026-12-01T10:00:00Z").toEpochMilliseconds()
+
+  private class Attempt(val layout: ChatLayoutMode, val label: String, val id: Long, val expected: Boolean, val opened: Boolean, val note: String, val trace: String)
+
+  @BeforeTest
+  fun setUp() {
+    System.setOut(PrintStream(log, true))
+    appPrefs.developerTools.set(true)
+    appPrefs.logLevel.set(LogLevel.DEBUG)
+    ntfManager = recordingNtfManager {}
+    simplexWindowState.windowFocused.value = false
+    ChatModel.currentUser.value = User.sampleData
+    ChatModel.users.add(UserInfo(User.sampleData, 0))
+  }
+
+  @AfterTest
+  fun tearDown() {
+    System.setOut(out)
+    appPrefs.developerTools.set(developerTools)
+    appPrefs.logLevel.set(logLevel)
+    ChatModel.chatsContext.chats.value.clear()
+    ChatModel.chatsContext.chatItems.value.clear()
+    ChatModel.chatsContext.chatState.clear()
+    ChatModel.chatId.value = null
+    ChatModel.currentUser.value = null
+    ChatModel.users.clear()
+    simplexWindowState.windowFocused.value = true
+  }
+
+  @Test
+  fun readMoreOpensInTheConditionsOfSessionGroups() {
+    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest { session(layout) }
+    val failed = attempts.filter { it.opened != it.expected }
+    out.println(attempts.joinToString("\n") { "RM RESULT ${it.layout} ${it.label} item=${it.id} expected=${it.expected} opened=${it.opened} ${it.note}" })
+    for (a in failed) out.println("RM FAILED ${a.layout} ${a.label} item=${a.id}\n${a.trace}")
+    assertTrue(failed.isEmpty(), failed.joinToString("\n\n") { "${it.layout} ${it.label} item=${it.id}: expected opened=${it.expected}, was ${it.opened} ${it.note}\n${relevant(it.trace, it.id)}" })
+  }
+
+  private fun ComposeUiTest.session(layout: ChatLayoutMode) {
+    val info = chatInfo(recordedEvents()[0]) as ChatInfo.Group
+    val other = info.copy(groupInfo = info.groupInfo.copy(groupId = 2))
+    val itemsA = (1001L..1030L).map { long(it) }
+    val itemsB = (2001L..2005L).map { long(it) }
+    val selection = SelectionManager()
+    val chat = mutableStateOf<Chat?>(null)
+    simplexWindowState.windowState = WindowState(size = DpSize(1024.dp, 768.dp))
+    setContent {
+      SimpleXTheme {
+        AppBarHandler.appBarMaxHeightPx = with(LocalDensity.current) { AppBarHeight.roundToPx() }
+        CompositionLocalProvider(
+          LocalAppBarHandler provides rememberAppBarHandler(),
+          LocalSelectionManager provides selection,
+          LocalChatLayout provides layout
+        ) {
+          ChatOf(chat)
+        }
+      }
+    }
+    fun open(c: ChatInfo, items: List<ChatItem>) {
+      runOnIdle {
+        ChatModel.chatsContext.chatItems.replaceAll(items)
+        ChatModel.chatId.value = c.id
+        chat.value = Chat.sampleData.copy(chatInfo = c)
+      }
+      waitForIdle()
+    }
+    open(info, itemsA)
+
+    attempt(layout, "newest", 1030)
+    attempt(layout, "second newest", 1029)
+
+    repeat(6) { wheel(-5f) }
+    repeat(6) { wheel(5f) }
+    attempt(layout, "after wheel scrolls", 1028)
+
+    scrollTo(1005)
+    attempt(layout, "after a jump up", 1005)
+    scrollTo(1027)
+    attempt(layout, "after a jump back", 1027)
+
+    val liveId = 1031L
+    runOnIdle { ChatModel.chatsContext.addToChatItems(long(liveId, lines = 5, live = true)) }
+    waitForIdle()
+    for (lines in 6..40) {
+      runOnIdle { replace(long(liveId, lines = lines, live = true)) }
+      mainClock.advanceTimeBy(100)
+    }
+    waitForIdle()
+    var liveLines = 40
+    attempt(layout, "live message growing", liveId) {
+      liveLines++
+      runOnIdle { replace(long(liveId, lines = liveLines, live = true)) }
+      mainClock.advanceTimeBy(100)
+    }
+
+    var edits = 0
+    attempt(layout, "edited message", 1026) {
+      edits++
+      runOnIdle { replace(long(1026, edit = edits)) }
+      mainClock.advanceTimeBy(100)
+    }
+    attempt(layout, "below an edited live message", 1025) {
+      liveLines++
+      runOnIdle { replace(long(liveId, lines = liveLines, live = true)) }
+      mainClock.advanceTimeBy(100)
+    }
+
+    moveToEnd(1020, 1)
+    attempt(layout, "moved to the end", 1020)
+    moveToEnd(1019, 1)
+    moveToEnd(1019, 2)
+    attempt(layout, "moved to the end twice", 1019)
+    attempt(layout, "moved while the pointer is over another message", 1018) { moveToEnd(1015, 1) }
+
+    runOnIdle {
+      val gone = ChatModel.chatsContext.chatItems.value.first { it.id == 1017L }
+      ChatModel.chatsContext.chatItems.removeAllAndNotify { it.id == gone.id && it.meta.createdAt == gone.meta.createdAt }
+      ChatModel.chatsContext.addToChatItems(long(1050, ts = base + 100_000))
+    }
+    waitForIdle()
+    attempt(layout, "deleted and posted again", 1050)
+
+    scrollTo(1010)
+    for (id in 1060L..1064L) {
+      runOnIdle { ChatModel.chatsContext.addToChatItems(short(id)) }
+      mainClock.advanceTimeBy(100)
+    }
+    waitForIdle()
+    attempt(layout, "new messages below while scrolled up", 1010)
+
+    open(other, itemsB)
+    attempt(layout, "another chat", 2005)
+    open(info, itemsA)
+    attempt(layout, "chat opened again", 1030)
+    attempt(layout, "chat opened again, older", 1024)
+
+    runOnIdle { chat.value = null; ChatModel.chatId.value = null }
+    waitForIdle()
+    open(info, itemsA)
+    attempt(layout, "chat closed and opened", 1023)
+
+    scrollTo(1022)
+    selectInBody(1022)
+    attempt(layout, "text selected: first click clears it", 1022, expected = false)
+    attempt(layout, "text selected: second click", 1022)
+
+    scrollTo(1021)
+    msgNode(1021)?.let { m ->
+      mainRoot().performMouseInput { rightClick(m.boundsInRoot.topLeft + Offset(20f, 20f)) }
+      waitForIdle()
+      mark("menu shown: ${onAllNodesWithText("Copy").fetchSemanticsNodes().isNotEmpty()}, roots ${onAllNodes(isRoot()).fetchSemanticsNodes().map { it.boundsInRoot }}")
+      clickOutside()
+    }
+    attempt(layout, "after the message menu", 1021)
+
+    scrollTo(1016)
+    readMoreOf(1016)?.let { rm ->
+      val at = clickPoint(rm)
+      mainRoot().performMouseInput { moveTo(at); press() }
+      mainClock.advanceTimeBy(800)
+      mainRoot().performMouseInput { release() }
+      waitForIdle()
+      mark("long press, menu shown: ${onAllNodesWithText("Copy").fetchSemanticsNodes().isNotEmpty()}, roots ${onAllNodes(isRoot()).fetchSemanticsNodes().map { it.boundsInRoot }}")
+      clickOutside()
+    }
+    attempt(layout, "after a long press on Read more", 1016)
+  }
+
+  private fun ComposeUiTest.mainRoot(): SemanticsNodeInteraction = onAllNodes(isRoot())[0]
+
+  private fun ComposeUiTest.clickOutside() {
+    val right = mainRoot().fetchSemanticsNode().boundsInRoot.right
+    mainRoot().performMouseInput { click(Offset(right - 30f, 200f)) }
+    waitForIdle()
+    mark("clicked outside, roots ${onAllNodes(isRoot()).fetchSemanticsNodes().size}")
+  }
+
+  private fun ComposeUiTest.attempt(layout: ChatLayoutMode, label: String, id: Long, expected: Boolean = true, during: (() -> Unit)? = null) {
+    scrollTo(id)
+    val first = click(layout, label, id, expected, during)
+    if (first || !expected) return
+    for (k in 1..3) {
+      if (click(layout, "$label, repeat $k", id, true, during)) return
+    }
+  }
+
+  private fun ComposeUiTest.click(layout: ChatLayoutMode, label: String, id: Long, expected: Boolean, during: (() -> Unit)?): Boolean {
+    val from = log.size()
+    mark("click '$label' item=$id")
+    val rm = readMoreOf(id)
+    if (rm == null) {
+      attempts += Attempt(layout, label, id, expected, opened = false, note = "no Read more below the message: ${positions(id)}", trace = String(log.toByteArray(), from, log.size() - from))
+      return false
+    }
+    val at = clickPoint(rm)
+    mark("hover $at, Read more ${rm.boundsInRoot}")
+    mainRoot().performMouseInput { moveTo(at) }
+    waitForIdle()
+    during?.invoke()
+    mark("press")
+    mainRoot().performMouseInput { press() }
+    during?.invoke()
+    mark("release")
+    mainRoot().performMouseInput { release() }
+    waitForIdle()
+    val opened = readMoreOf(id) == null
+    mark("opened=$opened ${positions(id)}")
+    attempts += Attempt(layout, label, id, expected, opened, note = "at $at", trace = String(log.toByteArray(), from, log.size() - from))
+    return opened
+  }
+
+  private fun ComposeUiTest.selectInBody(id: Long) {
+    val m = msgNode(id) ?: return
+    val start = m.boundsInRoot.topLeft + Offset(30f, 30f)
+    mainRoot().performMouseInput {
+      moveTo(start)
+      press()
+      moveTo(start + Offset(20f, 10f))
+      moveTo(start + Offset(60f, 40f))
+      moveTo(start + Offset(120f, 60f))
+      release()
+    }
+    waitForIdle()
+    mark("selection made")
+  }
+
+  private fun ComposeUiTest.wheel(delta: Float) {
+    val root = mainRoot().fetchSemanticsNode().boundsInRoot
+    mainRoot().performMouseInput { moveTo(root.center); scroll(delta) }
+    waitForIdle()
+  }
+
+  private fun ComposeUiTest.scrollTo(id: Long) {
+    val item = ChatModel.chatsContext.chatItems.value.firstOrNull { it.id == id } ?: return
+    onAllNodes(hasScrollToKeyAction())[0].performScrollToKey(keyForItem(item))
+    waitForIdle()
+  }
+
+  private fun ComposeUiTest.moveToEnd(id: Long, step: Int) {
+    runOnIdle {
+      val prev = ChatModel.chatsContext.chatItems.value.first { it.id == id }
+      val moved = prev.copy(meta = prev.meta.copy(itemTs = Instant.fromEpochMilliseconds(base + 200_000 + id * 10 + step)))
+      ChatModel.chatsContext.chatItems.removeAllAndNotify { it.id == id }
+      ChatModel.chatsContext.addToChatItems(moved)
+    }
+    waitForIdle()
+    mark("moved $id to the end")
+  }
+
+  private fun replace(item: ChatItem) {
+    val items = ChatModel.chatsContext.chatItems.value
+    val i = items.indexOfFirst { it.id == item.id }
+    if (i >= 0) items[i] = item
+  }
+
+  private fun long(id: Long, lines: Int = 40, live: Boolean = false, edit: Int = 0, ts: Long = base + id * 1000): ChatItem =
+    ChatItem.getSampleData(
+      id, CIDirection.GroupRcv(GroupMember.sampleData), Instant.fromEpochMilliseconds(ts),
+      text = (1..lines).joinToString("\n") { "msg-$id: line $it" + if (edit > 0) " edit $edit" else "" },
+      status = CIStatus.RcvRead(), itemLive = live, itemEdited = edit > 0
+    )
+
+  private fun short(id: Long): ChatItem =
+    ChatItem.getSampleData(id, CIDirection.GroupRcv(GroupMember.sampleData), Instant.fromEpochMilliseconds(base + id * 1000), text = "short $id", status = CIStatus.RcvRead())
+
+  private fun ComposeUiTest.msgNode(id: Long): SemanticsNode? =
+    onAllNodes(hasText("msg-$id:", substring = true) and placed, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+
+  private fun ComposeUiTest.readMoreOf(id: Long): SemanticsNode? {
+    val bottom = msgNode(id)?.boundsInRoot?.bottom ?: return null
+    return onAllNodes(hasText("Read more", substring = true) and placed, useUnmergedTree = true).fetchSemanticsNodes()
+      .filter { abs(it.boundsInRoot.top - bottom) < 8f }
+      .minByOrNull { abs(it.boundsInRoot.top - bottom) }
+  }
+
+  private fun ComposeUiTest.clickPoint(rm: SemanticsNode): Offset =
+    Offset(rm.boundsInRoot.left + with(density) { 4.dp.toPx() }, rm.boundsInRoot.center.y)
+
+  private fun ComposeUiTest.positions(id: Long): String =
+    "message ${msgNode(id)?.boundsInRoot}, Read more ${onAllNodes(hasText("Read more", substring = true) and placed, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot.top }}"
+
+  private fun mark(text: String) = println("RM TEST $text")
+
+  private fun relevant(trace: String, id: Long): String =
+    trace.lines().filter { line ->
+      line.startsWith("RM TEST") || line.startsWith("RM gesture") || line.startsWith("RM click") || line.startsWith("RM readMore") ||
+        line.startsWith("RM selection") || line.startsWith("RM hover") || line.startsWith("RM node") ||
+        line.startsWith("RM row item=$id ") || line.startsWith("RM item=$id ") || line.startsWith("RM text")
+    }.takeLast(200).joinToString("\n")
+
+  private val placed = SemanticsMatcher("is placed") { it.layoutInfo.isPlaced }
+
+  private fun recordedEvents(): List<API> = json.decodeFromString(fixtureText("updates/group-read-more"))
+
+  private fun chatInfo(event: API): ChatInfo = (event.result as CR.NewChatItems).chatItems.single().chatInfo
+}
+
+@Composable
+private fun ChatOf(chat: State<Chat?>) = BubblePreview {
+  SimpleXTheme {
+    ChatLayout(
+      chatsCtx = ChatModel.chatsContext,
+      remoteHostId = remember { mutableStateOf(null) },
+      chat = chat,
+      unreadCount = remember { mutableStateOf(0) },
+      composeState = remember { mutableStateOf(ComposeState(useLinkPreviews = true)) },
+      composeView = { _ -> },
+      scrollToItemId = remember { mutableStateOf(null) },
+      attachmentOption = remember { mutableStateOf<AttachmentOption?>(null) },
+      attachmentBottomSheetState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden),
+      searchValue = remember { mutableStateOf("") },
+      useLinkPreviews = true,
+      linkMode = SimplexLinkMode.DESCRIPTION,
+      selectedChatItems = remember { mutableStateOf(null) },
+      back = {},
+      info = {},
+      showReports = {},
+      showSupportChats = {},
+      showMemberInfo = { _, _ -> },
+      loadMessages = { _, _, _ -> },
+      deleteMessage = { _, _ -> },
+      deleteMessages = {},
+      archiveReports = { _, _ -> },
+      receiveFile = { _ -> },
+      cancelFile = {},
+      joinGroup = { _, _ -> },
+      startCall = {},
+      endCall = {},
+      acceptCall = { _ -> },
+      acceptFeature = { _, _, _ -> },
+      openDirectChat = { _ -> },
+      forwardItem = { _, _ -> },
+      updateContactStats = { },
+      updateMemberStats = { _, _ -> },
+      syncContactConnection = { },
+      syncMemberConnection = { _, _ -> },
+      findModelChat = { null },
+      findModelMember = { null },
+      setReaction = { _, _, _, _ -> },
+      showItemDetails = { _, _ -> },
+      addMembers = { _ -> },
+      openGroupLink = {},
+      markItemsRead = { _ -> },
+      markChatRead = {},
+      changeNtfsState = { _ -> },
+      onSearchValueChanged = {},
+      closeSearch = {},
+      onComposed = {},
+      developerTools = false,
+      showViaProxy = false,
+      showSearch = remember { mutableStateOf(false) },
+      showCommandsMenu = remember { mutableStateOf(false) },
+      contentFilter = remember { mutableStateOf(null) },
+      availableContent = remember { mutableStateOf(ContentFilter.initialList) },
+      searchPlaceholder = null
+    )
+  }
+}

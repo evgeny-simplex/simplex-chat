@@ -387,6 +387,7 @@ fun BoxScope.SelectionHandler(
                 do { initialEvent = awaitPointerEvent(PointerEventPass.Initial).changes.first() } while (!initialEvent.pressed)
                 val localStart = initialEvent.position
                 val windowStart = localStart + manager.viewportPosition
+                Log.d(TAG) { "RM selection press pos=$localStart state=${manager.selectionState} consumed=${initialEvent.isConsumed}" }
                 if (manager.selectionState == SelectionState.Selected) initialEvent.consume()
                 var totalDrag = Offset.Zero
 
@@ -397,12 +398,14 @@ fun BoxScope.SelectionHandler(
                             if (!event.pressed) return@awaitEachGesture
                             totalDrag += event.positionChange()
                             if (totalDrag.getDistance() > touchSlop) {
+                                Log.d(TAG) { "RM selection drag starts at $localStart, drag $totalDrag" }
                                 manager.startDragSelection(localStart, windowStart, focusRequester)
                                 event.consume()
                             }
                         }
                         SelectionState.Selected -> {
                             if (!event.pressed) {
+                                Log.d(TAG) { "RM selection cleared by the press" }
                                 manager.clearSelection()
                                 return@awaitEachGesture
                             }
@@ -414,6 +417,7 @@ fun BoxScope.SelectionHandler(
                         }
                         SelectionState.Selecting -> {
                             if (!event.pressed) {
+                                Log.d(TAG) { "RM selection ends" }
                                 manager.endSelection()
                                 manager.snapSelection(mergedItems.value.items, linkMode, currentCommands.value)
                                 return@awaitEachGesture

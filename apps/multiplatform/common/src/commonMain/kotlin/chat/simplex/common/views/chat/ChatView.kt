@@ -2499,12 +2499,21 @@ fun BoxScope.ChatItemsList(
         val itemContext = if (remember(text, item.meta.silent) { foldCandidate(text, foldLimits(item.meta)) }) {
           val readMore: () -> Unit = remember(item.id) {
             {
-              val top = listState.value.keepTopOfRow(item.id)
-              extendedItems.value += item.id
-              if (top != null) scope.launch { listState.value.placeTopOfRow(item.id, top) }
+              Log.d(TAG) { "RM readMore item=${item.id} extended=${System.identityHashCode(extendedItems)} had=${item.id in extendedItems.value} list=${System.identityHashCode(listState.value)} scope=${scope.isActive}" }
+              try {
+                val top = listState.value.keepTopOfRow(item.id)
+                extendedItems.value += item.id
+                Log.d(TAG) { "RM readMore item=${item.id} top=$top has=${item.id in extendedItems.value}" }
+                if (top != null) scope.launch { listState.value.placeTopOfRow(item.id, top) }
+              } catch (e: Throwable) {
+                Log.d(TAG) { "RM readMore item=${item.id} threw ${e.stackTraceToString()}" }
+                throw e
+              }
             }
           }
-          ItemContext(selectionIndex = index, readMore = if (item.id in extendedItems.value) null else readMore, longText = remember(item.id) { mutableStateOf(false) }, editCommandMsg = editCommandMsg)
+          val extended = item.id in extendedItems.value
+          Log.d(TAG) { "RM row item=${item.id} index=$index key=${keyForItem(item)} readMore=${System.identityHashCode(readMore)} extended=${System.identityHashCode(extendedItems)} in=$extended chat=${chatInfo.id}" }
+          ItemContext(selectionIndex = index, readMore = if (extended) null else readMore, longText = remember(item.id) { mutableStateOf(false) }, editCommandMsg = editCommandMsg)
         } else {
           ItemContext(selectionIndex = index, editCommandMsg = editCommandMsg)
         }

@@ -255,6 +255,7 @@ fun ReadMoreFold(
   readMoreLine: @Composable () -> Unit,
   content: @Composable () -> Unit
 ) {
+  Log.d(TAG) { "RM fold readMore=${readMore?.let { System.identityHashCode(it) }}" }
   val line = with(LocalDensity.current) { lineHeight.toPx() }
   val maxHeight = (line * (limits.maxLines + 0.5f)).roundToInt()
   val shownHeight = (line * limits.shownLines).roundToInt()
@@ -308,6 +309,7 @@ private data class FoldedTextElement(
   override fun create() = FoldedTextNode(maxHeight, shownHeight, fadeHeight, folds, longText)
 
   override fun update(node: FoldedTextNode) {
+    if (node.folds != folds) Log.d(TAG) { "RM node=${System.identityHashCode(node)} update folds=$folds" }
     node.maxHeight = maxHeight
     node.shownHeight = shownHeight
     node.fadeHeight = fadeHeight
@@ -334,6 +336,7 @@ private class FoldedTextNode(
     val height = constraints.constrainHeight(if (folds && long) shownHeight else placeable.height)
     val clip = if (placeable.height > height) height else null
     if (folded != (folds && long) || clipHeight != clip) {
+      Log.d(TAG) { "RM node=${System.identityHashCode(this)} measure folds=$folds long=$long folded=${folds && long} clip=$clip" }
       folded = folds && long
       clipHeight = clip
       invalidateDraw()
@@ -781,9 +784,17 @@ fun MarkdownText (
               withAnnotation("EDIT_COMMAND") { a -> editCommandMsg?.invoke("/${a.item}") }
             }
             if (hasModals) {
+              Log.d(TAG) { "RM click offset=$offset modal=${annotatedText.getStringAnnotations("MODAL", offset, offset).map { it.item }} onReadMore=${onReadMore?.let { System.identityHashCode(it) }}" }
               withAnnotation("MODAL") { a ->
                 (a.item.toIntOrNull()?.let { formattedText.getOrNull(it)?.format } as? Format.Modal)?.let { modal ->
-                  if (modal.modalName == Format.Modal.Message) onReadMore?.invoke() else openMarkdownModal(modal)
+                  if (modal.modalName == Format.Modal.Message) {
+                    try {
+                      onReadMore?.invoke()
+                    } catch (e: Throwable) {
+                      Log.d(TAG) { "RM click onReadMore threw ${e.stackTraceToString()}" }
+                      throw e
+                    }
+                  } else openMarkdownModal(modal)
                 }
               }
             }
@@ -791,6 +802,7 @@ fun MarkdownText (
           onHover = { offset ->
             val hasAnnotation: (String) -> Boolean = { tag -> annotatedText.hasStringAnnotations(tag, start = offset, end = offset) }
             val hand = hasAnnotation("WEB_URL") || hasAnnotation("SIMPLEX_URL") || hasAnnotation("OTHER_URL") || hasAnnotation("SIMPLEX_NAME") || hasAnnotation("SECRET") || hasAnnotation("COMMAND") || hasAnnotation("EDIT_COMMAND") || hasAnnotation("MODAL") || hasAnnotation("CHAIN_ADDRESS")
+            if (onReadMore != null && (icon.value == PointerIcon.Hand) != hand) Log.d(TAG) { "RM hover offset=$offset hand=$hand onReadMore=${System.identityHashCode(onReadMore)}" }
             icon.value = if (hand) PointerIcon.Hand else PointerIcon.Text
           },
           onHoverExit = {
@@ -804,7 +816,8 @@ fun MarkdownText (
                 || annotatedText.hasStringAnnotations(tag = "MODAL", start = offset, end = offset)
                 || annotatedText.hasStringAnnotations(tag = "CHAIN_ADDRESS", start = offset, end = offset)
           },
-          onTextLayout = onTextLayout
+          onTextLayout = onTextLayout,
+          trace = onReadMore?.let { "readMore=${System.identityHashCode(it)}" }
         )
       } else {
         if (textSelection != null) {
@@ -867,7 +880,8 @@ fun ClickableText(
   onLongClick: (Int) -> Unit = {},
   onHover: (Int) -> Unit = {},
   onHoverExit: () -> Unit = {},
-  shouldConsumeEvent: (Int) -> Boolean
+  shouldConsumeEvent: (Int) -> Boolean,
+  trace: String? = null
 ) {
   val layoutResult = remember { mutableStateOf<TextLayoutResult?>(null) }
   // pointerInput keyed on these lambdas restarts on every recomposition (they are new
@@ -878,31 +892,43 @@ fun ClickableText(
   val currentOnHover = rememberUpdatedState(onHover)
   val currentOnHoverExit = rememberUpdatedState(onHoverExit)
   val currentShouldConsumeEvent = rememberUpdatedState(shouldConsumeEvent)
+  val currentTrace = rememberUpdatedState(trace)
+  val inst = System.identityHashCode(layoutResult)
+  if (trace != null) Log.d(TAG) { "RM text inst=$inst $trace" }
+  val traceGesture: (String) -> Unit = { msg -> currentTrace.value?.let { t -> Log.d(TAG) { "RM gesture inst=$inst $t $msg" } } }
   // to tell a moved pointer from text that shifted under a stationary pointer (see waitForUpOrCancellation)
   val textCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
   val pressIndicator = Modifier.pointerInput(Unit) {
-    detectGesture(onLongPress = { pos ->
-      layoutResult.value?.let { layoutResult ->
-        currentOnLongClick.value(layoutResult.characterIndexAt(pos))
-      }
-    }, onPress = { pos ->
-      layoutResult.value?.let { layoutResult ->
-        val res  = tryAwaitRelease()
-        if (res) {
-          currentOnClick.value(layoutResult.characterIndexAt(pos))
+    try {
+      detectGesture(onLongPress = { pos ->
+        layoutResult.value?.let { layoutResult ->
+          currentOnLongClick.value(layoutResult.characterIndexAt(pos))
         }
-      }
-    }, positionInWindow = { textCoordinates.value?.positionInWindow() ?: Offset.Zero }, shouldConsumeEvent = { pos ->
-      var consume = false
-      layoutResult.value?.let { layoutResult ->
-        consume = currentShouldConsumeEvent.value(layoutResult.characterIndexAt(pos))
-      }
-      consume
+      }, onPress = { pos ->
+        traceGesture("press layout=${layoutResult.value?.let { System.identityHashCode(it) }} offset=${layoutResult.value?.characterIndexAt(pos)}")
+        layoutResult.value?.let { layoutResult ->
+          val res  = tryAwaitRelease()
+          traceGesture("tryAwaitRelease=$res")
+          if (res) {
+            traceGesture("onClick offset=${layoutResult.characterIndexAt(pos)} click=${System.identityHashCode(currentOnClick.value)}")
+            currentOnClick.value(layoutResult.characterIndexAt(pos))
+          }
+        }
+      }, positionInWindow = { textCoordinates.value?.positionInWindow() ?: Offset.Zero }, shouldConsumeEvent = { pos ->
+        var consume = false
+        layoutResult.value?.let { layoutResult ->
+          consume = currentShouldConsumeEvent.value(layoutResult.characterIndexAt(pos))
+        }
+        consume
+      }, trace = traceGesture
+      )
+    } catch (e: Throwable) {
+      traceGesture("gesture end $e")
+      throw e
     }
-    )
   }.pointerInput(Unit) {
     if (appPlatform.isDesktop) {
-      detectCursorMove(onExit = { currentOnHoverExit.value() }) { pos ->
+      detectCursorMove(trace = traceGesture, onExit = { currentOnHoverExit.value() }) { pos ->
         layoutResult.value?.let { layoutResult ->
           currentOnHover.value(layoutResult.characterIndexAt(pos))
         }

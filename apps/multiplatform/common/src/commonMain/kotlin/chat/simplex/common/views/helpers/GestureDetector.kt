@@ -47,15 +47,18 @@ suspend fun PointerInputScope.detectGesture(
   onLongPress: ((Offset) -> Unit)? = null,
   onPress: suspend PressGestureScope.(Offset) -> Unit = NoPressGesture,
   positionInWindow: (() -> Offset)? = null,
-  shouldConsumeEvent: (Offset) -> Boolean
+  shouldConsumeEvent: (Offset) -> Boolean,
+  trace: ((String) -> Unit)? = null
 ) = coroutineScope {
   val pressScope = PressGestureScopeImpl(this@detectGesture)
+  trace?.invoke("gesture start scope=${System.identityHashCode(pressScope)} ${pressScope.state}")
 
   forEachGesture {
     awaitPointerEventScope {
       val down = awaitFirstDown()
       // If shouldConsumeEvent == false, all touches will be propagated to parent
       val shouldConsume = shouldConsumeEvent(down.position)
+      trace?.invoke("down pos=${down.position} consume=$shouldConsume scope=${System.identityHashCode(pressScope)} ${pressScope.state}")
       if (shouldConsume)
         down.consumeDownChange()
       val downPositionInWindow = positionInWindow?.let { it() + down.position }
@@ -63,10 +66,12 @@ suspend fun PointerInputScope.detectGesture(
       // and release/cancel join resetJob, so flag writes can't be reordered across gestures
       // (a fast second click would otherwise drop the first click's onClick).
       // Mirrors detectTapGestures in Compose 1.8.2.
-      val resetJob = launch { pressScope.reset() }
+      val resetJob = launch { pressScope.reset(); trace?.invoke("reset done ${pressScope.state}") }
       if (onPress !== NoPressGesture) launch {
         resetJob.join()
+        trace?.invoke("onPress ${pressScope.state}")
         pressScope.onPress(down.position)
+        trace?.invoke("onPress done ${pressScope.state}")
       }
       val longPressTimeout = onLongPress?.let {
         viewConfiguration.longPressTimeoutMillis
@@ -74,21 +79,23 @@ suspend fun PointerInputScope.detectGesture(
 
       try {
         val upOrCancel: PointerInputChange? = withTimeout(longPressTimeout) {
-          waitForUpOrCancellation(downPositionInWindow, positionInWindow)
+          waitForUpOrCancellation(downPositionInWindow, positionInWindow, trace)
         }
+        trace?.invoke(if (upOrCancel == null) "cancel ${pressScope.state}" else "up pos=${upOrCancel.position} ${pressScope.state}")
         if (upOrCancel == null) {
-          launch { resetJob.join(); pressScope.cancel() }
+          launch { resetJob.join(); pressScope.cancel(); trace?.invoke("canceled ${pressScope.state}") }
         } else {
           if (shouldConsume)
             upOrCancel.consumeDownChange()
-          launch { resetJob.join(); pressScope.release() }
+          launch { resetJob.join(); pressScope.release(); trace?.invoke("released ${pressScope.state}") }
         }
       } catch (_: PointerEventTimeoutCancellationException) {
+        trace?.invoke("long press ${pressScope.state}")
         if (onLongPress != null) {
           onLongPress(down.position)
           if (shouldConsume)
             consumeUntilUp()
-          launch { resetJob.join(); pressScope.cancel() }
+          launch { resetJob.join(); pressScope.cancel(); trace?.invoke("long press canceled ${pressScope.state}") }
         } else {
           if (shouldConsume)
             consumeUntilUp()
@@ -99,12 +106,15 @@ suspend fun PointerInputScope.detectGesture(
   }
 }
 
-suspend fun PointerInputScope.detectCursorMove(onExit: () -> Unit = {}, onMove: (Offset) -> Unit = {},) {
+suspend fun PointerInputScope.detectCursorMove(trace: ((String) -> Unit)? = null, onExit: () -> Unit = {}, onMove: (Offset) -> Unit = {},) {
   // One scope for all events: re-entering awaitPointerEventScope per event loses events.
   // Enter/Release update hover when the pointer is stationary (content moved under it, or a click completed).
   awaitPointerEventScope {
     while (true) {
       val event = awaitPointerEvent()
+      if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) {
+        trace?.invoke("cursor ${event.type} ${event.changes.map { "pos=${it.position} pressed=${it.pressed} consumed=${it.isConsumed}" }}")
+      }
       if (event.type == PointerEventType.Move || event.type == PointerEventType.Enter || event.type == PointerEventType.Release) {
         val pos = event.changes[0].position
         // ignore events while a button is down or outside bounds: a pressed node receives them even after the pointer leaves it
@@ -147,7 +157,8 @@ internal suspend fun AwaitPointerEventScope.awaitFirstDownOnPass(
 
 suspend fun AwaitPointerEventScope.waitForUpOrCancellation(
   downPositionInWindow: Offset? = null,
-  positionInWindow: (() -> Offset)? = null
+  positionInWindow: (() -> Offset)? = null,
+  trace: ((String) -> Unit)? = null
 ): PointerInputChange? {
   // out of bounds in local coordinates while stationary in window coordinates is the node
   // moving under the pointer (chat list shifted after a sent message), not the pointer
@@ -155,8 +166,11 @@ suspend fun AwaitPointerEventScope.waitForUpOrCancellation(
   fun stationaryInWindow(change: PointerInputChange): Boolean =
     downPositionInWindow != null && positionInWindow != null &&
       (positionInWindow() + change.position - downPositionInWindow).getDistance() <= viewConfiguration.touchSlop
+  fun changes(event: PointerEvent): String =
+    event.changes.joinToString { "pos=${it.position} pressed=${it.pressed} consumed=${it.isConsumed} out=${it.isOutOfBounds(size, extendedTouchPadding)}" }
   while (true) {
     val event = awaitPointerEvent(PointerEventPass.Main)
+    trace?.invoke("main ${event.type} ${changes(event)}")
     if (event.changes.all { it.changedToUp() }) {
       return event.changes[0]
     }
@@ -165,10 +179,12 @@ suspend fun AwaitPointerEventScope.waitForUpOrCancellation(
         it.consumed.downChange || (it.isOutOfBounds(size, extendedTouchPadding) && !stationaryInWindow(it))
       }
     ) {
+      trace?.invoke("main cancels ${event.changes.joinToString { "downConsumed=${it.consumed.downChange} stationary=${stationaryInWindow(it)}" }}")
       return null
     }
     val consumeCheck = awaitPointerEvent(PointerEventPass.Final)
     if (consumeCheck.changes.any { it.positionChangeConsumed() }) {
+      trace?.invoke("final cancels ${consumeCheck.type} ${changes(consumeCheck)}")
       return null
     }
   }
@@ -180,6 +196,8 @@ private class PressGestureScopeImpl(
   private var isReleased = false
   private var isCanceled = false
   private val mutex = Mutex(locked = false)
+
+  val state: String get() = "released=$isReleased canceled=$isCanceled locked=${mutex.isLocked}"
 
   fun cancel() {
     isCanceled = true
