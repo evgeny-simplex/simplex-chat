@@ -11,13 +11,14 @@
 extern void hs_init_with_rtsopts(int * argc, char **argv[]);
 
 void haskell_init(void) {
-    int argc = 5;
+    int argc = 6;
     char *argv[] = {
         "simplex",
         "+RTS", // requires `hs_init_with_rtsopts`
         "-A4m", // chunk size for new allocations
         "-kc4k",
         "-xn", // non-moving GC
+        "-Iw30",
         0
     };
     char **pargv = argv;
