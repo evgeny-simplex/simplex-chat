@@ -48,3 +48,16 @@ sequenceDiagram
 
 - The suites of direct and group messages, which acknowledge each message.
 - A/B of allocation against master, with the method of the costs page.
+
+## Results
+
+- Reduced build 52843210622: the direct and group suites passed, 508 examples on SQLite and 500 on PostgreSQL.
+- A/B on an x86-64 builder, CLI builds of master 55fd5cdf9d with and without the change,
+  a group of 20 with delivery receipts and a direct pair, allocation per message from `+RTS -s`:
+
+  | Unit | Master | Change |
+  |---|---|---|
+  | group message sent to 19 members, with its 19 receipts | 55.7 MiB | −4.1 MiB (−7.4%), 221 KiB per receipt |
+  | group message received, with the receipt sent | 2.65 MiB | −247 KiB (−9.3%) |
+  | direct message sent, with its receipt | 3.67 MiB | −110 KiB (−3.0%) |
+  | direct message received | 2.71 MiB | −108 KiB (−4.0%) |
