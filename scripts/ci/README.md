@@ -551,7 +551,7 @@ flowchart LR
 |---|---|---|---|
 | `android-emu` | ubuntu-24.04, the Linux apps job | the Android core of the branch; the debug APK built again with `debuggable=false` in local.properties, so that ART runs it as an app that is not debuggable, checked by `aapt2 dump badging`, and its test APK; `device-farm/android/pack.sh`; the session of the package in the emulator with the input's operations under main and background, within 80 minutes; the unit tests and the analysis with the session's trace and `--allow-failures`, in the job summary | `picture-experiment-android`: `device-farm/`, the three uploads and sha256.txt; `emulator/`, the session's files |
 | `desktop-linux` | ubuntu-24.04, the Linux apps job | `picture-experiment-desktop.sh` with the job's desktop core and JNI library, under main and background | `picture-experiment-linux` |
-| `desktop-linux` | macos-26, the job `macos` | the desktop core by `scripts/desktop/build-lib-mac.sh`, as releases build it, the JNI library by Gradle, then `picture-experiment-desktop.sh` under main, background, little and big | `picture-experiment-macos` |
+| `desktop-linux` | macos-26, the job `macos` | the desktop core by `scripts/desktop/build-lib-mac.sh`, as releases build it, with libffi 3.5.2 built first from its GitHub release, checked by SHA-256, as gitlab.haskell.org answers the script's download of it with a bot check; the JNI library by Gradle, then `picture-experiment-desktop.sh` under main, background, little and big | `picture-experiment-macos` |
 
 In the emulator, under ARM translation, the sandbox's CPU deadline refuses the send of the 1179 × 2556 screenshot,
 so its analysis lists failed operations without failing the step.

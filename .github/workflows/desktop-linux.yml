@@ -146,6 +146,17 @@ jobs:
             ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-
             ${{ steps.keys.outputs.deps }}-
 
+      - name: Build libffi for the desktop core
+        working-directory: /tmp
+        run: |
+          curl -fsSL --tlsv1.2 https://github.com/libffi/libffi/releases/download/v3.5.2/libffi-3.5.2.tar.gz -o libffi.tar.gz
+          echo "f3a3082a23b37c293a4fcd1053147b371f2ff91fa7ea1b2a52e335676bac82dc  libffi.tar.gz" | shasum -a 256 -c
+          tar -xzf libffi.tar.gz
+          cd libffi-3.5.2
+          ./configure
+          make
+          ls -la *-apple-darwin*/.libs/libffi.dylib
+
       - name: Build desktop core
         id: core
         timeout-minutes: 240
