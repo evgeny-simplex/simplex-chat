@@ -85,7 +85,7 @@ private const val TIMED = "timed"
 
 private const val ENERGY = "energy"
 
-private val LINUX_PLACED_FIELDS = listOf("policy", "nice", "rt_priority", "util_min", "util_max", "cpus")
+private val LINUX_PLACED_FIELDS = listOf("policy", "nice", "rt_priority", "util_min", "util_max", "cpus", "cgroup")
 
 private val APPLE_PLACED_FIELDS = listOf("qos")
 
