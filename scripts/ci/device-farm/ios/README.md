@@ -6,6 +6,8 @@ apps/ios/SimpleXChat/PictureExperiment.swift and PictureExperimentPixels.swift i
 so that the core's `chat_bench_*` functions, called by no other code, are linked and exported,
 and apps/ios/Shared/PictureExperimentApp.swift, which starts it when the app is launched with `-experiment-out`.
 The UI test `PictureExperimentUITests` of the target Tests iOS launches it and receives its results.
+The app starts the core by `haskell_init` of apps/ios/SimpleXChat/hs_init.c, and the runner writes the arguments
+that it passed to `hs_init_with_rtsopts`, read by the runtime's `getFullProgArgv`, as `DEVICE rts_options`.
 
 ## Files
 

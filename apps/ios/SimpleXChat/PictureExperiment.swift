@@ -306,7 +306,8 @@ public final class PictureExperiment {
             ("screen_max_fps", "\(maximumFramesPerSecond)"),
             ("address_space_end", addressSpaceEnd()),
             ("energy_nj_start", "\(chat_bench_energy_nj())"),
-            ("process", "the app built with PICTURE_BENCH, launched with the experiment's arguments by the UI test PictureExperimentUITests; hs_init as the app does, the chat not started; for chat_encrypt_file, a chat controller of a temporary database in background mode, whose agent runs only its subscriber thread, created before the first group when a source is encrypted"),
+            ("rts_options", rtsOptions()),
+            ("process", "the app built with PICTURE_BENCH, launched with the experiment's arguments by the UI test PictureExperimentUITests; the app's haskell_init, with the arguments of rts_options, the chat not started; for chat_encrypt_file, a chat controller of a temporary database in background mode, whose agent runs only its subscriber thread, created before the first group when a source is encrypted"),
             ("main_thread", "the app's main thread, by DispatchQueue.main.sync for each operation"),
             ("master_send", "chat_bench_master_resize_image_file_uri(path, 14000), then chat_bench_master_resize_image_file(path, 261120, -1) decoded from base64, as master's imagePreview and saveImageFile; " +
                 "for an output either returns empty, as for WebP: UIImage(data:) of the file, made once for both outputs, then imageHasAlpha, jpegData(0.85) or pngData, " +
@@ -1375,6 +1376,13 @@ private func threadScheduling() -> String {
     var relativePriority: Int32 = 0
     pthread_get_qos_class_np(pthread_self(), &qos, &relativePriority)
     return String(format: "qos 0x%x, relative priority %d", qos.rawValue, relativePriority)
+}
+
+private func rtsOptions() -> String {
+    var count: Int32 = 0
+    var arguments: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+    getFullProgArgv(&count, &arguments)
+    return (0..<Int(count)).compactMap { arguments?[$0].map { String(cString: $0) } }.joined(separator: " ")
 }
 
 private func machine() -> String {

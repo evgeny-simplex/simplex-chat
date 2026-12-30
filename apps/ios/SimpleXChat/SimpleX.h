@@ -14,6 +14,7 @@
 #include "objc.h"
 
 extern void hs_init(int argc, char **argv[]);
+extern void getFullProgArgv(int *argc, char **argv[]);
 
 typedef void* chat_ctrl;
 
