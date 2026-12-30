@@ -553,8 +553,9 @@ flowchart LR
 | `desktop-linux` | ubuntu-24.04, the Linux apps job | `picture-experiment-desktop.sh` with the job's desktop core and JNI library, under main and background | `picture-experiment-linux` |
 | `desktop-linux` | macos-26, the job `macos` | the desktop core by `scripts/desktop/build-lib-mac.sh`, as releases build it, with libffi 3.5.2 built first from its GitHub release, checked by SHA-256, as gitlab.haskell.org answers the script's download of it with a bot check; the JNI library by Gradle, then `picture-experiment-desktop.sh` under main, background, little and big | `picture-experiment-macos` |
 
-In the emulator, under ARM translation, the sandbox's CPU deadline refuses the send of the 1179 × 2556 screenshot,
-so its analysis lists failed operations without failing the step.
+Every operation of the emulator's runs since the sandbox's limits are measured in processor time has succeeded;
+its analysis keeps `--allow-failures`, so that failed operations under ARM translation
+are listed without failing the step.
 
 The input `picture_experiment` names the operations, such as `send,row,full,preview,anim`; empty runs none.
 
