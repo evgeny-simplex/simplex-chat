@@ -56,7 +56,7 @@ private const val PRECISION = 0.05
 
 private const val Z_975 = 1.959963984540054
 
-private const val MAX_BLOCK_OPERATIONS = 10
+private const val MIN_TIMED_BLOCKS = 5
 
 private const val MEMORY_OPERATIONS = 2
 
@@ -109,6 +109,7 @@ enum class ExperimentOperation(override val id: String, val shows: Boolean, val 
   val blockNanos: Long get() = if (shows) 3_000_000_000L else 5_000_000_000L
   val minOperations: Int get() = if (shows) 30 else 10
   val maxOperations: Int get() = if (shows) 60 else 20
+  val blockOperations: Int get() = minOperations / MIN_TIMED_BLOCKS
 }
 
 enum class ExperimentCondition(override val id: String) : ExperimentNamed {
@@ -334,7 +335,12 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     )
     results.line("DEVICE", "sample_cpu", "the CPU where the operation ended: the calling thread's for master, the CPU where the sandbox's worker ended its last call for the sandbox")
     results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
-    results.line("DEVICE", "timed_blocks", "each timed block after a side's first ends after $MAX_BLOCK_OPERATIONS operations or 3 s for showing and 5 s for sending, so that the sides alternate")
+    results.line(
+      "DEVICE", "timed_blocks",
+      "each timed block after a side's first ends after a fifth of the side's minimum of operations, ${ExperimentOperation.Row.blockOperations} for showing and " +
+        "${ExperimentOperation.Send.blockOperations} for sending, or after 3 s for showing and 5 s for sending, so that the sides alternate " +
+        "and a side with its minimum of operations has at least $MIN_TIMED_BLOCKS timed blocks"
+    )
     results.line(
       "DEVICE", "stopping_rule",
       "a side stops at its cap of operations or ${SIDE_NANOS / 1_000_000_000} s, or after its minimum of operations once the 95% interval of its mean, " +
@@ -486,7 +492,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
           break
         }
       }
-      if (elapsed >= group.operation.blockNanos || !warmUp && operations >= MAX_BLOCK_OPERATIONS) break
+      if (elapsed >= group.operation.blockNanos || !warmUp && operations >= group.operation.blockOperations) break
     }
     val end = platform.nanos()
     if (!warmUp) state.measuredNanos += end - start

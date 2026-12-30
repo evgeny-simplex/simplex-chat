@@ -10,7 +10,7 @@ private let BUNDLED_SOURCES_DIR = "PictureExperimentSources"
 private let EXPERIMENT_PREVIEW_MAX_SIZE: Int64 = 14000
 private let SIDE_NANOS: Int64 = 60_000_000_000
 private let PRECISION = 0.05
-private let MAX_BLOCK_OPERATIONS = 10
+private let MIN_TIMED_BLOCKS = 5
 private let MEMORY_OPERATIONS = 2
 private let THERMAL_WAIT_NANOS: Int64 = 120_000_000_000
 private let IDLE_NANOS: Int64 = 3_000_000_000
@@ -76,6 +76,7 @@ enum ExperimentOperation: String, CaseIterable {
     var blockNanos: Int64 { shows ? 3_000_000_000 : 5_000_000_000 }
     var minOperations: Int { shows ? 30 : 10 }
     var maxOperations: Int { shows ? 60 : 20 }
+    var blockOperations: Int { minOperations / MIN_TIMED_BLOCKS }
 }
 
 enum ExperimentCondition: String, CaseIterable {
@@ -276,7 +277,7 @@ public final class PictureExperiment {
         results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
         let showing = ExperimentOperation.row
         let sending = ExperimentOperation.send
-        results.line("DEVICE", "timed_blocks", "a timed block ends after \(showing.blockNanos / 1_000_000_000) s for showing and \(sending.blockNanos / 1_000_000_000) s for sending, and after the side's first block also after \(MAX_BLOCK_OPERATIONS) operations")
+        results.line("DEVICE", "timed_blocks", "a timed block ends after \(showing.blockNanos / 1_000_000_000) s for showing and \(sending.blockNanos / 1_000_000_000) s for sending, and after the side's first block also after a fifth of the side's minimum of operations, \(showing.blockOperations) for showing and \(sending.blockOperations) for sending, so that a side with its minimum of operations has at least \(MIN_TIMED_BLOCKS) timed blocks")
         results.line("DEVICE", "stopping_rule", "a side stops when the 95% interval of its mean, by Student's t with n-1 degrees of freedom, is within \(Int(PRECISION * 100))% of the mean after \(showing.minOperations) operations for showing and \(sending.minOperations) for sending, at \(showing.maxOperations) and \(sending.maxOperations) operations, or after \(SIDE_NANOS / 1_000_000_000) s of its sampled blocks")
         results.line("DEVICE", "idle", "a pause of \(IDLE_NANOS / 1_000_000_000) s of the experiment's thread before each group's thermal wait and GROUP line, written as its IDLE line with the process's CPU ns over it")
         let energyOperations = ExperimentOperation.allCases.filter(\.shows).map(\.rawValue).joined(separator: ", ")
@@ -509,7 +510,7 @@ public final class PictureExperiment {
             } else if purpose == .energy, case let .failed(reason) = measured.outcome {
                 recordFailure(group, state.side.side, "in an energy block: \(reason)")
             }
-            if elapsed >= group.operation.blockNanos || (sampled && operations == MAX_BLOCK_OPERATIONS) { break }
+            if elapsed >= group.operation.blockNanos || (sampled && operations == group.operation.blockOperations) { break }
         }
         let end = experimentNanos()
         let energyEnd = chat_bench_energy_nj()
