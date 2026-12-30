@@ -587,8 +587,8 @@ The parameters of testspec.yml:
 
 | Variable | Value |
 |---|---|
-| `PICTURE_EXPERIMENT_OPERATIONS` | send,row,full,preview,anim |
-| `PICTURE_EXPERIMENT_CONDITIONS` | main,background,little,big |
+| `PICTURE_EXPERIMENT_OPERATIONS` | row,full,preview,anim, for the second run; the first run's: send,row,full,preview,anim |
+| `PICTURE_EXPERIMENT_CONDITIONS` | background,little,big, for the second run; the first run's: main,background,little,big |
 | `PICTURE_EXPERIMENT_SEED` | 1 |
 | `PICTURE_EXPERIMENT_REPEAT` | 0.05 |
 | `PICTURE_EXPERIMENT_ENCRYPTED` | 1, passed to the main run and to each peak-memory launch |
