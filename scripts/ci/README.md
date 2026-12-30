@@ -681,7 +681,8 @@ python3 scripts/ci/picture-experiment.py [--trace trace.pftrace] [--json analysi
 
   A runner pauses 3 s before each group and writes the pause, with the process's CPU over it, as its IDLE line;
   after a group's timed blocks, each side of row, full, preview and anim with included operations runs
-  2 blocks of 3 s of repeated operations, in mirrored order of the sides, as BLOCK lines of purpose energy.
+  2 blocks of 3 s of repeated operations, in mirrored order of the sides, as BLOCK lines of purpose energy,
+  each block one call on the condition's thread: a loop of the operation and its free, timed on that thread.
 - `--trace`: the trace of session.sh, read by the Python package `perfetto` (`pip install perfetto`);
   it applies to the launches whose DEVICE clock is CLOCK_BOOTTIME, those of an Android device,
   with their blocks within the trace's power rails.

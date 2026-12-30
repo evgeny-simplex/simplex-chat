@@ -350,7 +350,12 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
         "by Student's t for n-1 degrees of freedom, is within ${(PRECISION * 100).toInt()}% of the mean"
     )
     results.line("DEVICE", "idle", "a pause of ${IDLE_MILLIS / 1000} s before each group, written as its IDLE line with the process's CPU ns over it")
-    results.line("DEVICE", "energy_blocks", "after a group's timed blocks, each side of a showing operation with included operations runs 2 blocks of 3 s of repeated operations, in mirrored order of the sides, written as BLOCK lines of purpose $ENERGY without SAMPLE lines")
+    results.line(
+      "DEVICE", "energy_blocks",
+      "after a group's timed blocks, each side of a showing operation with included operations runs 2 blocks of 3 s of repeated operations, in mirrored order of the sides, " +
+        "each block one call on the condition's thread: a loop of the operation and its free, with the block's start, end and energy read on that thread, " +
+        "written as BLOCK lines of purpose $ENERGY without SAMPLE lines"
+    )
     results.line("DEVICE", "animation", "both sides decode each frame of an animation at its frame time, so the wall time of anim is paced, and its sides compare by processor time and energy")
     results.line("DEVICE", "freed", "the bitmaps of each operation are freed after its timer")
     results.line("DEVICE", "instance_ns", "ns creating and freeing sandbox instances, from chat_bench_sandbox_totals")
@@ -508,17 +513,29 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
       failed(group, state.side.side, "placement before an energy block: $failure")
       return
     }
-    val thread = thread(group.condition)
     state.side.side.sandboxInstances?.let { chatBenchConfigure(1, it) }
+    val block = thread(group.condition).call { repeatFor(group.operation.blockNanos, state.side.work) }
+    block.failure?.let { failed(group, state.side.side, "in an energy block: $it") }
+    writeBlock(id, state, block.start, block.end, block.operations, block.energyNj, ENERGY)
+  }
+
+  private fun repeatFor(nanos: Long, work: () -> ExperimentOutcome): EnergyBlock {
     val energy = chatBenchEnergyNj()
     val start = platform.nanos()
     var operations = 0
+    var failure: String? = null
     do {
-      val outcome = thread.call { measure(state.side.work) }.outcome
-      if (outcome is ExperimentOutcome.Failed) failed(group, state.side.side, "in an energy block: ${outcome.reason}")
+      val outcome = try {
+        work()
+      } catch (e: Exception) {
+        ExperimentOutcome.Failed(e.toString())
+      }
+      outcome.free()
+      if (failure == null && outcome is ExperimentOutcome.Failed) failure = outcome.reason
       operations++
-    } while (platform.nanos() - start < group.operation.blockNanos)
-    writeBlock(id, state, start, platform.nanos(), operations, energySince(energy), ENERGY)
+    } while (platform.nanos() - start < nanos)
+    val end = platform.nanos()
+    return EnergyBlock(start, end, operations, energySince(energy), failure)
   }
 
   private fun placementFailure(condition: ExperimentCondition): String? = when (val placement = placements.getValue(condition)) {
@@ -756,6 +773,8 @@ private class Measured(
 }
 
 private class SandboxCalls(val count: Long, val misplaced: Long, val cpus: Long, val lastCpu: Int)
+
+private class EnergyBlock(val start: Long, val end: Long, val operations: Int, val energyNj: Long?, val failure: String?)
 
 private class ExperimentResults(file: File, private val platform: ExperimentPlatform) {
   private val writer = file.absoluteFile.apply { parentFile?.mkdirs() }.bufferedWriter()
