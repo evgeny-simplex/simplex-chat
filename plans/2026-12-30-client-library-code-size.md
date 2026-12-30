@@ -11,6 +11,7 @@ The app cores grow toward the iOS size limit, which stops new features.
 
 - simplexmq: the same flags in its client library (simplexmq pull request, pinned here until it is merged).
 - flake.nix: the `-O1` appended for the armv7a core removed, as the cabal flags apply to it.
+- src/Simplex/Chat/Image.hs: `{-# OPTIONS_GHC -O2 -funfolding-use-threshold=90 -funfolding-creation-threshold=750 #-}`, GHC's defaults, as with the flags the JPEG preview allocated 29.0 MB in place of 6.5 MB.
 
 ## Acceptance
 
@@ -35,14 +36,23 @@ A/B of master's code with and without the flags, x86-64, one box, interleaved, 3
 
 Start with the chat list of 300 contacts and 60 groups: 85–89 ms on master, 84–88 ms with the flags.
 
-| Image resizing (C API) | master | flags |
-|---|---|---|
-| preview of 12,500 bytes from a 140 KB JPEG | 110.7 ms<br>6.5 MB allocated | 120.9 ms (+9%)<br>29.0 MB allocated |
-| preview of 12,500 bytes from a PNG with alpha | 132.9 ms | 138.0 ms (+3.8%) |
-| image of 255 KB, both files | 600 ms, 92 ms | 602 ms, 92 ms |
-| peak live heap of the JPEG preview | 4.11 MB | 4.13 MB |
+| Image resizing (C API) | master | flags | flags, Image.hs at `-O2` |
+|---|---|---|---|
+| preview of 12,500 bytes from a 140 KB JPEG | 110.5 ms<br>6.54 MB allocated<br>4.11 MB peak live heap | 119.9 ms (+8.5%)<br>28.98 MB allocated<br>4.13 MB peak live heap | 110.6 ms<br>6.54 MB allocated<br>4.11 MB peak live heap |
+| preview of 12,500 bytes from a PNG with alpha | 131.7 ms<br>123.1 MB allocated<br>6.65 MB peak live heap | 137.2 ms (+4.2%)<br>147.3 MB allocated<br>6.93 MB peak live heap | 131.4 ms<br>123.1 MB allocated<br>6.65 MB peak live heap |
+| image of 255 KB, both files | 597 ms, 92 ms | 598 ms, 92 ms | 598 ms, 92 ms |
 
-- Accepted: a preview is made once per sent image or profile picture.
-- If not accepted: `{-# OPTIONS_GHC -O2 -funfolding-use-threshold=90 -funfolding-creation-threshold=750 #-}` in src/Simplex/Chat/Image.hs.
+Peak live heap: the largest live heap at a collection, with `+RTS -G1 -A1m`.
+Image.hs at `-O2` is the module of master, up to its local labels: 1,261 sections of the same sizes, 392,504 bytes of code in place of 76,490 with the flags.
+
+| Per item | master | flags |
+|---|---|---|
+| markdown of a 15,022-character message, parsed and encoded as JSON | 2.02 ms<br>7.55 MB allocated | 2.25 ms (+11%)<br>8.39 MB allocated (+11%) |
+| markdown of a 300-character message, parsed and encoded as JSON | 0.066 ms<br>254 KB allocated | 0.071 ms (+8%)<br>276 KB allocated (+9%) |
+| JSON of the parsed 15,022-character message | 0.244 ms<br>1.370 MB allocated | 0.252 ms<br>1.373 MB allocated |
+| file description, decoded and encoded | 0.285 ms<br>801 KB allocated | 0.287 ms<br>811 KB allocated (+1.2%) |
+| encryption of an 8 MB file | 20.3 ms<br>17.15 MB allocated | 20.2 ms<br>17.16 MB allocated |
+
+Markdown.hs: 1,567,081 bytes of code on master, 828,134 with the flags.
 
 GHC command lines (`cabal build -v2`): with `client_library`, `-O2 -O1 -funfolding-use-threshold=30 -funfolding-creation-threshold=250` for both packages; without it, `-O2`.

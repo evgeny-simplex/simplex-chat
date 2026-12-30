@@ -6,6 +6,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TupleSections #-}
+{-# OPTIONS_GHC -O2 -funfolding-use-threshold=90 -funfolding-creation-threshold=750 #-}
 
 module Simplex.Chat.Image
   ( ImageFormat (..),
