@@ -63,7 +63,7 @@ var chatMigrateInitKey: (String, String, MigrationConfirmation, Bool) -> Data? =
     return dataFromCString(cjson)
 }
 
-public func chatInitTemporaryDatabase(url: URL, key: String? = nil, confirmation: MigrationConfirmation = .error) -> (DBMigrationResult, chat_ctrl?) {
+public func chatInitTemporaryDatabase(url: URL, key: String? = nil, confirmation: MigrationConfirmation = .error, backgroundMode: Bool = false) -> (DBMigrationResult, chat_ctrl?) {
     let dbPath = url.path
     guard let dbKey = key ?? randomDatabasePassword() else { return (.errorKeyGeneration, nil) }
     logger.debug("chatInitTemporaryDatabase path: \(dbPath)")
@@ -71,7 +71,7 @@ public func chatInitTemporaryDatabase(url: URL, key: String? = nil, confirmation
     var cPath = dbPath.cString(using: .utf8)!
     var cKey = dbKey.cString(using: .utf8)!
     var cConfirm = confirmation.rawValue.cString(using: .utf8)!
-    let cjson = chat_migrate_init_key(&cPath, &cKey, 1, &cConfirm, 0, &temporaryController)!
+    let cjson = chat_migrate_init_key(&cPath, &cKey, 1, &cConfirm, backgroundMode ? 1 : 0, &temporaryController)!
     return (dbMigrationResult(dataFromCString(cjson)), temporaryController)
 }
 

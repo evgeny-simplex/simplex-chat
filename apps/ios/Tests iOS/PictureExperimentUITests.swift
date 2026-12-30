@@ -11,17 +11,20 @@ final class PictureExperimentUITests: XCTestCase {
         let operations = value("operations")
         try XCTSkipIf(operations == nil && memory.isEmpty, "neither PICTURE_EXPERIMENT_OPERATIONS nor PICTURE_EXPERIMENT_MEMORY is set")
         let deadline = Date().addingTimeInterval((value("minutes").flatMap { Double($0) } ?? 170) * 60)
-        var launches = memory.enumerated().map { ("picture-experiment-memory-\($0.offset + 1).tsv", ["memory": $0.element]) }
+        var launches: [(String, [String: String?])] = []
         if let operations {
-            let arguments = ["operations": operations, "conditions": value("conditions"), "seed": value("seed"), "repeat": value("repeat")]
-            launches.append(("picture-experiment.tsv", arguments.compactMapValues { $0 }))
+            let arguments: [String: String?] = ["operations": operations, "conditions": value("conditions"), "seed": value("seed"), "repeat": value("repeat"), "deadline": value("deadline"), "encrypted": value("encrypted")]
+            launches.append(("picture-experiment.tsv", arguments))
+        }
+        for (i, measurement) in memory.enumerated() {
+            launches.append(("picture-experiment-memory-\(i + 1).tsv", ["memory": measurement, "encrypted": value("encrypted")]))
         }
         for (name, arguments) in launches {
             guard Date() < deadline else {
                 XCTFail("\(name): not run, the time of PICTURE_EXPERIMENT_MINUTES has passed")
                 continue
             }
-            try run(name, arguments, deadline)
+            try run(name, arguments.compactMapValues { $0 }, deadline)
         }
     }
 

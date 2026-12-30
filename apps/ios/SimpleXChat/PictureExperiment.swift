@@ -5,14 +5,16 @@ import UIKit
 import UniformTypeIdentifiers
 
 private let EXPERIMENT_SOURCES_DIR = "picture-experiment-sources-2"
+private let EXPERIMENT_DATABASE_DIR = "picture-experiment-database"
 private let BUNDLED_SOURCES_DIR = "PictureExperimentSources"
 private let EXPERIMENT_PREVIEW_MAX_SIZE: Int64 = 14000
 private let SIDE_NANOS: Int64 = 60_000_000_000
 private let PRECISION = 0.05
-private let CONFIDENCE_Z = 1.96
+private let MAX_BLOCK_OPERATIONS = 10
+private let MEMORY_OPERATIONS = 2
 private let THERMAL_WAIT_NANOS: Int64 = 120_000_000_000
 private let IDLE_NANOS: Int64 = 3_000_000_000
-private let EXCLUDED_CPU = 1
+private let EXCLUDED_MISPLACED = 1
 private let EXCLUDED_FAILED = 2
 private let ROW_ALIGNMENT = 64
 private let SWIFTY_GIF_MEMORY_LIMIT_MB = 50
@@ -91,6 +93,7 @@ struct ExperimentSource {
     let frames: Int
     let file: URL
     let input: String
+    var cryptoArgs: CryptoFileArgs? = nil
 }
 
 enum ExperimentOutcome {
@@ -114,6 +117,8 @@ public struct ExperimentParameters {
     let conditions: [ExperimentCondition]
     let seed: Int64
     let repeatFraction: Double
+    let deadline: Int?
+    let encrypted: Bool
     let memory: MemoryMeasurement?
     let out: URL
 
@@ -124,11 +129,17 @@ public struct ExperimentParameters {
         guard let out = value("out") else { return nil }
         let repeatFraction = try value("repeat").map { try number($0) { Double($0) } } ?? 0.05
         guard (0...1).contains(repeatFraction) else { throw ExperimentError("repeat \(repeatFraction) is outside 0..1") }
+        let deadline = try value("deadline").map { try number($0) { Int($0) } }
+        if let deadline, deadline < 0 { throw ExperimentError("deadline \(deadline) is negative") }
+        let encrypted = try value("encrypted").map { try number($0) { Int($0) } } ?? 1
+        guard encrypted == 0 || encrypted == 1 else { throw ExperimentError("encrypted \(encrypted) is neither 0 nor 1") }
         return ExperimentParameters(
             operations: try value("operations")?.components(separatedBy: ",").map { try named($0, ExperimentOperation.self) } ?? ExperimentOperation.allCases,
             conditions: try value("conditions")?.components(separatedBy: ",").map { try named($0, ExperimentCondition.self) } ?? ExperimentCondition.allCases,
             seed: try value("seed").map { try number($0) { Int64($0) } } ?? 0,
             repeatFraction: repeatFraction,
+            deadline: deadline,
+            encrypted: encrypted == 1,
             memory: try value("memory").map(memoryMeasurement),
             out: out.hasPrefix("/") ? URL(fileURLWithPath: out) : appDirectory(.documentDirectory).appendingPathComponent(out)
         )
@@ -159,6 +170,7 @@ public struct ExperimentParameters {
 
 public final class PictureExperiment {
     private let parameters: ExperimentParameters
+    private let started = experimentNanos()
     private let device = machine()
     private let maximumFramesPerSecond: Int
     private let results: ExperimentResults
@@ -204,13 +216,28 @@ public final class PictureExperiment {
             case .little: .dedicated(cpuMask: 0, qos: Int32(QOS_CLASS_BACKGROUND.rawValue))
             case .big: .dedicated(cpuMask: 0, qos: Int32(QOS_CLASS_USER_INTERACTIVE.rawValue))
             }
-            if case let .dedicated(cpuMask, qos) = placement {
-                let status = thread(condition).call { chat_bench_set_thread(cpuMask, qos) }
-                placements.append((condition, status == 0 ? placement : .unavailable("chat_bench_set_thread returned \(status)")))
-            } else {
-                placements.append((condition, placement))
-            }
+            let failure = placementFailure(condition, placement) ?? checkSandboxPlacement(condition)
+            placements.append((condition, failure.map(ConditionPlacement.unavailable) ?? placement))
         }
+    }
+
+    private func placementFailure(_ condition: ExperimentCondition, _ placement: ConditionPlacement) -> String? {
+        switch placement {
+        case .mainThread:
+            return nil
+        case let .dedicated(cpuMask, qos):
+            let status = thread(condition).call { chat_bench_set_thread(cpuMask, qos) }
+            return status == 0 ? nil : "chat_bench_set_thread returned \(status)"
+        case let .unavailable(reason):
+            return reason
+        }
+    }
+
+    private func checkSandboxPlacement(_ condition: ExperimentCondition) -> String? {
+        let check = thread(condition).call { chat_bench_sandbox_placement().map(fromCString) }
+        results.line("DEVICE", "placement_check_\(condition.rawValue)", check)
+        let placement = check.flatMap { try? jsonDecoder.decode(SandboxPlacement.self, from: Data($0.utf8)) }
+        return placement?.workerTookQoS == true ? nil : "the sandbox's worker did not take the QoS of the condition's thread"
     }
 
     private func placement(_ condition: ExperimentCondition) -> ConditionPlacement {
@@ -231,6 +258,8 @@ public final class PictureExperiment {
         results.line("DEVICE", "conditions", parameters.conditions.map(\.rawValue).joined(separator: ","))
         results.line("DEVICE", "seed", parameters.seed)
         results.line("DEVICE", "repeat", parameters.repeatFraction)
+        results.line("DEVICE", "deadline", parameters.deadline)
+        results.line("DEVICE", "encrypted", parameters.encrypted ? 1 : 0)
         results.line("DEVICE", "memory", parameters.memory.map { "\($0.operation.rawValue)/\($0.source)/\($0.side.rawValue)" })
         results.line("DEVICE", "available_processors", ProcessInfo.processInfo.activeProcessorCount)
         for (condition, placement) in placements {
@@ -241,14 +270,19 @@ public final class PictureExperiment {
         startThermal = thermal()
         results.line("DEVICE", "thermal_status_start", startThermal?.status)
         results.line("DEVICE", "thermal_headroom_start", "")
-        results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: the worker takes the caller's QoS, as the host does on Apple platforms in every mode")
-        results.line("DEVICE", "excluded", "\(EXCLUDED_CPU): ran on a CPU outside the condition's mask, \(EXCLUDED_FAILED): the operation failed")
+        results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: at each call the worker takes the caller's QoS, and the call's limits are measured in the worker's processor time, with a cap of 60 s of elapsed time; placement_check_<condition>: chat_bench_sandbox_placement from the condition's thread, and a condition whose worker's QoS differs from its thread's fails")
+        results.line("DEVICE", "sandbox_build", chat_bench_sandbox_build().map(fromCString))
+        results.line("DEVICE", "excluded", "\(EXCLUDED_MISPLACED): a sandbox call of the operation ran on a worker that did not take the caller's placement, by chat_bench_sandbox_calls; \(EXCLUDED_FAILED): the operation failed, or the condition's placement failed and the operation did not run")
         results.line("DEVICE", "warm_up", "the first block of each side is written as its BLOCK line only")
+        let showing = ExperimentOperation.row
+        let sending = ExperimentOperation.send
+        results.line("DEVICE", "timed_blocks", "a timed block ends after \(showing.blockNanos / 1_000_000_000) s for showing and \(sending.blockNanos / 1_000_000_000) s for sending, and after the side's first block also after \(MAX_BLOCK_OPERATIONS) operations")
+        results.line("DEVICE", "stopping_rule", "a side stops when the 95% interval of its mean, by Student's t with n-1 degrees of freedom, is within \(Int(PRECISION * 100))% of the mean after \(showing.minOperations) operations for showing and \(sending.minOperations) for sending, at \(showing.maxOperations) and \(sending.maxOperations) operations, or after \(SIDE_NANOS / 1_000_000_000) s of its sampled blocks")
         results.line("DEVICE", "idle", "a pause of \(IDLE_NANOS / 1_000_000_000) s of the experiment's thread before each group's thermal wait and GROUP line, written as its IDLE line")
         let energyOperations = ExperimentOperation.allCases.filter(\.shows).map(\.rawValue).joined(separator: ", ")
         results.line("DEVICE", "energy_blocks", "after the timed blocks of \(energyOperations), 2 blocks of \(ExperimentOperation.row.blockNanos / 1_000_000_000) s of each side with included operations, in mirrored order of the sides, with the 8th BLOCK field energy and without SAMPLE lines; the other blocks have it timed")
         results.line("DEVICE", "instance_ns", "ns creating and freeing sandbox instances, from chat_bench_sandbox_totals")
-        results.line("DEVICE", "cpu", "the CPU number of pthread_cpu_number_np after the operation, by chat_bench_current_cpu; empty when it returns -1")
+        results.line("DEVICE", "cpu", "the CPU where the worker's last sandbox call of the operation ended, by chat_bench_sandbox_calls; for an operation without sandbox calls, the CPU of the calling thread after it, by chat_bench_current_cpu; empty when -1")
         results.line("DEVICE", "block_energy_nj", "the 7th field of BLOCK: the process's energy over the block from proc_pid_rusage, by chat_bench_energy_nj; empty when it returns -1")
         results.flush()
     }
@@ -271,13 +305,13 @@ public final class PictureExperiment {
             ("screen_max_fps", "\(maximumFramesPerSecond)"),
             ("address_space_end", addressSpaceEnd()),
             ("energy_nj_start", "\(chat_bench_energy_nj())"),
-            ("process", "the app built with PICTURE_BENCH, launched with the experiment's arguments by the UI test PictureExperimentUITests; hs_init as the app does, the chat not started"),
+            ("process", "the app built with PICTURE_BENCH, launched with the experiment's arguments by the UI test PictureExperimentUITests; hs_init as the app does, the chat not started; for chat_encrypt_file, a chat controller of a temporary database in background mode, whose agent runs only its subscriber thread, created before the first group when a source is encrypted"),
             ("main_thread", "the app's main thread, by DispatchQueue.main.sync for each operation"),
             ("master_send", "chat_bench_master_resize_image_file_uri(path, 14000), then chat_bench_master_resize_image_file(path, 261120, -1) decoded from base64, as master's imagePreview and saveImageFile; " +
                 "for an output either returns empty, as for WebP: UIImage(data:) of the file, made once for both outputs, then imageHasAlpha, jpegData(0.85) or pngData, " +
                 "and chat_bench_master_resize_image_uri or chat_bench_master_resize_image, as master's resizeImageToStrSize and saveImage; " +
                 "without the reads, UIImage(data:) and the file copy of master's loadImageFileFromURL at the pick, and without the file write"),
-            ("master_row", "the file read, isImageFile, UIImage(data:) and SwiftyGif's setGifFromData, then UIImage(data:) again, as master's getLoadedImage; " +
+            ("master_row", "getFileData, which reads an encrypted file with readCryptoFile (chat_read_file), isImageFile, UIImage(data:) and SwiftyGif's setGifFromData, then UIImage(data:) again, as master's getLoadedImage; " +
                 "the decode, which master defers to drawing, forced by drawing the CGImage into a bitmap context of its size"),
             ("master_full", "as master_row, as master shows the same full-size picture in the chat and in full screen"),
             ("master_preview", "Data(base64Encoded:) and UIImage(data:) of master's imageFromBase64 without its cache, the decode forced as in master_row"),
@@ -285,9 +319,9 @@ public final class PictureExperiment {
                 "and CGImageSourceCreateImageAtIndex for each entry of its display order, all before the first is shown when they fit the 50 MB of prepareCache, " +
                 "else each before it is shown; the first frame and each entry drawn into one bitmap context of the frame's size, the entry k at k intervals after the first frame and the cache, the interval of an entry being the one that SwiftyGif's display refresh factor gives at the screen's maximum frame rate, so that the wall time is paced and the sides compare by processor time and energy; " +
                 "animated WebP: its first frame only, as master shows it, the decode forced as in master_row"),
-            ("sandbox_show", "chat_image_open in a box of master's size, chat_image_next_frame as BGRA into a buffer of the size it reports, with rows aligned to \(ROW_ALIGNMENT) bytes, chat_image_close; an animation's frame decoded at the sum of the durations of the frames before it, each as chat_image_next_frame returned it, as 100 ms when 10 ms or less and at least 20 ms, as the app's player takes it, so that the wall time is paced"),
+            ("sandbox_show", "chat_image_open, with the key and nonce of an encrypted file, in a box of master's size, chat_image_next_frame as BGRA into a buffer of the size it reports, with rows aligned to \(ROW_ALIGNMENT) bytes, chat_image_close; an animation's frame decoded at the sum of the durations of the frames before it, each as chat_image_next_frame returned it, as 100 ms when 10 ms or less and at least 20 ms, as the app's player takes it, so that the wall time is paced"),
             ("sandbox_send", "chat_prepare_image(path, -1, picked, the picture within 261120 bytes as auto, the preview within 14000), the JSON and the picture's base64 decoded"),
-            ("sources", "JPEG at quality 0.9 and PNG encoded by ImageIO at the start; GIF by the runner's own encoder; WebP bundled in the app"),
+            ("sources", "JPEG at quality 0.9 and PNG encoded by ImageIO at the start; GIF by the runner's own encoder; WebP bundled in the app; with encrypted 1, the files of row and full encrypted by chat_encrypt_file, as master's apps store received files, and read by both sides with their key and nonce inside the timer"),
             ("sources_webp", manifest?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "no manifest"),
         ]
     }
@@ -298,29 +332,40 @@ public final class PictureExperiment {
         let random = KotlinRandom(seed: parameters.seed)
         let first = random.shuffled(Array(groups.indices))
         let again = Array(random.shuffled(first).prefix(Int(ceil(Double(groups.count) * parameters.repeatFraction))))
-        for (order, index) in first.enumerated() { try runGroup(groups[index], index, order, 1) }
-        for (k, index) in again.enumerated() { try runGroup(groups[index], groups.count + k, first.count + k, 2) }
-        results.line("DEVICE", "sandbox_instances_created", sandboxTotals()[0])
-        results.line("END", first.count + again.count, results.samples, results.excluded)
+        var scheduled = first.enumerated().map { ($0.element, $0.element, $0.offset, 1) }
+        scheduled += again.enumerated().map { ($0.element, groups.count + $0.offset, first.count + $0.offset, 2) }
+        let deadline = parameters.deadline.map { started + Int64($0) * 1_000_000_000 }
+        var ran = 0
+        for (index, id, order, run) in scheduled {
+            if let deadline, experimentNanos() >= deadline { break }
+            try runGroup(groups[index], id, order, run)
+            ran += 1
+        }
+        if ran < scheduled.count { results.line("DEVICE", "deadline_reached", "\(scheduled.count - ran) of \(scheduled.count) groups not started") }
+        results.line("DEVICE", "sandbox_instances_created", sandboxCounters { chat_bench_sandbox_totals($0) }[0])
+        results.line("END", ran, results.samples, results.excluded)
     }
 
     private func buildGroups() throws -> [ExperimentGroup] {
         var masterAbsent: [String] = []
         var firstFrameOnly: [String] = []
-        let conditions = parameters.conditions.filter { placement($0).available }
         var groups: [ExperimentGroup] = []
         for operation in parameters.operations {
             for name in operation.sources {
-                let source = try sources.source(name)
+                let source = try operationSource(operation, name)
                 let sides = operation.sides.compactMap { side in sideWork(side, operation, source).map { GroupSide(side: side, work: $0) } }
                 if !sides.contains(where: { $0.side == .master }) { masterAbsent.append("\(operation.rawValue)/\(name)") }
                 if operation == .anim && source.format == StillFormat.webp.rawValue { firstFrameOnly.append("\(operation.rawValue)/\(name)") }
-                groups += conditions.filter { operation.shows || $0 != .main }.map { ExperimentGroup(operation: operation, source: source, condition: $0, sides: sides) }
+                groups += parameters.conditions.filter { operation.shows || $0 != .main }.map { ExperimentGroup(operation: operation, source: source, condition: $0, sides: sides) }
             }
         }
         results.line("DEVICE", "master_absent", masterAbsent.joined(separator: ","))
         results.line("DEVICE", "master_first_frame_only", firstFrameOnly.joined(separator: ","))
         return groups
+    }
+
+    private func operationSource(_ operation: ExperimentOperation, _ name: String) throws -> ExperimentSource {
+        try parameters.encrypted && [ExperimentOperation.row, .full].contains(operation) ? sources.encrypted(name) : sources.source(name)
     }
 
     private func writeSources() throws {
@@ -339,9 +384,9 @@ public final class PictureExperiment {
         let box = masterSize(source)
         switch operation {
         case .send: return sandboxSend(source.file.path)
-        case .row, .full: return sandboxShow(source.input, origin: 0, box: box, animation: false)
-        case .preview: return sandboxShow(source.input, origin: 2, box: box, animation: false)
-        case .anim: return sandboxShow(source.input, origin: 0, box: box, animation: true)
+        case .row, .full: return sandboxShow(source, origin: 0, box: box, animation: false)
+        case .preview: return sandboxShow(source, origin: 2, box: box, animation: false)
+        case .anim: return sandboxShow(source, origin: 0, box: box, animation: true)
         }
     }
 
@@ -353,7 +398,7 @@ public final class PictureExperiment {
         let maximumFramesPerSecond = maximumFramesPerSecond
         switch operation {
         case .send: return { masterSendPicked(source.file) }
-        case .row, .full: return { try masterLoadedImage(source.file, maximumFramesPerSecond).map { masterShown($0.image) } ?? .failed("getLoadedImage returned no picture") }
+        case .row, .full: return { try masterLoadedImage(source, maximumFramesPerSecond).map { masterShown($0.image) } ?? .failed("getLoadedImage returned no picture") }
         case .preview: return { masterPreviewImage(source.input).map(masterShown) ?? .failed("imageFromBase64 returned no picture") }
         case .anim: return { try masterPlayedAnimation(source, maximumFramesPerSecond) }
         }
@@ -377,11 +422,10 @@ public final class PictureExperiment {
         }
     }
 
-    private func sandboxShow(_ input: String, origin: Int32, box: (width: Int, height: Int), animation: Bool) -> () throws -> ExperimentOutcome {
+    private func sandboxShow(_ source: ExperimentSource, origin: Int32, box: (width: Int, height: Int), animation: Bool) -> () throws -> ExperimentOutcome {
         {
             var info = chat_image_info()
-            var cSource = input.cString(using: .utf8)!
-            let image = chat_image_open(&cSource, nil, nil, origin, Int32(box.width), Int32(box.height), &info)
+            let image = sandboxOpen(source, origin, box, &info)
             let status = info.status
             guard status == 0 || status == 3 || status == 4, let image else { return .failed("opened with status \(status)") }
             defer { chat_image_close(image) }
@@ -428,12 +472,20 @@ public final class PictureExperiment {
     }
 
     private func runBlock(_ group: ExperimentGroup, _ id: Int, _ run: Int, _ state: SideState, _ purpose: BlockPurpose) throws {
-        let thread = self.thread(group.condition)
-        let placement = self.placement(group.condition)
-        if case let .dedicated(cpuMask, qos) = placement {
-            let status = thread.call { chat_bench_set_thread(cpuMask, qos) }
-            guard status == 0 else { throw ExperimentError("chat_bench_set_thread returned \(status) for \(group.condition.rawValue)") }
+        if let failure = placementFailure(group.condition, placement(group.condition)) {
+            if purpose == .energy {
+                recordFailure(group, state.side.side, "placement before an energy block: \(failure)")
+                return
+            }
+            let now = experimentNanos()
+            let notRun = Measured(outcome: .failed("placement: \(failure)"), startedNanos: now, wallNanos: 0, threadCpuNanos: 0, processCpuNanos: 0, workerCpuNanos: 0, instanceNanos: 0, cpu: -1, misplacedCalls: 0)
+            writeSample(group, id, run, state, notRun, EXCLUDED_FAILED)
+            state.attempts += 1
+            state.done = true
+            writeBlock(id, state, now, now, 0, nil, purpose)
+            return
         }
+        let thread = self.thread(group.condition)
         if let instances = state.side.side.sandboxInstances { chat_bench_configure(1, instances) }
         let sampled = purpose == .timed && state.blocks > 0
         let energyStart = chat_bench_energy_nj()
@@ -445,7 +497,7 @@ public final class PictureExperiment {
             operations += 1
             let elapsed = experimentNanos() - start
             if sampled {
-                let excluded = exclusion(measured, placement)
+                let excluded = exclusion(measured)
                 writeSample(group, id, run, state, measured, excluded)
                 state.attempts += 1
                 if excluded == 0 { state.include(measured.wallNanos) }
@@ -456,20 +508,23 @@ public final class PictureExperiment {
             } else if purpose == .energy, case let .failed(reason) = measured.outcome {
                 recordFailure(group, state.side.side, "in an energy block: \(reason)")
             }
-            if elapsed >= group.operation.blockNanos { break }
+            if elapsed >= group.operation.blockNanos || (sampled && operations == MAX_BLOCK_OPERATIONS) { break }
         }
         let end = experimentNanos()
         let energyEnd = chat_bench_energy_nj()
         if sampled { state.measuredNanos += end - start }
-        results.line("BLOCK", id, state.side.side.rawValue, state.blocks, start, end, operations, energyStart >= 0 && energyEnd >= 0 ? energyEnd - energyStart : nil, purpose.rawValue)
+        writeBlock(id, state, start, end, operations, energyStart >= 0 && energyEnd >= 0 ? energyEnd - energyStart : nil, purpose)
+    }
+
+    private func writeBlock(_ id: Int, _ state: SideState, _ start: Int64, _ end: Int64, _ operations: Int, _ energyNj: Int64?, _ purpose: BlockPurpose) {
+        results.line("BLOCK", id, state.side.side.rawValue, state.blocks, start, end, operations, energyNj, purpose.rawValue)
         state.blocks += 1
         results.flush()
     }
 
-    private func exclusion(_ measured: Measured, _ placement: ConditionPlacement) -> Int {
+    private func exclusion(_ measured: Measured) -> Int {
         if case .failed = measured.outcome { return EXCLUDED_FAILED }
-        if case let .dedicated(cpuMask, _) = placement, cpuMask != 0, !(placement.allows(measured.firstCpu) && placement.allows(measured.lastCpu)) { return EXCLUDED_CPU }
-        return 0
+        return measured.misplacedCalls > 0 ? EXCLUDED_MISPLACED : 0
     }
 
     private func writeSample(_ group: ExperimentGroup, _ id: Int, _ run: Int, _ state: SideState, _ measured: Measured, _ excluded: Int) {
@@ -488,7 +543,7 @@ public final class PictureExperiment {
         }
         results.line(
             "SAMPLE", device, run, id, group.operation.rawValue, group.source.name, group.condition.rawValue, side.rawValue, state.blocks, state.attempts, excluded,
-            measured.wallNanos, measured.threadCpuNanos, measured.processCpuNanos, measured.workerCpuNanos, measured.instanceNanos, measured.lastCpu >= 0 ? measured.lastCpu : nil, "",
+            measured.wallNanos, measured.threadCpuNanos, measured.processCpuNanos, measured.workerCpuNanos, measured.instanceNanos, measured.cpu >= 0 ? measured.cpu : nil, "",
             output.width, output.height, output.bytes, measured.startedNanos
         )
         results.counted(excluded != 0)
@@ -511,31 +566,36 @@ public final class PictureExperiment {
     }
 
     private func measureMemory(_ memory: MemoryMeasurement) throws {
-        let source = try sources.source(memory.source)
+        let source = try operationSource(memory.operation, memory.source)
         try writeSources()
+        guard sources.generated.isEmpty else { throw ExperimentError("the peak-memory launch generated \(sources.generated.joined(separator: ", ")), which the groups' launch makes before it") }
         guard let work = sideWork(memory.side, memory.operation, source) else { throw ExperimentError("\(memory.operation.rawValue)/\(memory.source) has no \(memory.side.rawValue) side here") }
         guard case .dedicated = placement(.background) else { throw ExperimentError("the background condition is \(placement(.background).description)") }
         let thread = self.thread(.background)
         if let instances = memory.side.sandboxInstances { chat_bench_configure(1, instances) }
+        results.line("DEVICE", "memory_operations", "\(MEMORY_OPERATIONS) consecutive operations of the side on the source, on the background condition's thread; MEMORY: the peak footprint over them, then the footprint before them and after the last one's close, each read as the peak just after its reset")
         results.line("DEVICE", "memory_reset", chat_bench_reset_peak_memory())
-        results.line("DEVICE", "memory_after_reset_bytes", chat_bench_peak_memory())
-        let outcome = thread.call { autoreleasepool { Result(catching: work) } }
-        let peak = chat_bench_peak_memory()
-        switch outcome {
-        case let .success(.failed(reason)): results.line("DEVICE", "failure:\(memory.operation.rawValue):\(memory.source):\(memory.side.rawValue):background", reason)
-        case let .failure(error): results.line("DEVICE", "failure:\(memory.operation.rawValue):\(memory.source):\(memory.side.rawValue):background", "\(error)")
-        case .success: break
+        let afterReset = chat_bench_peak_memory()
+        results.line("DEVICE", "memory_after_reset_bytes", afterReset)
+        let failures = (0..<MEMORY_OPERATIONS).compactMap { _ in
+            thread.call { () -> String? in
+                if case let .failed(reason) = measure(work).outcome { return reason }
+                return nil
+            }
         }
-        results.line("MEMORY", memory.operation.rawValue, memory.source, memory.side.rawValue, peak)
+        let peak = chat_bench_peak_memory()
+        let afterClose = chat_bench_reset_peak_memory() == 0 ? chat_bench_peak_memory() : nil
+        if let failure = failures.first { results.line("DEVICE", "failure:\(memory.operation.rawValue):\(memory.source):\(memory.side.rawValue):background", failure) }
+        results.line("MEMORY", memory.operation.rawValue, memory.source, memory.side.rawValue, peak, afterReset, afterClose)
         results.line("END", 0, 0, 0)
     }
 }
 
 private func measure(_ work: () throws -> ExperimentOutcome) -> Measured {
-    let totals = sandboxTotals()
+    _ = sandboxCounters { chat_bench_sandbox_calls($0) }
+    let totals = sandboxCounters { chat_bench_sandbox_totals($0) }
     let processCpu = chat_bench_process_cpu_ns()
     let threadCpu = chat_bench_thread_cpu_ns()
-    let firstCpu = chat_bench_current_cpu()
     let started = experimentNanos()
     let outcome = autoreleasepool { () -> ExperimentOutcome in
         do {
@@ -545,10 +605,11 @@ private func measure(_ work: () throws -> ExperimentOutcome) -> Measured {
         }
     }
     let ended = experimentNanos()
-    let lastCpu = chat_bench_current_cpu()
+    let callerCpu = chat_bench_current_cpu()
     let threadCpuEnd = chat_bench_thread_cpu_ns()
     let processCpuEnd = chat_bench_process_cpu_ns()
-    let totalsEnd = sandboxTotals()
+    let totalsEnd = sandboxCounters { chat_bench_sandbox_totals($0) }
+    let calls = sandboxCounters { chat_bench_sandbox_calls($0) }
     return Measured(
         outcome: outcome,
         startedNanos: started,
@@ -557,15 +618,23 @@ private func measure(_ work: () throws -> ExperimentOutcome) -> Measured {
         processCpuNanos: processCpuEnd - processCpu,
         workerCpuNanos: totalsEnd[3] - totals[3],
         instanceNanos: totalsEnd[1] - totals[1] + totalsEnd[2] - totals[2],
-        firstCpu: firstCpu,
-        lastCpu: lastCpu
+        cpu: calls[0] > 0 ? calls[3] : Int64(callerCpu),
+        misplacedCalls: calls[1]
     )
 }
 
-private func sandboxTotals() -> [Int64] {
-    var totals = [Int64](repeating: 0, count: 4)
-    totals.withUnsafeMutableBufferPointer { chat_bench_sandbox_totals($0.baseAddress) }
-    return totals
+private func sandboxCounters(_ read: (UnsafeMutablePointer<Int64>?) -> Void) -> [Int64] {
+    var counters = [Int64](repeating: 0, count: 4)
+    counters.withUnsafeMutableBufferPointer { read($0.baseAddress) }
+    return counters
+}
+
+private func sandboxOpen(_ source: ExperimentSource, _ origin: Int32, _ box: (width: Int, height: Int), _ info: inout chat_image_info) -> UnsafeMutableRawPointer? {
+    var cSource = source.input.cString(using: .utf8)!
+    guard let cryptoArgs = source.cryptoArgs else { return chat_image_open(&cSource, nil, nil, origin, Int32(box.width), Int32(box.height), &info) }
+    var cKey = cryptoArgs.fileKey.cString(using: .utf8)!
+    var cNonce = cryptoArgs.fileNonce.cString(using: .utf8)!
+    return chat_image_open(&cSource, &cKey, &cNonce, origin, Int32(box.width), Int32(box.height), &info)
 }
 
 private func sandboxFrames(_ image: UnsafeMutableRawPointer, _ info: chat_image_info, frames: Int) -> ExperimentOutcome {
@@ -628,8 +697,8 @@ private enum MasterLoadedImage {
     }
 }
 
-private func masterLoadedImage(_ url: URL, _ maximumFramesPerSecond: Int) throws -> MasterLoadedImage? {
-    let data = try Data(contentsOf: url)
+private func masterLoadedImage(_ source: ExperimentSource, _ maximumFramesPerSecond: Int) throws -> MasterLoadedImage? {
+    let data = try getFileData(source.file, source.cryptoArgs)
     guard isMasterImageFile(data) else { return nil }
     guard let img = UIImage(data: data) else { return nil }
     do {
@@ -647,7 +716,7 @@ private func masterPreviewImage(_ base64Encoded: String) -> UIImage? {
 }
 
 private func masterPlayedAnimation(_ source: ExperimentSource, _ maximumFramesPerSecond: Int) throws -> ExperimentOutcome {
-    guard let loaded = try masterLoadedImage(source.file, maximumFramesPerSecond) else { return .failed("getLoadedImage returned no picture") }
+    guard let loaded = try masterLoadedImage(source, maximumFramesPerSecond) else { return .failed("getLoadedImage returned no picture") }
     guard case let .gif(_, gif) = loaded else { return masterShown(loaded.image) }
     guard gif.imageCount >= 1, let first = CGImageSourceCreateImageAtIndex(gif.source, 0, nil) else { return .failed("setGifImage made no first frame") }
     guard let context = decodedContext(first) else { return .failed("no bitmap context for the frames") }
@@ -861,15 +930,20 @@ enum ConditionPlacement {
         case let .unavailable(reason): "unavailable: \(reason)"
         }
     }
+}
 
-    var available: Bool {
-        if case .unavailable = self { return false }
-        return true
+private struct SandboxPlacement: Decodable {
+    let status: Int
+    let misplaced: Int
+    let caller: ThreadQoS
+    let worker: ThreadQoS?
+
+    struct ThreadQoS: Decodable {
+        let qos: Int?
     }
 
-    func allows(_ cpu: Int32) -> Bool {
-        guard case let .dedicated(cpuMask, _) = self else { return false }
-        return (0...63).contains(cpu) && (cpuMask >> UInt64(cpu)) & 1 == 1
+    var workerTookQoS: Bool {
+        status == 0 && misplaced == 0 && caller.qos != nil && worker?.qos == caller.qos
     }
 }
 
@@ -966,8 +1040,23 @@ private final class SideState {
     }
 
     private func precise() -> Bool {
-        count >= 2 && CONFIDENCE_Z * (squares / Double(count - 1) / Double(count)).squareRoot() <= PRECISION * mean
+        count >= 2 && studentT975(count - 1) * (squares / Double(count - 1) / Double(count)).squareRoot() <= PRECISION * mean
     }
+}
+
+private func studentT975(_ degreesOfFreedom: Int) -> Double {
+    if degreesOfFreedom == 1 { return 12.706204736174698 }
+    if degreesOfFreedom == 2 { return 4.302652729749464 }
+    let z: Double = 1.959963984540054
+    func term(_ coefficients: [Double], _ divisor: Double) -> Double {
+        z * coefficients.reduce(0) { $0 * z * z + $1 } / divisor
+    }
+    let g1 = term([1, 1], 4)
+    let g2 = term([5, 16, 3], 96)
+    let g3 = term([3, 19, 17, -15], 384)
+    let g4 = term([79, 776, 1482, -1920, -945], 92160)
+    let n = Double(degreesOfFreedom)
+    return z + g1 / n + g2 / (n * n) + g3 / (n * n * n) + g4 / (n * n * n * n)
 }
 
 private struct Measured {
@@ -978,8 +1067,8 @@ private struct Measured {
     let processCpuNanos: Int64
     let workerCpuNanos: Int64
     let instanceNanos: Int64
-    let firstCpu: Int32
-    let lastCpu: Int32
+    let cpu: Int64
+    let misplacedCalls: Int64
 }
 
 final class ExperimentResults {
@@ -1027,6 +1116,7 @@ private final class ExperimentSources {
     private(set) var made: [ExperimentSource] = []
     private(set) var generated: [String] = []
     private(set) var bundled: [String] = []
+    private var controller: chat_ctrl?
 
     init(_ directory: URL) {
         self.directory = directory
@@ -1038,6 +1128,30 @@ private final class ExperimentSources {
         byName[name] = source
         made.append(source)
         return source
+    }
+
+    func encrypted(_ name: String) throws -> ExperimentSource {
+        let plain = try source(name)
+        let file = directory.appendingPathComponent("\(plain.file.lastPathComponent).encrypted")
+        let keyFile = file.appendingPathExtension("json")
+        if !FileManager.default.fileExists(atPath: keyFile.path) {
+            let cryptoArgs = try encryptCryptoFile(fromPath: plain.file.path, toPath: file.path, ctrl: temporaryController())
+            try JSONEncoder().encode(cryptoArgs).write(to: keyFile, options: .atomic)
+            generated.append(file.lastPathComponent)
+        }
+        let cryptoArgs = try JSONDecoder().decode(CryptoFileArgs.self, from: Data(contentsOf: keyFile))
+        return ExperimentSource(name: name, format: plain.format, width: plain.width, height: plain.height, frames: plain.frames, file: file, input: file.path, cryptoArgs: cryptoArgs)
+    }
+
+    private func temporaryController() throws -> chat_ctrl {
+        if let controller { return controller }
+        let database = directory.deletingLastPathComponent().appendingPathComponent(EXPERIMENT_DATABASE_DIR, isDirectory: true)
+        try? FileManager.default.removeItem(at: database)
+        try FileManager.default.createDirectory(at: database, withIntermediateDirectories: true)
+        let (result, created) = chatInitTemporaryDatabase(url: database.appendingPathComponent("simplex_v1"), backgroundMode: true)
+        guard result == .ok, let created else { throw ExperimentError("no chat controller with a temporary database: \(result)") }
+        controller = created
+        return created
     }
 
     private func make(_ name: String) throws -> ExperimentSource {
