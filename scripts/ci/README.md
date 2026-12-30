@@ -580,7 +580,7 @@ In scripts/ci/device-farm/android:
 | session.sh | the session, on the Device Farm host or a runner with an emulator, through adb |
 | power.cfg | the Perfetto configuration: the power rails every 250 ms, cpufreq every 100 ms, written into the trace file every 5 s; session.sh adds the duration |
 | testspec.yml | the test spec, on `amazon_linux_2023`: the parameters as `PICTURE_EXPERIMENT_*`, and session.sh stopped after `PICTURE_EXPERIMENT_MINUTES` |
-| pack.sh | `<app APK> <test APK> <out dir>`: picture-experiment-tests.zip, a zip of an npm-style tgz with both APKs, session.sh and power.cfg; picture-experiment-app.apk, for the run's app; testspec.yml; sha256.txt |
+| pack.sh | `<app APK> <test APK> <out dir>`: picture-experiment-tests.zip, a zip of an npm-style tgz with both APKs, session.sh and power.cfg; picture-experiment-app.apk, the app of the tgz, for its SHA-256; testspec.yml; sha256.txt |
 | df.py | the driver, with the AWS CLI: `run`, and its steps `upload`, `schedule`, `wait`, `artifacts` and `delete-upload` |
 
 The parameters of testspec.yml:
@@ -653,8 +653,10 @@ DEVICE_FARM_PROJECT=<project ARN> AWS_SHARED_CREDENTIALS_FILE=<credentials> AWS_
   python3 scripts/ci/device-farm/android/df.py run <dir>/device-farm <device ARN> <new dir>
 ```
 
-`run` uploads the app, the test package and the test spec, schedules the run on the one device with the job's limit
-of `PICTURE_EXPERIMENT_MINUTES` and 2 more, waits, downloads the artifacts into the new directory,
+`run` uploads the test package and the test spec, schedules the run on the one device with the job's limit
+of `PICTURE_EXPERIMENT_MINUTES` and 2 more and with Device Farm's sample app as the run's app,
+as Device Farm's own install refuses the test-only app that session.sh installs with `-t`,
+waits, downloads the artifacts into the new directory,
 extracts the customer artifacts into its `customer` directory and deletes the uploads.
 The session's files are in `customer/Host_Machine_Files/$DEVICEFARM_LOG_DIR/experiment`,
 and its output in session.txt beside them. Their tables, in a virtual environment with `perfetto`:

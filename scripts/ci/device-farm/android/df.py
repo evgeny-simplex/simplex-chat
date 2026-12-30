@@ -12,8 +12,8 @@ import urllib.request
 import zipfile
 
 REGION = "us-west-2"
+SAMPLE_APP = "arn:aws:devicefarm:us-west-2::upload:100e31a8-12ac-11e9-ab14-d763b5a3a933"
 UPLOADS = [
-    ("ANDROID_APP", "picture-experiment-app.apk"),
     ("APPIUM_NODE_TEST_PACKAGE", "picture-experiment-tests.zip"),
     ("APPIUM_NODE_TEST_SPEC", "testspec.yml"),
 ]
@@ -113,7 +113,7 @@ def run(files: str, device: str, folder: str, name: str) -> None:
     try:
         for kind, file in UPLOADS:
             uploads.append(upload(kind, str(directory / file)))
-        run_arn = schedule(name, device, *uploads, int(found.group(1)) + 2)
+        run_arn = schedule(name, device, SAMPLE_APP, *uploads, int(found.group(1)) + 2)
         result = wait(run_arn)
         artifacts(run_arn, folder)
         print("result:", result.get("result"), "device minutes:", result.get("deviceMinutes"), flush=True)
@@ -125,7 +125,7 @@ def run(files: str, device: str, folder: str, name: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Device Farm runs of the picture experiment on an Android device, with the AWS CLI.")
     commands = parser.add_subparsers(dest="command", required=True)
-    command = commands.add_parser("run", help="upload the app, the test package and the test spec, schedule, wait, download the artifacts, delete the uploads")
+    command = commands.add_parser("run", help="upload the test package and the test spec, schedule with Device Farm's sample app, wait, download the artifacts, delete the uploads")
     command.add_argument("files", help="the directory of picture-experiment-app.apk, picture-experiment-tests.zip and testspec.yml")
     command.add_argument("device", help="the device's ARN")
     command.add_argument("folder", help="a new directory for the artifacts")
