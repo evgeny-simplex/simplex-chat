@@ -578,7 +578,7 @@ In scripts/ci/device-farm/android:
 |---|---|
 | session.sh | the session, on the Device Farm host or a runner with an emulator, through adb |
 | power.cfg | the Perfetto configuration: the power rails every 250 ms, cpufreq every 100 ms, written into the trace file every 5 s; session.sh adds the duration |
-| testspec.yml | the test spec, on `amazon_linux_2023`: the parameters as `PICTURE_EXPERIMENT_*`, and session.sh stopped after `PICTURE_EXPERIMENT_MINUTES` and 5 more |
+| testspec.yml | the test spec, on `amazon_linux_2023`: the parameters as `PICTURE_EXPERIMENT_*`, and session.sh stopped after `PICTURE_EXPERIMENT_MINUTES` |
 | pack.sh | `<app APK> <test APK> <out dir>`: picture-experiment-tests.zip, a zip of an npm-style tgz with both APKs, session.sh and power.cfg; picture-experiment-app.apk, for the run's app; testspec.yml; sha256.txt |
 | df.py | the driver, with the AWS CLI: `run`, and its steps `upload`, `schedule`, `wait`, `artifacts` and `delete-upload` |
 
@@ -591,7 +591,7 @@ The parameters of testspec.yml:
 | `PICTURE_EXPERIMENT_SEED` | 1 |
 | `PICTURE_EXPERIMENT_REPEAT` | 0.05 |
 | `PICTURE_EXPERIMENT_ENCRYPTED` | 1, passed to the main run and to each peak-memory launch |
-| `PICTURE_EXPERIMENT_MINUTES` | 85, the session's limit |
+| `PICTURE_EXPERIMENT_MINUTES` | 83, the session's limit, so that the job, with its setup and teardown, ends within 85 minutes |
 
 ```mermaid
 sequenceDiagram
@@ -607,11 +607,11 @@ sequenceDiagram
     D-->>S: TEMPERATURE and WAKEFULNESS lines in monitor.tsv
   and
     S->>S: 30 s idle, the line IDLE before in idle.tsv
-    S->>D: am instrument PictureExperimentTest: groups started until about 15 min before the limit, stopped 10 min before it
+    S->>D: am instrument PictureExperimentTest: groups started until about 15 min before the limit, stopped 3 min before it
     D-->>S: EXPERIMENT lines: main.tsv, the output: main.log
     S->>S: 30 s idle, the line IDLE after
     S->>D: perfetto stopped, trace.pftrace pulled
-    loop each operation/source/side of main.tsv's samples, while time is left
+    loop each operation/source/side of main.tsv's samples, sends first, while time is left
       S->>D: am instrument with -e memory, in a new app process
       D-->>S: memory-N.tsv
     end
@@ -635,9 +635,10 @@ The app's first start runs the database migrations of a new install before the i
 the session waits until the app's process uses at most 10 CPU ticks per 2 s for 6 s, at most 120 s, then stops it;
 each instrumented launch starts the chat controller again, without migrations,
 and the runner starts once it has started; a launch whose controller has not started after 120 s fails.
-The main run's `deadline` ends 5 minutes before the main run's own limit, about 15 minutes before the session's,
-and after it the main run starts no group; the main run is stopped at the latest 10 minutes before the limit;
-the idle phase, the trace's pull and the peak-memory launches follow,
+The main run's `deadline` ends about 15 minutes before the session's limit, and after it the main run starts no group;
+the main run is stopped at the latest 3 minutes before the limit, 12 minutes after its deadline,
+so that a group started before the deadline ends with the run's END line;
+the idle phase, the trace's pull and the peak-memory launches follow, the sends first,
 each launch started until 3 minutes before the limit.
 The session's files: main.tsv, main.log, memory.txt, memory-N.tsv and .log, idle.tsv, monitor.tsv, trace.pftrace,
 power.cfg and perfetto-start.txt, state-start and state-end, apks.txt with the APKs' SHA-256,
@@ -652,7 +653,7 @@ DEVICE_FARM_PROJECT=<project ARN> AWS_SHARED_CREDENTIALS_FILE=<credentials> AWS_
 ```
 
 `run` uploads the app, the test package and the test spec, schedules the run on the one device with the job's limit
-of `PICTURE_EXPERIMENT_MINUTES` and 10 more, waits, downloads the artifacts into the new directory,
+of `PICTURE_EXPERIMENT_MINUTES` and 2 more, waits, downloads the artifacts into the new directory,
 extracts the customer artifacts into its `customer` directory and deletes the uploads.
 The session's files are in `customer/Host_Machine_Files/$DEVICEFARM_LOG_DIR/experiment`,
 and its output in session.txt beside them. Their tables, in a virtual environment with `perfetto`:

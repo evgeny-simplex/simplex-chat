@@ -10,10 +10,11 @@ conditions=${PICTURE_EXPERIMENT_CONDITIONS:-main,background,little,big}
 seed=${PICTURE_EXPERIMENT_SEED:-1}
 repeat=${PICTURE_EXPERIMENT_REPEAT:-0.05}
 encrypted=${PICTURE_EXPERIMENT_ENCRYPTED:-1}
-minutes=${PICTURE_EXPERIMENT_MINUTES:-85}
+minutes=${PICTURE_EXPERIMENT_MINUTES:-83}
 deadline=$((SECONDS + minutes * 60))
 reserve=600
 overrun_seconds=300
+stop_seconds=180
 idle_seconds=30
 monitor_seconds=10
 start_seconds=120
@@ -193,7 +194,7 @@ if [ "$budget" -lt $((overrun_seconds + 60)) ]; then
   echo "error: $minutes minutes leave no time for the groups"
   exit 1
 fi
-instrument main "$budget" -e operations "$operations" -e conditions "$conditions" -e seed "$seed" -e repeat "$repeat" -e deadline "$((budget - overrun_seconds))" -e encrypted "$encrypted" -e out "$results/main.tsv"
+instrument main "$((deadline - SECONDS - stop_seconds))" -e operations "$operations" -e conditions "$conditions" -e seed "$seed" -e repeat "$repeat" -e deadline "$((budget - overrun_seconds))" -e encrypted "$encrypted" -e out "$results/main.tsv"
 
 section "idle"
 idle after
@@ -202,7 +203,7 @@ section "trace"
 stop_trace
 
 section "memory"
-awk -F '\t' '$1 == "SAMPLE" { print $5 "/" $6 "/" $8 }' "$out/main.tsv" | sort -u > "$out/memory.txt"
+awk -F '\t' '$1 == "SAMPLE" { order = $5 == "send" ? 0 : 1; print order "\t" $5 "/" $6 "/" $8 }' "$out/main.tsv" | sort -u | cut -f 2 > "$out/memory.txt"
 measured=0
 while read -r measurement; do
   left=$((deadline - SECONDS - 120))

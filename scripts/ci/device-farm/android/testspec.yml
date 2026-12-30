@@ -17,9 +17,9 @@ phases:
   test:
     commands:
       - set -o pipefail
-      - export PICTURE_EXPERIMENT_OPERATIONS=send,row,full,preview,anim PICTURE_EXPERIMENT_CONDITIONS=main,background,little,big PICTURE_EXPERIMENT_SEED=1 PICTURE_EXPERIMENT_REPEAT=0.05 PICTURE_EXPERIMENT_ENCRYPTED=1 PICTURE_EXPERIMENT_MINUTES=85
+      - export PICTURE_EXPERIMENT_OPERATIONS=send,row,full,preview,anim PICTURE_EXPERIMENT_CONDITIONS=main,background,little,big PICTURE_EXPERIMENT_SEED=1 PICTURE_EXPERIMENT_REPEAT=0.05 PICTURE_EXPERIMENT_ENCRYPTED=1 PICTURE_EXPERIMENT_MINUTES=83
       - cd $DEVICEFARM_TEST_PACKAGE_PATH
-      - timeout $(((PICTURE_EXPERIMENT_MINUTES + 5) * 60)) bash package/session.sh package "$DEVICEFARM_LOG_DIR/experiment" 2>&1 | tee "$DEVICEFARM_LOG_DIR/session.txt"
+      - timeout $((PICTURE_EXPERIMENT_MINUTES * 60)) bash package/session.sh package "$DEVICEFARM_LOG_DIR/experiment" 2>&1 | tee "$DEVICEFARM_LOG_DIR/session.txt"
 
 artifacts:
   - $DEVICEFARM_LOG_DIR

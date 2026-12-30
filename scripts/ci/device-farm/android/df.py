@@ -113,7 +113,7 @@ def run(files: str, device: str, folder: str, name: str) -> None:
     try:
         for kind, file in UPLOADS:
             uploads.append(upload(kind, str(directory / file)))
-        run_arn = schedule(name, device, *uploads, int(found.group(1)) + 10)
+        run_arn = schedule(name, device, *uploads, int(found.group(1)) + 2)
         result = wait(run_arn)
         artifacts(run_arn, folder)
         print("result:", result.get("result"), "device minutes:", result.get("deviceMinutes"), flush=True)
