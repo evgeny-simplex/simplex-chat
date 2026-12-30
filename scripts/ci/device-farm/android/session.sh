@@ -9,9 +9,11 @@ operations=${PICTURE_EXPERIMENT_OPERATIONS:-send,row,full,preview,anim}
 conditions=${PICTURE_EXPERIMENT_CONDITIONS:-main,background,little,big}
 seed=${PICTURE_EXPERIMENT_SEED:-1}
 repeat=${PICTURE_EXPERIMENT_REPEAT:-0.05}
+encrypted=${PICTURE_EXPERIMENT_ENCRYPTED:-1}
 minutes=${PICTURE_EXPERIMENT_MINUTES:-85}
 deadline=$((SECONDS + minutes * 60))
 reserve=600
+overrun_seconds=300
 idle_seconds=30
 monitor_seconds=10
 start_seconds=120
@@ -187,11 +189,11 @@ idle before
 
 section "groups"
 budget=$((deadline - SECONDS - reserve))
-if [ "$budget" -lt 60 ]; then
+if [ "$budget" -lt $((overrun_seconds + 60)) ]; then
   echo "error: $minutes minutes leave no time for the groups"
   exit 1
 fi
-instrument main "$budget" -e operations "$operations" -e conditions "$conditions" -e seed "$seed" -e repeat "$repeat" -e out "$results/main.tsv"
+instrument main "$budget" -e operations "$operations" -e conditions "$conditions" -e seed "$seed" -e repeat "$repeat" -e deadline "$((budget - overrun_seconds))" -e encrypted "$encrypted" -e out "$results/main.tsv"
 
 section "idle"
 idle after
@@ -209,7 +211,7 @@ while read -r measurement; do
     break
   fi
   measured=$((measured + 1))
-  instrument "memory-$measured" "$((left < 300 ? left : 300))" -e memory "$measurement" -e out "$results/memory-$measured.tsv"
+  instrument "memory-$measured" "$((left < 300 ? left : 300))" -e memory "$measurement" -e encrypted "$encrypted" -e out "$results/memory-$measured.tsv"
 done < "$out/memory.txt"
 
 section "monitor"

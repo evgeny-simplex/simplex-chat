@@ -590,6 +590,7 @@ The parameters of testspec.yml:
 | `PICTURE_EXPERIMENT_CONDITIONS` | main,background,little,big |
 | `PICTURE_EXPERIMENT_SEED` | 1 |
 | `PICTURE_EXPERIMENT_REPEAT` | 0.05 |
+| `PICTURE_EXPERIMENT_ENCRYPTED` | 1, passed to the main run and to each peak-memory launch |
 | `PICTURE_EXPERIMENT_MINUTES` | 85, the session's limit |
 
 ```mermaid
@@ -606,7 +607,7 @@ sequenceDiagram
     D-->>S: TEMPERATURE and WAKEFULNESS lines in monitor.tsv
   and
     S->>S: 30 s idle, the line IDLE before in idle.tsv
-    S->>D: am instrument PictureExperimentTest, until 10 min before the limit
+    S->>D: am instrument PictureExperimentTest: groups started until about 15 min before the limit, stopped 10 min before it
     D-->>S: EXPERIMENT lines: main.tsv, the output: main.log
     S->>S: 30 s idle, the line IDLE after
     S->>D: perfetto stopped, trace.pftrace pulled
@@ -634,7 +635,8 @@ The app's first start runs the database migrations of a new install before the i
 the session waits until the app's process uses at most 10 CPU ticks per 2 s for 6 s, at most 120 s, then stops it;
 each instrumented launch starts the chat controller again, without migrations,
 and the runner starts once it has started; a launch whose controller has not started after 120 s fails.
-The main run ends at the latest 10 minutes before the limit;
+The main run's `deadline` ends 5 minutes before the main run's own limit, about 15 minutes before the session's,
+and after it the main run starts no group; the main run is stopped at the latest 10 minutes before the limit;
 the idle phase, the trace's pull and the peak-memory launches follow,
 each launch started until 3 minutes before the limit.
 The session's files: main.tsv, main.log, memory.txt, memory-N.tsv and .log, idle.tsv, monitor.tsv, trace.pftrace,
