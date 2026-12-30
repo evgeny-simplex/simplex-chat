@@ -309,13 +309,12 @@ class ComparisonTest(unittest.TestCase):
 class RecordsTest(unittest.TestCase):
     def test_streamed_launches_with_memory(self):
         memory = []
-        measured = (("master", 80, 100, None, None), ("sandbox-new", 90, 150, None, None), ("sandbox-reuse", 90, 130, 95, 140))
-        for side, after_reset, peak, kept, two in measured:
+        measured = (("master", 80, 100, 82), ("sandbox-new", 90, 150, 90), ("sandbox-reuse", 90, 130, 95))
+        for side, after_reset, peak, after_close in measured:
             launch = Results(memory=f"row/jpeg-sent/{side}")
             launch.source("jpeg-sent")
             launch.add("DEVICE", "memory_reset", 0)
-            launch.add("DEVICE", "memory_after_reset_bytes", after_reset * 1048576)
-            launch.add("MEMORY", "row", "jpeg-sent", side, peak * 1048576, *([kept * 1048576, two * 1048576] if kept else []))
+            launch.add("MEMORY", "row", "jpeg-sent", side, peak * 1048576, after_reset * 1048576, after_close * 1048576)
             if side == "sandbox-reuse":
                 launch.add("DEVICE", "failure:row:jpeg-sent:sandbox-reuse:background", "chatImageNextFrameBitmap returned -1")
             launch.add("END", 0, 0, 0)
@@ -330,17 +329,21 @@ class RecordsTest(unittest.TestCase):
         self.assertEqual([launch["launch"] for launch in report["launches"]], [1, 2, 3, 4])
         self.assertEqual(list(report["devices"]), ["Google Pixel 8a, akita"])
         new = row(report["memory"], side="sandbox-new")
-        self.assertEqual((new["peak_bytes"], new["after_reset_bytes"], new["increase_bytes"]), (150 * 1048576, 90 * 1048576, 60 * 1048576))
+        self.assertEqual((new["peak_bytes"], new["after_reset_bytes"], new["increase_bytes"], new["kept_after_close_bytes"]), (150 * 1048576, 90 * 1048576, 60 * 1048576, 0))
         self.assertAlmostEqual(new["increase_over_master"], 3.0)
-        self.assertIsNone(row(report["memory"], side="master")["increase_over_master"])
+        self.assertAlmostEqual(new["kept_over_master"], 0.0)
+        master = row(report["memory"], side="master")
+        self.assertEqual((master["increase_bytes"], master["kept_after_close_bytes"], master["increase_over_master"], master["kept_over_master"]), (20 * 1048576, 2 * 1048576, None, None))
         reuse = row(report["memory"], side="sandbox-reuse")
-        self.assertEqual((reuse["kept_after_close_bytes"], reuse["two_pictures_increase_bytes"], reuse["failed"]), (5 * 1048576, 50 * 1048576, True))
+        self.assertEqual((reuse["after_close_bytes"], reuse["kept_after_close_bytes"], reuse["failed"]), (95 * 1048576, 5 * 1048576, True))
+        self.assertAlmostEqual(reuse["kept_over_master"], 2.5)
         self.assertEqual(
             [(item["run"], item["side"], item["condition"], item["reason"]) for item in report["failed"]], [("memory", "sandbox-reuse", "background", "chatImageNextFrameBitmap returned -1")]
         )
         markdown = experiment.render(report)
-        self.assertIn("| row | jpeg-sent | sandbox-new | 150 | 90.0 | 60.0 | 3.00 | - | - |", markdown)
-        self.assertIn("| row | jpeg-sent | sandbox-reuse | 130 | 90.0 | 40.0 failed | 2.00 | 5.00 | 50.0 |", markdown)
+        self.assertIn("| row | jpeg-sent | master | 100 | 80.0 | 20.0 | - | 2.00 | - |", markdown)
+        self.assertIn("| row | jpeg-sent | sandbox-new | 150 | 90.0 | 60.0 | 3.00 | 0.000 | 0.00 |", markdown)
+        self.assertIn("| row | jpeg-sent | sandbox-reuse | 130 | 90.0 | 40.0 failed | 2.00 | 5.00 | 2.50 |", markdown)
 
     def test_failed_reset_of_the_peak_memory(self):
         launch = Results(memory="row/jpeg-sent/master")

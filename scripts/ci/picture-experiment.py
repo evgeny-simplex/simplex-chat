@@ -791,20 +791,27 @@ def memory_report(launches: list[Launch], order: Callable[[tuple], tuple]) -> li
     measured = {}
     failed = set()
     for launch in launches:
-        after_reset = optional_int(launch.device.get("memory_after_reset_bytes", ""))
-        for operation, source, side, peak, kept, peak_two in launch.memory:
-            measured[(launch.label, operation, source, side)] = (peak, after_reset, kept, peak_two)
+        for operation, source, side, peak, after_reset, after_close in launch.memory:
+            measured[(launch.label, operation, source, side)] = (peak, after_reset, after_close)
             if any(key.startswith("failure:") for key in launch.device):
                 failed.add((launch.label, operation, source, side))
 
-    def increase(peak: Optional[int], after_reset: Optional[int]) -> Optional[int]:
-        return peak - after_reset if peak is not None and after_reset is not None else None
+    def over_reset(value: Optional[int], after_reset: Optional[int]) -> Optional[int]:
+        return value - after_reset if value is not None and after_reset is not None else None
+
+    def increases(key: tuple) -> tuple[Optional[int], Optional[int]]:
+        peak, after_reset, after_close = measured[key]
+        return over_reset(peak, after_reset), over_reset(after_close, after_reset)
+
+    def over_master(own: Optional[int], master: Optional[int]) -> Optional[float]:
+        return own / master if own is not None and master is not None and master > 0 else None
 
     rows = []
     for key in sorted(measured, key=lambda key: order((key[0], 0, key[1], key[2], "", key[3]))):
-        peak, after_reset, kept, peak_two = measured[key]
-        master = measured.get(key[:3] + ("master",))
-        own, masters = increase(peak, after_reset), increase(*master[:2]) if master else None
+        peak, after_reset, after_close = measured[key]
+        increase, kept = increases(key)
+        master = key[:3] + ("master",)
+        masters = increases(master) if key[3] != "master" and master in measured else (None, None)
         rows.append(
             {
                 "device": key[0],
@@ -813,10 +820,11 @@ def memory_report(launches: list[Launch], order: Callable[[tuple], tuple]) -> li
                 "side": key[3],
                 "peak_bytes": peak,
                 "after_reset_bytes": after_reset,
-                "increase_bytes": own,
-                "increase_over_master": own / masters if key[3] != "master" and own is not None and masters else None,
-                "kept_after_close_bytes": increase(kept, after_reset),
-                "two_pictures_increase_bytes": increase(peak_two, after_reset),
+                "after_close_bytes": after_close,
+                "increase_bytes": increase,
+                "increase_over_master": over_master(increase, masters[0]),
+                "kept_after_close_bytes": kept,
+                "kept_over_master": over_master(kept, masters[1]),
                 "failed": key in failed,
             }
         )
@@ -1151,15 +1159,15 @@ def render_memory(rows: list[dict]) -> list[str]:
     return [
         "### Peak memory",
         "",
-        "One process per measurement, under the background condition. Increase: the peak less the memory after the peak's reset,",
-        "the process's own memory before the operation; over master: the increase over master's of the same operation and source.",
-        "Kept after close and two pictures: the memory left after the first picture closed and the peak over two pictures,",
-        "each less the memory after the reset, when the runner measures them; failed: the measured operation failed.",
+        "One process per measurement, two consecutive operations of the side on the source, under the background condition.",
+        "Increase: the peak over both operations less the memory after the peak's reset, the process's own memory before them;",
+        "kept after close: the memory after the second operation closed less the same; over master: each over master's of the same",
+        "operation and source, where master's is above 0; failed: an operation of the measurement failed.",
         "",
     ] + table(
-        ["Operation", "Source", "Side", "Peak, MiB", "After reset, MiB", "Increase, MiB", "Increase over master", "Kept after close, MiB", "Two pictures, MiB"],
+        ["Operation", "Source", "Side", "Peak, MiB", "After reset, MiB", "Increase, MiB", "Increase over master", "Kept after close, MiB", "Kept over master"],
         [
-            [row["operation"], row["source"], row["side"], mib(row["peak_bytes"]), mib(row["after_reset_bytes"]), mib(row["increase_bytes"]) + (" failed" if row["failed"] else ""), fraction(row["increase_over_master"], 2), mib(row["kept_after_close_bytes"]), mib(row["two_pictures_increase_bytes"])]
+            [row["operation"], row["source"], row["side"], mib(row["peak_bytes"]), mib(row["after_reset_bytes"]), mib(row["increase_bytes"]) + (" failed" if row["failed"] else ""), fraction(row["increase_over_master"], 2), mib(row["kept_after_close_bytes"]), fraction(row["kept_over_master"], 2)]
             for row in rows
         ],
     )

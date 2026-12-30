@@ -673,7 +673,7 @@ python3 scripts/ci/picture-experiment.py [--trace trace.pftrace] [--json analysi
   GROUP   group, operation, source, condition, order index, thermal status, temperature or empty, headroom or empty
   BLOCK   group, side, block, start ns, end ns, operations, energy nJ or empty, purpose: timed or energy
   IDLE    group, start ns, end ns, the process's CPU ns over the pause, optional
-  MEMORY  operation, source, side, peak bytes, optional: bytes after the first picture closed, peak bytes over two pictures
+  MEMORY  operation, source, side, peak bytes over two pictures, bytes after the peak's reset, bytes after the second picture closed
   ```
 
   A runner pauses 3 s before each group and writes the pause as its IDLE line;
@@ -713,9 +713,9 @@ python3 scripts/ci/picture-experiment.py [--trace trace.pftrace] [--json analysi
   the thermal status and headroom of its GROUP line,
   and the hottest CPU sensor of monitor.tsv at the group's first block, interpolated between the 10 s samples,
   and its rise over the first group's; a note counts the groups started more than 1 °C above.
-- Peak memory of each MEMORY line, its increase over `memory_after_reset_bytes` of its launch,
-  and that increase over master's of the same operation and source;
-  the memory left after the first picture and the peak over two pictures, each over the same, when the line has them;
+- Peak memory of each MEMORY line: the increase of its peak over its bytes after the reset,
+  and the memory kept after close, the bytes after the second picture closed less the same,
+  each over master's of the same operation and source;
   the excluded operations per side and code; the repeated groups against their first run.
 - Checks, reported as errors, and with `--strict` exit 1: a launch without END, END counts unlike the lines read,
   an aborted launch, a `memory_reset` other than 0, a group without samples, samples without their BLOCK line,
