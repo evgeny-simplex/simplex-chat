@@ -2,6 +2,9 @@ package chat.simplex.common.model
 
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import chat.simplex.common.platform.Log
+import chat.simplex.common.platform.TAG
+import chat.simplex.common.platform.chatModelBench
 import chat.simplex.common.platform.chatModelSwap
 import chat.simplex.common.platform.isMainThread
 import chat.simplex.common.platform.startModelWake
@@ -9,6 +12,71 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 var startModelWaiter: () -> Unit = ::startModelWake
+
+object FrameBench {
+  private var started = false
+  private var phase = 0L
+  private var rate = 0L
+  private var lastCounter = 0L
+  private var reads = 0
+  private var coalesced = 0L
+  private var firstRead = 0L
+  private var lastRead = 0L
+  private val latencies = ArrayList<Long>()
+  private val swaps = ArrayList<Long>()
+
+  fun start() {
+    if (started) return
+    started = true
+    Thread {
+      try {
+        Thread.sleep(20000)
+        for ((i, r) in listOf(10L, 100L, 1000L, 10000L, 100000L).withIndex()) {
+          val s = chatModelBench(r, 3, i + 1)
+          Log.e(TAG, "framerate writer phase=${i + 1} rate=$r writes=${s[0]} elapsedMs=${s[1] / 1000000} applyUs median=${s[2] / 1000.0} p95=${s[3] / 1000.0} max=${s[4] / 1000.0} failed=${s[5]}")
+          Thread.sleep(1000)
+        }
+        chatModelBench(10, 1, 99)
+      } catch (e: Throwable) {
+        Log.e(TAG, "framerate writer: ${e.stackTraceToString()}")
+      }
+    }.apply { isDaemon = true; start() }
+  }
+
+  fun onSwap(t0: Long, t1: Long) {
+    val b = ModelStore.block(ModelLayout.TYPE_SUBS_TOTAL, 1) ?: return
+    val p = b.long(0)
+    val c = b.long(8)
+    if (p != phase) {
+      report()
+      phase = p
+      rate = b.long(24)
+      lastCounter = 0
+      reads = 0
+      coalesced = 0
+      latencies.clear()
+      swaps.clear()
+      firstRead = t1
+    }
+    swaps.add(t1 - t0)
+    if (c != lastCounter) {
+      reads++
+      coalesced += c - lastCounter - 1
+      lastCounter = c
+      latencies.add(t1 - b.long(16))
+      lastRead = t1
+    }
+  }
+
+  private fun us(xs: List<Long>, q: Double): String =
+    if (xs.isEmpty()) "-" else "%.1f".format(xs.sorted()[minOf(xs.size - 1, (xs.size * q).toInt())] / 1000.0)
+
+  private fun report() {
+    if (phase == 0L) return
+    val secs = (lastRead - firstRead) / 1e9
+    Log.e(TAG, "framerate reader phase=$phase rate=$rate reads=$reads readsPerSec=${if (secs > 0) "%.1f".format(reads / secs) else "-"} coalesced=$coalesced latencyUs median=${us(latencies, 0.5)} p95=${us(latencies, 0.95)} max=${us(latencies, 1.0)} swaps=${swaps.size} swapUs median=${us(swaps, 0.5)} p95=${us(swaps, 0.95)} max=${us(swaps, 1.0)}")
+  }
+}
 
 class ModelBlock(private val buffer: ByteBuffer, private val base: Int, val size: Int) {
   fun long(off: Int): Long = buffer.getLong(base + off)
@@ -46,10 +114,14 @@ object ModelStore {
   private val chunks = arrayOf(ArrayList<Chunk?>(), ArrayList<Chunk?>())
   private var front = -1
 
-  fun attach() = swap(attach = true)
+  fun attach() {
+    swap(attach = true)
+    FrameBench.start()
+  }
 
   fun swap(attach: Boolean = false) {
     assert(isMainThread())
+    val t0 = System.nanoTime()
     val r = chatModelSwap(ids(0), ids(1), attach) ?: return
     val head = r[0] as LongArray
     front = head[1].toInt()
@@ -66,6 +138,7 @@ object ModelStore {
       if (attach) roots.values.forEach { it.version.intValue++ }
       for (j in 0 until count) roots[head[4 + n + 2 * j].toInt()]?.let { it.version.intValue++ }
     }
+    FrameBench.onSwap(t0, System.nanoTime())
   }
 
   private fun ids(v: Int) = IntArray(chunks[v].size) { chunks[v][it]?.id ?: 0 }

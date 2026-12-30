@@ -10,7 +10,7 @@
 set -euo pipefail
 
 name=$1
-branch=${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}
+branch=ep/core-model-subscriptions-work
 head_repository=$(jq ".pull_request.head.repo.id // $GITHUB_REPOSITORY_ID" "$GITHUB_EVENT_PATH")
 runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" | jq -r --arg branch "$branch" --argjson head_repository "$head_repository" '
   [.artifacts[]

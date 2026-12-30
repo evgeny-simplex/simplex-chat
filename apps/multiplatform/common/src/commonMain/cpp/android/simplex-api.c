@@ -370,3 +370,41 @@ JNIEXPORT jint JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatModelEventFd(JNIEnv *env, jclass clazz) {
     return chat_model_event_fd();
 }
+
+#include <time.h>
+#include <stdlib.h>
+
+static int64_t bench_now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+static int bench_cmp(const void *a, const void *b) {
+    int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelBench(JNIEnv *env, jclass clazz, jlong rate, jint seconds, jint phase) {
+    int64_t n = rate * seconds, interval = 1000000000 / rate, done = 0, failed = 0;
+    int64_t *applyNs = malloc(sizeof(int64_t) * (size_t)(n > 0 ? n : 1));
+    int64_t t0 = bench_now();
+    for (int64_t i = 0; i < n; i++) {
+        int64_t target = t0 + i * interval, t;
+        while ((t = bench_now()) < target)
+            if (target - t > 2000000) usleep((useconds_t)((target - t - 1000000) / 1000));
+        int64_t block[4] = {phase, i + 1, bench_now(), rate};
+        chat_model_write w = {0, CHAT_MODEL_PUT, 1, 0, sizeof block};
+        int64_t a = bench_now();
+        if (chat_model_apply(&w, 1, (const uint8_t *)block) != 0) failed++;
+        applyNs[done++] = bench_now() - a;
+    }
+    int64_t elapsed = bench_now() - t0;
+    qsort(applyNs, (size_t)done, sizeof(int64_t), bench_cmp);
+    jlong out[6] = {done, elapsed, done > 0 ? applyNs[done / 2] : 0, done > 0 ? applyNs[done * 95 / 100] : 0, done > 0 ? applyNs[done - 1] : 0, failed};
+    free(applyNs);
+    jlongArray result = (*env)->NewLongArray(env, 6);
+    (*env)->SetLongArrayRegion(env, result, 0, 6, out);
+    return result;
+}
