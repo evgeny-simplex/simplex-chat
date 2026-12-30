@@ -343,7 +343,9 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
       "DEVICE", "timed_blocks",
       "each timed block after a side's first ends after a fifth of the side's minimum of operations, ${ExperimentOperation.Row.blockOperations} for showing and " +
         "${ExperimentOperation.Send.blockOperations} for sending, or after 3 s for showing and 5 s for sending, so that the sides alternate " +
-        "and a side with its minimum of operations has at least $MIN_TIMED_BLOCKS timed blocks"
+        "and a side with its minimum of operations has at least $MIN_TIMED_BLOCKS timed blocks; once a side of an operation for showing has stopped, " +
+        "it runs one operation, without SAMPLE and BLOCK lines, in its place of each later round of the sides that have not, " +
+        "so that their blocks follow other sides' operations as in the alternation"
     )
     results.line(
       "DEVICE", "stopping_rule",
@@ -451,7 +453,10 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     val states = group.sides.shuffled(Random(parameters.seed + id)).map(::SideState)
     var forward = true
     while (states.any { !it.done }) {
-      for (state in if (forward) states else states.asReversed()) if (!state.done) runBlock(group, id, run, state)
+      for (state in if (forward) states else states.asReversed()) {
+        if (!state.done) runBlock(group, id, run, state)
+        else if (group.operation.shows && states.any { !it.done }) runUnsampledOperation(group, state)
+      }
       forward = !forward
     }
     if (group.operation.shows) {
@@ -527,17 +532,19 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     var operations = 0
     var failure: String? = null
     do {
-      val outcome = try {
-        work()
-      } catch (e: Exception) {
-        ExperimentOutcome.Failed(e.toString())
-      }
+      val outcome = perform(work)
       outcome.free()
       if (failure == null && outcome is ExperimentOutcome.Failed) failure = outcome.reason
       operations++
     } while (platform.nanos() - start < nanos)
     val end = platform.nanos()
     return EnergyBlock(start, end, operations, energySince(energy), failure)
+  }
+
+  private fun runUnsampledOperation(group: ExperimentGroup, state: SideState) {
+    state.side.side.sandboxInstances?.let { chatBenchConfigure(1, it) }
+    val outcome = thread(group.condition).call { perform(state.side.work).also { it.free() } }
+    if (outcome is ExperimentOutcome.Failed) failed(group, state.side.side, "between other sides' blocks: ${outcome.reason}")
   }
 
   private fun placementFailure(condition: ExperimentCondition): String? = when (val placement = placements.getValue(condition)) {
@@ -561,11 +568,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     val threadCpu = chatBenchThreadCpuNs()
     val firstCpu = chatBenchCurrentCpu()
     val started = platform.nanos()
-    val outcome = try {
-      work()
-    } catch (e: Exception) {
-      ExperimentOutcome.Failed(e.toString())
-    }
+    val outcome = perform(work)
     val ended = platform.nanos()
     val lastCpu = chatBenchCurrentCpu()
     val threadCpuEnd = chatBenchThreadCpuNs()
@@ -778,6 +781,13 @@ private class Measured(
 private class SandboxCalls(val count: Long, val misplaced: Long, val cpus: Long, val lastCpu: Int)
 
 private class EnergyBlock(val start: Long, val end: Long, val operations: Int, val energyNj: Long?, val failure: String?)
+
+private fun perform(work: () -> ExperimentOutcome): ExperimentOutcome =
+  try {
+    work()
+  } catch (e: Exception) {
+    ExperimentOutcome.Failed(e.toString())
+  }
 
 private class ExperimentResults(file: File, private val platform: ExperimentPlatform) {
   private val writer = file.absoluteFile.apply { parentFile?.mkdirs() }.bufferedWriter()
