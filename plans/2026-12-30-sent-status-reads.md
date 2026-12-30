@@ -62,3 +62,17 @@ sequenceDiagram
   (`/SimpleX chat client/direct tests/delivery receipts/`, `/SimpleX chat client/group tests/group delivery receipts/`).
 - The query plans, for the two new queries.
 - A/B of allocation against master, with the method of the costs page.
+
+## Results
+
+- Reduced build 52844633807, SQLite: 508 of 509 examples passed;
+  the query plans test failed for the two new queries, whose plans are committed (`SEARCH chat_items USING INTEGER PRIMARY KEY`).
+- A/B on an x86-64 builder, CLI builds of master 55fd5cdf9d with and without the change,
+  a group of 20 with delivery receipts and a direct pair, allocation per message from `+RTS -s`:
+
+  | Unit | Master | Change |
+  |---|---|---|
+  | group message sent to 19 members, with its 19 receipts | 55.7 MiB | −3.80 MiB (−6.8%) |
+  | direct message sent, with its receipt | 3.68 MiB | −106 KiB (−2.9%) |
+  | group message received | 2.65 MiB | unchanged |
+  | direct message received | 2.71 MiB | unchanged |
