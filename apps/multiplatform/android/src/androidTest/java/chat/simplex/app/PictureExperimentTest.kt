@@ -29,7 +29,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import chat.simplex.common.platform.chatBenchMasterResizeImage
 import chat.simplex.common.platform.chatBenchMasterResizeImageUri
+import chat.simplex.common.platform.chatController
 import chat.simplex.common.platform.chatImageNextFrameBitmap
+import chat.simplex.common.platform.chatModel
 import chat.simplex.common.platform.toDirectBuffer
 import chat.simplex.common.views.helpers.MAX_IMAGE_SIZE
 import org.junit.Assume.assumeTrue
@@ -46,6 +48,7 @@ private const val MAX_IMAGE_DIMENSION = 4320
 private const val MAX_SOURCE_IMAGE_DIMENSION = 16384
 private const val MAX_DECODED_PIXELS = MAX_IMAGE_DIMENSION * MAX_IMAGE_DIMENSION
 private const val ANIMATION_DEADLINE_MILLIS = 60_000L
+private const val CHAT_CONTROLLER_WAIT_MILLIS = 120_000L
 private val EXIF_MIME_TYPES = setOf("image/jpeg", "image/webp", "image/heic", "image/heif")
 
 @RunWith(AndroidJUnit4::class)
@@ -65,12 +68,23 @@ class PictureExperimentTest {
           it.setTurnScreenOn(true)
         }
       }
-      PictureExperiment(AndroidExperiment(instrumentation), parameters, File(instrumentation.targetContext.cacheDir, EXPERIMENT_SOURCES_DIR)).run()
+      val controllerWaitMillis = awaitChatController()
+      PictureExperiment(AndroidExperiment(instrumentation, controllerWaitMillis), parameters, File(instrumentation.targetContext.cacheDir, EXPERIMENT_SOURCES_DIR)).run()
     }
+  }
+
+  private fun awaitChatController(): Long {
+    val start = SystemClock.elapsedRealtime()
+    while (chatModel.ctrlInitInProgress.value || !chatController.hasChatCtrl()) {
+      val waited = SystemClock.elapsedRealtime() - start
+      check(waited < CHAT_CONTROLLER_WAIT_MILLIS) { "the app's chat controller did not start within $CHAT_CONTROLLER_WAIT_MILLIS ms: ${chatModel.chatDbStatus.value}" }
+      Thread.sleep(100)
+    }
+    return SystemClock.elapsedRealtime() - start
   }
 }
 
-private class AndroidExperiment(private val instrumentation: Instrumentation) : ExperimentPlatform {
+private class AndroidExperiment(private val instrumentation: Instrumentation, private val controllerWaitMillis: Long) : ExperimentPlatform {
   private val context = instrumentation.targetContext
   private val power = context.getSystemService(PowerManager::class.java)
 
@@ -103,6 +117,7 @@ private class AndroidExperiment(private val instrumentation: Instrumentation) : 
     "interactive" to power.isInteractive.toString(),
     "dumpable" to Os.prctl(OsConstants.PR_GET_DUMPABLE, 0, 0, 0, 0).toString(),
     "process" to "the app's process under instrumentation, with ComponentActivity resumed and shown when locked, and the screen kept on",
+    "app_controller" to "the runner started after the app's own chat controller had started, awaited for $controllerWaitMillis ms",
     "main_thread" to "the app's main thread, by Instrumentation.runOnMainSync for each operation",
     "master_send" to "chat_bench_master_resize_image_file_uri(path, 14000), then chat_bench_master_resize_image_file(path, 261120, -1) decoded from base64; " +
       "for an output either returns empty, as for WebP: ImageDecoder.decodeBitmap of the file, Bitmap.compress at 85, PNG when the bitmap has alpha, " +

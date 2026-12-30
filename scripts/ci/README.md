@@ -632,7 +632,8 @@ WAKEFULNESS  time, mWakefulness of dumpsys power
 
 The app's first start runs the database migrations of a new install before the idle phase:
 the session waits until the app's process uses at most 10 CPU ticks per 2 s for 6 s, at most 120 s, then stops it;
-each instrumented launch starts the chat controller again, without migrations.
+each instrumented launch starts the chat controller again, without migrations,
+and the runner starts once it has started; a launch whose controller has not started after 120 s fails.
 The main run ends at the latest 10 minutes before the limit;
 the idle phase, the trace's pull and the peak-memory launches follow,
 each launch started until 3 minutes before the limit.
