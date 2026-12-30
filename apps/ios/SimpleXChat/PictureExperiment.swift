@@ -13,6 +13,7 @@ private let PRECISION = 0.05
 private let MIN_TIMED_BLOCKS = 5
 private let MEMORY_OPERATIONS = 2
 private let THERMAL_WAIT_NANOS: Int64 = 120_000_000_000
+private let THERMAL_WAIT_LAUNCH_NANOS: Int64 = 300_000_000_000
 private let IDLE_NANOS: Int64 = 3_000_000_000
 private let EXCLUDED_MISPLACED = 1
 private let EXCLUDED_FAILED = 2
@@ -181,6 +182,7 @@ public final class PictureExperiment {
     private var outputs = Set<String>()
     private var failures = Set<String>()
     private var startThermal: ThermalState?
+    private var thermalWaitLeft = THERMAL_WAIT_LAUNCH_NANOS
 
     public init(_ parameters: ExperimentParameters, maximumFramesPerSecond: Int, stream: @escaping ([String]) -> Void) throws {
         self.parameters = parameters
@@ -271,6 +273,7 @@ public final class PictureExperiment {
         startThermal = thermal()
         results.line("DEVICE", "thermal_status_start", startThermal?.status)
         results.line("DEVICE", "thermal_headroom_start", "")
+        results.line("DEVICE", "thermal_wait", "after each group's pause, the experiment's thread waits until ProcessInfo's thermalState is nominal, 0, read every second, at most \(THERMAL_WAIT_NANOS / 1_000_000_000) s per group and \(THERMAL_WAIT_LAUNCH_NANOS / 1_000_000_000) s over the launch; the GROUP line's thermal status is the state when the group starts")
         results.line("DEVICE", "sandbox_placement", "chat_bench_configure 1: at each call the worker takes the caller's QoS, and the call's limits are measured in the worker's processor time, with a cap of 60 s of elapsed time; placement_check_<condition>: chat_bench_sandbox_placement from the condition's thread, and a condition whose worker's QoS differs from its thread's fails")
         results.line("DEVICE", "sandbox_build", chat_bench_sandbox_build().map(fromCString))
         results.line("DEVICE", "excluded", "\(EXCLUDED_MISPLACED): a sandbox call of the operation ran on a worker that did not take the caller's placement, by chat_bench_sandbox_calls; \(EXCLUDED_FAILED): the operation failed, or the condition's placement failed and the operation did not run")
@@ -470,7 +473,9 @@ public final class PictureExperiment {
 
     private func awaitThermal() -> ThermalState? {
         guard startThermal != nil else { return nil }
-        let deadline = experimentNanos() + THERMAL_WAIT_NANOS
+        let start = experimentNanos()
+        let deadline = start + min(THERMAL_WAIT_NANOS, thermalWaitLeft)
+        defer { thermalWaitLeft -= experimentNanos() - start }
         while true {
             let now = thermal()
             if now.status == 0 || experimentNanos() >= deadline { return now }
