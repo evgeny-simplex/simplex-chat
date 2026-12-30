@@ -61,8 +61,8 @@ Java_chat_simplex_common_platform_CoreKt_pipeStdOutToSocket(JNIEnv *env, __unuse
 static char rts_options[64];
 
 static void record_rts_options(int argc, char *argv[]) {
-    for (int i = 1; i < argc && strlen(rts_options) + strlen(argv[i]) + 2 <= sizeof(rts_options); i++) {
-        if (i > 1) strcat(rts_options, " ");
+    for (int i = 0; i < argc && strlen(rts_options) + strlen(argv[i]) + 2 <= sizeof(rts_options); i++) {
+        if (i > 0) strcat(rts_options, " ");
         strcat(rts_options, argv[i]);
     }
 }
