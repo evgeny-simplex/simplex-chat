@@ -4,6 +4,7 @@ EXPORTS
     hs_init_with_rtsopts
     hs_thread_done
     chat_migrate_init
+    chat_migrate_init_key
     chat_migrate_init_queue
     chat_close_store
     chat_send_cmd

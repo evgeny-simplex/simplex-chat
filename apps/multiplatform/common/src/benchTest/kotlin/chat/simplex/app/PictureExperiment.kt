@@ -24,7 +24,7 @@ import chat.simplex.common.platform.chatBenchSandboxTotals
 import chat.simplex.common.platform.chatBenchSetThread
 import chat.simplex.common.platform.chatBenchThreadCpuNs
 import chat.simplex.common.platform.chatEncryptFile
-import chat.simplex.common.platform.chatMigrateInit
+import chat.simplex.common.platform.chatMigrateInitKey
 import chat.simplex.common.platform.nativeChatImageClose
 import chat.simplex.common.platform.nativeChatImageOpen
 import chat.simplex.common.platform.nativeChatPrepareImage
@@ -309,7 +309,8 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
     results.line("DEVICE", "encrypted", if (parameters.encrypted) 1 else 0)
     results.line(
       "DEVICE", "encryption",
-      "with encrypted 1, the sources of row and full are stored as chat_encrypt_file of a temporary chat controller writes them, as master's apps store received files by default"
+      "with encrypted 1, the sources of row and full are stored as chat_encrypt_file writes them, as master's apps store received files by default, " +
+        "by a temporary chat controller in background mode, whose agent runs only its subscriber thread"
     )
     results.line("DEVICE", "available_processors", Runtime.getRuntime().availableProcessors())
     cpuValues("cpu_capacity")?.let { results.line("DEVICE", "cpu_capacity", it.joinToString(",")) }
@@ -800,7 +801,7 @@ private class ExperimentSources(private val dir: File, private val platform: Exp
   val made: Collection<ExperimentSource> get() = sources.values
   val generated = ArrayList<String>()
   private val controller: ChatCtrl by lazy {
-    val migrated = chatMigrateInit(File(dir, "controller").absolutePath, "", MigrationConfirmation.YesUp.value)
+    val migrated = chatMigrateInitKey(File(dir, "controller").absolutePath, "", 0, MigrationConfirmation.YesUp.value, 1)
     val result = json.decodeFromString(DBMigrationResult.serializer(), migrated[0] as String)
     check(result == DBMigrationResult.OK) { "the temporary chat controller did not start: $result" }
     migrated[1] as ChatCtrl

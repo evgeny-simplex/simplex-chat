@@ -30,6 +30,7 @@ typedef long* chat_ctrl;
 */
 
 extern char *chat_migrate_init(const char *path, const char *key, const char *confirm, chat_ctrl *ctrl);
+extern char *chat_migrate_init_key(const char *path, const char *key, int keepKey, const char *confirm, int backgroundMode, chat_ctrl *ctrl);
 extern char *chat_close_store(chat_ctrl ctrl);
 extern char *chat_send_cmd_retry(chat_ctrl ctrl, const char *cmd, const int retryNum);
 extern char *chat_send_remote_cmd_retry(chat_ctrl ctrl, const int rhId, const char *cmd, const int retryNum);
@@ -110,6 +111,19 @@ char * encode_to_utf8_chars(JNIEnv *env, jstring string) {
     return (char *) jbytes;
 }
 
+static jobjectArray migrate_init_result(JNIEnv *env, jstring res, jlong ctrl) {
+    // Creating array of Object's (boxed values can be passed, eg. Long instead of long)
+    jobjectArray ret = (jobjectArray)(*env)->NewObjectArray(env, 2, (*env)->FindClass(env, "java/lang/Object"), NULL);
+    // Java's String
+    (*env)->SetObjectArrayElement(env, ret, 0, res);
+    // Java's Long
+    (*env)->SetObjectArrayElement(env, ret, 1,
+        (*env)->NewObject(env, (*env)->FindClass(env, "java/lang/Long"),
+        (*env)->GetMethodID(env, (*env)->FindClass(env, "java/lang/Long"), "<init>", "(J)V"),
+        ctrl));
+    return ret;
+}
+
 JNIEXPORT jobjectArray JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatMigrateInit(JNIEnv *env, jclass clazz, jstring dbPath, jstring dbKey, jstring confirm) {
     const char *_dbPath = encode_to_utf8_chars(env, dbPath);
@@ -120,17 +134,20 @@ Java_chat_simplex_common_platform_CoreKt_chatMigrateInit(JNIEnv *env, jclass cla
     (*env)->ReleaseStringUTFChars(env, dbPath, _dbPath);
     (*env)->ReleaseStringUTFChars(env, dbKey, _dbKey);
     (*env)->ReleaseStringUTFChars(env, confirm, _confirm);
+    return migrate_init_result(env, res, (jlong) _ctrl);
+}
 
-    // Creating array of Object's (boxed values can be passed, eg. Long instead of long)
-    jobjectArray ret = (jobjectArray)(*env)->NewObjectArray(env, 2, (*env)->FindClass(env, "java/lang/Object"), NULL);
-    // Java's String
-    (*env)->SetObjectArrayElement(env, ret, 0, res);
-    // Java's Long
-    (*env)->SetObjectArrayElement(env, ret, 1,
-        (*env)->NewObject(env, (*env)->FindClass(env, "java/lang/Long"),
-        (*env)->GetMethodID(env, (*env)->FindClass(env, "java/lang/Long"), "<init>", "(J)V"),
-        _ctrl));
-    return ret;
+JNIEXPORT jobjectArray JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatMigrateInitKey(JNIEnv *env, jclass clazz, jstring dbPath, jstring dbKey, jint keepKey, jstring confirm, jint backgroundMode) {
+    const char *_dbPath = encode_to_utf8_chars(env, dbPath);
+    const char *_dbKey = encode_to_utf8_chars(env, dbKey);
+    const char *_confirm = encode_to_utf8_chars(env, confirm);
+    long int *_ctrl = (long) 0;
+    jstring res = decode_to_utf8_string(env, chat_migrate_init_key(_dbPath, _dbKey, keepKey, _confirm, backgroundMode, &_ctrl));
+    (*env)->ReleaseStringUTFChars(env, dbPath, _dbPath);
+    (*env)->ReleaseStringUTFChars(env, dbKey, _dbKey);
+    (*env)->ReleaseStringUTFChars(env, confirm, _confirm);
+    return migrate_init_result(env, res, (jlong) _ctrl);
 }
 
 JNIEXPORT jstring JNICALL
