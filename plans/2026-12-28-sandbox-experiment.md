@@ -70,10 +70,12 @@ int chat_bench_reset_peak_memory(void);
 int64_t chat_bench_energy_nj(void);
 // totals since the start: instances created, ns creating them, ns freeing them, ns of the workers' CPU time
 void chat_bench_sandbox_totals(int64_t totals[4]);
-// since the previous call, of the calls with the caller's placement: the calls, the calls whose worker did not take it,
+// since the previous call, of the calls with the caller's placement: the calls, the calls whose worker did not take it
+// (on Linux and Android: whose affinity, policy, nice, RT priority or uclamp, read by the worker, differ from the caller's),
 // the CPUs where a worker started or ended a call (bit i for CPU i), the CPU where the last call ended
 void chat_bench_sandbox_calls(int64_t calls[4]);
-// JSON of a no-op call from the calling thread: placement, status, misplaced, and caller and worker,
+// JSON of a no-op call from the calling thread: placement, status, misplaced, on Linux and Android errno,
+// the errno of the worker's setpriority, sched_setaffinity and sched_setattr, 0 when it succeeded, and caller and worker,
 // each with policy, nice, rt_priority, util_min, util_max, cpus, cgroup and cpu on Linux and Android, qos, relative_priority and cpu on Apple
 char *chat_bench_sandbox_placement(void);
 // JSON of the sandbox's C compilation: optimized, optimized_for_size, memory, target, compiler

@@ -428,6 +428,13 @@ int sandbox_set_scheduling(uint32_t policy, int nice)
 #endif
 }
 
+void sandbox_fail_next_scheduling(void)
+{
+#ifdef __linux__
+  host_fail_next_scheduling();
+#endif
+}
+
 int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char *message)
 {
   Test test = {0, 0};

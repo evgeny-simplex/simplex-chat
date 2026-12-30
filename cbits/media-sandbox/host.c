@@ -16,6 +16,7 @@
 #include <unistd.h>
 #endif
 #ifdef __linux__
+#include <errno.h>
 #include <sched.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
@@ -60,6 +61,14 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
 
+#ifdef __linux__
+typedef struct {
+  int nice;
+  int affinity;
+  int scheduling;
+} PlacementErrors;
+#endif
+
 struct worker {
   sandbox *volatile session;
   Call call;
@@ -92,6 +101,7 @@ struct worker {
   cpu_set_t affinity;
   struct sched_attributes scheduling;
   int caller_read;
+  PlacementErrors errors;
 #endif
 };
 
@@ -1419,13 +1429,32 @@ static int read_placement(worker *w)
          syscall(__NR_sched_getattr, 0, &w->scheduling, sizeof(w->scheduling), 0) == 0;
 }
 
-static int apply_placement(const worker *w)
+static atomic_int fail_next_scheduling;
+
+void host_fail_next_scheduling(void)
+{
+  atomic_store(&fail_next_scheduling, 1);
+}
+
+static void apply_placement(worker *w)
 {
   struct sched_attributes scheduling = w->scheduling;
 
+  if (!w->caller_read)
+    return;
   scheduling.flags = scheduling.util_max ? SCHED_FLAG_UTIL_CLAMP_MIN | SCHED_FLAG_UTIL_CLAMP_MAX : 0;
-  return w->caller_read && sched_setaffinity(0, sizeof(w->affinity), &w->affinity) == 0 &&
-         syscall(__NR_sched_setattr, 0, &scheduling, 0) == 0;
+  w->errors.affinity = sched_setaffinity(0, sizeof(w->affinity), &w->affinity) == 0 ? 0 : errno;
+  w->errors.scheduling = atomic_exchange(&fail_next_scheduling, 0) ? EPERM : syscall(__NR_sched_setattr, 0, &scheduling, 0) == 0 ? 0 : errno;
+}
+
+static int has_caller_placement(const worker *w)
+{
+  struct sched_attributes own = {.size = sizeof(own)};
+  cpu_set_t affinity;
+
+  return w->caller_read && sched_getaffinity(0, sizeof(affinity), &affinity) == 0 && CPU_EQUAL(&affinity, &w->affinity) &&
+         syscall(__NR_sched_getattr, 0, &own, sizeof(own), 0) == 0 && own.policy == w->scheduling.policy && own.nice == w->scheduling.nice &&
+         own.priority == w->scheduling.priority && own.util_min == w->scheduling.util_min && own.util_max == w->scheduling.util_max;
 }
 #endif
 
@@ -1505,13 +1534,14 @@ static void serve(worker *w)
 #ifdef __APPLE__
     misplaced = pthread_set_qos_class_self_np(w->qos == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : w->qos, 0) != 0;
 #elif defined(__linux__)
-    misplaced = setpriority(PRIO_PROCESS, 0, w->nice) != 0;
+    w->errors = (PlacementErrors){.nice = setpriority(PRIO_PROCESS, 0, w->nice) == 0 ? 0 : errno};
     if (w->placed)
-      misplaced = !apply_placement(w) || misplaced;
+      apply_placement(w);
 #ifdef __ANDROID__
     else
       clamp_utilization(w->session->call != CALL_PREPARE && !w->session->frame_read ? MAX_UTILIZATION : 0);
 #endif
+    misplaced = w->placed && !has_caller_placement(w);
 #endif
     w->misplaced = w->placed && misplaced;
     if (w->placed) {
@@ -2182,6 +2212,9 @@ static void describe_thread(Json *json)
 typedef struct {
   Json json;
   int misplaced;
+#ifdef __linux__
+  PlacementErrors errors;
+#endif
 } Described;
 
 static void describe_worker(sandbox *session, void *argument)
@@ -2190,6 +2223,9 @@ static void describe_worker(sandbox *session, void *argument)
 
   host_leave_module(session);
   described->misplaced = session->worker->misplaced;
+#ifdef __linux__
+  described->errors = session->worker->errors;
+#endif
   describe_thread(&described->json);
   host_enter_module(session);
 }
@@ -2209,8 +2245,14 @@ char *chat_bench_sandbox_placement(void)
   }
   free(session);
   if (result.bytes)
+#ifdef __linux__
+    append_json(&result, "{\"placement\":%d,\"status\":%d,\"misplaced\":%d,\"errno\":{\"setpriority\":%d,\"sched_setaffinity\":%d,\"sched_setattr\":%d},\"caller\":%s,\"worker\":%s}",
+                atomic_load(&bench.placement), status, described.misplaced, described.errors.nice, described.errors.affinity, described.errors.scheduling,
+                caller_bytes, worker_bytes);
+#else
     append_json(&result, "{\"placement\":%d,\"status\":%d,\"misplaced\":%d,\"caller\":%s,\"worker\":%s}", atomic_load(&bench.placement), status,
                 described.misplaced, caller_bytes, worker_bytes);
+#endif
   return result.bytes;
 }
 

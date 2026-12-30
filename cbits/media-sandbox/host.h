@@ -109,6 +109,10 @@ SANDBOX_HIDDEN int host_handle_faults(void);
 
 SANDBOX_HIDDEN void host_fail_next_worker_set(void);
 
+#ifdef __linux__
+SANDBOX_HIDDEN void host_fail_next_scheduling(void);
+#endif
+
 SANDBOX_HIDDEN int host_guarded(sandbox *session, Call call, void *argument);
 
 SANDBOX_HIDDEN int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader, void *context, Call call, void *argument,

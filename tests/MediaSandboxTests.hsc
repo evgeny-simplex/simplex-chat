@@ -38,7 +38,7 @@ import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word32, Word64, Word8)
 import Foreign (Ptr, allocaArray, allocaBytes, castPtr, copyBytes, fillBytes, finalizeForeignPtr, free, freeStablePtr, mallocBytes, newStablePtr, nullPtr, peek, peekArray, peekByteOff, peekElemOff, pokeByteOff, sizeOf, with, withArrayLen, withForeignPtr)
-import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
+import Foreign.C (CInt (..), CSize (..), CString, Errno (..), ePERM, peekCAString)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
 import qualified Simplex.Messaging.Crypto as C
@@ -154,6 +154,8 @@ mediaSandboxTests = do
       if os == "linux" then alone "testStarvedDecode" else pendingWith "the test shares one CPU with a busy thread of a higher priority by the CPU affinity and nice of threads on Linux"
     it "should record the scheduling of the caller and of its host thread in a call with the caller's placement, count each call, the calls that did not take the caller's placement and the CPUs they ran on" $
       if os == "linux" then alone "testPlacementRecord" else pendingWith "the host copies the scheduling policy, nice, CPU affinity and utilization clamps on Linux and Android"
+    it "should count a call as not taking the caller's placement only when its host thread's scheduling differs from the caller's after a failed scheduling call, and record each call's errors" $
+      if os == "linux" then alone "testFailedScheduling" else pendingWith "the host copies the scheduling policy, nice, CPU affinity and utilization clamps on Linux and Android"
     it "should describe the compilation of the sandbox's C code" testSandboxBuild
 
 aloneTests :: [(String, IO ())]
@@ -181,7 +183,8 @@ aloneTests =
     ("testInstanceModes", testInstanceModes),
     ("testCpuTimeLimits", testCpuTimeLimits),
     ("testStarvedDecode", testStarvedDecode),
-    ("testPlacementRecord", testPlacementRecord)
+    ("testPlacementRecord", testPlacementRecord),
+    ("testFailedScheduling", testFailedScheduling)
   ]
 
 alone :: String -> Expectation
@@ -1811,6 +1814,28 @@ testPlacementRecord = do
       Just (J.Success thread) -> thread
       _ -> M.empty
 
+testFailedScheduling :: IO ()
+testFailedScheduling = do
+  benchConfigure 1 0
+  (taken, equal, set, differing) <- onOwnThread do
+    taken <- placementRecord
+    sandboxFailNextScheduling
+    equal <- placementRecord
+    set <- sandboxSetScheduling 3 5
+    sandboxFailNextScheduling
+    differing <- placementRecord
+    pure (taken, equal, set, differing)
+  benchConfigure 0 0
+  set `shouldBe` 0
+  map recorded [taken, equal, differing] `shouldBe` [(Just (J.Number 0), errors 0), (Just (J.Number 0), errors eperm), (Just (J.Number 1), errors eperm)]
+  where
+    placementRecord :: IO (M.Map String J.Value)
+    placementRecord = bracket benchSandboxPlacement free B.packCString >>= either fail pure . J.eitherDecodeStrict'
+    recorded record = (M.lookup "misplaced" record, J.fromJSON <$> M.lookup "errno" record)
+    errors :: Int -> Maybe (J.Result (M.Map String Int))
+    errors setattr = Just $ J.Success $ M.fromList [("setpriority", 0), ("sched_setaffinity", 0), ("sched_setattr", setattr)]
+    eperm = let Errno code = ePERM in fromIntegral code
+
 testSandboxBuild :: IO ()
 testSandboxBuild = do
   build <- bracket benchSandboxBuild free B.packCString >>= either fail pure . J.eitherDecodeStrict'
@@ -2183,6 +2208,8 @@ foreign import ccall unsafe "sandbox_crowd_one_cpu" sandboxCrowdOneCpu :: Word32
 foreign import ccall unsafe "sandbox_end_crowd" sandboxEndCrowd :: IO ()
 
 foreign import ccall unsafe "sandbox_set_scheduling" sandboxSetScheduling :: Word32 -> CInt -> IO CInt
+
+foreign import ccall unsafe "sandbox_fail_next_scheduling" sandboxFailNextScheduling :: IO ()
 
 foreign import ccall safe "sandbox_call_priority" sandboxCallPriority :: Ptr () -> CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> CString -> IO CInt
 
