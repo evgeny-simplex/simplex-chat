@@ -83,6 +83,10 @@ The test spec's matrix in the simulator, with the simulator's core built at -O0,
 | of the groups: pauses of 3 s; energy blocks, 24 s per group of 4 sides and 13 to 16 s per anim group | 2.8; 12.3 |
 | the UI test | 105.9 |
 
+With the test spec's deadline and the peak-memory launches after the groups, on 30 Dec (ios-sim run 52619063224),
+the groups' launch ran 29 of its 56 groups in 61 min from the UI test's start, as master's send is slow with the -O0 core,
+the 42 peak-memory launches of two operations each took 15 min, and the UI test 76 min.
+
 The groups of row, preview and anim end at the lengths of their blocks, at the caps of the stopping rule
 and, for anim, at the frame times, so the iPhone takes them about as the simulator does: 31.5 min with 1 repeat.
 Master's send takes 4 to 90 s in the simulator, as its core is built at -O0.
