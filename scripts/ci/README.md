@@ -697,7 +697,8 @@ python3 scripts/ci/picture-experiment.py [--trace trace.pftrace] [--json analysi
   of the process's, the caller and workers' and the process less idle processor time, and of the energy,
   with the 95% interval of 2000 resamples of the blocks with samples,
   each side resampled apart, or of the operations when a side has fewer than 5 such blocks;
-  the energy's interval when both sides have at least 5 blocks with energy, and short when either side's is.
+  the energy's interval when both sides have at least 5 blocks with energy, else the lowest and the highest ratio
+  of one block of the side over one block of master, and short when either side's is.
   A comparison where either side has failed operations shows their counts and its ratios as not comparable,
   as the means leave failed operations out, also when a side failed only in an energy block (the count marked +);
   the failed operations of each side and condition, and of each peak-memory launch,

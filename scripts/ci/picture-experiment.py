@@ -429,6 +429,14 @@ def resampled_ratio(side: Units, master: Units, seed: str, resamples: int) -> Op
     return [quantile(ratios, 0.025), quantile(ratios, 0.975)]
 
 
+def block_spread(side: Units, master: Units) -> Optional[list[float]]:
+    sides = [energy / operations for energy, operations in side if operations]
+    masters = [energy / operations for energy, operations in master if operations]
+    if not sides or not masters or min(masters) <= 0:
+        return None
+    return [min(sides) / max(masters), max(sides) / min(masters)]
+
+
 def index_in(values: list[str], value: str) -> int:
     return values.index(value) if value in values else len(values)
 
@@ -697,7 +705,9 @@ def comparison(side: Side, master: Side, energy: Energy, seed: int, resamples: i
         return ratio(sample_units(side, by_block, metric), sample_units(master, by_block, metric), name, True)
 
     def energy_ratio(own: Units, masters: Units, name: str) -> Optional[dict]:
-        return ratio(own, masters, name, len(own) >= MIN_BLOCKS and len(masters) >= MIN_BLOCKS)
+        by_blocks = len(own) >= MIN_BLOCKS and len(masters) >= MIN_BLOCKS
+        found = ratio(own, masters, name, by_blocks)
+        return {**found, "spread": None if by_blocks else block_spread(own, masters)} if found else None
 
     energies = [energy.side(side), energy.side(master)]
     label, run, operation, source, condition, name = side.key
@@ -983,8 +993,8 @@ def interval(values: Optional[list[float]], scale: float = 1) -> str:
 def ratio_cell(ratio: Optional[dict]) -> str:
     if not ratio:
         return "-"
-    ci = ratio["ci"]
-    return f"{ratio['ratio']:.2f}" + (f" [{ci[0]:.2f}, {ci[1]:.2f}]" if ci else "")
+    ci, spread = ratio["ci"], ratio.get("spread")
+    return f"{ratio['ratio']:.2f}" + (f" [{ci[0]:.2f}, {ci[1]:.2f}]" if ci else f" {{{spread[0]:.2f}, {spread[1]:.2f}}}" if spread else "")
 
 
 def fraction(value: Optional[float], digits: int) -> str:
@@ -1035,7 +1045,8 @@ def render_comparisons(rows: list[dict]) -> list[str]:
             "",
             "The ratio of each sandbox side's mean to master's in the same group, with its 95% interval from resampled blocks,",
             f"or from resampled operations where a side has fewer than {MIN_BLOCKS} blocks with samples;",
-            f"the energy's interval where both sides have at least {MIN_BLOCKS} blocks with energy; short: under {ENERGY_MIN_NS / 1e9:g} s of either side's blocks.",
+            f"the energy's interval where both sides have at least {MIN_BLOCKS} blocks with energy, else in braces the lowest and the highest ratio",
+            f"of one block of the side over one block of master; short: under {ENERGY_MIN_NS / 1e9:g} s of either side's blocks.",
             "Process CPU: every thread of the process; caller + worker: the calling thread and the sandbox's workers;",
             "less idle: the process less its CPU per second in the pauses before groups, times the operation's wall time.",
             "Failed: the failed operations of the sandbox side and of master in the timed blocks, + when one failed only in an energy block;",

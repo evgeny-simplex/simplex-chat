@@ -499,6 +499,8 @@ class EnergyTest(unittest.TestCase):
         self.assertAlmostEqual(compared["energy"]["ratio"], 2.0, places=6)
         self.assertAlmostEqual(compared["energy_sum"]["ratio"], 2.25, places=6)
         self.assertIsNone(compared["energy"]["ci"])
+        self.assertAlmostEqual(compared["energy"]["spread"][0], 2.0, places=6)
+        self.assertAlmostEqual(compared["energy"]["spread"][1], 2.0, places=6)
         self.assertFalse(compared["energy_short"])
         markdown = experiment.render(report)
         self.assertIn("| Operation | Source | Condition | Side | CPU | DDR | Memory interface | Fabric | GPU | Sum | CPU gross |", markdown)
@@ -528,7 +530,7 @@ class EnergyTest(unittest.TestCase):
         self.assertTrue(master["short"])
         self.assertAlmostEqual(master["net_uj_per_operation"], 0.4 * 0.75 / 40 * 1e6, places=3)
         self.assertTrue(row(report["comparisons"], side="sandbox-new")["energy_short"])
-        self.assertIn("| 2.00 short | 2.25 short | 0 / 0 |", experiment.render(report))
+        self.assertIn("| 2.00 {2.00, 2.00} short | 2.25 {2.25, 2.25} short | 0 / 0 |", experiment.render(report))
 
     def test_sending_energy_from_timed_blocks_with_samples(self):
         results, powered = self.build(operation="send")
@@ -540,6 +542,7 @@ class EnergyTest(unittest.TestCase):
         compared = row(report["comparisons"], side="sandbox-new")
         self.assertAlmostEqual(compared["energy"]["ratio"], 1.5, places=6)
         self.assertAlmostEqual(compared["energy"]["ci"][0], 1.5, places=6)
+        self.assertIsNone(compared["energy"]["spread"])
 
     def test_session_idle_phases_and_not_the_pauses_of_untraced_launches(self):
         results, powered = self.build(pauses=False)
@@ -574,6 +577,23 @@ class EnergyTest(unittest.TestCase):
         self.assertEqual((master["method"], master["purpose"], master["blocks"]), ("process", "energy", 2))
         self.assertAlmostEqual(master["net_uj_per_operation"], 1000)
         self.assertAlmostEqual(row(report["comparisons"], side="sandbox-new")["energy"]["ratio"], 1.5)
+
+    def test_energy_ratio_with_its_spread_over_blocks(self):
+        results = Results(model="iPhone14,7 iPhone", os="iOS 27.0", clock="clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)")
+        results.group(0)
+        for index in range(6):
+            results.block(0, "master", index, [10 * MS] * 4)
+            results.block(0, "sandbox-new", index, [10 * MS] * 4)
+        for index, side, energy_nj in ((6, "master", 4_000_000), (6, "sandbox-new", 6_000_000), (7, "sandbox-new", 9_000_000), (7, "master", 5_000_000)):
+            results.block(0, side, index, [0] * 4, energy_nj=energy_nj, purpose="energy")
+        results.end()
+        report = analysed(results.text())
+        energy = row(report["comparisons"], side="sandbox-new")["energy"]
+        self.assertAlmostEqual(energy["ratio"], 15 / 9)
+        self.assertIsNone(energy["ci"])
+        self.assertAlmostEqual(energy["spread"][0], 1.2)
+        self.assertAlmostEqual(energy["spread"][1], 2.25)
+        self.assertIn("| 1.67 {1.20, 2.25} | 0 / 0 |", experiment.render(report))
 
 
 class HostTest(unittest.TestCase):
