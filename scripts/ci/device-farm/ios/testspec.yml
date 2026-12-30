@@ -12,10 +12,12 @@ phases:
 
   pre_test:
     commands:
+      - /usr/bin/plutil -insert 'Tests iOS.OnlyTestIdentifiers' -json '["PictureExperimentUITests/testPictureExperiment"]' "$DEVICEFARM_XCUITESTRUN_FILE"
       - (cd "$DEVICEFARM_XCTEST_BUILD_DIRECTORY" && ls -la && plutil -p "$DEVICEFARM_XCUITESTRUN_FILE" | head -n 80) || true
 
   test:
     commands:
+      - set -o pipefail
       - cd "$DEVICEFARM_XCTEST_BUILD_DIRECTORY"
       - |-
         TEST_RUNNER_PICTURE_EXPERIMENT_OPERATIONS=send,row,preview,anim \
@@ -30,8 +32,7 @@ phases:
           -destination id=$DEVICEFARM_DEVICE_UDID \
           -xctestrun $DEVICEFARM_XCUITESTRUN_FILE \
           -derivedDataPath $DEVICEFARM_DERIVED_DATA_PATH \
-          -resultBundlePath "$DEVICEFARM_LOG_DIR/picture-experiment.xcresult" \
-          -only-testing:"Tests iOS/PictureExperimentUITests/testPictureExperiment" 2>&1 | tee "$DEVICEFARM_LOG_DIR/xcodebuild.log"
+          -resultBundlePath "$DEVICEFARM_LOG_DIR/picture-experiment.xcresult" 2>&1 | tee "$DEVICEFARM_LOG_DIR/xcodebuild.log"
 
   post_test:
     commands:

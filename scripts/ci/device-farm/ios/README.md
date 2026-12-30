@@ -55,6 +55,8 @@ A run of type `XCTEST_UI` on the Apple iPhone 14, with these uploads:
 
 The test spec runs on the host `macos_tahoe` with Xcode 27, the only host of Device Farm for iOS 27,
 which the iPhone 14 runs since December 2026; the apps are built with Xcode 26.3.
+That host's `xcodebuild` splits an argument at its spaces, so the test spec selects the UI test
+by `OnlyTestIdentifiers` in the `.xctestrun` file, in place of `-only-testing` with the target "Tests iOS".
 
 The test spec passes the parameters as `TEST_RUNNER_PICTURE_EXPERIMENT_<NAME>`:
 `OPERATIONS`, `CONDITIONS`, `SEED`, `REPEAT`,
