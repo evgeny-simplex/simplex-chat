@@ -52,9 +52,17 @@ sequenceDiagram
 ## Effects
 
 - The apps get the same items in `chatItemsStatusesUpdated`.
-- An item that the full read rejects, such as one whose content direction differs from `item_sent`:
-  before, its `SENT` and receipts changed nothing;
+- A sent item that the full read rejects (`badItem`, Store/Messages.hs:2372-2381 for contacts, :2462-2477 for groups):
+  its content of the received direction, or the status of its file of the received direction.
+  Before, its `SENT` and receipts changed nothing;
   after, the member status of a group item and `via_proxy` are written, and the item status is not.
+
+## Open pull requests
+
+- #8555 (messages of up to 16,000 characters) rewrites the same store functions and `updateItem`,
+  with the message ID and the continuations of each item:
+  whichever merges second reworks `getSndItemStatusesByAgentMsgId` to return them.
+- #7453 (broadcast feed) splits `getChatItemIdsByAgentMsgId` by chat column.
 
 ## Tests
 
@@ -66,7 +74,8 @@ sequenceDiagram
 ## Results
 
 - Reduced build 52844633807, SQLite: 508 of 509 examples passed;
-  the query plans test failed for the two new queries, whose plans are committed (`SEARCH chat_items USING INTEGER PRIMARY KEY`).
+  the query plans test failed for the two new queries,
+  whose plans are committed (`SEARCH chat_items USING INTEGER PRIMARY KEY`).
 - A/B on an x86-64 builder, CLI builds of master 55fd5cdf9d with and without the change,
   a group of 20 with delivery receipts and a direct pair, allocation per message from `+RTS -s`:
 
