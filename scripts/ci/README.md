@@ -702,7 +702,8 @@ python3 scripts/ci/picture-experiment.py [--trace trace.pftrace] [--json analysi
   the energy's interval when both sides have at least 5 blocks with energy, else the lowest and the highest ratio
   of one block of the side over one block of master, and short when either side's is.
   A comparison where either side has failed operations shows their counts and its ratios as not comparable,
-  as the means leave failed operations out, also when a side failed only in an energy block (the count marked +);
+  as the means leave failed operations out, also when a side failed only outside its timed blocks (the count marked +):
+  in an energy block, or in an operation that a stopped side runs between the other sides' blocks;
   the failed operations of each side and condition, and of each peak-memory launch,
   with the first reason the runner wrote, are a table of their own.
   An animation that master shows as its first frame only (DEVICE `master_first_frame_only`) is left out of the ratios.

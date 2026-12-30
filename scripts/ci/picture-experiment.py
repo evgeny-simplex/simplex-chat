@@ -1049,7 +1049,8 @@ def render_comparisons(rows: list[dict]) -> list[str]:
             f"of one block of the side over one block of master; short: under {ENERGY_MIN_NS / 1e9:g} s of either side's blocks.",
             "Process CPU: every thread of the process; caller + worker: the calling thread and the sandbox's workers;",
             "less idle: the process less its CPU per second in the pauses before groups, times the operation's wall time.",
-            "Failed: the failed operations of the sandbox side and of master in the timed blocks, + when one failed only in an energy block;",
+            "Failed: the failed operations of the sandbox side and of master in the timed blocks, + when one failed only outside them,",
+            "in an energy block or in an operation between other sides' blocks;",
             "a cell with failures is not comparable, as the means leave the failed operations out.",
         ]
         + paced_legend(compared)
@@ -1196,7 +1197,7 @@ def render_failed(rows: list[dict]) -> list[str]:
         "### Failed operations",
         "",
         "Per side and condition: the failed operations of the timed blocks, their attempts, and the first reason the runner wrote,",
-        "also of a side that failed only in an energy block; run memory: a peak-memory launch.",
+        "also of a side that failed only outside them, in an energy block or between other sides' blocks; run memory: a peak-memory launch.",
         "",
     ] + table(
         ["Run", "Operation", "Source", "Condition", "Side", "Failed", "Attempts", "Reason"],
