@@ -278,7 +278,7 @@ public final class PictureExperiment {
         let sending = ExperimentOperation.send
         results.line("DEVICE", "timed_blocks", "a timed block ends after \(showing.blockNanos / 1_000_000_000) s for showing and \(sending.blockNanos / 1_000_000_000) s for sending, and after the side's first block also after \(MAX_BLOCK_OPERATIONS) operations")
         results.line("DEVICE", "stopping_rule", "a side stops when the 95% interval of its mean, by Student's t with n-1 degrees of freedom, is within \(Int(PRECISION * 100))% of the mean after \(showing.minOperations) operations for showing and \(sending.minOperations) for sending, at \(showing.maxOperations) and \(sending.maxOperations) operations, or after \(SIDE_NANOS / 1_000_000_000) s of its sampled blocks")
-        results.line("DEVICE", "idle", "a pause of \(IDLE_NANOS / 1_000_000_000) s of the experiment's thread before each group's thermal wait and GROUP line, written as its IDLE line")
+        results.line("DEVICE", "idle", "a pause of \(IDLE_NANOS / 1_000_000_000) s of the experiment's thread before each group's thermal wait and GROUP line, written as its IDLE line with the process's CPU ns over it")
         let energyOperations = ExperimentOperation.allCases.filter(\.shows).map(\.rawValue).joined(separator: ", ")
         results.line("DEVICE", "energy_blocks", "after the timed blocks of \(energyOperations), 2 blocks of \(ExperimentOperation.row.blockNanos / 1_000_000_000) s of each side with included operations, in mirrored order of the sides, with the 8th BLOCK field energy and without SAMPLE lines; the other blocks have it timed")
         results.line("DEVICE", "instance_ns", "ns creating and freeing sandbox instances, from chat_bench_sandbox_totals")
@@ -436,8 +436,9 @@ public final class PictureExperiment {
 
     private func runGroup(_ group: ExperimentGroup, _ id: Int, _ order: Int, _ run: Int) throws {
         let idleStart = experimentNanos()
+        let idleCpu = chat_bench_process_cpu_ns()
         waitUntil(idleStart + IDLE_NANOS)
-        results.line("IDLE", id, idleStart, experimentNanos())
+        results.line("IDLE", id, idleStart, experimentNanos(), chat_bench_process_cpu_ns() - idleCpu)
         let thermal = awaitThermal()
         results.line("GROUP", id, group.operation.rawValue, group.source.name, group.condition.rawValue, order, thermal?.status, "", "")
         results.flush()

@@ -340,7 +340,7 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
       "a side stops at its cap of operations or ${SIDE_NANOS / 1_000_000_000} s, or after its minimum of operations once the 95% interval of its mean, " +
         "by Student's t for n-1 degrees of freedom, is within ${(PRECISION * 100).toInt()}% of the mean"
     )
-    results.line("DEVICE", "idle", "a pause of ${IDLE_MILLIS / 1000} s before each group, written as its IDLE line")
+    results.line("DEVICE", "idle", "a pause of ${IDLE_MILLIS / 1000} s before each group, written as its IDLE line with the process's CPU ns over it")
     results.line("DEVICE", "energy_blocks", "after a group's timed blocks, each side of a showing operation with included operations runs 2 blocks of 3 s of repeated operations, in mirrored order of the sides, written as BLOCK lines of purpose $ENERGY without SAMPLE lines")
     results.line("DEVICE", "animation", "both sides decode each frame of an animation at its frame time, so the wall time of anim is paced, and its sides compare by processor time and energy")
     results.line("DEVICE", "freed", "the bitmaps of each operation are freed after its timer")
@@ -426,8 +426,9 @@ class PictureExperiment(private val platform: ExperimentPlatform, private val pa
 
   private fun runGroup(group: ExperimentGroup, id: Int, order: Int, run: Int) {
     val idleStart = platform.nanos()
+    val idleCpu = chatBenchProcessCpuNs()
     Thread.sleep(IDLE_MILLIS)
-    results.line("IDLE", id, idleStart, platform.nanos())
+    results.line("IDLE", id, idleStart, platform.nanos(), chatBenchProcessCpuNs() - idleCpu)
     val thermal = awaitThermal()
     results.line("GROUP", id, group.operation.id, group.source.name, group.condition.id, order, thermal?.status, "", thermal?.headroom?.takeUnless { it.isNaN() })
     results.flush()

@@ -676,7 +676,7 @@ python3 scripts/ci/picture-experiment.py [--trace trace.pftrace] [--json analysi
   MEMORY  operation, source, side, peak bytes over two pictures, bytes after the peak's reset, bytes after the second picture closed
   ```
 
-  A runner pauses 3 s before each group and writes the pause as its IDLE line;
+  A runner pauses 3 s before each group and writes the pause, with the process's CPU over it, as its IDLE line;
   after a group's timed blocks, each side of row, full, preview and anim with included operations runs
   2 blocks of 3 s of repeated operations, in mirrored order of the sides, as BLOCK lines of purpose energy.
 - `--trace`: the trace of session.sh, read by the Python package `perfetto` (`pip install perfetto`);
