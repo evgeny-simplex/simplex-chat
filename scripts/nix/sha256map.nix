@@ -2,7 +2,7 @@
   "https://github.com/simplex-chat/simplexmq.git"."3c607d362bc8b0734799a92773ae1adf83e2565d" = "0jqgp3895f8ms4xn6rkp6q4bgynx82067hdvjibyxwqaz28rd0p4";
   "https://github.com/simplex-chat/hs-socks.git"."d57ec13063c7542d46eaeb85be40d05989a2155b" = "0z3c5g21slh85b0mqfqj4c0230966zmscjk9iycx5wps3gf67w9z";
   "https://github.com/simplex-chat/direct-sqlcipher.git"."2330df3dc8c4b660674d3c02d76bb86f66c2abee" = "11pfj1vqsjdl26nplkr2l6z1xj7cn153qijj5gknmlzq3krn7x1i";
-  "https://github.com/simplex-chat/sqlcipher-simple.git"."6bf2796de625dca678c70e98560010c6ec7ed635" = "0mgkm2d6c4vsv689niy2fi0q58pk13mpvm4idzmn0vhwyi2wmv1g";
+  "https://github.com/evgeny-simplex/sqlcipher-simple.git"."51450c932f1043482607140632c39e93dce2a330" = "1qxrlygygm08mcsidk28bpv010c34f2cnzhlgnix6z0gd5vf686z";
   "https://github.com/simplex-chat/aeson.git"."ffd6c0d89ab02b06991d8157724ba95885a72b34" = "09v6l147qm4am0qh3dn2p89k2r86cf6l1289p6i5c1fd7c1dxpsq";
   "https://github.com/simplex-chat/haskell-terminal.git"."f708b00009b54890172068f168bf98508ffcd495" = "0zmq7lmfsk8m340g47g5963yba7i88n4afa6z93sg9px5jv1mijj";
   "https://github.com/simplex-chat/wai.git"."5642f69c9ac59b48af8828c5c48ebf800cb07f72" = "0pvgv35i40240swwc61vwmzqp13d43fkrlfzawfcmw729glm1r1v";
