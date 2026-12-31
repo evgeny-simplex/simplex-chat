@@ -60,7 +60,7 @@ actual fun startBenchWake() {
 suspend fun benchFrameLoop() {
   for (w in benchWakes) {
     StoreBench.onWake()
-    withFrameNanos { StoreBench.pass() }
+    while (withFrameNanos { StoreBench.pass() }) {}
   }
 }
 

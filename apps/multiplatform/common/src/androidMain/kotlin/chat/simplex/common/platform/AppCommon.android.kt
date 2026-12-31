@@ -74,6 +74,19 @@ actual fun stopModelWake() {
 
 private var benchFramePending = false
 
+private val benchFrame = object : Choreographer.FrameCallback {
+  override fun doFrame(frameTimeNanos: Long) {
+    benchFramePending = false
+    if (StoreBench.pass()) requestBenchFrame()
+  }
+}
+
+private fun requestBenchFrame() {
+  if (benchFramePending) return
+  benchFramePending = true
+  Choreographer.getInstance().postFrameCallback(benchFrame)
+}
+
 actual fun startBenchWake() {
   val raw = benchEventFd()
   val fd = try {
@@ -87,13 +100,7 @@ actual fun startBenchWake() {
     Looper.myQueue().addOnFileDescriptorEventListener(fd.fileDescriptor, EVENT_INPUT) { _, _ ->
       benchAckWake()
       StoreBench.onWake()
-      if (!benchFramePending) {
-        benchFramePending = true
-        Choreographer.getInstance().postFrameCallback {
-          benchFramePending = false
-          StoreBench.pass()
-        }
-      }
+      requestBenchFrame()
       EVENT_INPUT
     }
   }

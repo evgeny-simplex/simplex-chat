@@ -92,10 +92,9 @@ static void sb_signal(void) {
 #endif
 }
 
-static uint32_t sb_task;
 static uint8_t sb_observed_a[SB_IDS];
 static sb_samples sb_read_ns, sb_lat_ns, sb_w1_ns, sb_w2_ns;
-static int64_t sb_passes, sb_reads, sb_reads_retried, sb_retries, sb_coalesced, sb_last_counter, sb_refused;
+static int64_t sb_passes, sb_reads, sb_coalesced, sb_last_counter, sb_refused;
 
 static void sb_on_value(int64_t id, const uint8_t *buf, int64_t now) {
   if (id != SB_INDICATOR) return;
@@ -429,48 +428,69 @@ static int64_t sa_live(sa_store *S) {
   return m;
 }
 
-typedef struct {
-  uint32_t seq;
-  uint8_t observed;
-  uint8_t queued;
-  uint16_t pad;
-  uint32_t size;
-  uint32_t cap;
-  uint8_t *data;
-  int64_t id;
-} sb_cell;
+#define PB_WRITING 1u
+#define PB_WANT_READ 2u
+#define PB_CLASSES 256
+#define PB_HEADER 8
+#define PB_RETIRED_CAP 16384
+#define PB_BATCH 1024
 
-typedef struct { uint8_t *block; uint32_t cap; uint32_t task; } sb_retired;
+typedef struct {
+  uint8_t *value;
+  uint32_t gen;
+  uint32_t slot;
+  int64_t id;
+  uint8_t observed;
+} pb_cell;
+
+typedef struct { uint8_t *block; uint32_t epoch; } pb_retired;
 
 typedef struct {
   uint8_t **chunks;
   uint32_t nchunks, capchunks, bumpOff;
-  uint8_t *free[SB_CLASSES];
-  sb_retired *retired;
-  uint32_t nretired, capretired;
-  sb_cell **index;
-  uint32_t indexMask, indexCount;
-  sb_cell **ring;
-  uint32_t ringMask;
+  uint8_t *free[PB_CLASSES];
+  pb_cell *cells;
+  uint32_t ncells, capcells;
+  pb_cell **index;
+  uint32_t indexMask;
+  uint64_t *bits, *summary, *observedMask;
+  uint32_t nwords, nsummary;
+  pb_retired *retired;
+  uint32_t nretired, peakRetired;
+  uint8_t *fresh[PB_BATCH], *old[PB_BATCH];
+  pb_cell *targets[PB_BATCH];
+  bool skipped;
+  int64_t skips;
   uint8_t pad0[64];
-  uint32_t head;
+  uint32_t state;
   uint8_t pad1[64];
-  uint32_t tail;
+  uint32_t visit;
   uint8_t pad2[64];
-} sb_writer;
+} pb_writer;
 
-typedef struct { sb_writer w[2]; } sb_store;
+typedef struct {
+  pb_writer w[2];
+  int askedOnly;
+} pb_store;
 
-static uint8_t *sb_alloc(sb_writer *w, uint32_t size, uint32_t *cap) {
-  uint32_t k = sb_class_of(size), c = 16u << k;
-  *cap = c;
+static uint32_t pb_epoch;
+
+static uint32_t pb_class(uint32_t bytes) { return (bytes + 15) / 16 - 1; }
+
+static uint32_t pb_size(const uint8_t *block) {
+  uint32_t size;
+  memcpy(&size, block, sizeof size);
+  return size;
+}
+
+static uint8_t *pb_alloc(pb_writer *w, uint32_t bytes) {
+  uint32_t k = pb_class(bytes), cap = (k + 1) * 16;
   uint8_t *b = w->free[k];
   if (b != NULL) {
     memcpy(&w->free[k], b, sizeof(uint8_t *));
-    memset(b, 0, c);
     return b;
   }
-  if (w->nchunks == 0 || w->bumpOff + c > SB_CHUNK) {
+  if (w->nchunks == 0 || w->bumpOff + cap > SB_CHUNK) {
     if (w->nchunks == w->capchunks) {
       w->capchunks = w->capchunks ? 2 * w->capchunks : 8;
       w->chunks = realloc(w->chunks, w->capchunks * sizeof(uint8_t *));
@@ -482,186 +502,198 @@ static uint8_t *sb_alloc(sb_writer *w, uint32_t size, uint32_t *cap) {
     w->bumpOff = 0;
   }
   b = w->chunks[w->nchunks - 1] + w->bumpOff;
-  w->bumpOff += c;
+  w->bumpOff += cap;
   return b;
 }
 
-static void sb_free_block(sb_writer *w, uint8_t *b, uint32_t cap) {
-  uint32_t k = sb_class_of(cap);
-  memcpy(b, &w->free[k], sizeof(uint8_t *));
-  w->free[k] = b;
+static void pb_free(pb_writer *w, uint8_t *block) {
+  uint32_t k = pb_class(pb_size(block) + PB_HEADER);
+  memcpy(block, &w->free[k], sizeof(uint8_t *));
+  w->free[k] = block;
 }
 
-static void sb_retire(sb_writer *w, uint8_t *b, uint32_t cap) {
-  if (w->nretired == w->capretired) {
-    w->capretired = w->capretired ? 2 * w->capretired : 16;
-    w->retired = realloc(w->retired, w->capretired * sizeof(sb_retired));
-    if (w->retired == NULL) abort();
-  }
-  w->retired[w->nretired++] = (sb_retired){b, cap, __atomic_load_n(&sb_task, __ATOMIC_SEQ_CST)};
+static uint8_t *pb_encode(pb_writer *w, const uint8_t *bytes, uint32_t size) {
+  uint8_t *b = pb_alloc(w, size + PB_HEADER);
+  memcpy(b, &size, sizeof size);
+  memcpy(b + PB_HEADER, bytes, size);
+  return b;
 }
 
-static void sb_reclaim(sb_writer *w) {
-  uint32_t task = __atomic_load_n(&sb_task, __ATOMIC_SEQ_CST);
-  uint32_t kept = 0;
-  for (uint32_t i = 0; i < w->nretired; i++) {
-    sb_retired r = w->retired[i];
-    if (task > r.task) sb_free_block(w, r.block, r.cap);
-    else w->retired[kept++] = r;
-  }
-  w->nretired = kept;
+static void pb_writer_init(pb_writer *w, uint32_t capcells) {
+  memset(w, 0, sizeof *w);
+  w->capcells = capcells;
+  w->cells = calloc(capcells, sizeof(pb_cell));
+  uint32_t index = 16;
+  while (index < 2 * capcells) index *= 2;
+  w->index = calloc(index, sizeof(pb_cell *));
+  w->indexMask = index - 1;
+  w->nwords = (capcells + 63) / 64;
+  w->nsummary = (w->nwords + 63) / 64;
+  w->bits = calloc(w->nwords, sizeof(uint64_t));
+  w->summary = calloc(w->nsummary, sizeof(uint64_t));
+  w->observedMask = calloc(w->nwords, sizeof(uint64_t));
+  w->retired = calloc(PB_RETIRED_CAP + PB_BATCH, sizeof(pb_retired));
+  if (w->cells == NULL || w->index == NULL || w->bits == NULL || w->summary == NULL || w->observedMask == NULL || w->retired == NULL) abort();
 }
 
-static sb_cell *sb_find(sb_writer *w, int64_t id) {
+static pb_cell *pb_find(pb_writer *w, int64_t id) {
   for (uint32_t s = sb_slot_of(id, w->indexMask);; s = (s + 1) & w->indexMask) {
-    sb_cell *c = w->index[s];
+    pb_cell *c = w->index[s];
     if (c == NULL || c->id == id) return c;
   }
 }
 
-static void sb_index_insert(sb_writer *w, sb_cell *c) {
-  if (2 * (w->indexCount + 1) > w->indexMask + 1) {
-    uint32_t cap = 2 * (w->indexMask + 1);
-    sb_cell **n = calloc(cap, sizeof(sb_cell *));
-    if (n == NULL) abort();
-    for (uint32_t i = 0; i <= w->indexMask; i++) {
-      sb_cell *o = w->index[i];
-      if (o == NULL) continue;
-      uint32_t s = sb_slot_of(o->id, cap - 1);
-      while (n[s] != NULL) s = (s + 1) & (cap - 1);
-      n[s] = o;
-    }
-    free(w->index);
-    w->index = n;
-    w->indexMask = cap - 1;
-  }
-  uint32_t s = sb_slot_of(c->id, w->indexMask);
+static pb_cell *pb_create(pb_writer *w, int64_t id) {
+  if (w->ncells == w->capcells) abort();
+  pb_cell *c = &w->cells[w->ncells];
+  c->id = id;
+  c->slot = w->ncells++;
+  uint32_t s = sb_slot_of(id, w->indexMask);
   while (w->index[s] != NULL) s = (s + 1) & w->indexMask;
   w->index[s] = c;
-  w->indexCount++;
-}
-
-static void sb_writer_init(sb_writer *w, uint32_t cells) {
-  memset(w, 0, sizeof *w);
-  w->indexMask = 15;
-  w->index = calloc(16, sizeof(sb_cell *));
-  uint32_t ring = 16;
-  while (ring < 2 * cells) ring *= 2;
-  w->ring = calloc(ring, sizeof(sb_cell *));
-  if (w->index == NULL || w->ring == NULL) abort();
-  w->ringMask = ring - 1;
-}
-
-static sb_cell *sb_create(sb_writer *w, int64_t id, const uint8_t *bytes, uint32_t size) {
-  uint32_t hc, dc;
-  sb_cell *c = (sb_cell *)sb_alloc(w, sizeof(sb_cell), &hc);
-  uint8_t *d = sb_alloc(w, size, &dc);
-  memcpy(d, bytes, size);
-  c->id = id;
-  c->data = d;
-  c->size = size;
-  c->cap = dc;
-  sb_index_insert(w, c);
   return c;
 }
 
-static bool sb_write(sb_writer *w, int64_t id, const uint8_t *bytes, uint32_t size) {
-  sb_cell *c = sb_find(w, id);
-  if (c == NULL) {
-    sb_create(w, id, bytes, size);
-    return false;
-  }
-  if (size == c->size && memcmp(c->data, bytes, size) == 0) return false;
-  uint32_t s = c->seq;
-  if (size <= c->cap) {
-    __atomic_store_n(&c->seq, s + 1, __ATOMIC_RELAXED);
-    __atomic_thread_fence(__ATOMIC_RELEASE);
-    memcpy(c->data, bytes, size);
-    __atomic_store_n(&c->size, size, __ATOMIC_RELAXED);
-    __atomic_store_n(&c->seq, s + 2, __ATOMIC_RELEASE);
-  } else {
-    uint32_t cap, oldCap = c->cap;
-    uint8_t *b = sb_alloc(w, size, &cap), *old = c->data;
-    memcpy(b, bytes, size);
-    __atomic_store_n(&c->seq, s + 1, __ATOMIC_RELAXED);
-    __atomic_thread_fence(__ATOMIC_RELEASE);
-    __atomic_store_n(&c->data, b, __ATOMIC_RELAXED);
-    __atomic_store_n(&c->size, size, __ATOMIC_RELAXED);
-    c->cap = cap;
-    __atomic_store_n(&c->seq, s + 2, __ATOMIC_RELEASE);
-    __atomic_thread_fence(__ATOMIC_SEQ_CST);
-    sb_retire(w, old, oldCap);
-  }
-  __atomic_thread_fence(__ATOMIC_SEQ_CST);
-  if (!__atomic_load_n(&c->observed, __ATOMIC_RELAXED)) return false;
-  if (!__atomic_exchange_n(&c->queued, 1, __ATOMIC_ACQ_REL)) {
-    uint32_t t = w->tail;
-    w->ring[t & w->ringMask] = c;
-    __atomic_store_n(&w->tail, t + 1, __ATOMIC_RELEASE);
-  }
-  return true;
+static void pb_observe(pb_writer *w, pb_cell *c) {
+  __atomic_store_n(&c->observed, 1, __ATOMIC_SEQ_CST);
+  w->observedMask[c->slot >> 6] |= 1ull << (c->slot & 63);
 }
 
-static void sb_read_cell(sb_cell *c, uint8_t *buf) {
-  bool retried = false;
-  for (int spins = 0;; spins++) {
-    uint32_t s1 = __atomic_load_n(&c->seq, __ATOMIC_ACQUIRE);
-    if ((s1 & 1) == 0) {
-      uint8_t *d = __atomic_load_n(&c->data, __ATOMIC_RELAXED);
-      uint32_t n = __atomic_load_n(&c->size, __ATOMIC_RELAXED);
-      memcpy(buf, d, n < 64 ? n : 64);
-      __atomic_thread_fence(__ATOMIC_ACQUIRE);
-      if (__atomic_load_n(&c->seq, __ATOMIC_RELAXED) == s1) {
-        if (retried) sb_reads_retried++;
-        return;
-      }
+static void pb_reclaim(pb_writer *w) {
+  uint32_t epoch = __atomic_load_n(&pb_epoch, __ATOMIC_SEQ_CST);
+  uint32_t kept = 0;
+  for (uint32_t i = 0; i < w->nretired; i++) {
+    if (w->retired[i].epoch != epoch) pb_free(w, w->retired[i].block);
+    else w->retired[kept++] = w->retired[i];
+  }
+  w->nretired = kept;
+}
+
+typedef struct { int64_t id; const uint8_t *bytes; uint32_t size; } pb_value;
+
+static int pb_batch(pb_store *S, pb_writer *w, const pb_value *vals, int n, sb_samples *waits) {
+  pb_reclaim(w);
+  int m = 0;
+  for (int i = 0; i < n; i++) {
+    pb_cell *c = pb_find(w, vals[i].id);
+    if (c == NULL) c = pb_create(w, vals[i].id);
+    uint8_t *b = pb_encode(w, vals[i].bytes, vals[i].size);
+    uint8_t *cur = c->value;
+    if (cur != NULL && pb_size(cur) == vals[i].size && memcmp(cur + PB_HEADER, b + PB_HEADER, vals[i].size) == 0) {
+      pb_free(w, b);
+      continue;
     }
-    retried = true;
-    sb_retries++;
-    if (spins > 64) sched_yield();
+    w->fresh[m] = b;
+    w->targets[m] = c;
+    m++;
   }
-}
-
-static int sb_pass(sb_store *S, int32_t *ids, int max) {
-  uint8_t buf[64];
-  int n = 0;
-  for (int k = 0; k < 2; k++) {
-    sb_writer *w = &S->w[k];
-    uint32_t tail = __atomic_load_n(&w->tail, __ATOMIC_ACQUIRE);
-    for (uint32_t i = w->head; i != tail; i++) {
-      sb_cell *c = w->ring[i & w->ringMask];
-      __atomic_store_n(&c->queued, 0, __ATOMIC_RELAXED);
-      __atomic_thread_fence(__ATOMIC_SEQ_CST);
-      int64_t t0 = sb_now();
-      sb_read_cell(c, buf);
-      int64_t t1 = sb_now();
-      sb_add(&sb_read_ns, t1 - t0);
-      sb_reads++;
-      sb_on_value(c->id, buf, t1);
-      if (n < max) ids[n++] = (int32_t)c->id;
+  if (m == 0) return 0;
+  uint32_t expected = 0;
+  if (!__atomic_compare_exchange_n(&w->state, &expected, PB_WRITING, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+    int64_t t0 = sb_now();
+    for (int spins = 0;; spins++) {
+      expected = 0;
+      if (__atomic_compare_exchange_n(&w->state, &expected, PB_WRITING, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) break;
+      if (spins < 20) sched_yield();
+      else sb_sleep_us(100);
     }
-    __atomic_store_n(&w->head, tail, __ATOMIC_RELEASE);
+    sb_add(waits, sb_now() - t0);
   }
-  return n;
-}
-
-static int64_t sb_reserved(sb_store *S) {
-  int64_t m = sizeof(sb_store);
-  for (int k = 0; k < 2; k++) {
-    sb_writer *w = &S->w[k];
-    m += (int64_t)w->nchunks * SB_CHUNK + (int64_t)w->capchunks * sizeof(uint8_t *);
-    m += (int64_t)(w->indexMask + 1 + w->ringMask + 1) * sizeof(sb_cell *) + (int64_t)w->capretired * sizeof(sb_retired);
+  for (int i = 0; i < m; i++) {
+    pb_cell *c = w->targets[i];
+    w->old[i] = __atomic_exchange_n(&c->value, w->fresh[i], __ATOMIC_SEQ_CST);
+    uint32_t word = c->slot >> 6;
+    __atomic_fetch_or(&w->bits[word], 1ull << (c->slot & 63), __ATOMIC_RELEASE);
+    __atomic_fetch_or(&w->summary[word >> 6], 1ull << (word & 63), __ATOMIC_RELEASE);
+  }
+  __atomic_fetch_and(&w->state, ~PB_WRITING, __ATOMIC_RELEASE);
+  bool observed = false;
+  for (int i = 0; i < m && !observed; i++) observed = __atomic_load_n(&w->targets[i]->observed, __ATOMIC_SEQ_CST);
+  uint32_t epoch = __atomic_load_n(&pb_epoch, __ATOMIC_SEQ_CST);
+  for (int i = 0; i < m; i++) {
+    if (w->old[i] == NULL) continue;
+    if ((epoch & 1) == 0) pb_free(w, w->old[i]);
+    else w->retired[w->nretired++] = (pb_retired){w->old[i], epoch};
+  }
+  if (w->nretired > w->peakRetired) w->peakRetired = w->nretired;
+  while (w->nretired > PB_RETIRED_CAP) {
+    sb_sleep_us(100);
+    pb_reclaim(w);
+  }
+  if (observed) {
+    __atomic_store_n(&w->visit, 1, __ATOMIC_RELEASE);
+    sb_signal();
   }
   return m;
 }
 
-static int64_t sb_live(sb_store *S) {
+static int pb_pass(pb_store *S, int32_t *ids, int max, bool *again) {
+  int n = 0;
+  uint8_t buf[64];
+  __atomic_add_fetch(&pb_epoch, 1, __ATOMIC_SEQ_CST);
+  for (int k = 0; k < 2; k++) {
+    pb_writer *w = &S->w[k];
+    bool asked = __atomic_exchange_n(&w->visit, 0, __ATOMIC_ACQ_REL);
+    if (S->askedOnly && !asked && !w->skipped) continue;
+    uint32_t state = __atomic_fetch_or(&w->state, PB_WANT_READ, __ATOMIC_ACQ_REL);
+    if (state & PB_WRITING) {
+      w->skipped = true;
+      w->skips++;
+      *again = true;
+      continue;
+    }
+    w->skipped = false;
+    for (uint32_t i = 0; i < w->nsummary; i++) {
+      uint64_t s = __atomic_exchange_n(&w->summary[i], 0, __ATOMIC_ACQUIRE);
+      while (s != 0) {
+        uint32_t word = i * 64 + (uint32_t)__builtin_ctzll(s);
+        s &= s - 1;
+        uint64_t b = __atomic_exchange_n(&w->bits[word], 0, __ATOMIC_ACQUIRE) & w->observedMask[word];
+        while (b != 0) {
+          pb_cell *c = &w->cells[word * 64 + (uint32_t)__builtin_ctzll(b)];
+          b &= b - 1;
+          int64_t t0 = sb_now();
+          uint8_t *p = __atomic_load_n(&c->value, __ATOMIC_SEQ_CST);
+          if (p == NULL) continue;
+          uint32_t size = pb_size(p);
+          memcpy(buf, p + PB_HEADER, size < 64 ? size : 64);
+          int64_t t1 = sb_now();
+          sb_add(&sb_read_ns, t1 - t0);
+          sb_reads++;
+          sb_on_value(c->id, buf, t1);
+          if (n < max) ids[n++] = (int32_t)c->id;
+        }
+      }
+    }
+    __atomic_fetch_and(&w->state, ~PB_WANT_READ, __ATOMIC_RELEASE);
+  }
+  __atomic_add_fetch(&pb_epoch, 1, __ATOMIC_RELEASE);
+  return n;
+}
+
+static int64_t pb_reserved(pb_store *S) {
+  int64_t m = sizeof(pb_store);
+  for (int k = 0; k < 2; k++) {
+    pb_writer *w = &S->w[k];
+    m += (int64_t)w->nchunks * SB_CHUNK + (int64_t)w->capchunks * sizeof(uint8_t *);
+    m += (int64_t)w->capcells * sizeof(pb_cell) + (int64_t)(w->indexMask + 1) * sizeof(pb_cell *);
+    m += (int64_t)(2 * w->nwords + w->nsummary) * sizeof(uint64_t);
+    m += (int64_t)(PB_RETIRED_CAP + PB_BATCH) * sizeof(pb_retired);
+  }
+  return m;
+}
+
+static int64_t pb_live(pb_store *S) {
   int64_t m = 0;
   for (int k = 0; k < 2; k++) {
-    sb_writer *w = &S->w[k];
-    m += (int64_t)(w->indexMask + 1 + w->ringMask + 1) * sizeof(sb_cell *) + (int64_t)w->capretired * sizeof(sb_retired);
-    for (uint32_t s = 0; s <= w->indexMask; s++)
-      if (w->index[s] != NULL) m += (16u << sb_class_of(sizeof(sb_cell))) + w->index[s]->cap;
+    pb_writer *w = &S->w[k];
+    m += (int64_t)w->ncells * sizeof(pb_cell) + (int64_t)(w->indexMask + 1) * sizeof(pb_cell *);
+    m += (int64_t)(w->nwords + w->nsummary) * sizeof(uint64_t);
+    for (uint32_t i = 0; i < w->ncells; i++) {
+      uint8_t *p = w->cells[i].value;
+      if (p != NULL) m += (pb_class(pb_size(p) + PB_HEADER) + 1) * 16;
+    }
+    for (uint32_t i = 0; i < w->nretired; i++) m += (pb_class(pb_size(w->retired[i].block) + PB_HEADER) + 1) * 16;
   }
   return m;
 }
@@ -669,9 +701,10 @@ static int64_t sb_live(sb_store *S) {
 static int sb_scheme;
 static int sb_load;
 static sa_store *sb_cur_a;
-static sb_store *sb_cur_b;
+static pb_store *sb_cur_b;
 static int sb_in_pass;
-static int32_t sb_ids[SB_MAX_IDS];
+static int32_t sb_ids[1 + SB_MAX_IDS];
+static sb_samples sb_w1_wait, sb_w2_wait;
 
 static void sb_indicator_block(uint8_t *block, int64_t counter, int64_t rate) {
   int64_t v[4] = {sb_scheme * 10 + sb_load, counter, sb_now(), rate};
@@ -690,27 +723,23 @@ static int64_t sb_w2_batches;
 static void *sb_bulk_run(void *arg) {
   uint8_t *blocks = calloc(SB_BULK_N, 64);
   chat_model_write *ws = calloc(SB_BULK_N, sizeof(chat_model_write));
-  if (blocks == NULL || ws == NULL) abort();
+  pb_value *vals = calloc(SB_BULK_N, sizeof(pb_value));
+  if (blocks == NULL || ws == NULL || vals == NULL) abort();
   for (int64_t k = 1; !__atomic_load_n(&sb_bulk_stop, __ATOMIC_ACQUIRE); k++) {
     for (int j = 0; j < SB_BULK_N; j++) {
       sb_bulk_block(blocks + 64 * j, k, j);
       ws[j] = (chat_model_write){0, CHAT_MODEL_PUT, SB_BULK + j, (uint32_t)(64 * j), 64};
+      vals[j] = (pb_value){SB_BULK + j, blocks + 64 * j, 64};
     }
     int64_t t0 = sb_now();
-    if (sb_scheme == 1) {
-      sa_apply(sb_cur_a, ws, SB_BULK_N, blocks);
-    } else {
-      sb_writer *w = &sb_cur_b->w[1];
-      bool observed = false;
-      for (int j = 0; j < SB_BULK_N; j++) observed |= sb_write(w, SB_BULK + j, blocks + 64 * j, 64);
-      if (observed) sb_signal();
-      if (w->nretired > 0) sb_reclaim(w);
-    }
+    if (sb_scheme == 1) sa_apply(sb_cur_a, ws, SB_BULK_N, blocks);
+    else pb_batch(sb_cur_b, &sb_cur_b->w[1], vals, SB_BULK_N, &sb_w2_wait);
     sb_add(&sb_w2_ns, sb_now() - t0);
     sb_w2_batches++;
   }
   free(blocks);
   free(ws);
+  free(vals);
   return NULL;
 }
 
@@ -760,7 +789,9 @@ Java_chat_simplex_common_platform_CoreKt_benchSetup(JNIEnv *env, jclass clazz, j
   sb_samples_reset(&sb_lat_ns, 100000);
   sb_samples_reset(&sb_w1_ns, 100000);
   sb_samples_reset(&sb_w2_ns, 1000000);
-  sb_passes = sb_reads = sb_reads_retried = sb_retries = sb_coalesced = sb_last_counter = sb_refused = sb_w2_batches = 0;
+  sb_samples_reset(&sb_w1_wait, 100000);
+  sb_samples_reset(&sb_w2_wait, 1000000);
+  sb_passes = sb_reads = sb_coalesced = sb_last_counter = sb_refused = sb_w2_batches = 0;
   __atomic_store_n(&sb_signals, 0, __ATOMIC_RELAXED);
   sb_load = load;
   uint8_t block[64];
@@ -786,19 +817,34 @@ Java_chat_simplex_common_platform_CoreKt_benchSetup(JNIEnv *env, jclass clazz, j
     free(blocks);
     sb_cur_a = S;
   } else {
-    sb_store *S = calloc(1, sizeof(sb_store));
+    pb_store *S = calloc(1, sizeof(pb_store));
     if (S == NULL) abort();
-    sb_writer_init(&S->w[0], 1);
-    sb_writer_init(&S->w[1], SB_BULK_N);
+    S->askedOnly = scheme == 3;
+    pb_writer_init(&S->w[0], 1);
+    pb_writer_init(&S->w[1], SB_BULK_N);
     sb_indicator_block(block, 0, 100);
-    sb_create(&S->w[0], SB_INDICATOR, block, 32);
+    pb_value v = {SB_INDICATOR, block, 32};
+    pb_batch(S, &S->w[0], &v, 1, &sb_w1_wait);
+    pb_value *vals = calloc(SB_BULK_N, sizeof(pb_value));
+    uint8_t *blocks = calloc(SB_BULK_N, 64);
+    if (vals == NULL || blocks == NULL) abort();
     for (int j = 0; j < SB_BULK_N; j++) {
-      sb_bulk_block(block, 0, j);
-      sb_create(&S->w[1], SB_BULK + j, block, 64);
+      sb_bulk_block(blocks + 64 * j, 0, j);
+      vals[j] = (pb_value){SB_BULK + j, blocks + 64 * j, 64};
     }
-    sb_find(&S->w[0], SB_INDICATOR)->observed = 1;
+    pb_batch(S, &S->w[1], vals, SB_BULK_N, &sb_w2_wait);
+    free(vals);
+    free(blocks);
+    for (int k = 0; k < 2; k++) {
+      memset(S->w[k].bits, 0, S->w[k].nwords * sizeof(uint64_t));
+      memset(S->w[k].summary, 0, S->w[k].nsummary * sizeof(uint64_t));
+      S->w[k].visit = 0;
+    }
+    pb_observe(&S->w[0], pb_find(&S->w[0], SB_INDICATOR));
     if (load == 3)
-      for (int j = 0; j < SB_BULK_N; j++) sb_find(&S->w[1], SB_BULK + j)->observed = 1;
+      for (int j = 0; j < SB_BULK_N; j++) pb_observe(&S->w[1], pb_find(&S->w[1], SB_BULK + j));
+    sb_samples_reset(&sb_w1_wait, 100000);
+    sb_samples_reset(&sb_w2_wait, 1000000);
     sb_cur_b = S;
   }
   __atomic_exchange_n(&sb_wake_pending, 0, __ATOMIC_ACQ_REL);
@@ -825,9 +871,8 @@ Java_chat_simplex_common_platform_CoreKt_benchRun(JNIEnv *env, jclass clazz, jin
       chat_model_write w = {0, CHAT_MODEL_PUT, SB_INDICATOR, 0, 32};
       sa_apply(sb_cur_a, &w, 1, block);
     } else {
-      sb_writer *w = &sb_cur_b->w[0];
-      if (sb_write(w, SB_INDICATOR, block, 32)) sb_signal();
-      if (w->nretired > 0) sb_reclaim(w);
+      pb_value v = {SB_INDICATOR, block, 32};
+      pb_batch(sb_cur_b, &sb_cur_b->w[0], &v, 1, &sb_w1_wait);
     }
     sb_add(&sb_w1_ns, sb_now() - a);
   }
@@ -854,18 +899,19 @@ Java_chat_simplex_common_platform_CoreKt_benchPass(JNIEnv *env, jclass clazz) {
   __atomic_store_n(&sb_in_pass, 1, __ATOMIC_SEQ_CST);
   int scheme = __atomic_load_n(&sb_scheme, __ATOMIC_SEQ_CST);
   __atomic_exchange_n(&sb_wake_pending, 0, __ATOMIC_ACQ_REL);
+  bool again = false;
   int n = 0;
-  if (scheme == 1) n = sa_pass(sb_cur_a, sb_ids, SB_MAX_IDS);
-  else if (scheme == 2) n = sb_pass(sb_cur_b, sb_ids, SB_MAX_IDS);
+  if (scheme == 1) n = sa_pass(sb_cur_a, sb_ids + 1, SB_MAX_IDS);
+  else if (scheme != 0) n = pb_pass(sb_cur_b, sb_ids + 1, SB_MAX_IDS, &again);
   if (scheme != 0) sb_passes++;
   if (n < 0) {
     sb_refused++;
     n = 0;
   }
-  __atomic_add_fetch(&sb_task, 1, __ATOMIC_SEQ_CST);
   __atomic_store_n(&sb_in_pass, 0, __ATOMIC_SEQ_CST);
-  jintArray result = (*env)->NewIntArray(env, n);
-  (*env)->SetIntArrayRegion(env, result, 0, n, sb_ids);
+  sb_ids[0] = again ? 1 : 0;
+  jintArray result = (*env)->NewIntArray(env, 1 + n);
+  (*env)->SetIntArrayRegion(env, result, 0, 1 + n, sb_ids);
   return result;
 }
 
@@ -873,24 +919,38 @@ JNIEXPORT jlongArray JNICALL
 Java_chat_simplex_common_platform_CoreKt_benchStats(JNIEnv *env, jclass clazz) {
   int scheme = __atomic_exchange_n(&sb_scheme, 0, __ATOMIC_SEQ_CST);
   while (__atomic_load_n(&sb_in_pass, __ATOMIC_SEQ_CST)) sched_yield();
-  jlong out[21];
+  jlong out[30];
   int64_t q[5];
+  memset(out, 0, sizeof out);
   out[0] = sb_passes;
   out[1] = sb_reads;
-  out[2] = sb_reads_retried;
-  out[3] = sb_retries;
   sb_quantiles(&sb_read_ns, q);
-  for (int i = 0; i < 5; i++) out[4 + i] = q[i];
+  for (int i = 0; i < 5; i++) out[2 + i] = q[i];
   sb_quantiles(&sb_lat_ns, q);
-  for (int i = 0; i < 5; i++) out[9 + i] = q[i];
-  out[14] = sb_coalesced;
-  out[15] = sb_refused;
-  out[16] = __atomic_load_n(&sb_signals, __ATOMIC_RELAXED);
-  out[17] = scheme == 1 ? sa_reserved(sb_cur_a) : sb_reserved(sb_cur_b);
-  out[18] = scheme == 1 ? sa_live(sb_cur_a) : sb_live(sb_cur_b);
-  out[19] = sb_last_counter;
-  out[20] = scheme;
-  jlongArray result = (*env)->NewLongArray(env, 21);
-  (*env)->SetLongArrayRegion(env, result, 0, 21, out);
+  for (int i = 0; i < 5; i++) out[7 + i] = q[i];
+  out[12] = sb_coalesced;
+  out[13] = sb_refused;
+  out[14] = __atomic_load_n(&sb_signals, __ATOMIC_RELAXED);
+  out[15] = scheme == 1 ? sa_reserved(sb_cur_a) : pb_reserved(sb_cur_b);
+  out[16] = scheme == 1 ? sa_live(sb_cur_a) : pb_live(sb_cur_b);
+  out[17] = sb_last_counter;
+  if (scheme != 1) {
+    out[18] = sb_cur_b->w[0].skips;
+    out[19] = sb_cur_b->w[1].skips;
+    out[20] = sb_cur_b->w[0].peakRetired;
+    out[21] = sb_cur_b->w[1].peakRetired;
+    sb_quantiles(&sb_w1_wait, q);
+    out[22] = q[0];
+    out[23] = q[1];
+    out[24] = q[3];
+    out[25] = q[4];
+    sb_quantiles(&sb_w2_wait, q);
+    out[26] = q[0];
+    out[27] = q[1];
+    out[28] = q[3];
+    out[29] = q[4];
+  }
+  jlongArray result = (*env)->NewLongArray(env, 30);
+  (*env)->SetLongArrayRegion(env, result, 0, 30, out);
   return result;
 }

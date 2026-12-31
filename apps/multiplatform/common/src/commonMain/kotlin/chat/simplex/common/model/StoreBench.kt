@@ -14,6 +14,7 @@ object StoreBench {
   private var started = false
   @Volatile private var current: LoadStats? = null
   private val observers = Array(1 + 1000) { mutableIntStateOf(0) }
+  private val names = listOf("", "A", "B-all", "B-asked")
 
   fun start() {
     if (started) return
@@ -33,13 +34,16 @@ object StoreBench {
     s.wakes++
   }
 
-  fun pass() {
+  fun pass(): Boolean {
     val s = current
     val t0 = System.nanoTime()
-    val ids = benchPass()
-    if (ids.isNotEmpty()) {
+    val r = benchPass()
+    if (r.size > 1) {
       Snapshot.withMutableSnapshot {
-        for (id in ids) observers[if (id == 1) 0 else id - 1999].intValue++
+        for (i in 1 until r.size) {
+          val id = r[i]
+          observers[if (id == 1) 0 else id - 1999].intValue++
+        }
       }
     }
     if (s != null) {
@@ -49,11 +53,12 @@ object StoreBench {
         s.passes = i + 1
       }
     }
+    return r[0] == 1
   }
 
   private fun run() {
     Thread.sleep(20000)
-    for (scheme in 1..2) {
+    for (scheme in 1..3) {
       for (load in 1..3) {
         benchOnMain {}
         benchSetup(scheme, load)
@@ -73,15 +78,16 @@ object StoreBench {
   private fun us(ns: Long): String = "%.1f".format(ns / 1000.0)
 
   private fun report(scheme: Int, load: Int, w: LongArray, s: LoadStats, r: LongArray) {
-    val name = "storebench scheme=${if (scheme == 1) "A" else "B"} load=$load"
+    val name = "storebench scheme=${names[scheme]} load=$load"
     val secs = w[11] / 1e9
     val passes = s.passNs.copyOf(s.passes).sorted()
     fun q(p: Double) = if (passes.isEmpty()) "-" else us(passes[minOf(passes.size - 1, (passes.size * p).toInt())])
     Log.e(TAG, "$name writer1 batches=${w[0]} batchUs p50=${us(w[1])} p95=${us(w[2])} p99=${us(w[3])} max=${us(w[4])}")
     Log.e(TAG, "$name writer2 batches=${w[10]} perSec=${"%.0f".format(w[10] / secs)} batchUs p50=${us(w[6])} p95=${us(w[7])} p99=${us(w[8])} max=${us(w[9])}")
-    Log.e(TAG, "$name main wakes=${s.wakes} perSec=${"%.1f".format(s.wakes / secs)} signals=${r[16]} passes=${s.passes} refused=${r[15]} passUs p50=${q(0.5)} p99=${q(0.99)} max=${q(1.0)}")
-    Log.e(TAG, "$name reads=${r[1]} retried=${r[2]} retries=${r[3]} readUs p50=${us(r[5])} p95=${us(r[6])} p99=${us(r[7])} max=${us(r[8])}")
-    Log.e(TAG, "$name indicator values=${r[9]} lastCounter=${r[19]} coalesced=${r[14]} latencyUs p50=${us(r[10])} p95=${us(r[11])} p99=${us(r[12])} max=${us(r[13])}")
-    Log.e(TAG, "$name memory reservedBytes=${r[17]} liveBytes=${r[18]}")
+    Log.e(TAG, "$name main wakes=${s.wakes} perSec=${"%.1f".format(s.wakes / secs)} signals=${r[14]} passes=${s.passes} refused=${r[13]} passUs p50=${q(0.5)} p99=${q(0.99)} max=${q(1.0)}")
+    Log.e(TAG, "$name reads=${r[1]} readUs p50=${us(r[3])} p95=${us(r[4])} p99=${us(r[5])} max=${us(r[6])}")
+    Log.e(TAG, "$name indicator values=${r[7]} lastCounter=${r[17]} coalesced=${r[12]} latencyUs p50=${us(r[8])} p95=${us(r[9])} p99=${us(r[10])} max=${us(r[11])}")
+    Log.e(TAG, "$name skips writer1=${r[18]} writer2=${r[19]} waits writer1=${r[22]} p50=${us(r[23])} p99=${us(r[24])} max=${us(r[25])} writer2=${r[26]} p50=${us(r[27])} p99=${us(r[28])} max=${us(r[29])}")
+    Log.e(TAG, "$name memory reservedBytes=${r[15]} liveBytes=${r[16]} retiredPeak writer1=${r[20]} writer2=${r[21]}")
   }
 }
