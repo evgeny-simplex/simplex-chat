@@ -1,0 +1,195 @@
+name: read-more-macos
+
+on:
+  push:
+    branches:
+      - ep/read-more-stuck
+    paths:
+      - .github/workflows/read-more-macos.yml
+      - scripts/ci/desktop-macos/check.sh
+  workflow_dispatch:
+    inputs:
+      job:
+        description: check tests input and screen capture on the runner; scenario runs the Read more scenario in the app
+        type: choice
+        options:
+          - check
+          - scenario
+        default: check
+      arch:
+        description: aarch64 on macos-latest or x86_64 on macos-15-intel
+        type: choice
+        options:
+          - aarch64
+          - x86_64
+        default: aarch64
+      app_run:
+        description: Id of an earlier run of this workflow whose dmg the scenario uses instead of a new build
+        default: ''
+      minutes:
+        description: Minutes of clicks in the scenario
+        default: '60'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+  ARCH: ${{ inputs.arch || 'aarch64' }}
+
+jobs:
+  check:
+    if: inputs.job == 'check' || github.event_name == 'push'
+    name: Input and screen capture check ${{ inputs.arch || 'aarch64' }}
+    runs-on: ${{ inputs.arch == 'x86_64' && 'macos-15-intel' || 'macos-latest' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Check input and screen capture
+        run: scripts/ci/desktop-macos/check.sh "$RUNNER_TEMP/check" "$ARCH"
+
+      - name: Upload check results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-check-${{ inputs.arch || 'aarch64' }}
+          path: ${{ runner.temp }}/check
+          retention-days: 14
+          if-no-files-found: warn
+
+  build:
+    if: inputs.job == 'scenario' && inputs.app_run == ''
+    name: Desktop macOS ${{ inputs.arch }} with Read more trace
+    runs-on: ${{ inputs.arch == 'x86_64' && 'macos-15-intel' || 'macos-latest' }}
+    timeout-minutes: 240
+    env:
+      COMPOSE: ${{ inputs.arch == 'x86_64' && 'x64' || 'arm64' }}
+      RUNNER: ${{ inputs.arch == 'x86_64' && 'macos-15-intel' || 'macos-latest' }}
+      OPENSSL: ${{ inputs.arch == 'x86_64' && '/usr/local/opt' || '/opt/homebrew/opt' }}/openssl@3.0
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          submodules: recursive
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Install OpenSSL
+        run: brew install openssl@3.0
+
+      - name: Prepare cabal.project.local
+        run: |
+          printf 'ignore-project: False\npackage simplexmq\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n\npackage direct-sqlcipher\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n    flags: +openssl\n' \
+            "$OPENSSL" "$OPENSSL" "$OPENSSL" "$OPENSSL" > cabal.project.local
+
+      - name: Cache keys
+        id: core
+        run: |
+          toolchain=$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)
+          echo "ghcup=ghcup-$RUNNER-$ARCH-ghc$GHC_VER-cabal$CABAL_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "deps=deps-$RUNNER-$ARCH-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "libffi=libffi-$ARCH-$toolchain-${{ hashFiles('scripts/desktop/build-lib-mac.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.core.outputs.ghcup }}
+
+      - name: Setup Haskell
+        id: haskell
+        uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Cache dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.haskell.outputs.cabal-store }}
+          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
+          restore-keys: |
+            ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-
+            ${{ steps.core.outputs.deps }}-
+
+      - name: Cache libffi
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: /tmp/libffi-*/*-apple-darwin*/.libs
+          key: ${{ steps.core.outputs.libffi }}
+
+      - name: Build core library
+        run: scripts/ci/internal-release/build-core.sh mac "$ARCH"
+
+      - name: Setup Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: corretto
+          java-version: 17
+          cache: gradle
+          cache-dependency-path: |
+            apps/multiplatform/**/*.gradle*
+            apps/multiplatform/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Build the unsigned dmg
+        env:
+          ASSETS_DIR: ../../assets
+          SKIP_LIB: 1
+        run: scripts/ci/internal-release/build-macos-dmg.sh "$ARCH" "$COMPOSE" read-more-debug
+
+      - name: Upload the dmg
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: packages-macos-${{ inputs.arch }}
+          path: out
+          retention-days: 14
+          if-no-files-found: error
+
+  scenario:
+    needs: build
+    if: ${{ !cancelled() && inputs.job == 'scenario' && (needs.build.result == 'success' || inputs.app_run != '') }}
+    name: Read more scenario ${{ inputs.arch }}
+    runs-on: ${{ inputs.arch == 'x86_64' && 'macos-15-intel' || 'macos-latest' }}
+    timeout-minutes: 180
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Download the dmg
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: packages-macos-${{ inputs.arch }}
+          path: ${{ runner.temp }}/dmg
+          run-id: ${{ inputs.app_run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Install the app
+        run: |
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$RUNNER_TEMP/dmg/simplex-desktop-macos-$ARCH.dmg"
+          mkdir -p "$RUNNER_TEMP/app"
+          cp -R "$mount/SimpleX.app" "$RUNNER_TEMP/app/"
+          hdiutil detach "$mount"
+          ls -la "$RUNNER_TEMP/app/SimpleX.app/Contents/MacOS"
+
+      - name: Run the Read more scenario
+        env:
+          MINUTES: ${{ inputs.minutes }}
+        run: scripts/ci/desktop-macos/read-more-test.sh "$RUNNER_TEMP/app/SimpleX.app" "$RUNNER_TEMP/read-more-test" "$ARCH" "$MINUTES"
+
+      - name: Upload Read more test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: read-more-test-macos-${{ inputs.arch }}
+          path: ${{ runner.temp }}/read-more-test
+          retention-days: 14
+          if-no-files-found: warn
