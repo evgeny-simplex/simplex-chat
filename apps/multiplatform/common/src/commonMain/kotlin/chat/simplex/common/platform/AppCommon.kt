@@ -35,6 +35,8 @@ expect fun startModelWake()
 
 expect fun stopModelWake()
 
+expect fun requestModelPass()
+
 expect fun startBenchWake()
 
 expect fun benchOnMain(f: () -> Unit)

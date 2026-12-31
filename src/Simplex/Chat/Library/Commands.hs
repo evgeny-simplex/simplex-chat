@@ -286,7 +286,7 @@ startChatController mainApp enableSndFiles serviceRequests model = do
           startDeliveryWorkers
           startRelayRequestWorker_
           startCleanupManager
-          when model startModelWriter
+          when model startModel
           mapM_ startBadgeWork users
           startStoreReceiptWorkers users
           void $ forkIO $ mapM_ startExpireCIs users
@@ -318,13 +318,6 @@ startChatController mainApp enableSndFiles serviceRequests model = do
           a <- Just <$> async (void $ runExceptT cleanupManager)
           atomically $ writeTVar cleanupAsync a
         _ -> pure ()
-    startModelWriter = do
-      writerAsync <- asks modelWriterAsync
-      claimed <- newEmptyTMVarIO
-      a <- async $ atomically (readTMVar claimed) >>= \run -> when run runModelWriter
-      atomically $ readTVar writerAsync >>= \case
-        Nothing -> writeTVar writerAsync (Just a) >> putTMVar claimed True
-        Just _ -> putTMVar claimed False
     startRelayChecks users = do
       let relayUser_ = find (\User {userChatRelay} -> isTrue userChatRelay) users
       forM_ relayUser_ $ \relayUser -> do
@@ -398,10 +391,10 @@ restoreCalls = do
   atomically $ writeTVar calls callsMap
 
 stopChatController :: ChatController -> IO ()
-stopChatController ChatController {smpAgent, agentAsync = s, sndFiles, rcvFiles, expireCIFlags, remoteHostSessions, remoteCtrlSession, cleanupManagerAsync, relayGroupLinkChecksAsync, webPreviewState, expireCIThreads, timedItemThreads, deliveryTaskWorkers, deliveryJobWorkers, relayRequestWorkers, badgeWorkers, storeReceiptWorkers, modelWriterAsync} = do
+stopChatController cc@ChatController {smpAgent, agentAsync = s, sndFiles, rcvFiles, expireCIFlags, remoteHostSessions, remoteCtrlSession, cleanupManagerAsync, relayGroupLinkChecksAsync, webPreviewState, expireCIThreads, timedItemThreads, deliveryTaskWorkers, deliveryJobWorkers, relayRequestWorkers, badgeWorkers, storeReceiptWorkers} = do
   readTVarIO remoteHostSessions >>= mapM_ (cancelRemoteHost False . snd)
   atomically (stateTVar' remoteCtrlSession (,Nothing)) >>= mapM_ (cancelRemoteCtrl False . snd)
-  cancelAsync modelWriterAsync
+  stopModel cc
   disconnectAgentClient smpAgent
   readTVarIO s >>= mapM_ (\(a1, a2) -> uninterruptibleCancel a1 >> mapM_ uninterruptibleCancel a2)
   cancelAsync cleanupManagerAsync
@@ -1003,8 +996,7 @@ processChatCommand cxt nm = \case
   APIDeleteMemberChatItem gId itemIds -> withUser $ \user -> withGroupLock "deleteChatItem" gId $ do
     (g@(GIK gInfo _), items) <- getCommandGroupChatItems user gId itemIds
     -- TODO [knocking] check scope is Nothing for all items? (prohibit moderation in support chats?)
-    ms <- withFastStore' $ \db -> getGroupMembers db cxt user gInfo
-    let recipients = filter memberCurrent ms
+    recipients <- withFastStore' $ \db -> getGroupCurrentMembers db cxt user gInfo
     deletions <- delGroupChatItemsForMembers user g Nothing recipients items
     pure $ CRChatItemsDeleted user deletions True False
   APIArchiveReceivedReports gId -> withUser $ \user -> withFastStore $ \db -> do
