@@ -3,13 +3,13 @@ name: r8-repro-build
 on:
   push:
     branches:
-      - ep/r8-repro-build
+      - ep/icf-repro-build
 
 permissions:
   contents: read
 
 env:
-  TAG: r8-repro-1
+  TAG: icf-repro-1
 
 jobs:
   build:

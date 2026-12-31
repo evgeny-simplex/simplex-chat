@@ -10,7 +10,7 @@ echo "::add-mask::$KS_PASS"
 export KS_PASS
 
 "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$ks" -storetype PKCS12 -storepass:env KS_PASS -keypass:env KS_PASS \
-  -alias key0 -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=SimpleX Chat R8 reproducibility test'
+  -alias key0 -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=SimpleX Chat identical code folding reproducibility test'
 keytool_sha256=$("$JAVA_HOME/bin/keytool" -list -v -keystore "$ks" -storepass:env KS_PASS -alias key0 | sed -n 's/^[[:space:]]*SHA256: //p')
 echo "keytool certificate SHA-256: $keytool_sha256"
 

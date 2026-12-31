@@ -7,7 +7,7 @@ run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 notes=$RUNNER_TEMP/notes.md
 
 {
-  echo "Test build of https://github.com/simplex-chat/simplex-chat/pull/8594 at $commit, not a release."
+  echo "Test build of https://github.com/simplex-chat/simplex-chat/pull/8712 at $commit, not a release."
   echo "The APKs are built as scripts/simplex-chat-reproduce-builds-android.sh builds them and signed with a test key made in $run_url."
   echo
   echo "Signing certificate SHA-256: \`$FINGERPRINT\`"
@@ -25,7 +25,7 @@ notes=$RUNNER_TEMP/notes.md
 cat "$notes"
 
 gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
-  --title "$TAG: R8 reproducibility test" --notes-file "$notes"
+  --title "$TAG: identical code folding reproducibility test" --notes-file "$notes"
 gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "$dir/simplex-aarch64.apk" "$dir/simplex-armv7a.apk"
 gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
 gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,isPrerelease,assets \
