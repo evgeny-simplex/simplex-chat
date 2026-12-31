@@ -1,0 +1,158 @@
+name: ncg-rerun
+
+on:
+  push:
+    branches:
+      - ep/ncg-rerun
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  bench:
+    name: per-message CPU
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: core-*
+          path: art
+          run-id: 52949205756
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tools and binaries
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y tmux sqlite3
+          curl -fsSL -o smp-server https://github.com/simplex-chat/simplexmq/releases/download/v7.2.2/smp-server-ubuntu-24_04-aarch64
+          variants=""
+          for v in stock patched regsgraph; do
+            if [ -f art/core-$v/simplex-chat ]; then
+              mkdir -p bin/$v
+              cp art/core-$v/simplex-chat bin/$v/
+              chmod +x bin/$v/simplex-chat
+              variants="$variants $v"
+            fi
+          done
+          echo "variants=$variants" >> "$GITHUB_ENV"
+          ls -la bin/*
+
+      - name: Per-message CPU, 3 rounds of 300 messages
+        shell: bash
+        run: bash scripts/ncg/bench.sh smp-server 3 300 $variants
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: bench
+          path: bench/results
+          retention-days: 14
+
+  tests:
+    name: simplex-chat ${{ matrix.variant }} reruns
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, patched, regsgraph]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ghc-${{ matrix.variant == 'patched' && 'patched' || 'stock' }}
+          run-id: 52949205756
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: GHC and libraries
+        shell: bash
+        run: |
+          zstd -dc ghc-*.tar.zst | tar -C /home/runner -xf -
+          rm ghc-*.tar.zst
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev pkg-config zstd sqlite3
+          cp scripts/cabal.project.local.linux cabal.project.local
+          if [ "${{ matrix.variant }}" = regsgraph ]; then
+            printf '\npackage *\n    ghc-options: -fregs-graph\n' >> cabal.project.local
+          fi
+          cat cabal.project.local
+
+      - name: Build
+        shell: bash
+        run: |
+          cabal update
+          cabal build -w /home/runner/ghc-install/bin/ghc -j2 --enable-tests test:simplex-chat-test
+          mkdir -p out
+          cp "$(cabal list-bin -w /home/runner/ghc-install/bin/ghc --enable-tests test:simplex-chat-test)" out/
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Badge web app for tests
+        shell: bash
+        working-directory: apps/simplex-store-service/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: The 23 failed tests, 5 times
+        timeout-minutes: 120
+        shell: bash
+        run: |
+          mkdir -p tests/tmp
+          args=()
+          while read -r p; do
+            if [ -n "$p" ]; then args+=(-m "$p"); fi
+          done < scripts/ncg/rerun-tests.txt
+          for i in 1 2 3 4 5; do
+            set +e
+            timeout 20m out/simplex-chat-test --jobs=4 --no-color "${args[@]}" > out/union-${{ matrix.variant }}-$i.txt 2>&1
+            code=$?
+            set -e
+            echo "union round $i exit $code"
+            grep -E '^[0-9]+ examples' out/union-${{ matrix.variant }}-$i.txt || echo "no summary"
+            grep -o -E 'To rerun use: --match "[^"]*"' out/union-${{ matrix.variant }}-$i.txt || true
+          done
+
+      - name: The whole suite, 2 times
+        timeout-minutes: 130
+        shell: bash
+        run: |
+          mkdir -p tests/tmp
+          for i in 1 2; do
+            set +e
+            timeout 60m out/simplex-chat-test --jobs=4 --no-color > out/full-${{ matrix.variant }}-$i.txt 2>&1
+            code=$?
+            set -e
+            echo "full round $i exit $code"
+            grep -E '^[0-9]+ examples' out/full-${{ matrix.variant }}-$i.txt || echo "no summary"
+            grep -o -E 'To rerun use: --match "[^"]*"' out/full-${{ matrix.variant }}-$i.txt || true
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: reruns-${{ matrix.variant }}
+          path: |
+            out/union-*.txt
+            out/full-*.txt
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-binary-${{ matrix.variant }}
+          path: out/simplex-chat-test
+          retention-days: 3

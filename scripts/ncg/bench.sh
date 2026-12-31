@@ -12,6 +12,8 @@ export SMP_SERVER_CFG_PATH=$P/smp/cfg
 export SMP_SERVER_LOG_PATH=$P/smp/log
 $P/smp/bin/smp-server -v
 $P/smp/bin/smp-server init -y --ip 127.0.0.1 --no-password --disable-web --accept-reports off
+sed -i 's/^port = 5223,443$/port = 5223/' $P/smp/cfg/smp-server.ini
+grep -n '^port = 5223$' $P/smp/cfg/smp-server.ini
 SRV="smp://$(cat $P/smp/cfg/fingerprint)@localhost:5223"
 echo "server $SRV"
 printf 'set -g history-limit 50000\nset -g remain-on-exit on\n' > $P/tmux.conf

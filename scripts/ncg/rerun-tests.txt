@@ -1,0 +1,23 @@
+/SimpleX chat client/chat relay tests/relay capabilities/relay sends webDomain in capabilities/
+/SimpleX chat client/chat relay tests/share channel card/share channel card in channel/
+/SimpleX chat client/chat relay tests/web preview/incremental render adds new messages/
+/SimpleX chat client/file tests/batch send messages with files/with files folder: send multiple files to contact/
+/SimpleX chat client/file tests/file transfer over XFTP without chat items/send and receive large standalone file with extra information/
+/SimpleX chat client/file tests/file transfer over XFTP/delete agent file when contact is deleted during upload/
+/SimpleX chat client/forward tests/multi forward api/with relative paths: multiple files from contact to contact/
+/SimpleX chat client/group tests/channels/channel message operations/channel message signing/should preserve signatures in history for catch-up subscribers/
+/SimpleX chat client/group tests/channels/channel message operations/should compute sendAsGroup in CLI forward/
+/SimpleX chat client/group tests/channels/channel message operations/should delete channel message sent as member/
+/SimpleX chat client/group tests/channels/channel message operations/should recreate deleted item with correct sendAsGroup from update/
+/SimpleX chat client/group tests/channels/channel message operations/should update channel message/
+/SimpleX chat client/group tests/channels/channel operations/should add relay to existing channel/
+/SimpleX chat client/group tests/channels/channel operations/should deliver support scope messages via relay/
+/SimpleX chat client/group tests/channels/channel operations/subscriber should update profile in channel (signed)/
+/SimpleX chat client/group tests/channels/deliver member profiles via relay/2 relays: deduplicate member announcement/
+/SimpleX chat client/group tests/channels/deliver member profiles via relay/multiple large profiles pack across batches in one multi-sender job/
+/SimpleX chat client/group tests/channels/relay delivery/multiple relays/should share same incognito profile with all relays/
+/SimpleX chat client/group tests/group history/file received from member with badge proof is received from history/
+/SimpleX chat client/group tests/group history/multiple files/
+/SimpleX chat client/group tests/group scoped messages/should respect support preference in channel/
+/SimpleX chat client/profile tests/short links with attached data/prepare contact via invitation and retry connecting/
+/SimpleX chat client/profile tests/short links with attached data/retry connecting to group via short link/
