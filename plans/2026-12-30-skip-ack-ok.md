@@ -70,10 +70,10 @@ sequenceDiagram
 
   | Unit | Master | Change | CPU, one round |
   |---|---|---|---|
-  | group message sent to 19 members, with its 19 receipts | 55.7 MiB | −4.1 MiB (−7.4%), 221 KiB per receipt | −7.0% |
-  | group message received, with the receipt sent | 2.65 MiB | −247 KiB (−9.3%) | −4.2% |
-  | direct message sent, with its receipt | 3.67 MiB | −110 KiB (−3.0%) | −1.4% |
-  | direct message received | 2.71 MiB | −108 KiB (−4.0%) | −1.8% |
+  | group message sent to 19 members, with its 19 receipts | 54.4 MiB | −4.0 MiB (−7.4%), 216 KiB per receipt | −7.0% |
+  | group message received, with the receipt sent | 2.59 MiB | −247 KiB (−9.3%) | −4.2% |
+  | direct message sent, with its receipt | 3.59 MiB | −110 KiB (−3.0%) | −1.4% |
+  | direct message received | 2.64 MiB | −108 KiB (−4.0%) | −1.8% |
 
 - Round 1 is not used for the group units: the idle run of master allocated 352 MiB against 9.7 MiB in every later one,
   as it caught up a backlog after the states were copied to the builder; the change's totals were equal in both rounds.
