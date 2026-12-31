@@ -1,5 +1,5 @@
 diff --git a/compiler/GHC/Cmm/GenericOpt.hs b/compiler/GHC/Cmm/GenericOpt.hs
-index 4abdce9..8f01aa5 100644
+index 4abdce9..8c196ef 100644
 --- a/compiler/GHC/Cmm/GenericOpt.hs
 +++ b/compiler/GHC/Cmm/GenericOpt.hs
 @@ -192,6 +192,15 @@ cmmExprNative referenceKind expr = do
@@ -7,11 +7,11 @@ index 4abdce9..8f01aa5 100644
                    ]
  
 +        CmmReg (CmmGlobal (GlobalRegUse GCEnter1 _))
-+          | arch == ArchAArch64 && not (ncgExternalDynamicRefs config)
++          | arch == ArchAArch64
 +          -> cmmExprNative referenceKind $
 +             CmmLit (CmmLabel (mkCmmCodeLabel rtsUnitId (fsLit "__stg_gc_enter_1")))
 +        CmmReg (CmmGlobal (GlobalRegUse GCFun _))
-+          | arch == ArchAArch64 && not (ncgExternalDynamicRefs config)
++          | arch == ArchAArch64
 +          -> cmmExprNative referenceKind $
 +             CmmLit (CmmLabel (mkCmmCodeLabel rtsUnitId (fsLit "__stg_gc_fun")))
 +

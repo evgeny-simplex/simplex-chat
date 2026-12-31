@@ -3,7 +3,11 @@ name: ncg-size
 on:
   push:
     branches:
-      - ep/ncg-size
+      - ep/ncg-a2
+
+permissions:
+  actions: read
+  contents: read
 
 jobs:
   ghc:
@@ -13,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [stock, patched]
+        variant: [patched]
     steps:
       - uses: actions/checkout@v4
 
@@ -88,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [stock, patched, regsgraph]
+        variant: [patched]
     steps:
       - uses: actions/checkout@v4
 
@@ -140,14 +144,9 @@ jobs:
           npm run build
 
       - name: Tests
-        timeout-minutes: 170
+        timeout-minutes: 250
         shell: bash
-        run: |
-          mkdir -p tests/tmp
-          set +e
-          timeout 165m out/simplex-chat-test --jobs=4 2>&1 | tee out/tests-${{ matrix.variant }}.txt
-          echo "exit ${PIPESTATUS[0]}"
-          grep -E '^[0-9]+ examples' out/tests-${{ matrix.variant }}.txt
+        run: bash scripts/ncg/suite.sh ${{ matrix.variant }} out/simplex-chat-test --jobs=4
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -155,9 +154,18 @@ jobs:
           name: core-${{ matrix.variant }}
           path: |
             out/sizes-${{ matrix.variant }}.json
-            out/tests-${{ matrix.variant }}.txt
+            out/full-*.txt
+            out/failed-*.txt
+            out/rerun-*.txt
             out/simplex-chat
           retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-binary-${{ matrix.variant }}
+          path: out/simplex-chat-test
+          retention-days: 7
 
   bench:
     name: per-message CPU
@@ -172,6 +180,13 @@ jobs:
         with:
           pattern: core-*
           path: art
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-stock
+          path: art/core-stock
+          run-id: 52949205756
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Tools and binaries
         shell: bash
@@ -223,7 +238,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [stock, patched]
+        variant: [patched]
     steps:
       - uses: actions/checkout@v4
         with:
