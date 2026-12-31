@@ -588,8 +588,10 @@ static int pb_batch(pb_store *S, pb_writer *w, const pb_value *vals, int n, sb_s
     m++;
   }
   if (m == 0) return 0;
+  bool seen = false;
+  for (int i = 0; i < m && !seen; i++) seen = __atomic_load_n(&w->targets[i]->observed, __ATOMIC_SEQ_CST);
   uint32_t expected = 0;
-  if (!__atomic_compare_exchange_n(&w->state, &expected, PB_WRITING, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+  if (seen && !__atomic_compare_exchange_n(&w->state, &expected, PB_WRITING, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
     int64_t t0 = sb_now();
     for (int spins = 0;; spins++) {
       expected = 0;
@@ -606,7 +608,7 @@ static int pb_batch(pb_store *S, pb_writer *w, const pb_value *vals, int n, sb_s
     __atomic_fetch_or(&w->bits[word], 1ull << (c->slot & 63), __ATOMIC_RELEASE);
     __atomic_fetch_or(&w->summary[word >> 6], 1ull << (word & 63), __ATOMIC_RELEASE);
   }
-  __atomic_fetch_and(&w->state, ~PB_WRITING, __ATOMIC_RELEASE);
+  if (seen) __atomic_fetch_and(&w->state, ~PB_WRITING, __ATOMIC_RELEASE);
   bool observed = false;
   for (int i = 0; i < m && !observed; i++) observed = __atomic_load_n(&w->targets[i]->observed, __ATOMIC_SEQ_CST);
   uint32_t epoch = __atomic_load_n(&pb_epoch, __ATOMIC_SEQ_CST);
