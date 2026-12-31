@@ -318,6 +318,7 @@ final class ChatListRulesTests: RecordedAPITestCase {
         ChatModel.shared.currentUser = user
         ChatModel.shared.users = []
         ChatModel.shared.updateChats(try await apiGetChatsAsync())
+        XCTAssertEqual(ChatModel.shared.totalUnreadCountForAllUsers(), 1)
         let iconBadge = IconBadgeNtfManager()
         NtfManager.shared = iconBadge
         ChatModel.shared.markAllChatItemsRead(ChatModel.shared.im, try chat("eve").chatInfo)
