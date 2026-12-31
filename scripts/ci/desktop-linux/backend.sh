@@ -214,7 +214,7 @@ start_names_server() {
   echo '{}' > "$work/names.json"
   nohup python3 "$here/names-resolver.py" "$resolver_port" "$work/names.json" < /dev/null > "$work/resolver.log" 2>&1 &
   echo $! > "$work/resolver.pid"
-  SMP_SERVER_CFG_PATH=$cfg SMP_SERVER_LOG_PATH=$logs "$bin/smp-server" init -y --ip 127.0.0.1 --no-password --disable-web
+  SMP_SERVER_CFG_PATH=$cfg SMP_SERVER_LOG_PATH=$logs "$bin/smp-server" init -y --ip 127.0.0.1 --no-password --disable-web --accept-reports off
   ini=$cfg/smp-server.ini
   # only 5223: 443 needs root
   sed -i -e 's/^port = 5223,443$/port = 5223/' \
