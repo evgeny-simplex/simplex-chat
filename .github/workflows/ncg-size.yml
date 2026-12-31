@@ -158,6 +158,49 @@ jobs:
             out/simplex-chat
           retention-days: 14
 
+  bench:
+    name: per-message CPU
+    needs: core
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: core-*
+          path: art
+
+      - name: Tools and binaries
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y tmux sqlite3
+          curl -fsSL -o smp-server https://github.com/simplex-chat/simplexmq/releases/download/v7.2.2/smp-server-ubuntu-24_04-aarch64
+          variants=""
+          for v in stock patched regsgraph; do
+            if [ -f art/core-$v/simplex-chat ]; then
+              mkdir -p bin/$v
+              cp art/core-$v/simplex-chat bin/$v/
+              chmod +x bin/$v/simplex-chat
+              variants="$variants $v"
+            fi
+          done
+          echo "variants=$variants" >> "$GITHUB_ENV"
+          ls -la bin/*
+
+      - name: Per-message CPU, 3 rounds of 300 messages
+        shell: bash
+        run: bash scripts/ncg/bench.sh smp-server 3 300 $variants
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: bench
+          path: bench/results
+          retention-days: 14
+
   mq:
     name: simplexmq ${{ matrix.variant }}
     needs: ghc
