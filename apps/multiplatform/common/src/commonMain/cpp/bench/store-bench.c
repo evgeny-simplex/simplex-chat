@@ -996,19 +996,23 @@ static int64_t b2_live(b2_store *S) {
 #define simplex_model_test_reset sbm_test_reset
 #include "chat_model.c"
 
-static int64_t sbm_refused[2], sbm_deferred_passes, sbm_out_of_time, sbm_seen_wake, sbm_seen_cancel;
+static int64_t sbm_refused[2], sbm_pause_ns[2], sbm_apply_ns[2], sbm_deferred_passes, sbm_out_of_time, sbm_seen_wake, sbm_seen_cancel;
 
-static void sbm_put(const chat_model_write *ws, uint32_t n, const uint8_t *blocks, sb_samples *waits, int64_t *refused) {
+static void sbm_put(const chat_model_write *ws, uint32_t n, const uint8_t *blocks, sb_samples *waits, int k) {
   uint32_t done = 0, pause = 1000;
   int64_t since = 0;
   for (;;) {
+    int64_t t0 = sb_now();
     int r = sbm_apply(ws + done, n - done, blocks);
+    int64_t t1 = sb_now();
+    sbm_apply_ns[k] += t1 - t0;
     if (r < 0) abort();
     done += (uint32_t)r;
     if (done == n) break;
-    if (since == 0) since = sb_now();
-    (*refused)++;
+    if (since == 0) since = t1;
+    sbm_refused[k]++;
     sb_sleep_us(pause);
+    sbm_pause_ns[k] += sb_now() - t1;
     if (pause < 16000) pause *= 2;
   }
   if (since != 0) sb_add(waits, sb_now() - since);
@@ -1095,7 +1099,7 @@ static void *sb_bulk_run(void *arg) {
     }
     int64_t t0 = sb_now();
     if (sb_scheme == 1) sa_apply(sb_cur_a, ws, SB_BULK_N, blocks);
-    else if (sb_scheme == 5) sbm_put(ws, SB_BULK_N, blocks, &sb_w2_wait, &sbm_refused[1]);
+    else if (sb_scheme == 5) sbm_put(ws, SB_BULK_N, blocks, &sb_w2_wait, 1);
     else if (sb_scheme == 4) b2_batch(&sb_cur_b2->w[1], vals, SB_BULK_N, &sb_w2_wait);
     else pb_batch(sb_cur_b, &sb_cur_b->w[1], vals, SB_BULK_N, &sb_w2_wait);
     sb_add(&sb_w2_ns, sb_now() - t0);
@@ -1237,7 +1241,8 @@ Java_chat_simplex_common_platform_CoreKt_benchSetup(JNIEnv *env, jclass clazz, j
       opened += count;
     }
     sbm_pass_end(opened);
-    sbm_refused[0] = sbm_refused[1] = sbm_deferred_passes = sbm_out_of_time = 0;
+    sbm_refused[0] = sbm_refused[1] = sbm_pause_ns[0] = sbm_pause_ns[1] = sbm_apply_ns[0] = sbm_apply_ns[1] = 0;
+    sbm_deferred_passes = sbm_out_of_time = 0;
   } else {
     pb_store *S = calloc(1, sizeof(pb_store));
     if (S == NULL) abort();
@@ -1298,7 +1303,7 @@ Java_chat_simplex_common_platform_CoreKt_benchRun(JNIEnv *env, jclass clazz, jin
       sa_apply(sb_cur_a, &w, 1, block);
     } else if (sb_scheme == 5) {
       chat_model_write w = {0, CHAT_MODEL_PUT, 0, 0, 32};
-      sbm_put(&w, 1, block, &sb_w1_wait, &sbm_refused[0]);
+      sbm_put(&w, 1, block, &sb_w1_wait, 0);
     } else if (sb_scheme == 4) {
       pb_value v = {SB_INDICATOR, block, 32};
       b2_batch(&sb_cur_b2->w[0], &v, 1, &sb_w1_wait);
@@ -1353,7 +1358,7 @@ JNIEXPORT jlongArray JNICALL
 Java_chat_simplex_common_platform_CoreKt_benchStats(JNIEnv *env, jclass clazz) {
   int scheme = __atomic_exchange_n(&sb_scheme, 0, __ATOMIC_SEQ_CST);
   while (__atomic_load_n(&sb_in_pass, __ATOMIC_SEQ_CST)) sched_yield();
-  jlong out[35];
+  jlong out[39];
   int64_t q[5];
   memset(out, 0, sizeof out);
   out[0] = sb_passes;
@@ -1386,6 +1391,10 @@ Java_chat_simplex_common_platform_CoreKt_benchStats(JNIEnv *env, jclass clazz) {
     out[32] = sbm_out_of_time;
     out[33] = sbm_refused[0];
     out[34] = sbm_refused[1];
+    out[35] = sbm_pause_ns[0];
+    out[36] = sbm_pause_ns[1];
+    out[37] = sbm_apply_ns[0];
+    out[38] = sbm_apply_ns[1];
   }
   if (scheme != 1) {
     sb_quantiles(&sb_w1_wait, q);
@@ -1399,7 +1408,7 @@ Java_chat_simplex_common_platform_CoreKt_benchStats(JNIEnv *env, jclass clazz) {
     out[28] = q[3];
     out[29] = q[4];
   }
-  jlongArray result = (*env)->NewLongArray(env, 35);
-  (*env)->SetLongArrayRegion(env, result, 0, 35, out);
+  jlongArray result = (*env)->NewLongArray(env, 39);
+  (*env)->SetLongArrayRegion(env, result, 0, 39, out);
   return result;
 }
