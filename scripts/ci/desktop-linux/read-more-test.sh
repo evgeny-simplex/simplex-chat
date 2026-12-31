@@ -44,7 +44,7 @@ pane_click() {
       [[ $line =~ ^([0-9]+),([0-9]+)\ (.*)$ ]] || continue
       x=${BASH_REMATCH[1]}
       if [ "$3" = left ]; then in_pane=$((x < 390)); else in_pane=$((x >= 390)); fi
-      if [ "$in_pane" = 1 ] && [ "$(normalise "${BASH_REMATCH[3]}")" = "$target" ]; then
+      if [ "$in_pane" = 1 ] && [[ $(normalise "${BASH_REMATCH[3]}") == "$target"* ]]; then
         "$ui" click "$x" "${BASH_REMATCH[2]}"
         return 0
       fi
