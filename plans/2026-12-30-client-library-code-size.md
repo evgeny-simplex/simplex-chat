@@ -26,6 +26,15 @@ Measured before, x86-64, code reachable from the C API: 39.8 → 32.2 MB (−19%
 
 ## Measured
 
+The Nix Android cores of fork CI against master's:
+
+| libsimplex.so | master | flags, 8095d174cb | flags and Image.hs at `-O2`, 32b9a77d8a |
+|---|---|---|---|
+| arm64 | 78,626,304 bytes | 70,506,976 bytes (−10.3%) | 70,699,072 bytes (−10.1%) |
+| armv7a | 84,068,048 bytes | 77,888,816 bytes (−7.4%) | — |
+
+arm64 `.text`: 65,102,656 bytes on master, 57,516,872 with the flags and Image.hs at `-O2`; zlib -9: 20,790,798 and 18,755,630.
+
 A/B of master's code with and without the flags, x86-64, one box, interleaved, 3 rounds:
 
 | Per message, 300 messages | master | flags |
