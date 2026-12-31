@@ -289,7 +289,7 @@ fun ReadMoreFold(
     Box(Modifier.foldedText(maxHeight, shownHeight, line.roundToInt(), folds = readMore != null, longText)) {
       content()
     }
-    if (readMore != null) Box { readMoreLine() }
+    if (readMore != null) Box(Modifier.traceConsumption("fold readMore=${System.identityHashCode(readMore)}")) { readMoreLine() }
   }, measurePolicy = measurePolicy)
 }
 

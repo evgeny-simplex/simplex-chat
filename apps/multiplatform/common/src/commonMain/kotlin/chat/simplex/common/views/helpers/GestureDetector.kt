@@ -17,6 +17,7 @@
 package chat.simplex.common.views.helpers
 
 import chat.simplex.common.platform.Log
+import chat.simplex.common.platform.readMoreTrace
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.*
@@ -123,6 +124,19 @@ suspend fun PointerInputScope.detectCursorMove(trace: ((String) -> Unit)? = null
         }
       } else if (event.type == PointerEventType.Exit) {
         onExit()
+      }
+    }
+  }
+}
+
+fun Modifier.traceConsumption(where: String): Modifier = pointerInput(where) {
+  awaitPointerEventScope {
+    while (true) {
+      for (pass in PointerEventPass.values()) {
+        val event = awaitPointerEvent(pass)
+        if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) {
+          readMoreTrace { "RM pass $where $pass ${event.type} ${event.changes.joinToString { "consumed=${it.isConsumed}" }}" }
+        }
       }
     }
   }

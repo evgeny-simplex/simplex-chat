@@ -330,6 +330,7 @@ fun ChatItemView(
             Modifier
               .then(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.clipChatItem(cItem, itemSeparation.largeGap, revealed.value))
               .hoverable(bubbleInteractionSource)
+              .traceConsumption("bubble-out item=${cItem.id}")
               .combinedClickable(
                 onLongClick = { showMenu.value = true },
                 onClick = {
@@ -338,7 +339,8 @@ fun ChatItemView(
                   }
                   onClick()
                 }, interactionSource = bubbleInteractionSource, indication = if (layout == ChatLayoutMode.Terminal) null else LocalIndication.current)
-              .onRightClick { showMenu.value = true },
+              .onRightClick { showMenu.value = true }
+              .traceConsumption("bubble-in item=${cItem.id}"),
           ) {
             @Composable
             fun framedItemView() {

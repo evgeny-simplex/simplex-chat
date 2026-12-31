@@ -2044,7 +2044,7 @@ fun BoxScope.ChatItemsList(
           return originalPadding + (if (tailRendered) 0.dp else if (start) msgTailWidthDp * 2 else msgTailWidthDp)
         }
 
-        Box {
+        Box(Modifier.traceConsumption("row item=${cItem.id}")) {
           val voiceWithTransparentBack = cItem.content.msgContent is MsgContent.MCVoice && cItem.content.text.isEmpty() && cItem.quotedItem == null && cItem.meta.itemForwarded == null
           val selectionVisible = selectedChatItems.value != null && cItem.canBeDeletedForSelf
           val layout = LocalChatLayout.current
@@ -2429,7 +2429,7 @@ fun BoxScope.ChatItemsList(
   }
 
   val manager = LocalSelectionManager.current
-  val modifier = if (appPlatform.isDesktop && manager != null) SelectionHandler(manager, listState, mergedItems, revealedItems, linkMode, chatInfo.commandsTappable) else Modifier
+  val modifier = Modifier.traceConsumption("list-out").then(if (appPlatform.isDesktop && manager != null) SelectionHandler(manager, listState, mergedItems, revealedItems, linkMode, chatInfo.commandsTappable) else Modifier).traceConsumption("list-in")
 
   LazyColumnWithScrollBar(
     modifier.align(Alignment.BottomCenter),

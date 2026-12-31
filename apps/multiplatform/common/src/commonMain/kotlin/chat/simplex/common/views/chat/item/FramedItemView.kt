@@ -256,6 +256,7 @@ fun FramedItemView(
     else -> !captionlessMedia
   }
   Box(Modifier
+    .traceConsumption("framed item=${ci.id}")
     .then(
       when {
         layout != ChatLayoutMode.Terminal -> Modifier.clipChatItem(ci, tailVisible, revealed = true)
