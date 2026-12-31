@@ -41,3 +41,4 @@ EXPORTS
     chat_model_chunk
     chat_model_wait
     chat_model_wait_cancel
+    chat_model_event_post

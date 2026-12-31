@@ -1,4 +1,5 @@
 #include "chat_model.h"
+#include "HsFFI.h"
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +44,7 @@ static void sleep_us(uint32_t us) { struct timespec t = {us / 1000000, (long)(us
 #define CLASS_COUNT 12
 #define MAX_CHUNKS 256
 #define NO_CHUNK UINT32_MAX
+#define MAX_EVENTS 1024
 
 typedef struct { uint32_t chunk; uint32_t off; } loc;
 
@@ -54,16 +56,26 @@ typedef struct {
 } cell;
 
 typedef struct {
+  uint8_t *data;
+  uint32_t used, cap;
+} buffer;
+
+typedef struct {
   cell root;
   uint8_t *chunks[MAX_CHUNKS];
   uint32_t nchunks;
   loc free[CLASS_COUNT];
   uint32_t bumpChunk, bumpOff;
   uint64_t writes;
+  buffer recs, pool, value;
+  chat_model_event *events;
+  uint32_t nevents, capEvents;
+  void *wake;
 } part;
 
 static struct {
   lock_t openLock;
+  lock_t eventLock;
   bool writerOpen;
   uint32_t typeCount;
   part *parts;
@@ -80,7 +92,7 @@ static struct {
   void (*mainQueueWake)(void *);
   int eventFd;
   uint32_t testWriteDelayUs;
-} store = {.openLock = LOCK_INIT, .wakeLock = LOCK_INIT, .wakeCond = COND_INIT, .eventFd = -1};
+} store = {.openLock = LOCK_INIT, .eventLock = LOCK_INIT, .wakeLock = LOCK_INIT, .wakeCond = COND_INIT, .eventFd = -1};
 
 static uint8_t *at(part *p, loc l) { return p->chunks[l.chunk] + l.off; }
 
@@ -237,6 +249,185 @@ int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int h
   return chat_model_apply(&w, 1, (const uint8_t *)&t);
 }
 
+static void *append(buffer *b, uint32_t size) {
+  if (b->data == NULL || b->used + size > b->cap) {
+    uint32_t cap = b->cap > 0 ? b->cap : 256;
+    while (cap < b->used + size) cap *= 2;
+    uint8_t *data = realloc(b->data, cap);
+    if (data == NULL) return NULL;
+    b->data = data;
+    b->cap = cap;
+  }
+  uint8_t *p = b->data + b->used;
+  memset(p, 0, size);
+  b->used += size;
+  return p;
+}
+
+static part *view_part(uint32_t type) {
+  return type < LOAD(&store.typeCount) ? &store.parts[type] : NULL;
+}
+
+static void *view_rec(part *p, uint32_t node, uint16_t op, uint16_t size) {
+  chat_model_view_rec *r = p == NULL ? NULL : append(&p->recs, size);
+  if (r != NULL) *r = (chat_model_view_rec){op, size, node};
+  return r;
+}
+
+static bool view_bytes(part *p, const char *s, uint32_t len, uint32_t *off) {
+  *off = p->pool.used;
+  uint8_t *d = append(&p->pool, len);
+  if (d == NULL) return false;
+  if (len > 0) memcpy(d, s, len);
+  return true;
+}
+
+int chat_model_view_begin(uint32_t type) {
+  part *p = view_part(type);
+  if (p == NULL) return -1;
+  p->recs.used = 0;
+  p->pool.used = 0;
+  return 0;
+}
+
+int chat_model_view_node(uint32_t type, uint32_t node, uint16_t kind, uint32_t parent, uint64_t key) {
+  chat_model_view_node_rec *r = view_rec(view_part(type), node, CHAT_MODEL_VIEW_NODE, sizeof *r);
+  if (r == NULL) return -1;
+  r->kind = kind;
+  r->parent = parent;
+  r->key = key;
+  return 0;
+}
+
+int chat_model_view_style(uint32_t type, uint32_t node, uint16_t prop, uint8_t edge, uint8_t unit, float value) {
+  chat_model_view_style_rec *r = view_rec(view_part(type), node, CHAT_MODEL_VIEW_STYLE, sizeof *r);
+  if (r == NULL) return -1;
+  r->prop = prop;
+  r->edge = edge;
+  r->unit = unit;
+  r->value = value;
+  return 0;
+}
+
+int chat_model_view_paint(uint32_t type, uint32_t node, uint16_t background, uint16_t tint, float radius, float opacity) {
+  chat_model_view_paint_rec *r = view_rec(view_part(type), node, CHAT_MODEL_VIEW_PAINT, sizeof *r);
+  if (r == NULL) return -1;
+  r->background = background;
+  r->tint = tint;
+  r->radius = radius;
+  r->opacity = opacity;
+  return 0;
+}
+
+int chat_model_view_text(uint32_t type, uint32_t node, const char *utf8, uint32_t len) {
+  part *p = view_part(type);
+  uint32_t off;
+  if (p == NULL || !view_bytes(p, utf8, len, &off)) return -1;
+  chat_model_view_text_rec *r = view_rec(p, node, CHAT_MODEL_VIEW_TEXT, sizeof *r);
+  if (r == NULL) return -1;
+  r->off = off;
+  r->len = len;
+  return 0;
+}
+
+int chat_model_view_a11y(uint32_t type, uint32_t node, uint16_t role, uint16_t actions, const char *label, uint32_t len) {
+  part *p = view_part(type);
+  uint32_t off;
+  if (p == NULL || !view_bytes(p, label, len, &off)) return -1;
+  chat_model_view_a11y_rec *r = view_rec(p, node, CHAT_MODEL_VIEW_A11Y, sizeof *r);
+  if (r == NULL) return -1;
+  r->role = role;
+  r->actions = actions;
+  r->labelOff = off;
+  r->labelLen = len;
+  return 0;
+}
+
+int chat_model_view_input(uint32_t type, uint32_t node, uint32_t tap, uint32_t longPress) {
+  chat_model_view_input_rec *r = view_rec(view_part(type), node, CHAT_MODEL_VIEW_INPUT, sizeof *r);
+  if (r == NULL) return -1;
+  r->tap = tap;
+  r->longPress = longPress;
+  return 0;
+}
+
+int chat_model_view_put(uint32_t type, int64_t id) {
+  part *p = view_part(type);
+  if (p == NULL) return -1;
+  p->value.used = 0;
+  if (append(&p->value, (uint32_t)sizeof(chat_model_view) + p->recs.used + p->pool.used) == NULL) return -3;
+  chat_model_view *h = (chat_model_view *)p->value.data;
+  h->records = p->recs.used;
+  h->pool = p->pool.used;
+  if (p->recs.used > 0) memcpy(p->value.data + sizeof *h, p->recs.data, p->recs.used);
+  if (p->pool.used > 0) memcpy(p->value.data + sizeof *h + p->recs.used, p->pool.data, p->pool.used);
+  chat_model_write w = {type, CHAT_MODEL_PUT, id, 0, p->value.used};
+  return chat_model_apply(&w, 1, p->value.data);
+}
+
+int chat_model_event_post(const chat_model_event *e) {
+  if (e->type >= LOAD(&store.typeCount)) return -1;
+  part *p = &store.parts[e->type];
+  lock(&store.eventLock);
+  int r = 0;
+  void *wake = NULL;
+  if (!LOAD(&store.writerOpen)) {
+    r = -2;
+  } else if (p->nevents == MAX_EVENTS) {
+    r = -3;
+  } else {
+    if (p->nevents == p->capEvents) {
+      uint32_t cap = p->capEvents > 0 ? 2 * p->capEvents : 16;
+      chat_model_event *events = realloc(p->events, cap * sizeof *events);
+      if (events == NULL) {
+        unlock(&store.eventLock);
+        return -3;
+      }
+      p->events = events;
+      p->capEvents = cap;
+    }
+    p->events[p->nevents++] = *e;
+    wake = p->wake;
+    p->wake = NULL;
+  }
+  unlock(&store.eventLock);
+  if (wake != NULL) hs_try_putmvar(-1, wake);
+  return r;
+}
+
+int chat_model_events_take(uint32_t type, chat_model_event *events, int capacity, void *wake) {
+  if (type >= LOAD(&store.typeCount) || capacity <= 0) return -1;
+  part *p = &store.parts[type];
+  lock(&store.eventLock);
+  if (!LOAD(&store.writerOpen)) {
+    unlock(&store.eventLock);
+    return -2;
+  }
+  uint32_t n = p->nevents < (uint32_t)capacity ? p->nevents : (uint32_t)capacity;
+  if (n > 0) {
+    memcpy(events, p->events, n * sizeof *events);
+    memmove(p->events, p->events + n, (p->nevents - n) * sizeof *events);
+    p->nevents -= n;
+  } else {
+    if (p->wake != NULL) hs_free_stable_ptr(p->wake);
+    p->wake = wake;
+  }
+  unlock(&store.eventLock);
+  return (int)n;
+}
+
+static void drop_events(void) {
+  uint32_t typeCount = LOAD(&store.typeCount);
+  lock(&store.eventLock);
+  for (uint32_t t = 0; t < typeCount; t++) {
+    part *p = &store.parts[t];
+    p->nevents = 0;
+    if (p->wake != NULL) hs_free_stable_ptr(p->wake);
+    p->wake = NULL;
+  }
+  unlock(&store.eventLock);
+}
+
 static cell *find(uint32_t type, int64_t id) {
   return type < LOAD(&store.typeCount) && id == 0 ? &store.parts[type].root : NULL;
 }
@@ -364,6 +555,7 @@ void chat_model_close(void) {
   lock(&store.openLock);
   STORE(&store.writerOpen, false);
   unlock(&store.openLock);
+  drop_events();
 }
 
 int chat_model_wait(int64_t *seenWake, int64_t *seenCancel) {
@@ -433,10 +625,17 @@ uint64_t simplex_model_test_apply_count(void) {
 }
 
 void simplex_model_test_reset(void) {
+  drop_events();
   lock(&store.openLock);
   uint32_t typeCount = LOAD(&store.typeCount);
-  for (uint32_t t = 0; t < typeCount; t++)
-    for (uint32_t n = 0; n < store.parts[t].nchunks; n++) free(store.parts[t].chunks[n]);
+  for (uint32_t t = 0; t < typeCount; t++) {
+    part *p = &store.parts[t];
+    for (uint32_t n = 0; n < p->nchunks; n++) free(p->chunks[n]);
+    free(p->recs.data);
+    free(p->pool.data);
+    free(p->value.data);
+    free(p->events);
+  }
   free(store.parts);
   free(store.observers);
   free(store.deferred);

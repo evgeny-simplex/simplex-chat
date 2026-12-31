@@ -9,7 +9,7 @@ import ChatClient (TestCC (..), testChat2, testChat3)
 import ChatTests.DBUtils (TestParams)
 import ChatTests.Utils (aliceProfile, bobProfile, c_chat_model_pass_begin, c_chat_model_pass_end, c_chat_model_unobserve, cathProfile, connectUsers, it, modelObserve, modelPass, modelSubsTotal, peekSubsTotal, shouldEventuallyReturn, startWithModel, withModelStore, writeApiFixture, (##>), (<##), (<###))
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (async, asyncBound, poll, wait)
+import Control.Concurrent.Async (async, asyncBound, cancel, poll, wait)
 import Control.Concurrent.STM (readTVarIO)
 import Control.Exception (bracket_)
 import Control.Monad (forM, forM_, unless, when)
@@ -22,15 +22,18 @@ import qualified Data.ByteString.Internal as BI
 import qualified Data.ByteString.Unsafe as BU
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
+import Data.List (sort)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust, isNothing)
+import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1)
-import Data.Word (Word32, Word64, Word8)
+import Data.Word (Word16, Word32, Word64, Word8)
 import Foreign.C.Types (CInt (..))
-import Foreign.Marshal.Alloc (alloca)
+import Foreign.Marshal.Alloc (alloca, allocaBytes)
 import Foreign.Marshal.Array (withArray)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
-import Foreign.Storable (peek, peekByteOff, pokeByteOff)
+import Foreign.Storable (Storable, peek, peekByteOff, pokeByteOff)
+import GHC.Clock (getMonotonicTimeNSec)
 import Simplex.Chat.Controller (ChatCommand (GetAgentSubsTotal), ChatController (..), ChatResponse (CRAgentSubsTotal), ModelWriters (..))
 import Simplex.Chat.Library.Commands (execChatCommand')
 import Simplex.Chat.Model
@@ -68,6 +71,10 @@ modelTests = do
 #endif
   describe "put" $
     Hspec.it "writes the totals with zero padding, drops an equal write, and retries a busy write with a doubling pause" testPutSubsTotal
+  describe "widget" $ do
+    Hspec.it "writes a widget's view records into its cell, in a block of the value's size class" testWidgetView
+    Hspec.it "refuses a view over 32 KiB" testWidgetViewLimit
+    Hspec.it "a tap posted by the main thread wakes the widget's writer, which writes the next view" testWidgetTap
   describe "app fixtures" $
     Hspec.it "subscription totals recorded for the apps" testSubsTotalFixture
 
@@ -461,6 +468,97 @@ testSubsTotalFixture = withOpenStore rootTypeCount $ do
   where
     base64 = decodeLatin1 . B64.encode
 
+testWidgetView :: IO ()
+testWidgetView = withOpenStore rootTypeCount $ do
+  modelObserve typeWidget `shouldReturn` (0, [(typeWidget, Nothing)])
+  forM_ [0 .. 10] $ \taps -> do
+    putView typeWidget 0 (widgetView taps)
+    (0, [(_, Just b)]) <- modelPass
+    B.length b `shouldBe` 8 + fromIntegral (peekAt b 0 :: Word32) + fromIntegral (peekAt b 4 :: Word32)
+    length [() | (1, _, _) <- viewRecords b] `shouldBe` 6 + taps
+    viewTexts b `shouldContain` [T.pack $ "Tapped " <> show taps <> " times"]
+    putStrLn $ "widget view with " <> show taps <> " marks: " <> show (B.length b) <> " bytes, " <> show (length $ viewRecords b) <> " records, in a block of " <> show (blockSize $ B.length b) <> " bytes"
+  putView typeWidget 0 (widgetView 10)
+  modelPass `shouldReturn` (0, [])
+  where
+    blockSize n = until (>= n) (* 2) (16 :: Int)
+
+testWidgetViewLimit :: IO ()
+testWidgetViewLimit = withOpenStore rootTypeCount $ do
+  _ <- modelObserve typeWidget
+  forM_ [10, 100, 400] $ \k -> do
+    putView typeWidget 0 (listView k)
+    (0, [(_, Just b)]) <- modelPass
+    putStrLn $ "view of " <> show k <> " texts: " <> show (B.length b) <> " bytes"
+  putView typeWidget 0 (listView 700) `shouldThrow` (== userError "chat_model_view_put returned -1")
+  where
+    listView :: Word32 -> View
+    listView k = View 1 (VCBox [View i (VCText $ "item " <> T.pack (show i)) [] Nothing Nothing | i <- [2 .. k + 1]]) [] Nothing Nothing
+
+testWidgetTap :: IO ()
+testWidgetTap = withOpenStore rootTypeCount $ do
+  _ <- modelObserve typeWidget
+  writer <- async $ runWidgetWriter 0
+  viewShown "Tapped 0 times" `shouldReturn` True
+  results <- forM [1 .. 50 :: Int] $ \i -> do
+    t0 <- getMonotonicTimeNSec
+    r <- postTap 1
+    t1 <- getMonotonicTimeNSec
+    shown <- viewShown $ "Tapped " <> show i <> " times"
+    t2 <- getMonotonicTimeNSec
+    pure (r, shown, t1 - t0, t2 - t0)
+  [(r, shown) | (r, shown, _, _) <- results] `shouldBe` replicate 50 (0, True)
+  report "post on the main thread" [p | (_, _, p, _) <- results]
+  report "post to the next view read" [v | (_, _, _, v) <- results]
+  postTap 2 `shouldReturn` 0
+  postTap 1 `shouldReturn` 0
+  viewShown "Tapped 51 times" `shouldReturn` True
+  cancel writer
+  c_chat_model_close
+  postTap 1 `shouldReturn` (-2)
+  where
+    viewShown s = getMonotonicTimeNSec >>= \start -> waitView (start + 5000000000)
+      where
+        waitView deadline = do
+          (_, rs) <- modelPass
+          if any (maybe False (elem (T.pack s) . viewTexts) . snd) rs
+            then pure True
+            else do
+              now <- getMonotonicTimeNSec
+              if now > deadline then pure False else threadDelay 200 >> waitView deadline
+    report what ns = do
+      let xs = sort ns
+          at q = xs !! min (length xs - 1) (length xs * q `div` 100)
+          us v = show (fromIntegral v / 1000 :: Double)
+      putStrLn $ "widget tap, " <> what <> ": p50 " <> us (at 50) <> " us, p90 " <> us (at 90) <> " us, max " <> us (at 100) <> " us"
+
+postTap :: Word32 -> IO CInt
+postTap action = allocaBytes 24 $ \p -> do
+  pokeByteOff p 0 typeWidget
+  pokeByteOff p 4 viewEventTap
+  pokeByteOff p 8 (0 :: Int64)
+  pokeByteOff p 16 (5 :: Word32)
+  pokeByteOff p 20 action
+  c_chat_model_event_post p
+
+viewRecords :: B.ByteString -> [(Word16, Word32, B.ByteString)]
+viewRecords b = records 8
+  where
+    end = 8 + fromIntegral (peekAt b 0 :: Word32)
+    records off
+      | off >= end = []
+      | otherwise =
+          let size = fromIntegral (peekAt b (off + 2) :: Word16)
+           in (peekAt b off, peekAt b (off + 4), B.take size $ B.drop off b) : records (off + size)
+
+viewTexts :: B.ByteString -> [T.Text]
+viewTexts b = [decodeLatin1 $ B.take (fromIntegral (peekAt r 12 :: Word32)) $ B.drop (pool + fromIntegral (peekAt r 8 :: Word32)) b | (6, _, r) <- viewRecords b]
+  where
+    pool = 8 + fromIntegral (peekAt b 0 :: Word32)
+
+peekAt :: Storable a => B.ByteString -> Int -> a
+peekAt b off = BI.accursedUnutterablePerformIO $ BU.unsafeUseAsCString b $ \p -> peekByteOff p off
+
 withOpenStore :: Word32 -> IO a -> IO a
 withOpenStore n = withModelStore . bracket_ (c_chat_model_open n `shouldReturn` 0) c_chat_model_close
 
@@ -491,3 +589,5 @@ foreign import ccall unsafe "simplex_model_test_apply_count" c_simplex_model_tes
 foreign import ccall safe "chat_model_wait" c_chat_model_wait :: Ptr Int64 -> Ptr Int64 -> IO CInt
 
 foreign import ccall unsafe "chat_model_wait_cancel" c_chat_model_wait_cancel :: IO ()
+
+foreign import ccall safe "chat_model_event_post" c_chat_model_event_post :: Ptr Word8 -> IO CInt
