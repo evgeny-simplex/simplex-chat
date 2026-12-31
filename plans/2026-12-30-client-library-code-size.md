@@ -6,11 +6,12 @@ The app cores grow toward the iOS size limit, which stops new features.
 
 | Build | ghc-options of the library |
 |---|---|
-| with `client_library`: the Android, iOS and Windows cores | `-O1 -funfolding-use-threshold=30 -funfolding-creation-threshold=250`, after the stanza's `-O2` |
-| without `client_library`: the CLI, bots, directory and store services, the desktop cores of Linux and macOS | `-O2`, unchanged |
+| with `client_library`: the app cores of Android, iOS, Windows, Linux and macOS (flake.nix, scripts/desktop/build-lib-*.sh, scripts/ci/ios-sim/build-core.sh), the CLI of the Docker image (Dockerfile), the light support bot (apps/simplex-support-bot-light/Dockerfile) | `-O1 -funfolding-use-threshold=30 -funfolding-creation-threshold=250`, after the stanza's `-O2` |
+| without `client_library`: the CLI and bots of build.yml's releases, the directory and store services | `-O2`, unchanged |
 
 - simplexmq: the same flags in its client library (simplexmq pull request, pinned here until it is merged).
-- flake.nix: the `-O1` appended for the armv7a core removed, as the cabal flags apply to it.
+- flake.nix: the `-O1` appended for the armv7a core removed, as the cabal flags apply to it;
+  it was there because processAgentMessageConn at `-O2` is too large for ARM's PC-relative constant-pool range.
 - src/Simplex/Chat/Image.hs: `{-# OPTIONS_GHC -O2 -funfolding-use-threshold=90 -funfolding-creation-threshold=750 #-}`, GHC's defaults, as with the flags the JPEG preview allocated 29.0 MB in place of 6.5 MB.
 
 ## Acceptance
