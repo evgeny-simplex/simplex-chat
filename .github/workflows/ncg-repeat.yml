@@ -1,0 +1,105 @@
+name: ncg-repeat
+
+on:
+  push:
+    branches:
+      - ep/ncg-repeat
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  suites:
+    name: simplex-chat ${{ matrix.variant }} ${{ matrix.mode }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: stock
+            mode: plain
+          - variant: patched
+            mode: plain
+          - variant: regsgraph
+            mode: plain
+          - variant: patched
+            mode: gdb
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-binary-${{ matrix.variant }}
+          path: out
+          run-id: 52966916487
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tools
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev sqlite3 gdb
+          chmod +x out/simplex-chat-test
+          gdb --version | head -1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Badge web app for tests
+        shell: bash
+        working-directory: apps/simplex-store-service/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: The whole suite, 4 times
+        if: matrix.mode == 'plain'
+        timeout-minutes: 260
+        shell: bash
+        run: |
+          mkdir -p tests/tmp
+          for i in 1 2 3 4; do
+            set +e
+            timeout 60m out/simplex-chat-test --jobs=4 --no-color > out/full-${{ matrix.variant }}-$i.txt 2>&1
+            code=$?
+            set -e
+            echo "full round $i exit $code"
+            grep -E '^[0-9]+ examples' out/full-${{ matrix.variant }}-$i.txt || echo "no summary"
+            grep -o -E 'To rerun use: --match "[^"]*"' out/full-${{ matrix.variant }}-$i.txt || true
+          done
+
+      - name: The whole suite under gdb, 2 times, with the lock table at each lock conflict
+        if: matrix.mode == 'gdb'
+        timeout-minutes: 260
+        shell: bash
+        run: |
+          mkdir -p tests/tmp
+          for i in 1 2; do
+            set +e
+            LOCKWATCH_OUT=out/locks-$i.txt timeout --kill-after=60 110m gdb -q -batch -nx \
+              -ex 'set pagination off' -ex 'set print thread-events off' -ex 'set print inferior-events off' \
+              -ex 'handle all nostop noprint pass' -x scripts/ncg/lockwatch.py \
+              -ex "run --jobs=4 --no-color > out/gdb-full-$i.txt 2>&1" \
+              --args out/simplex-chat-test > out/gdb-$i.log 2>&1
+            code=$?
+            set -e
+            echo "gdb round $i exit $code"
+            tail -5 out/gdb-$i.log
+            grep -E '^[0-9]+ examples' out/gdb-full-$i.txt || echo "no summary"
+            grep -o -E 'To rerun use: --match "[^"]*"' out/gdb-full-$i.txt || true
+            grep -E '^(lockFile|conflict|==)' out/locks-$i.txt | cut -c1-300 || true
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: repeat-${{ matrix.variant }}-${{ matrix.mode }}
+          path: |
+            out/full-*.txt
+            out/gdb-*.txt
+            out/gdb-*.log
+            out/locks-*.txt
+          retention-days: 14
