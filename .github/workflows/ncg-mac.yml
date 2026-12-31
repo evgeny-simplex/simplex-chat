@@ -1,0 +1,132 @@
+name: ncg-mac
+
+on:
+  push:
+    branches:
+      - ep/ncg-mac
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: macOS patched
+    runs-on: macos-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        shell: bash
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.12.2
+          cabal-version: 3.16.1.0
+
+      - name: Tools
+        shell: bash
+        run: |
+          brew install autoconf automake coreutils openssl@3.0
+          cabal update
+          mkdir -p "$HOME/.local/bin"
+          cd "$HOME"
+          cabal install --install-method=copy --installdir="$HOME/.local/bin" alex happy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          sysctl -n hw.ncpu machdep.cpu.brand_string
+          sw_vers
+
+      - name: GHC sources
+        shell: bash
+        run: |
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-src.tar.xz | tar -xJ -C "$HOME"
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
+          patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-ncg-size.patch
+
+      - name: Build GHC
+        shell: bash
+        run: |
+          cd "$HOME/ghc-9.14.2"
+          ./configure --prefix="$HOME/ghc-install" --with-intree-gmp
+          hadrian/build -j3 --flavour=release+no_profiled_libs --docs=none binary-dist-dir
+          cd _build/bindist/ghc-9.14.2-*
+          ./configure --prefix="$HOME/ghc-install"
+          make install
+          "$HOME/ghc-install/bin/ghc" --info | grep -E 'Project version|Target platform'
+
+      - name: GHC testsuite, codeGen, numeric and primops
+        continue-on-error: true
+        timeout-minutes: 110
+        shell: bash
+        run: |
+          mkdir -p out
+          summary="$PWD/out/testsuite-mac.txt"
+          cd "$HOME/ghc-9.14.2"
+          hadrian/build -j3 --flavour=release+no_profiled_libs --docs=none test --skip-perf \
+            --test-root-dirs=testsuite/tests/codeGen:testsuite/tests/numeric:testsuite/tests/primops \
+            --summary="$summary"
+
+      - name: Build
+        shell: bash
+        run: |
+          {
+            echo "ignore-project: False"
+            echo "package simplexmq"
+            echo "    extra-include-dirs: /opt/homebrew/opt/openssl@3.0/include"
+            echo "    extra-lib-dirs: /opt/homebrew/opt/openssl@3.0/lib"
+            echo ""
+            echo "package direct-sqlcipher"
+            echo "    extra-include-dirs: /opt/homebrew/opt/openssl@3.0/include"
+            echo "    extra-lib-dirs: /opt/homebrew/opt/openssl@3.0/lib"
+            echo "    flags: +openssl"
+          } > cabal.project.local
+          cabal build -w "$HOME/ghc-install/bin/ghc" -j3 --enable-tests test:simplex-chat-test exe:simplex-chat
+          mkdir -p out
+          cp "$(cabal list-bin -w "$HOME/ghc-install/bin/ghc" --enable-tests test:simplex-chat-test)" out/
+          cp "$(cabal list-bin -w "$HOME/ghc-install/bin/ghc" exe:simplex-chat)" out/
+          size -m out/simplex-chat | head -20
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Badge web app for tests
+        shell: bash
+        working-directory: apps/simplex-store-service/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Mount RAM disk for tests
+        shell: bash
+        run: |
+          disk=$(hdiutil attach -nomount ram://4194304 | tr -d '[:space:]')
+          diskutil erasevolume APFS tests "$disk"
+          ln -s /Volumes/tests tests/tmp
+
+      - name: Put /usr/bin/sqlite3 first on PATH
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/sqlite3"
+          ln -s /usr/bin/sqlite3 "$RUNNER_TEMP/sqlite3/sqlite3"
+          echo "$RUNNER_TEMP/sqlite3" >> "$GITHUB_PATH"
+
+      - name: Tests
+        timeout-minutes: 200
+        shell: bash
+        run: |
+          export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+          bash scripts/ncg/suite.sh mac out/simplex-chat-test --jobs=3
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mac-patched
+          path: |
+            out/testsuite-mac.txt
+            out/full-*.txt
+            out/failed-*.txt
+            out/rerun-*.txt
+            out/simplex-chat
+          retention-days: 14
