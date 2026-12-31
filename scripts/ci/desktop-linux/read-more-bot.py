@@ -189,6 +189,7 @@ async def main():
     link = next(s for s in strings(resp) if LINK.match(s))
     await c.cmd("/auto_accept on")
     merge_name(link)
+    await c.cmd(f"/_set domain 1 {NAME}.testing")
     flag("address", link)
     log(f"address {link}")
     await wait(lambda: c.contact is not None, 900, "the app's contact")

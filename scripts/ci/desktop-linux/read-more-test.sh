@@ -37,16 +37,15 @@ normalise() {
 }
 
 pane_click() {
-  local target line x y in_pane deadline=$((SECONDS + $2))
+  local target line x in_pane deadline=$((SECONDS + $2))
   target=$(normalise "$1")
   while [ "$SECONDS" -lt "$deadline" ]; do
     while IFS= read -r line; do
-      x=${line%%,*}
-      y=${line#*,}
-      y=${y%% *}
+      [[ $line =~ ^([0-9]+),([0-9]+)\ (.*)$ ]] || continue
+      x=${BASH_REMATCH[1]}
       if [ "$3" = left ]; then in_pane=$((x < 390)); else in_pane=$((x >= 390)); fi
-      if [ "$in_pane" = 1 ] && [ "$(normalise "${line#* }")" = "$target" ]; then
-        "$ui" click "$x" "$y"
+      if [ "$in_pane" = 1 ] && [ "$(normalise "${BASH_REMATCH[3]}")" = "$target" ]; then
+        "$ui" click "$x" "${BASH_REMATCH[2]}"
         return 0
       fi
     done < <("$ui" text)
@@ -78,7 +77,7 @@ echo $! > "$bot/bot.pid"
 
 wait_file address 300
 "$ui" click-text "Search or paste SimpleX link"
-"$ui" type rmbot
+"$ui" type rmbot.testing
 "$ui" wait "Connect to rmbot.testing" 30
 "$ui" shot rmbot-typed
 "$ui" click-text "Connect to rmbot.testing"
