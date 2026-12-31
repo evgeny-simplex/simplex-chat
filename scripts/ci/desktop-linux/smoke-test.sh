@@ -447,6 +447,42 @@ send_images() {
   send_image logo-large-rgba.png png
 }
 
+send_message() {
+  "$ui" click "$message_x" "$compose_y"
+  "$ui" type "$1"
+  "$ui" key Return
+  sleep 1
+}
+
+scroll_chat() {
+  "$ui" scroll 900 400 up 6
+  "$ui" scroll 900 400 down 6
+  "$ui" shot "scrolled-$1"
+}
+
+check_widget() {
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
+    send_message "filler message $i"
+  done
+  scroll_chat without-widgets
+  for i in 1 2 3 4 5 6 7 8; do
+    send_message "widget spike"
+  done
+  check "widget: drawn in a chat item" "$ui" wait "Widget from the core" 60
+  "$ui" shot widget
+  for i in 1 2 3 4 5; do
+    "$ui" click-text Tap 10
+    check "widget: tap $i returned to the core and drawn" "$ui" wait "Tapped $i times" 30
+  done
+  "$ui" shot widget-tapped
+  scroll_chat with-widgets
+  echo "::group::widget-spike lines of the app"
+  grep 'widget-spike' "$UI_OUT/app.log" | tail -n 8 || true
+  echo "::endgroup::"
+  check "widget: the app logged its costs" grep -q 'widget-spike tap' "$UI_OUT/app.log"
+}
+
 open_update_channels() {
   local x y
   read -r x y < <(left_pane_position "$1" exact) || fail "no update channel $1 in Settings > app version"
@@ -758,6 +794,7 @@ check_internal_builds
 use_top_toolbar
 check_layout top
 send_images
+check_widget
 if [ -n "${UI_UPDATE_JARS:-}" ]; then
   check_ui_updates
   check_ui_reload

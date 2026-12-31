@@ -356,6 +356,49 @@ check_indicator() {
   "$ui" shot indicator-after
 }
 
+send_text() {
+  "$ui" click-text Message 10
+  "$ui" type "$1"
+  "$ui" click-text "Send Message" 10
+  sleep 1
+}
+
+scroll_frames() {
+  local x y
+  read -r x y < <(adb shell wm size | sed -n -E 's/^Physical size: ([0-9]+)x([0-9]+).*/\1 \2/p')
+  adb shell dumpsys gfxinfo "$package" reset > /dev/null
+  "$ui" scroll $((x / 2)) $((y / 2)) up 4
+  "$ui" scroll $((x / 2)) $((y / 2)) down 4
+  echo "::group::frames while scrolling, $1"
+  adb shell dumpsys gfxinfo "$package" | grep -E 'Total frames rendered|Janky frames|percentile|Number Slow' | tee "$UI_OUT/frames-$1.txt"
+  echo "::endgroup::"
+}
+
+check_widget() {
+  local i
+  back_to "Start new chat" || fail "no chat list for the widget"
+  "$ui" click-text "$local_chat" 10
+  for i in 1 2 3 4 5 6 7 8; do
+    send_text "filler message $i"
+  done
+  scroll_frames without-widgets
+  for i in 1 2 3 4 5 6 7 8; do
+    send_text "widget spike"
+  done
+  check "widget: drawn in a chat item" "$ui" wait "Tapped 0 times" 60
+  "$ui" shot widget
+  for i in 1 2 3 4 5; do
+    "$ui" click-text "Tap the widget" 10
+    check "widget: tap $i returned to the core and drawn" "$ui" wait "Tapped $i times" 30
+  done
+  "$ui" shot widget-tapped
+  scroll_frames with-widgets
+  echo "::group::widget-spike lines of the app"
+  grep 'widget-spike' "$UI_OUT/app.log" | tail -n 8 || true
+  echo "::endgroup::"
+  check "widget: the app logged its costs" grep -q 'widget-spike tap' "$UI_OUT/app.log"
+}
+
 # private routing to unknown servers only: the preset servers that would proxy to the test SMP server can't reach the
 # runner's 127.0.0.1; developer tools at the debug level put the app's debug log in logcat
 started=$SECONDS
@@ -398,6 +441,7 @@ if [ "$cases" != onboarding ]; then
     echo "NOTE images not sent: the image pickers of this Android version are not scripted" | tee -a "$checks"
   fi
   check_indicator
+  check_widget
 fi
 check "the app is running and logged no crash" app_running
 

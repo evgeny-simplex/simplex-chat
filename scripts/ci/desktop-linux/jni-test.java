@@ -38,9 +38,50 @@ public class CoreKt {
   static native void chatModelSetRendering(boolean rendering);
   static native int chatModelWait(long[] seen);
   static native void chatModelWaitCancel();
+  static native int chatModelEvent(int type, long id, int op, int node, int action);
+  static native long viewLayoutNew();
+  static native void viewLayoutFree(long layout);
+  static native float[] viewLayout(long layout, ByteBuffer view, boolean rebuild, float width, Object measurer);
+
+  static class Measurer {
+    public final float[] out = new float[7];
+    int calls;
+
+    public void measure(int node, float maxWidth, int mode) {
+      calls++;
+      float width = maxWidth < 0 ? 100 : Math.min(100, maxWidth);
+      out[0] = width;
+      out[1] = 20;
+      out[2] = 15;
+      out[3] = 15;
+      out[4] = width;
+      out[5] = width;
+      out[6] = 1;
+    }
+  }
 
   static void check(String function, boolean passed, Object result) {
     if (!passed) throw new AssertionError(function + ": " + result);
+  }
+
+  static long[] typeReads(Object[] result, List<ByteBuffer> totals, List<ByteBuffer> widget) {
+    long[] head = (long[]) result[0];
+    int b = 1;
+    while (totals.size() < head[2]) totals.add(((ByteBuffer) result[b++]).order(ByteOrder.nativeOrder()));
+    while (widget.size() < head[3]) widget.add(((ByteBuffer) result[b++]).order(ByteOrder.nativeOrder()));
+    return head;
+  }
+
+  static ByteBuffer viewCopy(ByteBuffer chunk, long off, long size) {
+    ByteBuffer view = ByteBuffer.allocateDirect((int) size).order(ByteOrder.nativeOrder());
+    for (int i = 0; i < size; i++) view.put(i, chunk.get((int) off + i));
+    return view;
+  }
+
+  static String viewText(ByteBuffer view) {
+    byte[] b = new byte[view.capacity()];
+    for (int i = 0; i < b.length; i++) b[i] = view.get(i);
+    return new String(b, StandardCharsets.ISO_8859_1);
   }
 
   static String[] cryptoArgs(String function, String result) {
@@ -143,6 +184,44 @@ public class CoreKt {
     int off = (int) head[5];
     check("chatModelPassBegin", block.getLong(off) == 0 && block.getLong(off + 8) == 0, off);
     chatModelPassEnd(1);
+
+    List<ByteBuffer> widgetChunks = new ArrayList<>();
+    long[] widget = typeReads(chatModelObserve(1, 0, new int[] {chunks.size(), 0}), chunks, widgetChunks);
+    check("chatModelObserve", widget[0] == 0 && widget[1] == 1 && widget[4] == 1 && widget[7] > 8, Arrays.toString(widget));
+    ByteBuffer view = viewCopy(widgetChunks.get((int) widget[5]), widget[6], widget[7]);
+    chatModelPassEnd(1);
+    check("chatModelObserve", viewText(view).contains("Tapped 0 times"), viewText(view));
+    Measurer measurer = new Measurer();
+    long layout = viewLayoutNew();
+    float[] frames = viewLayout(layout, view, true, 260f, measurer);
+    check("viewLayout", frames != null && frames.length == 25 && frames[2] == 260f && frames[3] > 0 && frames[24] == 0 && measurer.calls > 0, Arrays.toString(frames));
+    float[] narrow = viewLayout(layout, view, false, 200f, measurer);
+    check("viewLayout", narrow != null && narrow[2] == 200f, Arrays.toString(narrow));
+    viewLayoutFree(layout);
+    int posted = chatModelEvent(1, 0, 64, 5, 1);
+    check("chatModelEvent", posted == 0, posted);
+    Thread tapCanceller = new Thread(() -> {
+      try {
+        Thread.sleep(30000);
+        chatModelWaitCancel();
+      } catch (InterruptedException e) {
+      }
+    });
+    tapCanceller.setDaemon(true);
+    tapCanceller.start();
+    String tapped = "";
+    for (int i = 0; i < 5 && !tapped.contains("Tapped 1 times"); i++) {
+      chatModelWait(seen);
+      long[] pass = typeReads(chatModelPassBegin(new int[] {chunks.size(), widgetChunks.size()}), chunks, widgetChunks);
+      for (int r = 0; r < pass[1]; r++) {
+        if (pass[4 + 4 * r] == 1 && pass[7 + 4 * r] > 0) tapped = viewText(viewCopy(widgetChunks.get((int) pass[5 + 4 * r]), pass[6 + 4 * r], pass[7 + 4 * r]));
+      }
+      chatModelPassEnd((int) pass[1]);
+    }
+    tapCanceller.interrupt();
+    check("chatModelEvent", tapped.contains("Tapped 1 times"), tapped);
+    check("chatModelUnobserve", chatModelUnobserve(1, 0) == 0, "widget");
+
     chatModelSetRendering(false);
     chatModelSetRendering(true);
     chatModelWaitCancel();
