@@ -1,5 +1,10 @@
 {
   "commands": {
+    "/_delete user 4 del_smp=off": {
+      "result": {
+        "type": "cmdOk"
+      }
+    },
     "/_hide user 4 \"password\"": {
       "result": {
         "type": "userPrivacy",

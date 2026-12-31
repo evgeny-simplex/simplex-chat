@@ -563,5 +563,5 @@ testChatListRecordings ps = do
                   bob #> "@ann are you there?"
                   (alice, "ann") $<# "bob> are you there?"
                   (length <$> readTVarIO events) `shouldEventuallyReturn` 3
-                apiFixture "chat-list/privacy" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/users", "/_mute user 4", "/_unmute user 4", "/_hide user 4 \"password\"", "/_unhide user 4 \"password\""]}
+                apiFixture "chat-list/privacy" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/users", "/_mute user 4", "/_unmute user 4", "/_hide user 4 \"password\"", "/_unhide user 4 \"password\"", "/_delete user 4 del_smp=off"]}
                 dropOutputs [alice, bob, cath, dan, eve, biz, relay]

@@ -298,6 +298,9 @@ NtfManager.shared.setNtfBadgeCount(chatModel.totalUnreadCountForAllUsers())
 
 // 4. A profile is hidden, unhidden, muted or unmuted (ChatModel.updateUserPrivacy):
 NtfManager.shared.setNtfBadgeCount(totalUnreadCountForAllUsers())
+
+// 5. A profile is deleted (ChatModel.removeUser):
+NtfManager.shared.setNtfBadgeCount(totalUnreadCountForAllUsers())
 ```
 
 `totalUnreadCountForAllUsers()` sums the unread counts of the active user profile

@@ -567,6 +567,7 @@ final class ChatModel: ObservableObject {
         if let i = getUserIndex(user) {
             users.remove(at: i)
         }
+        NtfManager.shared.setNtfBadgeCount(totalUnreadCountForAllUsers())
     }
 
     func hasChat(_ id: String) -> Bool {

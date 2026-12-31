@@ -351,6 +351,20 @@ final class ChatListRulesTests: RecordedAPITestCase {
     }
 
     @MainActor
+    func testDeletingAProfileSetsTheAppIconBadge() async throws {
+        try recorded("chat-list/privacy")
+        ChatModel.shared.users = try await listUsersAsync()
+        let shown = try XCTUnwrap(ChatModel.shared.users.first { !$0.user.activeUser && $0.user.showNtfs })
+        XCTAssertGreaterThan(shown.unreadCount, 0)
+        let counted = ChatModel.shared.totalUnreadCountForAllUsers()
+        let iconBadge = IconBadgeNtfManager()
+        NtfManager.shared = iconBadge
+        try await apiDeleteUser(shown.user.userId, false, viewPwd: nil)
+        ChatModel.shared.removeUser(shown.user)
+        XCTAssertEqual(iconBadge.count, counted - shown.unreadCount)
+    }
+
+    @MainActor
     func testRowShowsTheTimeOfItsLastItem() throws {
         let bob = try chat("bob")
         var item = try XCTUnwrap(bob.chatItems.last)
