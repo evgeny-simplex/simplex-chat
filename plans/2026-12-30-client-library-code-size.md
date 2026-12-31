@@ -40,6 +40,14 @@ With the flags and Image.hs at `-O2`, against master:
 | arm64 | 65,102,656 → 57,516,872 bytes | 20,790,798 → 18,755,630 bytes |
 | armv7a | 77,262,980 → 71,463,044 bytes | 25,719,164 → 23,784,729 bytes |
 
+The Nix iOS core of fork CI at 32b9a77d8a against master's of internal-release at 55fd5cdf9d,
+as archives before the app's linker removes unused code:
+
+| Archive | master | flags and Image.hs at `-O2` | `__text` |
+|---|---|---|---|
+| all packages and C libraries, libHSsimplex-chat-…-ghc9.14.2.a | 361,045,408 bytes | 338,575,592 bytes (−6.2%) | 121,941,828 → 111,614,916 bytes (−8.5%) |
+| simplex-chat, libHSsimplex-chat-….a | 99,629,728 bytes | 84,008,904 bytes (−15.7%) | 37,244,960 → 30,018,456 bytes (−19.4%) |
+
 A/B of master's code with and without the flags, x86-64, one box, interleaved, 3 rounds:
 
 | Per message, 300 messages | master | flags |
