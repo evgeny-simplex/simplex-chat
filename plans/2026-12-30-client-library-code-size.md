@@ -56,4 +56,14 @@ Image.hs at `-O2` is the module of master, up to its local labels: 1,261 section
 
 Markdown.hs: 1,567,081 bytes of code on master, 828,134 with the flags.
 
+The Haskell left in Image.hs after the fit in C (simplex-chat ep/image-fit-c), at `-O2` and with the flags:
+
+| 4000x3000 input | `-O2` | flags |
+|---|---|---|
+| JPEG with EXIF orientation 6, `decodeResizable` (`orientImage`) | 246 ms<br>72 MB allocated | 1,330 ms (5.4×)<br>5,832 MB allocated |
+| opaque RGBA PNG, `imageFormat` (the alpha scan) | 7.9 ms | 23.7 ms (3×) |
+| opaque RGBA PNG, preview of 12,500 bytes (`convertRGB8` before the fit) | 1,876 ms<br>7,140 MB allocated | 1,876 ms<br>7,140 MB allocated |
+
+So the pragma stays after the fit in C, unless `orientImage` and the alpha scan move to C.
+
 GHC command lines (`cabal build -v2`): with `client_library`, `-O2 -O1 -funfolding-use-threshold=30 -funfolding-creation-threshold=250` for both packages; without it, `-O2`.
