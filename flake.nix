@@ -420,6 +420,7 @@
                   "-optl-Wl,--version-script=${libsimplexExports}"
                   "-optl-Wl,--gc-sections"
                   "-optl-Wl,--icf=all"
+                  "-optl-Wl,--print-icf-sections"
                   "-optl-Wl,--pack-dyn-relocs=android"
                   "-j1"
                 ]
