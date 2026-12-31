@@ -19,7 +19,7 @@ jobs:
 
       - uses: simplex-chat/setup-haskell-action@v2
         with:
-          ghc-version: 9.14.2
+          ghc-version: 9.12.2
           cabal-version: 3.16.1.0
 
       - name: Tools
