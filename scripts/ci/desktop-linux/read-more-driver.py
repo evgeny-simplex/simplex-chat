@@ -76,7 +76,9 @@ def move(x, y):
 
 
 def click():
-    run("xdotool", "click", "1")
+    run("xdotool", "mousedown", "1")
+    time.sleep(random.uniform(0.06, 0.16))
+    run("xdotool", "mouseup", "1")
 
 
 def trace_size():
@@ -93,14 +95,39 @@ def found_all(pattern, lines):
     return [m.groups() for m in (pattern.search(line) for line in lines) if m]
 
 
+def hand_shown(start, secs):
+    deadline = time.time() + secs
+    while time.time() < deadline:
+        hands = found_all(HOVER, trace_lines(start))
+        if hands:
+            return hands[-1][0]
+        time.sleep(0.05)
+    return None
+
+
+def exit_before_press(lines, hand):
+    hovered = False
+    for line in lines:
+        m = HOVER.search(line)
+        if m and m.group(1) == hand:
+            hovered = True
+        elif hovered and f"RM hover exit onReadMore={hand}" in line:
+            return True
+        elif hovered and PRESS.search(line):
+            return False
+    return None
+
+
 def attempt(target, png):
     move(NEUTRAL_X, target["y"])
-    time.sleep(0.4)
+    time.sleep(0.3)
     start = trace_size()
     move(target["x"], target["y"])
-    time.sleep(0.6)
-    click()
-    time.sleep(2.0)
+    hand = hand_shown(start, 1.2)
+    if hand is not None:
+        time.sleep(random.uniform(0.1, 0.3))
+        click()
+        time.sleep(2.0)
     lines = trace_lines(start)
     invoked = [g[0] for g in found_all(INVOKED, lines)]
     unfolded = [g[0] for g in found_all(UNFOLDED, lines)]
@@ -108,18 +135,21 @@ def attempt(target, png):
     return {
         "at": [target["x"], target["y"]], "shot": png, "start": start, "end": trace_size(),
         "hand": [g[0] for g in found_all(HOVER, lines)],
+        "clicked": hand is not None,
+        "exit_before_press": exit_before_press(lines, hand) if hand is not None else None,
+        "down": sum(" down pos=" in line and f"readMore={hand} " in line for line in lines) if hand is not None else 0,
         "press": [g[2] for g in found_all(PRESS, lines)],
         "click": [g[0] for g in found_all(CLICK, lines)],
         "invoked": invoked, "unfolded": unfolded,
         "opened": any(i in unfolded for i in invoked),
-        "gesture": [f"inst={g[0]} readMore={g[1]} {g[2]}" for g in gestures][-12:],
+        "gesture": [f"inst={g[0]} readMore={g[1]} {g[2]}" for g in gestures][-16:],
     }
 
 
 def near(target, png):
     targets = read_more(words(png, PANE_X, SCREEN_W))
-    close = [t for t in targets if abs(t["y"] - target["y"]) < 14 and abs(t["x"] - target["x"]) < 40]
-    return close[0] if close else None
+    close = [t for t in targets if abs(t["y"] - target["y"]) < 150 and abs(t["x"] - target["x"]) < 40]
+    return min(close, key=lambda t: abs(t["y"] - target["y"])) if close else None
 
 
 def open_chat(name):
@@ -138,13 +168,13 @@ def app_running():
     return subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^SimpleX$"], stdout=subprocess.DEVNULL).returncode == 0
 
 
-def save_stuck(n, record):
-    folder = os.path.join(STUCK, f"{n:02d}")
+def save_stuck(name, record):
+    folder = os.path.join(STUCK, name)
     os.makedirs(folder, exist_ok=True)
     for k, a in enumerate(record["attempts"]):
         shutil.copy(a["shot"], os.path.join(folder, f"attempt-{k + 1}-before.png"))
     shot(os.path.join(folder, "after.png"))
-    start = max(0, record["attempts"][0]["start"] - 400_000)
+    start = max(0, record["attempts"][0]["start"] - 100_000)
     with open(TRACE, "rb") as src, open(os.path.join(folder, "trace.log"), "wb") as dst:
         src.seek(start)
         dst.write(src.read())
@@ -154,7 +184,7 @@ def save_stuck(n, record):
 
 def main():
     results = open(os.path.join(OUT, "results.jsonl"), "a")
-    counts = {"opened": 0, "opened on a repeat": 0, "missed": 0, "moved": 0, "stuck": 0, "none": 0}
+    counts = {"opened": 0, "opened on a repeat": 0, "no hand": 0, "not opened": 0, "stuck": 0, "none": 0}
     open_chat(SESSION)
     deadline = time.time() + MINUTES * 60
     i = 0
@@ -185,31 +215,36 @@ def main():
         target = random.choice(targets)
         first = attempt(target, png)
         record = {"i": i, "time": time.strftime("%H:%M:%S"), "attempts": [first]}
-        if first["opened"]:
+        if not first["clicked"]:
+            kind = "no hand"
+        elif first["opened"]:
             kind = "opened"
-        elif not first["hand"]:
-            kind = "missed"
         else:
-            kind = "stuck"
+            kind = "not opened"
+            same = 0
             for k in range(2):
                 again_png = shot(os.path.join(TMP, f"again-{k}.png"))
                 again = near(target, again_png)
                 if again is None:
-                    kind = "moved"
                     break
                 a = attempt(again, again_png)
                 record["attempts"].append(a)
                 if a["opened"]:
                     kind = "opened on a repeat"
                     break
-            if kind == "stuck":
+                if a["clicked"] and a["hand"][-1:] == first["hand"][-1:]:
+                    same += 1
+            if kind == "not opened" and same == 2:
+                kind = "stuck"
                 stuck += 1
-                save_stuck(stuck, record)
+                save_stuck(f"{stuck:02d}", record)
+            elif kind == "not opened":
+                save_stuck(f"not-opened-{i:04d}", record)
         record["kind"] = kind
         counts[kind] += 1
         results.write(json.dumps(record) + "\n")
         results.flush()
-        log(f"{i}: {kind} at {target['x']},{target['y']} press={first['press']} hand={first['hand']} invoked={first['invoked']} unfolded={first['unfolded']}")
+        log(f"{i}: {kind} at {target['x']},{target['y']} press={first['press']} hand={first['hand']} exit={first['exit_before_press']} down={first['down']} invoked={first['invoked']} unfolded={first['unfolded']}")
         time.sleep(1)
     summary = f"iterations {i}, " + ", ".join(f"{k}: {v}" for k, v in counts.items())
     log(summary)
