@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+
+import os
+import sys
+import time
+
+import mui
+
+OUT, BOT = sys.argv[1], sys.argv[2]
+SHOTS = os.path.join(OUT, "ui")
+os.makedirs(SHOTS, exist_ok=True)
+count = 0
+
+
+def log(text):
+    print(f"{time.strftime('%H:%M:%S')} {text}", flush=True)
+
+
+def shot(name):
+    global count
+    count += 1
+    path = mui.shot(os.path.join(SHOTS, f"{count:02d}-{name}.png"))
+    with open(path[:-4] + ".txt", "w") as f:
+        f.write("\n".join(f"{t['x']},{t['y']} {t['text']}" for t in mui.texts(path) if t["kind"] == "LINE"))
+    log(f"shot {os.path.basename(path)}")
+
+
+def wait(text, secs=30, pane=None, bottom=False):
+    hit = mui.wait(text, secs, SHOTS, pane, bottom)
+    if hit is None:
+        shot("failed-" + "".join(c for c in text if c.isalnum()))
+        sys.exit(f"error: no \"{text}\" on screen after {secs} s")
+    log(f"wait \"{text}\": at {hit['x']},{hit['y']} \"{hit['text']}\"")
+    return hit
+
+
+def click(text, secs=30, pane=None, bottom=False):
+    hit = wait(text, secs, pane, bottom)
+    mui.move(hit["x"], hit["y"])
+    time.sleep(0.3)
+    mui.click(hit["x"], hit["y"])
+    log(f"click \"{text}\" at {hit['x']},{hit['y']}")
+    time.sleep(1)
+
+
+def bot_flag(name, secs):
+    path = os.path.join(BOT, name)
+    deadline = time.time() + secs
+    while not os.path.exists(path):
+        if time.time() > deadline:
+            shot(f"no-{name}")
+            sys.exit(f"error: no {name} from the bot after {secs} s")
+        time.sleep(2)
+    with open(path) as f:
+        return f.read()
+
+
+click("Create your profile", 180)
+wait("Create profile")
+click("Enter profile name")
+mui.type_text("citester")
+shot("profile-name")
+click("Create profile", bottom=True)
+click("Use random passphrase", 60)
+click("OK", 10)
+shot("your-network")
+click("Continue", 60)
+click("Accept", 30)
+wait("Talk to someone", 60)
+shot("chat-list")
+
+link = bot_flag("address", 300)
+click("Search or paste SimpleX link")
+mui.paste(link)
+log("pasted the bot's address")
+click("Open new chat", 120)
+time.sleep(3)
+shot("bot-chat")
+click("Connect", 60, pane="right")
+click("Send request without message", 30)
+bot_flag("connected", 300)
+mui.key("escape")
+mui.key("escape")
+shot("bot-connected")
+bot_flag("invited", 120)
+for group in ("worksession", "mainboard"):
+    click(group, 120, pane="left")
+    wait("Join group")
+    shot(f"join-{group}")
+    click("Join")
+    time.sleep(3)
+bot_flag("joined", 300)
+click("worksession", 30, pane="left")
+time.sleep(5)
+shot("session-open")
+bot_flag("history", 1800)
+shot("history-posted")

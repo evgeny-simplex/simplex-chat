@@ -74,7 +74,7 @@ names_server=$(cat "$backend/names-server")
 "$backend/bin/simplex-chat" -d "$bot/rmbot" -e /user -t 3 --user-display-name rmbot -s "$names_server" < /dev/null > "$bot/cli-user.log" 2>&1
 nohup "$backend/bin/simplex-chat" -d "$bot/rmbot" -p 5226 -s "$names_server" < /dev/null > "$bot/cli.log" 2>&1 &
 echo $! > "$bot/cli.pid"
-nohup "$venv/bin/python" "$here/read-more-bot.py" 5226 "$backend/names.json" "$bot" $((minutes + 10)) < /dev/null > "$bot/bot.log" 2>&1 &
+nohup "$venv/bin/python" "$here/read-more-bot.py" 5226 "$backend/names.json" "$bot" $((minutes + 10)) 70 < /dev/null > "$bot/bot.log" 2>&1 &
 echo $! > "$bot/bot.pid"
 
 wait_file address 300
@@ -106,5 +106,6 @@ wait_file joined 300
 pane_click worksession 30 left
 sleep 10
 "$ui" shot session-open
+wait_file history 1800
 
 python3 "$here/read-more-driver.py" "$trace" "$out" "$minutes" worksession mainboard

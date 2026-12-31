@@ -9,6 +9,11 @@ import subprocess
 import sys
 import time
 
+MAC = sys.platform == "darwin"
+if MAC:
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "desktop-macos"))
+    import mui
+
 TRACE, OUT, MINUTES, SESSION, BOARD = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4], sys.argv[5]
 PANE_X, SCREEN_W, SCREEN_H = 390, 1440, 900
 NEUTRAL_X = 1420
@@ -35,6 +40,8 @@ def run(*args):
 
 
 def shot(path):
+    if MAC:
+        return mui.shot(path)
     run("import", "-window", "root", path)
     return path
 
@@ -71,14 +78,42 @@ def named(found, name):
     return [w for w in found if norm(w["text"]) == norm(name)]
 
 
+def read_more_targets(png):
+    if MAC:
+        return [t for t in mui.texts(png, "Read more") if t["kind"] == "FIND" and t["x"] >= mui.list_right()]
+    return read_more(words(png, PANE_X, SCREEN_W))
+
+
+def name_targets(png, name):
+    if MAC:
+        return [t for t in mui.texts(png) if t["kind"] == "LINE" and t["x"] < mui.list_right() and mui.norm(t["text"]).startswith(mui.norm(name))]
+    return named(words(png, 0, PANE_X), name)
+
+
+def neutral_x():
+    return mui.neutral_x() if MAC else NEUTRAL_X
+
+
 def move(x, y):
+    if MAC:
+        return mui.move(x, y)
     run("xdotool", "mousemove", "--sync", str(x), str(y))
 
 
-def click():
+def click(x, y):
+    hold = random.uniform(0.06, 0.16)
+    if MAC:
+        return mui.click(x, y, round(hold * 1000))
     run("xdotool", "mousedown", "1")
-    time.sleep(random.uniform(0.06, 0.16))
+    time.sleep(hold)
     run("xdotool", "mouseup", "1")
+
+
+def scroll(up):
+    if MAC:
+        x, y = mui.pane_centre()
+        return mui.scroll(x, y, 4 if up else -30)
+    run("xdotool", "mousemove", "--sync", "900", "400", "click", "--repeat", "4" if up else "30", "--delay", "100" if up else "50", "4" if up else "5")
 
 
 def trace_size():
@@ -119,14 +154,14 @@ def exit_before_press(lines, hand):
 
 
 def attempt(target, png):
-    move(NEUTRAL_X, target["y"])
+    move(neutral_x(), target["y"])
     time.sleep(0.3)
     start = trace_size()
     move(target["x"], target["y"])
     hand = hand_shown(start, 1.2)
     if hand is not None:
         time.sleep(random.uniform(0.1, 0.3))
-        click()
+        click(target["x"], target["y"])
         time.sleep(2.0)
     lines = trace_lines(start)
     invoked = [g[0] for g in found_all(INVOKED, lines)]
@@ -147,24 +182,26 @@ def attempt(target, png):
 
 
 def near(target, png):
-    targets = read_more(words(png, PANE_X, SCREEN_W))
+    targets = read_more_targets(png)
     close = [t for t in targets if abs(t["y"] - target["y"]) < 150 and abs(t["x"] - target["x"]) < 40]
     return min(close, key=lambda t: abs(t["y"] - target["y"])) if close else None
 
 
 def open_chat(name):
     png = shot(os.path.join(TMP, "list.png"))
-    hits = named(words(png, 0, PANE_X), name)
+    hits = name_targets(png, name)
     if not hits:
         log(f"chat {name} not found in the chat list")
         return False
     move(hits[0]["x"], hits[0]["y"])
-    click()
+    click(hits[0]["x"], hits[0]["y"])
     time.sleep(2.5)
     return True
 
 
 def app_running():
+    if MAC:
+        return mui.window() is not None
     return subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^SimpleX$"], stdout=subprocess.DEVNULL).returncode == 0
 
 
@@ -199,15 +236,15 @@ def main():
             time.sleep(3)
             open_chat(SESSION)
         if i % 9 == 4:
-            run("xdotool", "mousemove", "--sync", "900", "400", "click", "--repeat", "4", "--delay", "100", "4")
+            scroll(up=True)
             time.sleep(1.5)
         if i % 9 == 8:
-            run("xdotool", "mousemove", "--sync", "900", "400", "click", "--repeat", "30", "--delay", "50", "5")
+            scroll(up=False)
             time.sleep(1.5)
         png = shot(os.path.join(TMP, f"iter-{i % 4}.png"))
         if i % 25 == 1:
             shutil.copy(png, os.path.join(SHOTS, f"iter-{i:04d}.png"))
-        targets = read_more(words(png, PANE_X, SCREEN_W))
+        targets = read_more_targets(png)
         if not targets:
             counts["none"] += 1
             time.sleep(2)

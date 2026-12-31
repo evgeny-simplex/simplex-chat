@@ -10,6 +10,7 @@ import time
 from websockets.asyncio.client import connect
 
 PORT, NAMES, WORK, MINUTES = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
+HISTORY = int(sys.argv[5]) if len(sys.argv) > 5 else 0
 SESSION, BOARD, NAME = "worksession", "mainboard", "rmbot"
 LINK = re.compile(r"^https://\S+/a#\S+$")
 WORDS = "the parser reads each byte once and the view keeps the top of the row while the list follows new items".split()
@@ -110,47 +111,119 @@ async def wait(pred, secs, what):
         await asyncio.sleep(1)
 
 
-def agent_text(turn, steps):
-    return small(f"🤖 Explore · task {turn}") + "\n" + small(f"{steps} steps · last: 📖 Read file{steps}.kt" if steps else "since 10:12 UTC")
+STEPS = [
+    "💻 Run the desktop tests",
+    "📖 Read apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt",
+    "✏️ Edit apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TextItemView.kt",
+    "🔍 Grep readMoreTrace in apps/multiplatform/common/src",
+    "💻 git -c core.commitGraph=false log --oneline -5",
+    "🌐 Fetch https://github.com/simplex-chat/simplex-chat/pull/8629",
+    "📖 Read packages/simplex-chat-mcp/src/hub.ts",
+    "🤖 Agent: Review the Read more fold",
+]
 
 
-async def session_turn(c, gid, turn, agent):
-    live = await c.send(gid, "", live=True)
-    if agent is not None and turn % 4 == 0:
-        await c.cmd(f"/_delete item #{gid} {agent} broadcast", check=False)
-        log(f"deleted agent message {agent}")
-        agent = None
-    if agent is None:
-        agent = await c.send(gid, agent_text(turn, 0))
-    count = random.Random(turn).randint(12, 40)
-    lines = []
-    for i in range(count):
-        lines.append(f"Turn {turn}, line {i + 1}: {words(turn * 100 + i)}")
-        await c.update(gid, live, "\n".join(lines), live=True)
-        if i % 3 == 2:
-            await c.send(gid, small(f"💻 Run step {turn}.{i + 1} 2.0 s"))
-        if i % 2 == 1:
-            await c.update(gid, agent, agent_text(turn, i + 1), as_new=True)
-        await asyncio.sleep(1)
-    done = "\n".join(lines) + "\n" + small(f"Done in {count} s · 16K output tokens · 673K tokens in context")
-    await c.update(gid, live, done, priority=1)
+def duration(seconds):
+    return f"{seconds:.1f} s" if seconds < 10 else f"{int(seconds)} s" if seconds < 60 else f"{int(seconds) // 60} min {int(seconds) % 60} s"
+
+
+def step_line(turn, k, seconds=None):
+    text = STEPS[(turn * 3 + k) % len(STEPS)]
+    return small(text if seconds is None else f"{text} {duration(seconds)}")
+
+
+def narration(turn, lines):
+    rng = random.Random(turn * 7)
+    return "\n".join(f"{'Next' if k == 0 else 'Then'} I check {rng.choice(['the fold', 'the click', 'the row key', 'the live update'])}: {words(turn * 31 + k, 10)}." for k in range(lines))
+
+
+def answer(turn, lines):
+    rng = random.Random(turn * 13)
+    body = [f"## Turn {turn}: what the trace shows", "", f"The **Read more** click reaches `detectGesture` in turn {turn}, {words(turn * 41, 8)}."]
+    while len(body) < lines - 6:
+        kind = rng.random()
+        if kind < 0.45:
+            body.append(f"- `ChatView.kt:{2400 + rng.randrange(300)}` {words(rng.randrange(10_000), 9)}")
+        elif kind < 0.75:
+            body.append(f"{words(rng.randrange(10_000), 16)}, see https://github.com/simplex-chat/simplex-chat/pull/{8600 + rng.randrange(60)}.")
+        else:
+            body += ["```kotlin", f"val readMore: () -> Unit = remember(item.id) {{ extendedItems.value += item.id }} // {turn}", "```"]
+    body += ["", "**Next:** " + words(turn * 43, 12) + "."]
+    return "\n".join(body)
+
+
+def done_line(turn):
+    return small(f"Done in {duration(30 + turn % 200)} · week: {20 + turn % 60}% · 673K tokens in context")
+
+
+def card_text(turn, state, steps=0):
+    title = f"🤖 Explore · trace the Read more click {turn}"
+    if state == "ended":
+        return small(f"{title} · ✅ {2 + turn % 5}:{turn % 60:02d} · {steps} steps · 16K tokens") + "\n" + small(f"The click reaches the fold in turn {turn}")
+    return small(title) + "\n" + small(f"{steps} steps · since 10:{turn % 60:02d} UTC · last: 📖 Read ChatView.kt" if steps else f"since 10:{turn % 60:02d} UTC")
+
+
+async def stream(c, gid, item, text, chunks, live_priority=-1):
+    lines = text.split("\n")
+    for n in range(1, chunks + 1):
+        part = "\n".join(lines[: max(1, len(lines) * n // chunks)])
+        await c.update(gid, item, part, priority=live_priority, live=True)
+        await asyncio.sleep(3)
+
+
+async def session_turn(c, gid, turn, cards):
+    rng = random.Random(turn)
+    opening = await c.send(gid, "", live=True)
+    for card in cards:
+        card["turns"] += 1
+        ended = card["turns"] >= 2
+        await c.update(gid, card["item"], card_text(card["turn"], "ended" if ended else "working", 4 * card["turns"]), live=not ended, as_new=True)
+    cards[:] = [card for card in cards if card["turns"] < 2]
     if turn % 3 == 0:
-        await c.send(gid, "\n".join(f"Answer {turn}, paragraph line {k + 1}: {words(turn * 1000 + k, 12)}" for k in range(40)), priority=1)
-    log(f"turn {turn}: {count} lines, live item {live}, agent item {agent}")
-    return agent
+        cards.append({"turn": turn, "turns": 0, "item": await c.send(gid, card_text(turn, "working"), live=True)})
+    said = narration(turn, rng.randint(2, 11))
+    await stream(c, gid, opening, said, rng.randint(1, 3))
+    for k in range(rng.randint(2, 6)):
+        if k == 0:
+            await c.update(gid, opening, said)
+        seconds = rng.choice([0.4, 1.2, 2.0, 3.5, 7.1, 14.0, 32.0])
+        if seconds > 10:
+            step = await c.send(gid, step_line(turn, k), live=True)
+            await asyncio.sleep(10)
+            await c.update(gid, step, step_line(turn, k, seconds))
+        else:
+            await asyncio.sleep(seconds)
+            await c.send(gid, step_line(turn, k, seconds))
+    final = answer(turn, rng.randint(12, 48))
+    reply = await c.send(gid, final.split("\n")[0], live=True)
+    await stream(c, gid, reply, final, rng.randint(2, 5))
+    await c.update(gid, reply, final + "\n" + done_line(turn), priority=1)
+    log(f"turn {turn}: opening {opening}, answer {reply}, cards {[card['item'] for card in cards]}")
 
 
 async def session(c, gid, deadline):
-    turn = 0
-    agent = None
+    turn = 1000
+    cards = []
     while time.time() < deadline:
         turn += 1
         try:
-            agent = await session_turn(c, gid, turn, agent)
+            await session_turn(c, gid, turn, cards)
         except Exception as e:
             log(f"turn {turn} failed: {e!r}")
-            agent = None
-        await asyncio.sleep(3)
+            cards = []
+        await asyncio.sleep(random.Random(turn).uniform(4, 15))
+
+
+async def history(c, gid, turns):
+    for turn in range(1, turns + 1):
+        rng = random.Random(turn)
+        await c.send(gid, narration(turn, rng.randint(2, 11)))
+        for k in range(rng.randint(2, 4)):
+            await c.send(gid, step_line(turn, k, rng.choice([0.4, 2.0, 7.1, 14.0])))
+        if turn % 4 == 0:
+            await c.send(gid, card_text(turn, "ended", 12))
+        await c.send(gid, answer(turn, rng.randint(12, 48)) + "\n" + done_line(turn), priority=1)
+    log(f"history: {turns} turns posted")
 
 
 async def boards(c, gid, deadline):
@@ -188,8 +261,9 @@ async def main():
     resp = await c.cmd("/ad")
     link = next(s for s in strings(resp) if LINK.match(s))
     await c.cmd("/auto_accept on")
-    merge_name(link)
-    await c.cmd(f"/_set domain 1 {NAME}.testing")
+    if NAMES != "-":
+        merge_name(link)
+        await c.cmd(f"/_set domain 1 {NAME}.testing")
     flag("address", link)
     log(f"address {link}")
     await wait(lambda: c.contact is not None, 900, "the app's contact")
@@ -203,6 +277,10 @@ async def main():
     log(f"groups {gids} invited")
     await wait(lambda: all(g in c.joined for g in gids), 900, "the app joining both groups")
     flag("joined")
+    if HISTORY > 0:
+        await asyncio.sleep(20)
+        await history(c, gids[0], HISTORY)
+    flag("history")
     deadline = time.time() + MINUTES * 60
     await asyncio.gather(session(c, gids[0], deadline), boards(c, gids[1], deadline))
     flag("done")
