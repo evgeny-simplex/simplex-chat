@@ -8,14 +8,17 @@ import android.os.Looper
 import android.os.MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import android.view.Choreographer
 import androidx.activity.ComponentActivity
 import androidx.fragment.app.FragmentActivity
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import chat.simplex.common.model.ModelStore
+import chat.simplex.common.model.StoreBench
 import java.io.*
 import java.lang.ref.WeakReference
 import java.util.*
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -67,6 +70,42 @@ actual fun stopModelWake() {
     Looper.myQueue().removeOnFileDescriptorEventListener(fd.fileDescriptor)
     fd.close()
   }
+}
+
+private var benchFramePending = false
+
+actual fun startBenchWake() {
+  val raw = benchEventFd()
+  val fd = try {
+    if (raw < 0) throw IOException("no eventfd")
+    ParcelFileDescriptor.fromFd(raw)
+  } catch (e: IOException) {
+    Log.e(TAG, "storebench wake: ${e.message}")
+    return
+  }
+  mainHandler.post {
+    Looper.myQueue().addOnFileDescriptorEventListener(fd.fileDescriptor, EVENT_INPUT) { _, _ ->
+      benchAckWake()
+      StoreBench.onWake()
+      if (!benchFramePending) {
+        benchFramePending = true
+        Choreographer.getInstance().postFrameCallback {
+          benchFramePending = false
+          StoreBench.pass()
+        }
+      }
+      EVENT_INPUT
+    }
+  }
+}
+
+actual fun benchOnMain(f: () -> Unit) {
+  val done = CountDownLatch(1)
+  mainHandler.post {
+    f()
+    done.countDown()
+  }
+  done.await()
 }
 
 @SuppressLint("StaticFieldLeak")

@@ -44,8 +44,13 @@ external fun chatResizeImageFd(fd: Int, maxSize: Int, png: Int): String
 @JvmName("chatModelEventFd") external fun nativeChatModelEventFd(): Int
 @JvmName("chatModelWait") external fun nativeChatModelWait(seen: LongArray): Int
 @JvmName("chatModelWaitCancel") external fun nativeChatModelWaitCancel()
-external fun chatModelBench(rate: Long, seconds: Int, phase: Int, entries: Int): LongArray
-external fun chatModelBenchBig(start: Boolean): LongArray
+external fun benchEventFd(): Int
+external fun benchAckWake(): Long
+external fun benchWait(seen: LongArray): Int
+external fun benchSetup(scheme: Int, load: Int)
+external fun benchRun(seconds: Int): LongArray
+external fun benchPass(): IntArray
+external fun benchStats(): LongArray
 
 @Suppress("UnsafeDynamicallyLoadedCode")
 fun loadCoreLibrary(path: String) = System.load(path)

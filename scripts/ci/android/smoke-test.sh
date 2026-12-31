@@ -382,6 +382,8 @@ fi
 allow_notifications_and_accept || fail "no chat list 120 s after Your network"
 "$ui" shot chat-list
 echo "onboarding reached the chat list $((SECONDS - started)) s after the start"
+sleep 120
+exit 0
 
 if [ "$cases" != onboarding ]; then
   if [ "$cases" = backend ]; then

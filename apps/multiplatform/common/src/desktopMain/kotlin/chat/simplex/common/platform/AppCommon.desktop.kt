@@ -5,12 +5,15 @@ import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.call.RcvCallInvitation
 import chat.simplex.common.views.database.deleteOldChatArchive
 import chat.simplex.common.views.helpers.*
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import java.util.*
+import javax.swing.SwingUtilities
 import chat.simplex.res.*
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -43,6 +46,26 @@ actual fun stopModelWake() {
   val stop = waiter.getAndSet(null) ?: return
   stop.set(true)
   chatModelWaitCancel()
+}
+
+private val benchWakes = Channel<Unit>(Channel.CONFLATED)
+
+actual fun startBenchWake() {
+  Thread({
+    val seen = LongArray(1)
+    while (true) if (benchWait(seen) == 1) benchWakes.trySend(Unit)
+  }, "simplex-bench-wake").apply { isDaemon = true; start() }
+}
+
+suspend fun benchFrameLoop() {
+  for (w in benchWakes) {
+    StoreBench.onWake()
+    withFrameNanos { StoreBench.pass() }
+  }
+}
+
+actual fun benchOnMain(f: () -> Unit) {
+  SwingUtilities.invokeAndWait { f() }
 }
 
 @Suppress("ConstantLocale")

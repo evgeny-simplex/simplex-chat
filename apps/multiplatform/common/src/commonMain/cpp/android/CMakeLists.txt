@@ -24,6 +24,7 @@ add_library( # Sets the name of the library.
     simplex-api.c)
 
 target_include_directories(app-lib PRIVATE ${CMAKE_SOURCE_DIR}/../../../../../../../src/Simplex/Chat/Model)
+target_compile_options(app-lib PRIVATE -O2)
 
 # Searches for a specified prebuilt library and stores the path as a
 # variable. Because CMake includes system libraries in the search path by
