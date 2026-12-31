@@ -1,0 +1,256 @@
+name: ncg-size
+
+on:
+  push:
+    branches:
+      - ep/ncg-size
+
+jobs:
+  ghc:
+    name: ghc ${{ matrix.variant }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, patched]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - name: Tools
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y build-essential libgmp-dev libnuma-dev libffi-dev libncurses-dev zlib1g-dev python3 autoconf automake zstd
+          cabal update
+          mkdir -p "$HOME/.local/bin"
+          cabal install --install-method=copy --installdir="$HOME/.local/bin" alex happy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: GHC sources
+        shell: bash
+        run: |
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-src.tar.xz | tar -xJ -C "$HOME"
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
+          if [ "${{ matrix.variant }}" = patched ]; then
+            patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-ncg-size.patch
+          fi
+
+      - name: Build GHC
+        shell: bash
+        working-directory: /home/runner/ghc-9.14.2
+        run: |
+          ./configure --prefix=/home/runner/ghc-install
+          hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none binary-dist-dir
+          cd _build/bindist/ghc-9.14.2-*
+          ./configure --prefix=/home/runner/ghc-install
+          make install
+          /home/runner/ghc-install/bin/ghc --info | grep -E 'Project version|Target platform'
+
+      - name: Pack GHC
+        shell: bash
+        run: tar -C /home/runner -cf - ghc-install | zstd -T0 -3 > ghc-${{ matrix.variant }}.tar.zst
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghc-${{ matrix.variant }}
+          path: ghc-${{ matrix.variant }}.tar.zst
+          retention-days: 7
+
+      - name: GHC testsuite, codeGen, numeric and primops
+        continue-on-error: true
+        timeout-minutes: 110
+        shell: bash
+        working-directory: /home/runner/ghc-9.14.2
+        run: |
+          hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf \
+            --test-root-dirs=testsuite/tests/codeGen:testsuite/tests/numeric:testsuite/tests/primops \
+            --summary=/home/runner/testsuite-${{ matrix.variant }}.txt
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: testsuite-${{ matrix.variant }}
+          path: /home/runner/testsuite-${{ matrix.variant }}.txt
+          retention-days: 14
+
+  core:
+    name: simplex-chat ${{ matrix.variant }}
+    needs: ghc
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, patched, regsgraph]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ghc-${{ matrix.variant == 'patched' && 'patched' || 'stock' }}
+
+      - name: GHC and libraries
+        shell: bash
+        run: |
+          zstd -dc ghc-*.tar.zst | tar -C /home/runner -xf -
+          rm ghc-*.tar.zst
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev pkg-config zstd sqlite3
+          cp scripts/cabal.project.local.linux cabal.project.local
+          if [ "${{ matrix.variant }}" = regsgraph ]; then
+            printf '\npackage *\n    ghc-options: -fregs-graph\n' >> cabal.project.local
+          fi
+          cat cabal.project.local
+
+      - name: Build
+        shell: bash
+        run: |
+          cabal update
+          cabal build -w /home/runner/ghc-install/bin/ghc -j2 --enable-tests test:simplex-chat-test exe:simplex-chat
+          mkdir -p out
+          cp "$(cabal list-bin -w /home/runner/ghc-install/bin/ghc --enable-tests test:simplex-chat-test)" out/
+          cp "$(cabal list-bin -w /home/runner/ghc-install/bin/ghc exe:simplex-chat)" out/
+
+      - name: Sizes
+        shell: bash
+        run: |
+          python3 scripts/ncg/sizes.py out/simplex-chat-test out/simplex-chat --archives "$HOME/.cabal/store" "$HOME/.local/state/cabal/store" dist-newstyle /home/runner/ghc-install/lib | tee out/sizes-${{ matrix.variant }}.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Badge web app for tests
+        shell: bash
+        working-directory: apps/simplex-store-service/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Tests
+        timeout-minutes: 170
+        shell: bash
+        run: |
+          mkdir -p tests/tmp
+          set +e
+          timeout 165m out/simplex-chat-test --jobs=4 2>&1 | tee out/tests-${{ matrix.variant }}.txt
+          echo "exit ${PIPESTATUS[0]}"
+          grep -E '^[0-9]+ examples' out/tests-${{ matrix.variant }}.txt
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: core-${{ matrix.variant }}
+          path: |
+            out/sizes-${{ matrix.variant }}.json
+            out/tests-${{ matrix.variant }}.txt
+            out/simplex-chat
+          retention-days: 14
+
+  mq:
+    name: simplexmq ${{ matrix.variant }}
+    needs: ghc
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+          --shm-size 1g
+        ports:
+          - 5432:5432
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, patched]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: simplex-chat/simplexmq
+          ref: 3c607d362bc8b0734799a92773ae1adf83e2565d
+          submodules: recursive
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ghc-${{ matrix.variant }}
+
+      - name: GHC and libraries
+        shell: bash
+        run: |
+          zstd -dc ghc-*.tar.zst | tar -C /home/runner -xf -
+          rm ghc-*.tar.zst
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev libpq-dev pkg-config zstd postgresql-client sqlite3 libsqlite3-dev
+
+      - name: Build
+        shell: bash
+        run: |
+          cabal update
+          cabal build -w /home/runner/ghc-install/bin/ghc -j2 --enable-tests -fserver_postgres test:simplexmq-test
+          cp "$(cabal list-bin -w /home/runner/ghc-install/bin/ghc --enable-tests -fserver_postgres test:simplexmq-test)" simplexmq-test
+
+      - name: Increase PostgreSQL connection limit
+        shell: bash
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_connections = 500"
+          docker restart ${{ job.services.postgres.id }}
+          timeout 60 sh -c 'until docker exec ${{ job.services.postgres.id }} pg_isready -U postgres; do sleep 1; done'
+
+      - name: Mount RAM disk for tests
+        shell: bash
+        run: |
+          mkdir -p tests/tmp
+          sudo mount -t tmpfs -o size=2G tmpfs tests/tmp
+          sudo chown $(id -u):$(id -g) tests/tmp
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build xftp-web for tests
+        working-directory: xftp-web
+        shell: bash
+        run: |
+          npm install
+          ln -sf ../../../libsodium-sumo/dist/modules-sumo-esm/libsodium-sumo.mjs node_modules/libsodium-wrappers-sumo/dist/modules-sumo-esm/libsodium-sumo.mjs
+          npm run build
+
+      - name: Tests
+        timeout-minutes: 170
+        shell: bash
+        env:
+          PGHOST: localhost
+        run: |
+          set +e
+          timeout 165m ./simplexmq-test 2>&1 | tee tests-mq-${{ matrix.variant }}.txt
+          echo "exit ${PIPESTATUS[0]}"
+          grep -E '^[0-9]+ examples' tests-mq-${{ matrix.variant }}.txt
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mq-${{ matrix.variant }}
+          path: tests-mq-${{ matrix.variant }}.txt
+          retention-days: 14
