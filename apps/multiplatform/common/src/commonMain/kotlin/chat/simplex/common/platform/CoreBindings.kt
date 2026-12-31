@@ -48,6 +48,10 @@ external fun chatResizeImageFd(fd: Int, maxSize: Int, png: Int): String
 @JvmName("chatModelEventFd") external fun nativeChatModelEventFd(): Int
 @JvmName("chatModelWait") external fun nativeChatModelWait(seen: LongArray): Int
 @JvmName("chatModelWaitCancel") external fun nativeChatModelWaitCancel()
+@JvmName("chatModelEvent") external fun nativeChatModelEvent(type: Int, id: Long, op: Int, node: Int, action: Int): Int
+external fun viewLayoutNew(): Long
+external fun viewLayoutFree(layout: Long)
+external fun viewLayout(layout: Long, view: ByteBuffer, rebuild: Boolean, width: Float, measurer: Any): FloatArray?
 
 @Suppress("UnsafeDynamicallyLoadedCode")
 fun loadCoreLibrary(path: String) = System.load(path)
@@ -61,6 +65,7 @@ var chatModelSetRendering: (Boolean) -> Unit = ::nativeChatModelSetRendering
 var chatModelEventFd: () -> Int = ::nativeChatModelEventFd
 var chatModelWait: (LongArray) -> Int = ::nativeChatModelWait
 var chatModelWaitCancel: () -> Unit = ::nativeChatModelWaitCancel
+var chatModelEvent: (Int, Long, Int, Int, Int) -> Int = ::nativeChatModelEvent
 var reloadedChatCtrl: ChatCtrl? = null
 var reloadedChatDbEncrypted: Boolean? = null
 var reloadedInstanceLock: FileLock? = null

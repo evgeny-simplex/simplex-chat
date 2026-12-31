@@ -9,6 +9,9 @@ cmake_minimum_required(VERSION 3.10.2)
 
 project("app")
 
+set(SIMPLEX_LAYOUT_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(${CMAKE_SOURCE_DIR}/../../../../../../layout simplex_layout EXCLUDE_FROM_ALL)
+
 # Creates and names a library, sets it as either STATIC
 # or SHARED, and provides the relative paths to its source code.
 # You can define multiple libraries, and CMake builds them for you.
@@ -21,9 +24,11 @@ add_library( # Sets the name of the library.
     SHARED
 
     # Provides a relative path to your source file(s).
-    simplex-api.c)
+    simplex-api.c
+    ../view/view-layout.c)
 
 target_include_directories(app-lib PRIVATE ${CMAKE_SOURCE_DIR}/../../../../../../../src/Simplex/Chat/Model)
+set_target_properties(app-lib PROPERTIES LINKER_LANGUAGE CXX)
 
 # Searches for a specified prebuilt library and stores the path as a
 # variable. Because CMake includes system libraries in the search path by
@@ -69,6 +74,7 @@ target_link_libraries( # Specifies the target library.
     app-lib
 
     simplex
+    simplex_layout
 
     # Links the target library to the log library
     # included in the NDK.

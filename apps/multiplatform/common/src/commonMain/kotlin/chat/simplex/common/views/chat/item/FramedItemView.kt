@@ -477,7 +477,10 @@ fun FramedItemView(
                 is MsgContent.MCReport -> {
                   CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = itemPrefix(ci))
                 }
-                else -> CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+                else -> {
+                  CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+                  if (ci.content.text == WIDGET_SPIKE_TEXT) WidgetSpikeView()
+                }
               }
             }
           }

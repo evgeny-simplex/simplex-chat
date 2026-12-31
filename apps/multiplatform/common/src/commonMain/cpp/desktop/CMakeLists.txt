@@ -44,6 +44,9 @@ endif()
 # You can define multiple libraries, and CMake builds them for you.
 # Gradle automatically packages shared libraries with your APK.
 
+set(SIMPLEX_LAYOUT_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(${CMAKE_SOURCE_DIR}/../../../../../../layout simplex_layout EXCLUDE_FROM_ALL)
+
 add_library( # Sets the name of the library.
     app-lib
 
@@ -51,9 +54,11 @@ add_library( # Sets the name of the library.
     SHARED
 
     # Provides a relative path to your source file(s).
-    simplex-api.c)
+    simplex-api.c
+    ../view/view-layout.c)
 
 target_include_directories(app-lib PRIVATE ${CMAKE_SOURCE_DIR}/../../../../../../../src/Simplex/Chat/Model)
+set_target_properties(app-lib PROPERTIES LINKER_LANGUAGE CXX)
 
 add_library( simplex SHARED IMPORTED )
 FILE(GLOB SIMPLEXLIB ${CMAKE_SOURCE_DIR}/libs/${OS_LIB_PATH}-${OS_LIB_ARCH}/libsimplex.${OS_LIB_EXT})
@@ -68,14 +73,14 @@ endif()
 # can link multiple libraries, such as libraries you define in this
 # build script, prebuilt third-party libraries, or system libraries.
 if(NOT APPLE)
-	target_link_libraries(app-lib simplex)
+	target_link_libraries(app-lib simplex simplex_layout)
 else()
 	# Without direct linking it can't find hs_init in linking step
 	add_library( rts SHARED IMPORTED )
 	FILE(GLOB RTSLIB ${CMAKE_SOURCE_DIR}/libs/${OS_LIB_PATH}-${OS_LIB_ARCH}/libHSrts*_thr-*.${OS_LIB_EXT})
 	set_target_properties( rts PROPERTIES IMPORTED_LOCATION ${RTSLIB})
 
-	target_link_libraries(app-lib rts simplex)
+	target_link_libraries(app-lib rts simplex simplex_layout)
 endif()
 
 if(APPLE)

@@ -19,6 +19,16 @@ var startModelWaiter: () -> Unit = ::startModelWake
 class ModelBlock(private val buffer: ByteBuffer, private val base: Int, val size: Int) {
   fun long(off: Int): Long = buffer.getLong(base + off)
   fun byte(off: Int): Byte = buffer.get(base + off)
+
+  fun copy(): ByteBuffer {
+    val src = buffer.duplicate()
+    src.limit(base + size)
+    src.position(base)
+    val b = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
+    b.put(src)
+    b.flip()
+    return b
+  }
 }
 
 abstract class ModelRoot<T : Any>(val type: Int, private val recordSize: Int) {
