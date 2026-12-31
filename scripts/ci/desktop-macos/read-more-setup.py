@@ -55,6 +55,15 @@ def bot_flag(name, secs):
         return f.read()
 
 
+deadline = time.time() + 180
+while mui.window() is None:
+    if time.time() > deadline:
+        shot("no-window")
+        sys.exit("error: no app window after 180 s")
+    time.sleep(1)
+x, y, w, h = mui.window()
+log(f"app window at {x},{y} {w}x{h}")
+mui.click(x + w // 2, y + 12)
 click("Create your profile", 180)
 wait("Create profile")
 click("Enter profile name")
