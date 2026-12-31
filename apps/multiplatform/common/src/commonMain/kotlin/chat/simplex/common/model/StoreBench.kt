@@ -14,7 +14,7 @@ object StoreBench {
   private var started = false
   @Volatile private var current: LoadStats? = null
   private val observers = Array(1 + 1000) { mutableIntStateOf(0) }
-  private val names = listOf("", "A", "B-all", "B-asked", "B2")
+  private val names = listOf("", "A", "B-all", "B-asked", "B2", "cells")
 
   fun start() {
     if (started) return
@@ -58,7 +58,7 @@ object StoreBench {
 
   private fun run() {
     Thread.sleep(20000)
-    for (scheme in listOf(1, 3, 4)) {
+    for (scheme in listOf(1, 4, 5)) {
       for (load in 1..3) {
         benchOnMain {}
         benchSetup(scheme, load)
@@ -90,5 +90,6 @@ object StoreBench {
     Log.e(TAG, "$name skips writer1=${r[18]} writer2=${r[19]} waits writer1=${r[22]} p50=${us(r[23])} p99=${us(r[24])} max=${us(r[25])} writer2=${r[26]} p50=${us(r[27])} p99=${us(r[28])} max=${us(r[29])}")
     Log.e(TAG, "$name memory reservedBytes=${r[15]} liveBytes=${r[16]} retiredPeak writer1=${r[20]} writer2=${r[21]}")
     if (scheme == 4) Log.e(TAG, "$name inplace foundR writer1=${r[33]} writer2=${r[34]} readsWaited=${r[30]} waitedAgain=${r[31]} outOfTime=${r[32]}")
+    if (scheme == 5) Log.e(TAG, "$name cells refused writer1=${r[33]} writer2=${r[34]} deferredPasses=${r[30]} outOfTime=${r[32]}")
   }
 }

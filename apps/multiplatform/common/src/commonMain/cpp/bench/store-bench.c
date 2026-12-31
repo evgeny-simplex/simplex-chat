@@ -19,6 +19,33 @@
 #define SB_IDS 4096
 #define SB_MAX_IDS 2048
 
+typedef struct {
+  uint32_t type;
+  uint32_t used;
+  int64_t id;
+} chat_model_key;
+
+typedef struct {
+  int64_t id;
+  uint32_t chunk;
+  uint32_t off;
+  uint32_t size;
+  uint32_t used;
+} chat_model_entry;
+
+typedef struct {
+  uint32_t chunk;
+  uint32_t off;
+  uint32_t mask;
+  uint32_t count;
+} chat_model_table;
+
+typedef struct {
+  uint32_t typeCount;
+  uint32_t pad[3];
+  chat_model_table tables[];
+} chat_model_directory;
+
 static int64_t sb_now(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
@@ -947,6 +974,89 @@ static int64_t b2_live(b2_store *S) {
   return m;
 }
 
+#define chat_model_apply sbm_apply
+#define chat_model_put_subs_total sbm_put_subs_total
+#define chat_model_observe sbm_observe
+#define chat_model_unobserve sbm_unobserve
+#define chat_model_pass_begin sbm_pass_begin
+#define chat_model_pass_end sbm_pass_end
+#define chat_model_set_rendering sbm_set_rendering
+#define chat_model_chunk sbm_chunk
+#define chat_model_open sbm_open
+#define chat_model_close sbm_close
+#define chat_model_wait sbm_wait
+#define chat_model_wait_cancel sbm_wait_cancel
+#define chat_model_wake_main_queue sbm_wake_main_queue
+#define chat_model_event_fd sbm_event_fd
+#define simplex_model_test_state sbm_test_state
+#define simplex_model_test_write_begin sbm_test_write_begin
+#define simplex_model_test_write_end sbm_test_write_end
+#define simplex_model_test_write_delay sbm_test_write_delay
+#define simplex_model_test_apply_count sbm_test_apply_count
+#define simplex_model_test_reset sbm_test_reset
+#include "chat_model.c"
+
+static int64_t sbm_refused[2], sbm_deferred_passes, sbm_out_of_time, sbm_seen_wake, sbm_seen_cancel;
+
+static void sbm_put(const chat_model_write *ws, uint32_t n, const uint8_t *blocks, sb_samples *waits, int64_t *refused) {
+  uint32_t done = 0, pause = 1000;
+  int64_t since = 0;
+  for (;;) {
+    int r = sbm_apply(ws + done, n - done, blocks);
+    if (r < 0) abort();
+    done += (uint32_t)r;
+    if (done == n) break;
+    if (since == 0) since = sb_now();
+    (*refused)++;
+    sb_sleep_us(pause);
+    if (pause < 16000) pause *= 2;
+  }
+  if (since != 0) sb_add(waits, sb_now() - since);
+}
+
+static int sbm_pass(int32_t *ids, int max, bool *again) {
+  const chat_model_read *reads;
+  int count;
+  int r = sbm_pass_begin(&reads, &count);
+  if (r == 1) sbm_deferred_passes++;
+  uint8_t buf[64];
+  int64_t start = sb_now();
+  int decoded = 0, n = 0;
+  while (decoded < count && (decoded == 0 || sb_now() - start < B2_PASS_NS)) {
+    const chat_model_read *rd = &reads[decoded++];
+    int64_t id = rd->type == 0 ? SB_INDICATOR : SB_BULK + rd->type - 1;
+    if (rd->size > 0) {
+      int size;
+      int64_t t0 = sb_now();
+      memcpy(buf, sbm_chunk(rd->type, rd->chunk, &size) + rd->off, rd->size < 64 ? rd->size : 64);
+      int64_t t1 = sb_now();
+      sb_add(&sb_read_ns, t1 - t0);
+      sb_reads++;
+      sb_on_value(id, buf, t1);
+    }
+    if (n < max) ids[n++] = (int32_t)id;
+  }
+  sbm_pass_end(decoded);
+  if (decoded < count) sbm_out_of_time++;
+  *again = r == 1 || decoded < count;
+  return n;
+}
+
+static int64_t sbm_reserved(void) {
+  int64_t m = (int64_t)sizeof store + (int64_t)store.typeCount * (sizeof(part) + sizeof(uint32_t) + 1 + sizeof(chat_model_read));
+  for (uint32_t t = 0; t < store.typeCount; t++) m += (int64_t)store.parts[t].nchunks * CHAT_MODEL_CHUNK_SIZE;
+  return m;
+}
+
+static int64_t sbm_live(void) {
+  int64_t m = (int64_t)store.typeCount * (sizeof(part) + sizeof(uint32_t) + 1 + sizeof(chat_model_read));
+  for (uint32_t t = 0; t < store.typeCount; t++) {
+    cell *c = &store.parts[t].root;
+    if (c->value.chunk != NO_CHUNK) m += 16u << class_of(c->size);
+  }
+  return m;
+}
+
 static int sb_scheme;
 static int sb_load;
 static sa_store *sb_cur_a;
@@ -978,11 +1088,14 @@ static void *sb_bulk_run(void *arg) {
   for (int64_t k = 1; !__atomic_load_n(&sb_bulk_stop, __ATOMIC_ACQUIRE); k++) {
     for (int j = 0; j < SB_BULK_N; j++) {
       sb_bulk_block(blocks + 64 * j, k, j);
-      ws[j] = (chat_model_write){0, CHAT_MODEL_PUT, SB_BULK + j, (uint32_t)(64 * j), 64};
+      ws[j] = sb_scheme == 5
+        ? (chat_model_write){1 + (uint32_t)j, CHAT_MODEL_PUT, 0, (uint32_t)(64 * j), 64}
+        : (chat_model_write){0, CHAT_MODEL_PUT, SB_BULK + j, (uint32_t)(64 * j), 64};
       vals[j] = (pb_value){SB_BULK + j, blocks + 64 * j, 64};
     }
     int64_t t0 = sb_now();
     if (sb_scheme == 1) sa_apply(sb_cur_a, ws, SB_BULK_N, blocks);
+    else if (sb_scheme == 5) sbm_put(ws, SB_BULK_N, blocks, &sb_w2_wait, &sbm_refused[1]);
     else if (sb_scheme == 4) b2_batch(&sb_cur_b2->w[1], vals, SB_BULK_N, &sb_w2_wait);
     else pb_batch(sb_cur_b, &sb_cur_b->w[1], vals, SB_BULK_N, &sb_w2_wait);
     sb_add(&sb_w2_ns, sb_now() - t0);
@@ -997,11 +1110,8 @@ static void *sb_bulk_run(void *arg) {
 JNIEXPORT jint JNICALL
 Java_chat_simplex_common_platform_CoreKt_benchEventFd(JNIEnv *env, jclass clazz) {
 #ifdef __ANDROID__
-  int fd = __atomic_load_n(&sb_efd, __ATOMIC_ACQUIRE);
-  if (fd < 0) {
-    fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    __atomic_store_n(&sb_efd, fd, __ATOMIC_RELEASE);
-  }
+  int fd = sbm_event_fd();
+  __atomic_store_n(&sb_efd, fd, __ATOMIC_RELEASE);
   return fd;
 #else
   return -1;
@@ -1024,12 +1134,21 @@ JNIEXPORT jint JNICALL
 Java_chat_simplex_common_platform_CoreKt_benchWait(JNIEnv *env, jclass clazz, jlongArray seenArray) {
   jlong seen;
   (*env)->GetLongArrayRegion(env, seenArray, 0, 1, &seen);
-  pthread_mutex_lock(&sb_wmu);
-  while (sb_wseq == seen) pthread_cond_wait(&sb_wcv, &sb_wmu);
-  seen = sb_wseq;
-  pthread_mutex_unlock(&sb_wmu);
-  (*env)->SetLongArrayRegion(env, seenArray, 0, 1, &seen);
-  return 1;
+  for (;;) {
+    if (__atomic_load_n(&sb_scheme, __ATOMIC_SEQ_CST) == 5) {
+      if (sbm_wait(&sbm_seen_wake, &sbm_seen_cancel)) return 1;
+      continue;
+    }
+    pthread_mutex_lock(&sb_wmu);
+    while (sb_wseq == seen && __atomic_load_n(&sb_scheme, __ATOMIC_SEQ_CST) != 5) pthread_cond_wait(&sb_wcv, &sb_wmu);
+    bool woken = sb_wseq != seen;
+    seen = sb_wseq;
+    pthread_mutex_unlock(&sb_wmu);
+    if (woken) {
+      (*env)->SetLongArrayRegion(env, seenArray, 0, 1, &seen);
+      return 1;
+    }
+  }
 }
 
 JNIEXPORT void JNICALL
@@ -1096,6 +1215,29 @@ Java_chat_simplex_common_platform_CoreKt_benchSetup(JNIEnv *env, jclass clazz, j
     sb_samples_reset(&sb_w1_wait, 100000);
     sb_samples_reset(&sb_w2_wait, 1000000);
     sb_cur_b2 = S;
+  } else if (scheme == 5) {
+    sbm_test_reset();
+    if (sbm_open(1 + SB_BULK_N) != 0) abort();
+    chat_model_write *ws = calloc(1 + SB_BULK_N, sizeof(chat_model_write));
+    uint8_t *blocks = calloc(1 + SB_BULK_N, 64);
+    if (ws == NULL || blocks == NULL) abort();
+    sb_indicator_block(blocks, 0, 100);
+    ws[0] = (chat_model_write){0, CHAT_MODEL_PUT, 0, 0, 32};
+    for (int j = 0; j < SB_BULK_N; j++) {
+      sb_bulk_block(blocks + 64 * (1 + j), 0, j);
+      ws[1 + j] = (chat_model_write){1 + (uint32_t)j, CHAT_MODEL_PUT, 0, (uint32_t)(64 * (1 + j)), 64};
+    }
+    if (sbm_apply(ws, 1 + SB_BULK_N, blocks) != 1 + SB_BULK_N) abort();
+    free(ws);
+    free(blocks);
+    const chat_model_read *reads;
+    int count, opened = 0;
+    for (uint32_t t = 0; t < (load == 3 ? 1 + SB_BULK_N : 1); t++) {
+      sbm_observe(t, 0, &reads, &count);
+      opened += count;
+    }
+    sbm_pass_end(opened);
+    sbm_refused[0] = sbm_refused[1] = sbm_deferred_passes = sbm_out_of_time = 0;
   } else {
     pb_store *S = calloc(1, sizeof(pb_store));
     if (S == NULL) abort();
@@ -1129,6 +1271,10 @@ Java_chat_simplex_common_platform_CoreKt_benchSetup(JNIEnv *env, jclass clazz, j
   }
   __atomic_exchange_n(&sb_wake_pending, 0, __ATOMIC_ACQ_REL);
   __atomic_store_n(&sb_scheme, scheme, __ATOMIC_SEQ_CST);
+  pthread_mutex_lock(&sb_wmu);
+  pthread_cond_broadcast(&sb_wcv);
+  pthread_mutex_unlock(&sb_wmu);
+  sbm_wait_cancel();
 }
 
 JNIEXPORT jlongArray JNICALL
@@ -1150,6 +1296,9 @@ Java_chat_simplex_common_platform_CoreKt_benchRun(JNIEnv *env, jclass clazz, jin
     if (sb_scheme == 1) {
       chat_model_write w = {0, CHAT_MODEL_PUT, SB_INDICATOR, 0, 32};
       sa_apply(sb_cur_a, &w, 1, block);
+    } else if (sb_scheme == 5) {
+      chat_model_write w = {0, CHAT_MODEL_PUT, 0, 0, 32};
+      sbm_put(&w, 1, block, &sb_w1_wait, &sbm_refused[0]);
     } else if (sb_scheme == 4) {
       pb_value v = {SB_INDICATOR, block, 32};
       b2_batch(&sb_cur_b2->w[0], &v, 1, &sb_w1_wait);
@@ -1185,6 +1334,7 @@ Java_chat_simplex_common_platform_CoreKt_benchPass(JNIEnv *env, jclass clazz) {
   bool again = false;
   int n = 0;
   if (scheme == 1) n = sa_pass(sb_cur_a, sb_ids + 1, SB_MAX_IDS);
+  else if (scheme == 5) n = sbm_pass(sb_ids + 1, SB_MAX_IDS, &again);
   else if (scheme == 4) n = b2_pass(sb_cur_b2, sb_ids + 1, SB_MAX_IDS, &again);
   else if (scheme != 0) n = pb_pass(sb_cur_b, sb_ids + 1, SB_MAX_IDS, &again);
   if (scheme != 0) sb_passes++;
@@ -1215,8 +1365,8 @@ Java_chat_simplex_common_platform_CoreKt_benchStats(JNIEnv *env, jclass clazz) {
   out[12] = sb_coalesced;
   out[13] = sb_refused;
   out[14] = __atomic_load_n(&sb_signals, __ATOMIC_RELAXED);
-  out[15] = scheme == 1 ? sa_reserved(sb_cur_a) : scheme == 4 ? b2_reserved(sb_cur_b2) : pb_reserved(sb_cur_b);
-  out[16] = scheme == 1 ? sa_live(sb_cur_a) : scheme == 4 ? b2_live(sb_cur_b2) : pb_live(sb_cur_b);
+  out[15] = scheme == 1 ? sa_reserved(sb_cur_a) : scheme == 4 ? b2_reserved(sb_cur_b2) : scheme == 5 ? sbm_reserved() : pb_reserved(sb_cur_b);
+  out[16] = scheme == 1 ? sa_live(sb_cur_a) : scheme == 4 ? b2_live(sb_cur_b2) : scheme == 5 ? sbm_live() : pb_live(sb_cur_b);
   out[17] = sb_last_counter;
   if (scheme == 2 || scheme == 3) {
     out[18] = sb_cur_b->w[0].skips;
@@ -1230,6 +1380,12 @@ Java_chat_simplex_common_platform_CoreKt_benchStats(JNIEnv *env, jclass clazz) {
     out[32] = sb_cur_b2->outOfTime;
     out[33] = sb_cur_b2->w[0].foundR;
     out[34] = sb_cur_b2->w[1].foundR;
+  }
+  if (scheme == 5) {
+    out[30] = sbm_deferred_passes;
+    out[32] = sbm_out_of_time;
+    out[33] = sbm_refused[0];
+    out[34] = sbm_refused[1];
   }
   if (scheme != 1) {
     sb_quantiles(&sb_w1_wait, q);
