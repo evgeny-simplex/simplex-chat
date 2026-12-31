@@ -1,16 +1,16 @@
-name: ncg-mac
+name: ncg-mac2
 
 on:
   push:
     branches:
-      - ep/ncg-mac
+      - ep/ncg-mac2
 
 permissions:
   contents: read
 
 jobs:
   mac:
-    name: macOS patched
+    name: macOS iOS compiler configuration
     runs-on: macos-latest
     timeout-minutes: 355
     steps:
@@ -42,18 +42,39 @@ jobs:
         run: |
           curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-src.tar.xz | tar -xJ -C "$HOME"
           curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
+          patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-darwin-subsections-via-symbols.patch
           patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-ncg-size.patch
+          autoconf --version > "$HOME/autoconf-version.txt"
+          head -1 "$HOME/autoconf-version.txt"
+          cd "$HOME/ghc-9.14.2"
+          autoreconf
+          mkdir -p _build
+          {
+            echo '*.rts.cabal.configure.opts += --configure-option=--disable-large-address-space'
+            echo '*.*.ghc.c.opts += -optc-mcpu=apple-a7 -optc-march=armv8-a+norcpc'
+          } > _build/hadrian.settings
 
       - name: Build GHC
         shell: bash
         run: |
+          export ac_cv_prog_cc_c23=no
           cd "$HOME/ghc-9.14.2"
-          ./configure --prefix="$HOME/ghc-install" --with-intree-gmp
+          ./configure --prefix="$HOME/ghc-install" --with-intree-gmp --disable-large-address-space
+          grep -i subsections hadrian/cfg/default.target
+          grep -q "tgtSupportsSubsectionsViaSymbols = True" hadrian/cfg/default.target
           hadrian/build -j3 --flavour=release+no_profiled_libs --docs=none binary-dist-dir
           cd _build/bindist/ghc-9.14.2-*
+          if grep -q "broken on AArch64/Darwin" configure; then echo "the bindist configure keeps the AArch64 exception"; exit 1; fi
           ./configure --prefix="$HOME/ghc-install"
           make install
-          "$HOME/ghc-install/bin/ghc" --info | grep -E 'Project version|Target platform'
+          "$HOME/ghc-install/bin/ghc" --info > "$HOME/ghc-info.txt"
+          grep -E 'Project version|Target platform|subsections|C compiler command' "$HOME/ghc-info.txt"
+          grep -q '"target has subsections via symbols","YES"' "$HOME/ghc-info.txt"
+          conf=$(find "$HOME/ghc-install/lib" -name ghcautoconf.h -print -quit)
+          test -n "$conf"
+          echo "$conf"
+          grep -n "LARGE_ADDRESS_SPACE" "$conf" || echo "no LARGE_ADDRESS_SPACE line"
+          if grep -q "define USE_LARGE_ADDRESS_SPACE" "$conf"; then echo "large address space on"; exit 1; fi
 
       - name: GHC testsuite, codeGen, numeric and primops
         continue-on-error: true
@@ -86,6 +107,18 @@ jobs:
           cp "$(cabal list-bin -w "$HOME/ghc-install/bin/ghc" --enable-tests test:simplex-chat-test)" out/
           cp "$(cabal list-bin -w "$HOME/ghc-install/bin/ghc" exe:simplex-chat)" out/
           size -m out/simplex-chat | head -20
+
+      - name: Objects in the iOS configuration
+        shell: bash
+        run: |
+          obj=$(find dist-newstyle -path '*/Simplex/Chat/Controller.o' -print -quit)
+          test -n "$obj"
+          otool -hv "$obj" > out/controller-header.txt
+          cat out/controller-header.txt
+          otool -l "$obj" | grep -A12 "sectname __text" | grep -E "sectname|align"
+          grep -q SUBSECTIONS_VIA_SYMBOLS out/controller-header.txt
+          base=$(find "$HOME/ghc-install/lib" -name 'libHSghc-internal-*.a' ! -name '*_p.a' -print -quit)
+          echo "$base: $(otool -hv "$base" | grep -c SUBSECTIONS_VIA_SYMBOLS) objects with SUBSECTIONS_VIA_SYMBOLS"
 
       - uses: actions/setup-node@v4
         with:
@@ -122,7 +155,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: mac-patched
+          name: mac2-patched
           path: |
             out/testsuite-mac.txt
             out/full-*.txt
