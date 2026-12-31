@@ -174,6 +174,7 @@ ChatTagsModel (singleton -- filter state)
 |--------|-------------|------|
 | `getUser(_ userId:)` | Find user by ID | [L455](../Shared/Model/ChatModel.swift#L455) |
 | `updateUser(_ user:)` | Update user in list and current | [L466](../Shared/Model/ChatModel.swift#L466) |
+| `updateUserPrivacy(_ user:)` | Update a user hidden, unhidden, muted or unmuted, and set the app icon badge | [L560](../Shared/Model/ChatModel.swift#L560) |
 | `removeUser(_ user:)` | Remove user from list | [L476](../Shared/Model/ChatModel.swift#L476) |
 | `getChat(_ id:)` | Find chat by ID | [L487](../Shared/Model/ChatModel.swift#L487) |
 | `addChat(_ chat:)` | Add chat to list | [L542](../Shared/Model/ChatModel.swift#L542) |
@@ -181,7 +182,7 @@ ChatTagsModel (singleton -- filter state)
 | `replaceChat(_ id:, _ chat:)` | Replace chat in list | [L608](../Shared/Model/ChatModel.swift#L608) |
 | `removeChat(_ id:)` | Remove chat from list | [L1217](../Shared/Model/ChatModel.swift#L1217) |
 | `popChat(_ id:)` | Move chat to top of list | [L1193](../Shared/Model/ChatModel.swift#L1193) |
-| `totalUnreadCountForAllUsers()` | Sum unread of the active user and of other users that show notifications | [L1265](../Shared/Model/ChatModel.swift#L1265) |
+| `totalUnreadCountForAllUsers()` | Sum unread of the active user and of other users that show notifications | [L1270](../Shared/Model/ChatModel.swift#L1270) |
 
 ---
 

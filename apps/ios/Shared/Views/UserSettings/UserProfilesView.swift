@@ -431,8 +431,7 @@ struct UserProfilesView: View {
             do {
                 let u = try await api()
                 await MainActor.run {
-                    withAnimation { m.updateUser(u) }
-                    NtfManager.shared.setNtfBadgeCount(m.totalUnreadCountForAllUsers())
+                    withAnimation { m.updateUserPrivacy(u) }
                     if successAlert != nil {
                         alert = successAlert
                     }

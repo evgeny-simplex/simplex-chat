@@ -325,6 +325,31 @@ final class ChatListRulesTests: RecordedAPITestCase {
     }
 
     @MainActor
+    func testPrivacyChangeOfAProfileSetsTheAppIconBadge() async throws {
+        try recorded("chat-list/privacy")
+        ChatModel.shared.users = try await listUsersAsync()
+        let shown = try XCTUnwrap(ChatModel.shared.users.first { !$0.user.activeUser && $0.user.showNtfs })
+        XCTAssertGreaterThan(shown.unreadCount, 0)
+        let counted = ChatModel.shared.totalUnreadCountForAllUsers()
+        let iconBadge = IconBadgeNtfManager()
+        NtfManager.shared = iconBadge
+        let userId = shown.user.userId
+        let changes: [() async throws -> User] = [
+            { try await apiMuteUser(userId) },
+            { try await apiUnmuteUser(userId) },
+            { try await apiHideUser(userId, viewPwd: "password") },
+            { try await apiUnhideUser(userId, viewPwd: "password") }
+        ]
+        var badges: [Int] = []
+        for change in changes {
+            ChatModel.shared.updateUserPrivacy(try await change())
+            badges.append(iconBadge.count)
+        }
+        let leftOut = counted - shown.unreadCount
+        XCTAssertEqual(badges, [leftOut, counted, leftOut, counted])
+    }
+
+    @MainActor
     func testRowShowsTheTimeOfItsLastItem() throws {
         let bob = try chat("bob")
         var item = try XCTUnwrap(bob.chatItems.last)
@@ -428,6 +453,10 @@ final class ChatListRulesTests: RecordedAPITestCase {
 
 private final class IconBadgeNtfManager: NtfManager {
     var count = 0
+
+    override func setNtfBadgeCount(_ count: Int) {
+        self.count = count
+    }
 
     override func changeNtfBadgeCount(by change: Int) {
         count += change

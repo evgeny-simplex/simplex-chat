@@ -557,6 +557,11 @@ final class ChatModel: ObservableObject {
         }
     }
 
+    func updateUserPrivacy(_ user: User) {
+        updateUser(user)
+        NtfManager.shared.setNtfBadgeCount(totalUnreadCountForAllUsers())
+    }
+
     // Spec: spec/state.md#removeUser
     func removeUser(_ user: User) {
         if let i = getUserIndex(user) {

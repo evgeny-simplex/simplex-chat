@@ -296,8 +296,8 @@ NtfManager.shared.setNtfBadgeCount(chatModel.totalUnreadCountForAllUsers())
 // 3. NSE receives notification:
 // NSE updates badge based on its count
 
-// 4. A profile is hidden, unhidden, muted or unmuted:
-NtfManager.shared.setNtfBadgeCount(m.totalUnreadCountForAllUsers())
+// 4. A profile is hidden, unhidden, muted or unmuted (ChatModel.updateUserPrivacy):
+NtfManager.shared.setNtfBadgeCount(totalUnreadCountForAllUsers())
 ```
 
 `totalUnreadCountForAllUsers()` sums the unread counts of the active user profile
