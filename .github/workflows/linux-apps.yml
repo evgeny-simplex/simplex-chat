@@ -457,7 +457,7 @@ jobs:
             cases=backend
           fi
           if [ "$READMORE" = true ]; then
-            scripts/ci/desktop-linux/smoke-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/desktop-smoke-test" setup
+            SMP_PROXY_MODE=Never scripts/ci/desktop-linux/smoke-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/desktop-smoke-test" setup
             bash scripts/ci/desktop-linux/read-more-test.sh "$RUNNER_TEMP/read-more-test" "$RUNNER_TEMP/backend" 35
           else
             scripts/ci/desktop-linux/smoke-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/desktop-smoke-test" ${cases:-}
