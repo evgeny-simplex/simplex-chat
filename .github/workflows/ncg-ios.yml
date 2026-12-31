@@ -1,0 +1,16 @@
+name: ncg-ios
+
+on:
+  push:
+    branches:
+      - ep/ncg-size-nix-ios
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  ios:
+    uses: ./.github/workflows/ios.yml
+    with:
+      nix: true
