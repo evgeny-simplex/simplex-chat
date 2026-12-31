@@ -70,7 +70,8 @@ python3 -m venv "$venv"
 "$venv/bin/pip" install --quiet websockets==13.1
 
 names_server=$(cat "$backend/names-server")
-nohup "$backend/bin/simplex-chat" -d "$bot/rmbot" -p 5226 --user-display-name rmbot -s "$names_server" < /dev/null > "$bot/cli.log" 2>&1 &
+"$backend/bin/simplex-chat" -d "$bot/rmbot" -e /user -t 3 --user-display-name rmbot -s "$names_server" < /dev/null > "$bot/cli-user.log" 2>&1
+nohup "$backend/bin/simplex-chat" -d "$bot/rmbot" -p 5226 -s "$names_server" < /dev/null > "$bot/cli.log" 2>&1 &
 echo $! > "$bot/cli.pid"
 nohup "$venv/bin/python" "$here/read-more-bot.py" 5226 "$backend/names.json" "$bot" $((minutes + 10)) < /dev/null > "$bot/bot.log" 2>&1 &
 echo $! > "$bot/bot.pid"
