@@ -700,10 +700,258 @@ static int64_t pb_live(pb_store *S) {
   return m;
 }
 
+#define B2_W 1u
+#define B2_R 2u
+#define B2_C 4u
+#define B2_O 8u
+#define B2_PASS_NS 4000000
+
+typedef struct {
+  uint8_t state;
+  uint32_t gen;
+  uint32_t size;
+  uint32_t cap;
+  uint8_t *value;
+  int64_t id;
+} b2_cell;
+
+typedef struct {
+  uint8_t **chunks;
+  uint32_t nchunks, capchunks, bumpOff;
+  uint8_t *free[PB_CLASSES];
+  b2_cell *cells;
+  uint32_t ncells, capcells;
+  b2_cell **index;
+  uint32_t indexMask;
+  b2_cell *pending[PB_BATCH];
+  const uint8_t *pendingBytes[PB_BATCH];
+  uint32_t pendingSize[PB_BATCH];
+  int64_t pendingSince[PB_BATCH];
+  int64_t foundR;
+} b2_writer;
+
+typedef struct {
+  b2_writer w[2];
+  b2_cell **observed, **waiting, **decoded;
+  uint32_t nobserved, nwaiting, ndecoded, scanFrom;
+  int64_t readsWaited, readsWaitedAgain, outOfTime;
+} b2_store;
+
+static uint8_t *b2_alloc(b2_writer *w, uint32_t size, uint32_t *cap) {
+  uint32_t k = pb_class(size), c = (k + 1) * 16;
+  *cap = c;
+  uint8_t *b = w->free[k];
+  if (b != NULL) {
+    memcpy(&w->free[k], b, sizeof(uint8_t *));
+    return b;
+  }
+  if (w->nchunks == 0 || w->bumpOff + c > SB_CHUNK) {
+    if (w->nchunks == w->capchunks) {
+      w->capchunks = w->capchunks ? 2 * w->capchunks : 8;
+      w->chunks = realloc(w->chunks, w->capchunks * sizeof(uint8_t *));
+      if (w->chunks == NULL) abort();
+    }
+    w->chunks[w->nchunks] = calloc(1, SB_CHUNK);
+    if (w->chunks[w->nchunks] == NULL) abort();
+    w->nchunks++;
+    w->bumpOff = 0;
+  }
+  b = w->chunks[w->nchunks - 1] + w->bumpOff;
+  w->bumpOff += c;
+  return b;
+}
+
+static void b2_free(b2_writer *w, uint8_t *block, uint32_t cap) {
+  uint32_t k = pb_class(cap);
+  memcpy(block, &w->free[k], sizeof(uint8_t *));
+  w->free[k] = block;
+}
+
+static void b2_writer_init(b2_writer *w, uint32_t capcells) {
+  memset(w, 0, sizeof *w);
+  w->capcells = capcells;
+  w->cells = calloc(capcells, sizeof(b2_cell));
+  uint32_t index = 16;
+  while (index < 2 * capcells) index *= 2;
+  w->index = calloc(index, sizeof(b2_cell *));
+  w->indexMask = index - 1;
+  if (w->cells == NULL || w->index == NULL) abort();
+}
+
+static b2_cell *b2_find(b2_writer *w, int64_t id) {
+  for (uint32_t s = sb_slot_of(id, w->indexMask);; s = (s + 1) & w->indexMask) {
+    b2_cell *c = w->index[s];
+    if (c == NULL || c->id == id) return c;
+  }
+}
+
+static b2_cell *b2_create(b2_writer *w, int64_t id) {
+  if (w->ncells == w->capcells) abort();
+  b2_cell *c = &w->cells[w->ncells++];
+  c->id = id;
+  uint32_t s = sb_slot_of(id, w->indexMask);
+  while (w->index[s] != NULL) s = (s + 1) & w->indexMask;
+  w->index[s] = c;
+  return c;
+}
+
+static bool b2_begin(b2_cell *c) {
+  uint8_t s = __atomic_load_n(&c->state, __ATOMIC_ACQUIRE);
+  for (;;) {
+    if (s & B2_R) return false;
+    if (__atomic_compare_exchange_n(&c->state, &s, (uint8_t)(s | B2_W), false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return true;
+  }
+}
+
+static bool b2_end(b2_cell *c) {
+  uint8_t s = __atomic_load_n(&c->state, __ATOMIC_RELAXED);
+  for (;;) {
+    uint8_t n = (uint8_t)((s & ~B2_W) | B2_C);
+    if (__atomic_compare_exchange_n(&c->state, &s, n, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) return (s & B2_O) != 0;
+  }
+}
+
+static void b2_put(b2_writer *w, b2_cell *c, const uint8_t *bytes, uint32_t size) {
+  if (c->value == NULL || pb_class(size) != pb_class(c->cap)) {
+    uint32_t cap;
+    uint8_t *b = b2_alloc(w, size, &cap);
+    if (c->value != NULL) b2_free(w, c->value, c->cap);
+    c->value = b;
+    c->cap = cap;
+  }
+  memcpy(c->value, bytes, size);
+  c->size = size;
+}
+
+static void b2_batch(b2_writer *w, const pb_value *vals, int n, sb_samples *waits) {
+  bool wake = false;
+  int np = 0;
+  for (int i = 0; i < n; i++) {
+    b2_cell *c = b2_find(w, vals[i].id);
+    if (c == NULL) c = b2_create(w, vals[i].id);
+    if (c->value != NULL && c->size == vals[i].size && memcmp(c->value, vals[i].bytes, vals[i].size) == 0) continue;
+    if (!b2_begin(c)) {
+      w->foundR++;
+      w->pending[np] = c;
+      w->pendingBytes[np] = vals[i].bytes;
+      w->pendingSize[np] = vals[i].size;
+      w->pendingSince[np] = sb_now();
+      np++;
+      continue;
+    }
+    b2_put(w, c, vals[i].bytes, vals[i].size);
+    wake |= b2_end(c);
+  }
+  for (int spins = 0; np > 0; spins++) {
+    int kept = 0;
+    for (int i = 0; i < np; i++) {
+      b2_cell *c = w->pending[i];
+      if (b2_begin(c)) {
+        b2_put(w, c, w->pendingBytes[i], w->pendingSize[i]);
+        wake |= b2_end(c);
+        sb_add(waits, sb_now() - w->pendingSince[i]);
+      } else {
+        w->pending[kept] = c;
+        w->pendingBytes[kept] = w->pendingBytes[i];
+        w->pendingSize[kept] = w->pendingSize[i];
+        w->pendingSince[kept] = w->pendingSince[i];
+        kept++;
+      }
+    }
+    np = kept;
+    if (np == 0) break;
+    if (spins < 20) sched_yield();
+    else sb_sleep_us(100);
+  }
+  if (wake) sb_signal();
+}
+
+static void b2_decode(b2_store *S, b2_cell *c) {
+  uint8_t buf[64];
+  int64_t t0 = sb_now();
+  memcpy(buf, c->value, c->size < 64 ? c->size : 64);
+  int64_t t1 = sb_now();
+  sb_add(&sb_read_ns, t1 - t0);
+  sb_reads++;
+  sb_on_value(c->id, buf, t1);
+  S->decoded[S->ndecoded++] = c;
+}
+
+static int b2_pass(b2_store *S, int32_t *ids, int max, bool *again) {
+  S->ndecoded = 0;
+  uint32_t kept = 0;
+  for (uint32_t i = 0; i < S->nwaiting; i++) {
+    b2_cell *c = S->waiting[i];
+    uint8_t s = __atomic_fetch_or(&c->state, B2_R, __ATOMIC_ACQ_REL);
+    if (s & B2_W) {
+      S->readsWaitedAgain++;
+      S->waiting[kept++] = c;
+    } else {
+      b2_decode(S, c);
+    }
+  }
+  S->nwaiting = kept;
+  bool late = false;
+  int64_t t0 = sb_now();
+  for (uint32_t k = 0; k < S->nobserved; k++) {
+    uint32_t i = (S->scanFrom + k) % S->nobserved;
+    if (k > 0 && (k & 63) == 0 && sb_now() - t0 > B2_PASS_NS) {
+      late = true;
+      S->scanFrom = i;
+      break;
+    }
+    b2_cell *c = S->observed[i];
+    uint8_t s = __atomic_load_n(&c->state, __ATOMIC_ACQUIRE);
+    if ((s & B2_C) == 0 || (s & B2_R) != 0) continue;
+    s = __atomic_fetch_or(&c->state, B2_R, __ATOMIC_ACQ_REL);
+    if (s & B2_W) {
+      S->readsWaited++;
+      S->waiting[S->nwaiting++] = c;
+    } else {
+      b2_decode(S, c);
+    }
+  }
+  int n = 0;
+  for (uint32_t i = 0; i < S->ndecoded; i++) {
+    b2_cell *c = S->decoded[i];
+    __atomic_fetch_and(&c->state, (uint8_t)~(B2_R | B2_C), __ATOMIC_ACQ_REL);
+    if (n < max) ids[n++] = (int32_t)c->id;
+  }
+  if (late) S->outOfTime++;
+  *again = S->nwaiting > 0 || late;
+  return n;
+}
+
+static void b2_observe(b2_store *S, b2_cell *c) {
+  __atomic_fetch_or(&c->state, B2_O, __ATOMIC_ACQ_REL);
+  S->observed[S->nobserved++] = c;
+}
+
+static int64_t b2_reserved(b2_store *S) {
+  int64_t m = sizeof(b2_store) + 3 * (int64_t)(1 + SB_BULK_N) * sizeof(b2_cell *);
+  for (int k = 0; k < 2; k++) {
+    b2_writer *w = &S->w[k];
+    m += (int64_t)w->nchunks * SB_CHUNK + (int64_t)w->capchunks * sizeof(uint8_t *);
+    m += (int64_t)w->capcells * sizeof(b2_cell) + (int64_t)(w->indexMask + 1) * sizeof(b2_cell *);
+  }
+  return m;
+}
+
+static int64_t b2_live(b2_store *S) {
+  int64_t m = (int64_t)S->nobserved * sizeof(b2_cell *);
+  for (int k = 0; k < 2; k++) {
+    b2_writer *w = &S->w[k];
+    m += (int64_t)w->ncells * sizeof(b2_cell) + (int64_t)(w->indexMask + 1) * sizeof(b2_cell *);
+    for (uint32_t i = 0; i < w->ncells; i++) m += w->cells[i].cap;
+  }
+  return m;
+}
+
 static int sb_scheme;
 static int sb_load;
 static sa_store *sb_cur_a;
 static pb_store *sb_cur_b;
+static b2_store *sb_cur_b2;
 static int sb_in_pass;
 static int32_t sb_ids[1 + SB_MAX_IDS];
 static sb_samples sb_w1_wait, sb_w2_wait;
@@ -735,6 +983,7 @@ static void *sb_bulk_run(void *arg) {
     }
     int64_t t0 = sb_now();
     if (sb_scheme == 1) sa_apply(sb_cur_a, ws, SB_BULK_N, blocks);
+    else if (sb_scheme == 4) b2_batch(&sb_cur_b2->w[1], vals, SB_BULK_N, &sb_w2_wait);
     else pb_batch(sb_cur_b, &sb_cur_b->w[1], vals, SB_BULK_N, &sb_w2_wait);
     sb_add(&sb_w2_ns, sb_now() - t0);
     sb_w2_batches++;
@@ -818,6 +1067,35 @@ Java_chat_simplex_common_platform_CoreKt_benchSetup(JNIEnv *env, jclass clazz, j
     free(ws);
     free(blocks);
     sb_cur_a = S;
+  } else if (scheme == 4) {
+    b2_store *S = calloc(1, sizeof(b2_store));
+    if (S == NULL) abort();
+    b2_writer_init(&S->w[0], 1);
+    b2_writer_init(&S->w[1], SB_BULK_N);
+    S->observed = calloc(1 + SB_BULK_N, sizeof(b2_cell *));
+    S->waiting = calloc(1 + SB_BULK_N, sizeof(b2_cell *));
+    S->decoded = calloc(1 + SB_BULK_N, sizeof(b2_cell *));
+    pb_value *vals = calloc(SB_BULK_N, sizeof(pb_value));
+    uint8_t *blocks = calloc(SB_BULK_N, 64);
+    if (S->observed == NULL || S->waiting == NULL || S->decoded == NULL || vals == NULL || blocks == NULL) abort();
+    sb_indicator_block(block, 0, 100);
+    pb_value v = {SB_INDICATOR, block, 32};
+    b2_batch(&S->w[0], &v, 1, &sb_w1_wait);
+    for (int j = 0; j < SB_BULK_N; j++) {
+      sb_bulk_block(blocks + 64 * j, 0, j);
+      vals[j] = (pb_value){SB_BULK + j, blocks + 64 * j, 64};
+    }
+    b2_batch(&S->w[1], vals, SB_BULK_N, &sb_w2_wait);
+    free(vals);
+    free(blocks);
+    for (int k = 0; k < 2; k++)
+      for (uint32_t i = 0; i < S->w[k].ncells; i++) S->w[k].cells[i].state = 0;
+    b2_observe(S, b2_find(&S->w[0], SB_INDICATOR));
+    if (load == 3)
+      for (int j = 0; j < SB_BULK_N; j++) b2_observe(S, b2_find(&S->w[1], SB_BULK + j));
+    sb_samples_reset(&sb_w1_wait, 100000);
+    sb_samples_reset(&sb_w2_wait, 1000000);
+    sb_cur_b2 = S;
   } else {
     pb_store *S = calloc(1, sizeof(pb_store));
     if (S == NULL) abort();
@@ -872,6 +1150,9 @@ Java_chat_simplex_common_platform_CoreKt_benchRun(JNIEnv *env, jclass clazz, jin
     if (sb_scheme == 1) {
       chat_model_write w = {0, CHAT_MODEL_PUT, SB_INDICATOR, 0, 32};
       sa_apply(sb_cur_a, &w, 1, block);
+    } else if (sb_scheme == 4) {
+      pb_value v = {SB_INDICATOR, block, 32};
+      b2_batch(&sb_cur_b2->w[0], &v, 1, &sb_w1_wait);
     } else {
       pb_value v = {SB_INDICATOR, block, 32};
       pb_batch(sb_cur_b, &sb_cur_b->w[0], &v, 1, &sb_w1_wait);
@@ -904,6 +1185,7 @@ Java_chat_simplex_common_platform_CoreKt_benchPass(JNIEnv *env, jclass clazz) {
   bool again = false;
   int n = 0;
   if (scheme == 1) n = sa_pass(sb_cur_a, sb_ids + 1, SB_MAX_IDS);
+  else if (scheme == 4) n = b2_pass(sb_cur_b2, sb_ids + 1, SB_MAX_IDS, &again);
   else if (scheme != 0) n = pb_pass(sb_cur_b, sb_ids + 1, SB_MAX_IDS, &again);
   if (scheme != 0) sb_passes++;
   if (n < 0) {
@@ -921,7 +1203,7 @@ JNIEXPORT jlongArray JNICALL
 Java_chat_simplex_common_platform_CoreKt_benchStats(JNIEnv *env, jclass clazz) {
   int scheme = __atomic_exchange_n(&sb_scheme, 0, __ATOMIC_SEQ_CST);
   while (__atomic_load_n(&sb_in_pass, __ATOMIC_SEQ_CST)) sched_yield();
-  jlong out[30];
+  jlong out[35];
   int64_t q[5];
   memset(out, 0, sizeof out);
   out[0] = sb_passes;
@@ -933,14 +1215,23 @@ Java_chat_simplex_common_platform_CoreKt_benchStats(JNIEnv *env, jclass clazz) {
   out[12] = sb_coalesced;
   out[13] = sb_refused;
   out[14] = __atomic_load_n(&sb_signals, __ATOMIC_RELAXED);
-  out[15] = scheme == 1 ? sa_reserved(sb_cur_a) : pb_reserved(sb_cur_b);
-  out[16] = scheme == 1 ? sa_live(sb_cur_a) : pb_live(sb_cur_b);
+  out[15] = scheme == 1 ? sa_reserved(sb_cur_a) : scheme == 4 ? b2_reserved(sb_cur_b2) : pb_reserved(sb_cur_b);
+  out[16] = scheme == 1 ? sa_live(sb_cur_a) : scheme == 4 ? b2_live(sb_cur_b2) : pb_live(sb_cur_b);
   out[17] = sb_last_counter;
-  if (scheme != 1) {
+  if (scheme == 2 || scheme == 3) {
     out[18] = sb_cur_b->w[0].skips;
     out[19] = sb_cur_b->w[1].skips;
     out[20] = sb_cur_b->w[0].peakRetired;
     out[21] = sb_cur_b->w[1].peakRetired;
+  }
+  if (scheme == 4) {
+    out[30] = sb_cur_b2->readsWaited;
+    out[31] = sb_cur_b2->readsWaitedAgain;
+    out[32] = sb_cur_b2->outOfTime;
+    out[33] = sb_cur_b2->w[0].foundR;
+    out[34] = sb_cur_b2->w[1].foundR;
+  }
+  if (scheme != 1) {
     sb_quantiles(&sb_w1_wait, q);
     out[22] = q[0];
     out[23] = q[1];
@@ -952,7 +1243,7 @@ Java_chat_simplex_common_platform_CoreKt_benchStats(JNIEnv *env, jclass clazz) {
     out[28] = q[3];
     out[29] = q[4];
   }
-  jlongArray result = (*env)->NewLongArray(env, 30);
-  (*env)->SetLongArrayRegion(env, result, 0, 30, out);
+  jlongArray result = (*env)->NewLongArray(env, 35);
+  (*env)->SetLongArrayRegion(env, result, 0, 35, out);
   return result;
 }
