@@ -1,9 +1,11 @@
 import os
+import subprocess
 import time
 
 import gdb
 
 OUT = os.environ.get('LOCKWATCH_OUT', 'locks.txt')
+TRACE = os.environ.get('LOCKWATCH_TRACE') == '1'
 LOG = open(OUT, 'a', buffering=1)
 HSEGSIZE = 1024
 CONFLICT_OFFSET = 152
@@ -99,6 +101,51 @@ def describe(lp, locks, ids, fds, by_inode):
         dev, ino, readers, state, ', '.join(registered) or '-', ', '.join(unregistered) or '-')
 
 
+def find_inode(ino):
+    try:
+        r = subprocess.run(['find', '.', '/tmp', '-xdev', '-inum', str(ino)], capture_output=True, text=True, timeout=60)
+        return ', '.join(r.stdout.split()) or 'not found'
+    except Exception as e:
+        return 'find failed: %r' % (e,)
+
+
+def table(prefix):
+    pid, okc, kkc, locks, ids, fds, by_inode = snapshot()
+    LOG.write('%stable: obj_hash %d entries (kcount %d), key_hash %d entries (kcount %d)\n' % (
+        prefix, len(locks), okc, sum(len(v) for v in ids.values()), kkc))
+    for lp in locks:
+        LOG.write('%s  %s\n' % (prefix, describe(lp, locks, ids, fds, by_inode)[1]))
+
+
+def reg(name):
+    return int(gdb.parse_and_eval('$' + name)) & 0xffffffffffffffff
+
+
+def fd_path(fd):
+    try:
+        return os.readlink('/proc/%d/fd/%d' % (gdb.selected_inferior().pid, fd))
+    except OSError:
+        return 'not open'
+
+
+class Trace(gdb.Breakpoint):
+    def __init__(self, spec, name):
+        super().__init__(spec, internal=True)
+        self.name = name
+
+    def stop(self):
+        try:
+            fd = reg('x0') & 0xffffffff
+            if self.name == 'lockFile':
+                LOG.write('-- lockFile fd %d dev %d ino %d for_writing %d: %s\n' % (fd, reg('x1'), reg('x2'), reg('x3') & 0xffffffff, fd_path(fd)))
+            else:
+                LOG.write('-- unlockFile fd %d: %s\n' % (fd, fd_path(fd)))
+            table('   before the call, ')
+        except Exception as e:
+            LOG.write('-- %s: trace failed: %r\n' % (self.name, e))
+        return False
+
+
 def dump(reason, full):
     pid, okc, kkc, locks, ids, fds, by_inode = snapshot()
     stale = []
@@ -119,6 +166,11 @@ def dump(reason, full):
         LOG.write(line + '\n')
     for text in (stale if full else stale[:50]):
         LOG.write('  stale ' + text + '\n')
+    if full:
+        for lp in locks:
+            state, text = describe(lp, locks, ids, fds, by_inode)
+            if state == 'stale':
+                LOG.write('  inode %d: %s\n' % (locks[lp][1], find_inode(locks[lp][1])))
 
 
 class Conflict(gdb.Breakpoint):
@@ -154,6 +206,8 @@ class Exit(gdb.Breakpoint):
     def stop(self):
         try:
             dump('exit, %d conflicts' % Conflict.hits, True)
+            if TRACE:
+                table('   at exit, ')
         except Exception as e:
             LOG.write('== exit: dump failed: %r\n' % (e,))
         return False
@@ -165,6 +219,10 @@ LOG.write('lockFile at %#x, word at +%d: %#010x (expected %#010x)\n' % (lock_fil
 if word == CONFLICT_WORD:
     Conflict('*%#x' % (lock_file + CONFLICT_OFFSET), internal=True)
     Exit('*%#x' % sym_addr('freeFileLocking'), internal=True)
-    Probe('*%#x' % lock_file, internal=True)
+    if TRACE:
+        Trace('*%#x' % lock_file, 'lockFile')
+        Trace('*%#x' % sym_addr('unlockFile'), 'unlockFile')
+    else:
+        Probe('*%#x' % lock_file, internal=True)
 else:
     LOG.write('conflict path not found: counts only\n')

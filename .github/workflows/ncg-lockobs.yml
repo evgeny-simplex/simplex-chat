@@ -1,0 +1,95 @@
+name: ncg-lockobs
+
+on:
+  push:
+    branches:
+      - ep/ncg-lockobs
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  locks:
+    name: lock table, patched binary
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-binary-patched
+          path: out
+          run-id: 52966916487
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tools
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev sqlite3 gdb
+          chmod +x out/simplex-chat-test
+          ls -i tests/fixtures/test.jpg tests/fixtures/test.pdf | tee out/fixture-inodes.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Badge web app for tests
+        shell: bash
+        working-directory: apps/simplex-store-service/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Every lock call of the file descriptor test
+        shell: bash
+        run: |
+          mkdir -p tests/tmp
+          set +e
+          LOCKWATCH_TRACE=1 LOCKWATCH_OUT=out/locks-fd-test.txt timeout 20m gdb -q -batch -nx \
+            -ex 'set pagination off' -ex 'set print thread-events off' -ex 'set print inferior-events off' \
+            -ex 'handle all nostop noprint pass' -x scripts/ncg/lockwatch.py \
+            -ex "run --no-color -m '/Mobile API Tests/mobile API/Images/should resize image from a file descriptor via C API/' > out/fd-test.txt 2>&1" \
+            --args out/simplex-chat-test > out/gdb-fd-test.log 2>&1
+          echo "exit $?"
+          grep -E '^[0-9]+ examples' out/fd-test.txt || echo "no summary"
+          cut -c1-300 out/locks-fd-test.txt || true
+
+      - name: Mobile API Tests
+        shell: bash
+        run: |
+          set +e
+          LOCKWATCH_OUT=out/locks-mobile.txt timeout 30m gdb -q -batch -nx \
+            -ex 'set pagination off' -ex 'set print thread-events off' -ex 'set print inferior-events off' \
+            -ex 'handle all nostop noprint pass' -x scripts/ncg/lockwatch.py \
+            -ex "run --jobs=4 --no-color -m '/Mobile API Tests/' > out/mobile.txt 2>&1" \
+            --args out/simplex-chat-test > out/gdb-mobile.log 2>&1
+          echo "exit $?"
+          grep -E '^[0-9]+ examples' out/mobile.txt || echo "no summary"
+          grep -E '^(==|  stale|  inode)' out/locks-mobile.txt | cut -c1-300 || true
+
+      - name: The whole suite without the file descriptor test
+        timeout-minutes: 120
+        shell: bash
+        run: |
+          set +e
+          LOCKWATCH_OUT=out/locks-skip.txt timeout --kill-after=60 110m gdb -q -batch -nx \
+            -ex 'set pagination off' -ex 'set print thread-events off' -ex 'set print inferior-events off' \
+            -ex 'handle all nostop noprint pass' -x scripts/ncg/lockwatch.py \
+            -ex "run --jobs=4 --no-color --skip '/Mobile API Tests/mobile API/Images/should resize image from a file descriptor via C API/' > out/skip.txt 2>&1" \
+            --args out/simplex-chat-test > out/gdb-skip.log 2>&1
+          echo "exit $?"
+          grep -E '^[0-9]+ examples' out/skip.txt || echo "no summary"
+          grep -o -E 'To rerun use: --match "[^"]*"' out/skip.txt || true
+          grep -E '^(==|  stale|  inode)' out/locks-skip.txt | cut -c1-300 || true
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: lockobs
+          path: |
+            out/*.txt
+            out/*.log
+          retention-days: 14
