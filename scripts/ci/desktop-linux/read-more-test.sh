@@ -11,6 +11,7 @@ bot=$out/bot
 venv=$out-venv
 trace=$HOME/read-more-trace.log
 export UI_OUT=$out/ui
+export DISPLAY=${UI_DISPLAY:-:99}
 mkdir -p "$bot" "$UI_OUT"
 touch "$trace"
 
@@ -88,6 +89,7 @@ wait_file address 300
 sleep 3
 "$ui" shot rmbot-chat
 pane_click Connect 60 right
+"$ui" click-text "Send request without message" 30
 wait_file connected 300
 "$ui" key Escape
 "$ui" key Escape
