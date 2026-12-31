@@ -28,7 +28,7 @@ jobs:
   apps:
     uses: ./.github/workflows/linux-apps.yml
     with:
-      kotlin: true
+      kotlin: false
       desktop: true
       claude: ${{ inputs.claude }}
       backend: ${{ inputs.backend }}

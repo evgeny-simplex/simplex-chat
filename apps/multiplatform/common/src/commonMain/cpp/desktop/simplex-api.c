@@ -381,26 +381,87 @@ static int bench_cmp(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
+static jlongArray bench_stats(JNIEnv *env, int64_t *ns, int64_t done, int64_t elapsed, int64_t failed) {
+    qsort(ns, (size_t)done, sizeof(int64_t), bench_cmp);
+    jlong out[6] = {done, elapsed, done > 0 ? ns[done / 2] : 0, done > 0 ? ns[done * 95 / 100] : 0, done > 0 ? ns[done - 1] : 0, failed};
+    jlongArray result = (*env)->NewLongArray(env, 6);
+    (*env)->SetLongArrayRegion(env, result, 0, 6, out);
+    return result;
+}
+
 JNIEXPORT jlongArray JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatModelBench(JNIEnv *env, jclass clazz, jlong rate, jint seconds, jint phase) {
+Java_chat_simplex_common_platform_CoreKt_chatModelBench(JNIEnv *env, jclass clazz, jlong rate, jint seconds, jint phase, jint entries) {
     int64_t n = rate * seconds, interval = 1000000000 / rate, done = 0, failed = 0;
     int64_t *applyNs = malloc(sizeof(int64_t) * (size_t)(n > 0 ? n : 1));
+    chat_model_write *ws = malloc(sizeof(chat_model_write) * (size_t)(1 + entries));
+    uint8_t *blocks = calloc(1, (size_t)(32 + 64 * entries));
     int64_t t0 = bench_now();
     for (int64_t i = 0; i < n; i++) {
         int64_t target = t0 + i * interval, t;
         while ((t = bench_now()) < target)
             if (target - t > 2000000) usleep((useconds_t)((target - t - 1000000) / 1000));
-        int64_t block[4] = {phase, i + 1, bench_now(), rate};
-        chat_model_write w = {0, CHAT_MODEL_PUT, 1, 0, sizeof block};
+        for (int j = 0; j < entries; j++) {
+            int64_t *e = (int64_t *)(blocks + 32 + 64 * j);
+            e[0] = i + 1;
+            e[1] = j;
+            ws[1 + j] = (chat_model_write){0, CHAT_MODEL_PUT, 1000 + j, (uint32_t)(32 + 64 * j), 64};
+        }
+        int64_t *block = (int64_t *)blocks;
+        block[0] = phase;
+        block[1] = i + 1;
+        block[2] = bench_now();
+        block[3] = rate;
+        ws[0] = (chat_model_write){0, CHAT_MODEL_PUT, 1, 0, 32};
         int64_t a = bench_now();
-        if (chat_model_apply(&w, 1, (const uint8_t *)block) != 0) failed++;
+        if (chat_model_apply(ws, (uint32_t)(1 + entries), blocks) != 0) failed++;
         applyNs[done++] = bench_now() - a;
     }
-    int64_t elapsed = bench_now() - t0;
-    qsort(applyNs, (size_t)done, sizeof(int64_t), bench_cmp);
-    jlong out[6] = {done, elapsed, done > 0 ? applyNs[done / 2] : 0, done > 0 ? applyNs[done * 95 / 100] : 0, done > 0 ? applyNs[done - 1] : 0, failed};
+    jlongArray result = bench_stats(env, applyNs, done, bench_now() - t0, failed);
     free(applyNs);
-    jlongArray result = (*env)->NewLongArray(env, 6);
-    (*env)->SetLongArrayRegion(env, result, 0, 6, out);
+    free(ws);
+    free(blocks);
+    return result;
+}
+
+#include <pthread.h>
+
+static int big_stop;
+static pthread_t big_thread;
+static int64_t *big_ns, big_done, big_failed, big_t0;
+
+static void *big_run(void *arg) {
+    chat_model_write *ws = malloc(sizeof(chat_model_write) * 1000);
+    uint8_t *blocks = calloc(1, 64 * 1000);
+    for (int64_t k = 1; !__atomic_load_n(&big_stop, __ATOMIC_ACQUIRE); k++) {
+        for (int j = 0; j < 1000; j++) {
+            int64_t *e = (int64_t *)(blocks + 64 * j);
+            e[0] = k;
+            e[1] = j;
+            ws[j] = (chat_model_write){0, CHAT_MODEL_PUT, 2000 + j, (uint32_t)(64 * j), 64};
+        }
+        int64_t a = bench_now();
+        if (chat_model_apply(ws, 1000, blocks) != 0) big_failed++;
+        if (big_done < 1000000) big_ns[big_done++] = bench_now() - a;
+    }
+    free(ws);
+    free(blocks);
+    return NULL;
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelBenchBig(JNIEnv *env, jclass clazz, jboolean start) {
+    if (start) {
+        big_ns = malloc(sizeof(int64_t) * 1000000);
+        big_done = 0;
+        big_failed = 0;
+        __atomic_store_n(&big_stop, 0, __ATOMIC_RELEASE);
+        big_t0 = bench_now();
+        pthread_create(&big_thread, NULL, big_run, NULL);
+        return (*env)->NewLongArray(env, 0);
+    }
+    __atomic_store_n(&big_stop, 1, __ATOMIC_RELEASE);
+    pthread_join(big_thread, NULL);
+    jlongArray result = bench_stats(env, big_ns, big_done, bench_now() - big_t0, big_failed);
+    free(big_ns);
     return result;
 }

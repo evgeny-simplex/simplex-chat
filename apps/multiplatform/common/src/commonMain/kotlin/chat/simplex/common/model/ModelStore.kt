@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import chat.simplex.common.platform.Log
 import chat.simplex.common.platform.TAG
 import chat.simplex.common.platform.chatModelBench
+import chat.simplex.common.platform.chatModelBenchBig
 import chat.simplex.common.platform.chatModelSwap
 import chat.simplex.common.platform.isMainThread
 import chat.simplex.common.platform.startModelWake
@@ -31,12 +32,26 @@ object FrameBench {
     Thread {
       try {
         Thread.sleep(20000)
-        for ((i, r) in listOf(10L, 100L, 1000L, 10000L, 100000L).withIndex()) {
-          val s = chatModelBench(r, 3, i + 1)
-          Log.e(TAG, "framerate writer phase=${i + 1} rate=$r writes=${s[0]} elapsedMs=${s[1] / 1000000} applyUs median=${s[2] / 1000.0} p95=${s[3] / 1000.0} max=${s[4] / 1000.0} failed=${s[5]}")
-          Thread.sleep(1000)
+        val phases = listOf(Triple(11, 1, false), Triple(12, 100, false), Triple(13, 1000, false), Triple(21, 0, false), Triple(22, 0, true))
+        var attempt = 0
+        var i = 0
+        while (i < phases.size && attempt < 10) {
+          val (phase, entries, big) = phases[i]
+          if (big) chatModelBenchBig(true)
+          val s = chatModelBench(100, 3, phase, entries)
+          val b = if (big) chatModelBenchBig(false) else null
+          Log.e(TAG, "framerate writer phase=$phase rate=100 entries=$entries batches=${s[0]} elapsedMs=${s[1] / 1000000} applyUs median=${s[2] / 1000.0} p95=${s[3] / 1000.0} max=${s[4] / 1000.0} failed=${s[5]}")
+          if (b != null) Log.e(TAG, "framerate big writer phase=$phase entries=1000 batches=${b[0]} elapsedMs=${b[1] / 1000000} applyUs median=${b[2] / 1000.0} p95=${b[3] / 1000.0} max=${b[4] / 1000.0} failed=${b[5]}")
+          if (s[5] == s[0]) {
+            attempt++
+            i = 0
+            Thread.sleep(5000)
+          } else {
+            i++
+            Thread.sleep(1000)
+          }
         }
-        chatModelBench(10, 1, 99)
+        chatModelBench(10, 1, 99, 0)
       } catch (e: Throwable) {
         Log.e(TAG, "framerate writer: ${e.stackTraceToString()}")
       }
