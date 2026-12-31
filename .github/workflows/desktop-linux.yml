@@ -15,6 +15,10 @@ on:
         description: Also test the latest released app, to tell a branch's failure from the runner's
         type: boolean
         default: false
+      readmore:
+        description: Run the Read more scenario with the bot in place of the smoke test cases
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,8 +32,9 @@ jobs:
   apps:
     uses: ./.github/workflows/linux-apps.yml
     with:
-      kotlin: true
+      kotlin: ${{ !inputs.readmore }}
       desktop: true
       claude: ${{ inputs.claude }}
       backend: ${{ inputs.backend }}
       release: ${{ inputs.release }}
+      readmore: ${{ inputs.readmore }}

@@ -36,6 +36,9 @@ on:
       release:
         type: boolean
         default: false
+      readmore:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -447,12 +450,18 @@ jobs:
           UI_STATE: ${{ runner.temp }}/ui-desktop
           UI_UPDATE_JARS: ${{ steps.ui-update.outcome == 'success' && format('{0}/ui-update-jars', runner.temp) || '' }}
           UI_UPDATE_KEY_FILE: ${{ runner.temp }}/ui-update-key.pem
+          READMORE: ${{ inputs.readmore }}
         run: |
           if [ "$BACKEND" = success ]; then
             export NAMES_SERVER=$(cat "$RUNNER_TEMP/backend/names-server")
             cases=backend
           fi
-          scripts/ci/desktop-linux/smoke-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/desktop-smoke-test" ${cases:-}
+          if [ "$READMORE" = true ]; then
+            scripts/ci/desktop-linux/smoke-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/desktop-smoke-test" setup
+            bash scripts/ci/desktop-linux/read-more-test.sh "$RUNNER_TEMP/read-more-test" "$RUNNER_TEMP/backend" 35
+          else
+            scripts/ci/desktop-linux/smoke-test.sh apps/multiplatform/release/main/app/simplex "$RUNNER_TEMP/desktop-smoke-test" ${cases:-}
+          fi
 
       - name: Stop desktop app
         if: ${{ !cancelled() && steps.desktop-smoke.outcome != 'skipped' }}
@@ -620,6 +629,15 @@ jobs:
           name: desktop-smoke-test
           path: ${{ runner.temp }}/desktop-smoke-test
           retention-days: 3
+          if-no-files-found: warn
+
+      - name: Upload Read more test results
+        if: ${{ !cancelled() && inputs.readmore && steps.desktop-smoke.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: read-more-test
+          path: ${{ runner.temp }}/read-more-test
+          retention-days: 14
           if-no-files-found: warn
 
       - name: Upload OpenGL test results

@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+TRACE, OUT, MINUTES, SESSION, BOARD = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4], sys.argv[5]
+PANE_X, SCREEN_W, SCREEN_H = 390, 1440, 900
+NEUTRAL_X = 1420
+TMP = os.path.join(OUT, "tmp")
+SHOTS = os.path.join(OUT, "shots")
+STUCK = os.path.join(OUT, "stuck")
+for d in (TMP, SHOTS, STUCK):
+    os.makedirs(d, exist_ok=True)
+
+HOVER = re.compile(r"RM hover offset=\d+ hand=true onReadMore=(\d+)")
+PRESS = re.compile(r"RM selection press pos=Offset\(([-\d.]+), ([-\d.]+)\) item=(\S+)")
+CLICK = re.compile(r"RM click offset=.* onReadMore=(\S+)$")
+INVOKED = re.compile(r"RM readMore item=(\d+) top=\S+ has=true")
+UNFOLDED = re.compile(r"RM item=(\d+) ctxReadMore=null")
+GESTURE = re.compile(r"RM gesture inst=(\d+) readMore=(\d+) (.*)$")
+
+
+def log(text):
+    print(f"{time.strftime('%H:%M:%S')} {text}", flush=True)
+
+
+def run(*args):
+    subprocess.run(args, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def shot(path):
+    run("import", "-window", "root", path)
+    return path
+
+
+def words(png, x0, x1):
+    crop = os.path.join(TMP, "crop.png")
+    run("convert", png, "-crop", f"{x1 - x0}x{SCREEN_H}+{x0}+0", "+repage", "-colorspace", "Gray", "-depth", "8", "-resize", "200%", "-lat", "60x60-5%", crop)
+    run("tesseract", crop, os.path.join(TMP, "words"), "--psm", "11", "tsv")
+    found = []
+    with open(os.path.join(TMP, "words.tsv")) as f:
+        next(f, None)
+        for row in f:
+            cols = row.rstrip("\n").split("\t")
+            if len(cols) < 12 or cols[0] != "5" or not cols[11].strip():
+                continue
+            left, top, width, height = (int(v) for v in cols[6:10])
+            found.append({
+                "line": tuple(cols[1:5]), "n": int(cols[5]), "text": cols[11],
+                "x": round(x0 + (left + width / 2) / 2), "y": round((top + height / 2) / 2),
+            })
+    return found
+
+
+def norm(text):
+    return re.sub(r"[^a-z]", "", text.lower())
+
+
+def read_more(found):
+    by_place = {(w["line"], w["n"]): w for w in found}
+    return [w for w in found if norm(w["text"]) == "read" and norm(by_place.get((w["line"], w["n"] + 1), {}).get("text", "")).startswith("more")]
+
+
+def named(found, name):
+    return [w for w in found if norm(w["text"]) == norm(name)]
+
+
+def move(x, y):
+    run("xdotool", "mousemove", "--sync", str(x), str(y))
+
+
+def click():
+    run("xdotool", "click", "1")
+
+
+def trace_size():
+    return os.path.getsize(TRACE)
+
+
+def trace_lines(start):
+    with open(TRACE, "rb") as f:
+        f.seek(start)
+        return f.read().decode("utf-8", "replace").splitlines()
+
+
+def found_all(pattern, lines):
+    return [m.groups() for m in (pattern.search(line) for line in lines) if m]
+
+
+def attempt(target, png):
+    move(NEUTRAL_X, target["y"])
+    time.sleep(0.4)
+    start = trace_size()
+    move(target["x"], target["y"])
+    time.sleep(0.6)
+    click()
+    time.sleep(2.0)
+    lines = trace_lines(start)
+    invoked = [g[0] for g in found_all(INVOKED, lines)]
+    unfolded = [g[0] for g in found_all(UNFOLDED, lines)]
+    gestures = found_all(GESTURE, lines)
+    return {
+        "at": [target["x"], target["y"]], "shot": png, "start": start, "end": trace_size(),
+        "hand": [g[0] for g in found_all(HOVER, lines)],
+        "press": [g[2] for g in found_all(PRESS, lines)],
+        "click": [g[0] for g in found_all(CLICK, lines)],
+        "invoked": invoked, "unfolded": unfolded,
+        "opened": any(i in unfolded for i in invoked),
+        "gesture": [f"inst={g[0]} readMore={g[1]} {g[2]}" for g in gestures][-12:],
+    }
+
+
+def near(target, png):
+    targets = read_more(words(png, PANE_X, SCREEN_W))
+    close = [t for t in targets if abs(t["y"] - target["y"]) < 14 and abs(t["x"] - target["x"]) < 40]
+    return close[0] if close else None
+
+
+def open_chat(name):
+    png = shot(os.path.join(TMP, "list.png"))
+    hits = named(words(png, 0, PANE_X), name)
+    if not hits:
+        log(f"chat {name} not found in the chat list")
+        return False
+    move(hits[0]["x"], hits[0]["y"])
+    click()
+    time.sleep(2.5)
+    return True
+
+
+def app_running():
+    return subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^SimpleX$"], stdout=subprocess.DEVNULL).returncode == 0
+
+
+def save_stuck(n, record):
+    folder = os.path.join(STUCK, f"{n:02d}")
+    os.makedirs(folder, exist_ok=True)
+    for k, a in enumerate(record["attempts"]):
+        shutil.copy(a["shot"], os.path.join(folder, f"attempt-{k + 1}-before.png"))
+    shot(os.path.join(folder, "after.png"))
+    start = max(0, record["attempts"][0]["start"] - 400_000)
+    with open(TRACE, "rb") as src, open(os.path.join(folder, "trace.log"), "wb") as dst:
+        src.seek(start)
+        dst.write(src.read())
+    with open(os.path.join(folder, "record.json"), "w") as f:
+        json.dump(record, f, indent=1)
+
+
+def main():
+    results = open(os.path.join(OUT, "results.jsonl"), "a")
+    counts = {"opened": 0, "opened on a repeat": 0, "missed": 0, "moved": 0, "stuck": 0, "none": 0}
+    open_chat(SESSION)
+    deadline = time.time() + MINUTES * 60
+    i = 0
+    stuck = 0
+    while time.time() < deadline:
+        i += 1
+        if i % 20 == 0 and not app_running():
+            log("the app window is gone")
+            break
+        if i % 15 == 0:
+            open_chat(BOARD)
+            time.sleep(3)
+            open_chat(SESSION)
+        if i % 9 == 4:
+            run("xdotool", "mousemove", "--sync", "900", "400", "click", "--repeat", "4", "--delay", "100", "4")
+            time.sleep(1.5)
+        if i % 9 == 8:
+            run("xdotool", "mousemove", "--sync", "900", "400", "click", "--repeat", "30", "--delay", "50", "5")
+            time.sleep(1.5)
+        png = shot(os.path.join(TMP, f"iter-{i % 4}.png"))
+        if i % 25 == 1:
+            shutil.copy(png, os.path.join(SHOTS, f"iter-{i:04d}.png"))
+        targets = read_more(words(png, PANE_X, SCREEN_W))
+        if not targets:
+            counts["none"] += 1
+            time.sleep(2)
+            continue
+        target = random.choice(targets)
+        first = attempt(target, png)
+        record = {"i": i, "time": time.strftime("%H:%M:%S"), "attempts": [first]}
+        if first["opened"]:
+            kind = "opened"
+        elif not first["hand"]:
+            kind = "missed"
+        else:
+            kind = "stuck"
+            for k in range(2):
+                again_png = shot(os.path.join(TMP, f"again-{k}.png"))
+                again = near(target, again_png)
+                if again is None:
+                    kind = "moved"
+                    break
+                a = attempt(again, again_png)
+                record["attempts"].append(a)
+                if a["opened"]:
+                    kind = "opened on a repeat"
+                    break
+            if kind == "stuck":
+                stuck += 1
+                save_stuck(stuck, record)
+        record["kind"] = kind
+        counts[kind] += 1
+        results.write(json.dumps(record) + "\n")
+        results.flush()
+        log(f"{i}: {kind} at {target['x']},{target['y']} press={first['press']} hand={first['hand']} invoked={first['invoked']} unfolded={first['unfolded']}")
+        time.sleep(1)
+    summary = f"iterations {i}, " + ", ".join(f"{k}: {v}" for k, v in counts.items())
+    log(summary)
+    with open(os.path.join(OUT, "summary.txt"), "w") as f:
+        f.write(summary + "\n")
+
+
+main()
