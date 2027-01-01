@@ -88,10 +88,21 @@ jobs:
           retention-days: 14
 
   rts:
-    name: rts tests at slow speed, g4 GHC
+    name: rts ${{ matrix.tests }}, g4 GHC
     needs: ghc
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: [slow speed, GC ways]
+        include:
+          - tests: slow speed
+            kind: slow
+            args: --test-speed=slow
+          - tests: GC ways
+            kind: gc-ways
+            args: --test-way=compacting_gc --test-way=nonmoving
     steps:
       - uses: actions/checkout@v4
 
@@ -129,36 +140,32 @@ jobs:
           zstd -dc "$GITHUB_WORKSPACE/ghc-g4.tar.zst" | tar -C /home/runner -xf -
           /home/runner/ghc-install/bin/ghc --info | grep -E 'Project version|Target platform'
 
-      - name: rts tests at slow speed
+      - name: rts tests
         continue-on-error: true
-        timeout-minutes: 150
+        timeout-minutes: 300
         shell: bash
         working-directory: /home/runner/ghc-9.14.2
+        env:
+          PYTHONUNBUFFERED: "1"
         run: |
-          hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf --test-speed=slow \
+          python3 -I "$GITHUB_WORKSPACE/scripts/ncg/watchdog.py" 1800 60 /tmp/ghctest- | tee /home/runner/watchdog-g4-${{ matrix.kind }}.txt &
+          set +e
+          hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf ${{ matrix.args }} \
             --test-compiler=/home/runner/ghc-install/bin/ghc \
             --test-root-dirs=testsuite/tests/rts \
-            --summary=/home/runner/rts-slow-g4.txt
-
-      - name: rts tests in the compacting and nonmoving ways
-        continue-on-error: true
-        timeout-minutes: 120
-        shell: bash
-        working-directory: /home/runner/ghc-9.14.2
-        run: |
-          hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf \
-            --test-way=compacting_gc --test-way=nonmoving \
-            --test-compiler=/home/runner/ghc-install/bin/ghc \
-            --test-root-dirs=testsuite/tests/rts \
-            --summary=/home/runner/rts-gc-ways-g4.txt
+            --summary=/home/runner/rts-g4-${{ matrix.kind }}.txt
+          status=$?
+          pkill -f scripts/ncg/watchdog.py
+          echo "hadrian exit $status"
+          exit $status
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: rts-g4
+          name: rts-g4-${{ matrix.kind }}
           path: |
-            /home/runner/rts-slow-g4.txt
-            /home/runner/rts-gc-ways-g4.txt
+            /home/runner/rts-g4-${{ matrix.kind }}.txt
+            /home/runner/watchdog-g4-${{ matrix.kind }}.txt
           retention-days: 14
 
   core:
