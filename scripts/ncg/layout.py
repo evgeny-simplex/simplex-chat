@@ -4,6 +4,10 @@ PREFIX = '__stg_gc_slow_'
 NOP = 0xd503201f
 
 
+class Skip(Exception):
+    pass
+
+
 class Image:
     def __init__(self, path):
         self.path = path
@@ -14,7 +18,7 @@ class Image:
         elif magic == b'\x7fELF':
             self.elf()
         else:
-            raise SystemExit(f'{path}: neither Mach-O nor ELF')
+            raise Skip(f'{path}: neither Mach-O nor ELF')
 
     def macho(self):
         b = self.b
@@ -40,7 +44,9 @@ class Image:
             elif cmd == 0x2:
                 symtab = struct.unpack_from('<IIII', b, p + 8)
             p += size
-        text = next(s for s in self.secs if s[0] == '__TEXT,__text')
+        text = next((s for s in self.secs if s[0] == '__TEXT,__text'), None)
+        if text is None or text[4] is None:
+            raise Skip(f'{self.path}: no __text')
         self.text = text
         self.syms = []
         if symtab:
@@ -66,7 +72,9 @@ class Image:
         for i, s in enumerate(raw):
             name = b[strtab + s[0]:b.index(b'\0', strtab + s[0])].decode()
             self.secs.append((name, i, s[3], s[5], None if s[1] == 8 else s[4]))
-        self.text = next(s for s in self.secs if s[0] == '.text')
+        self.text = next((s for s in self.secs if s[0] == '.text'), None)
+        if self.text is None or self.text[4] is None:
+            raise Skip(f'{self.path}: no .text')
         self.syms = []
         for i, s in enumerate(raw):
             if s[1] not in (2, 11):
@@ -241,18 +249,27 @@ mode, paths = sys.argv[1], sys.argv[2:]
 failures = 0
 if mode == 'image':
     for p in paths:
-        failures += check_image(Image(p)) > 0
+        try:
+            img = Image(p)
+        except Skip as e:
+            print('skipped:', e)
+            continue
+        failures += check_image(img) > 0
 else:
-    ok = bad = 0
+    ok = bad = skipped = 0
     examples = []
     for p in paths:
-        img = Image(p)
+        try:
+            img = Image(p)
+        except Skip:
+            skipped += 1
+            continue
         if img.kind != 'macho':
             continue
         o, b_, e = check_object(img)
         ok, bad = ok + o, bad + b_
         examples += [(p,) + x for x in e][:5 - len(examples)]
-    print(f'{len(paths)} objects: {ok} copies whose atom holds only the copy, {bad} with more')
+    print(f'{len(paths)} objects ({skipped} without code): {ok} copies whose atom holds only the copy, {bad} with more')
     for x in examples:
         print('   more:', x)
     failures = bad
