@@ -1,18 +1,27 @@
-name: ncg-mac2
+name: ncg-mac3
 
 on:
   push:
     branches:
-      - ep/ncg-mac2
+      - ep/ncg-mac3
 
 permissions:
   contents: read
 
 jobs:
   mac:
-    name: macOS iOS compiler configuration
+    name: macOS iOS compiler configuration, ${{ matrix.variant }}
     runs-on: macos-latest
     timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [3 hunks, g4 observation]
+        include:
+          - variant: 3 hunks
+            label: mac3h
+          - variant: g4 observation
+            label: macg4obs
     steps:
       - uses: actions/checkout@v4
 
@@ -44,7 +53,9 @@ jobs:
           curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
           patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-darwin-subsections-via-symbols.patch
           patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-ncg-size.patch
-          patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-shared-gc-paths.patch
+          if [ "${{ matrix.label }}" = macg4obs ]; then
+            patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-shared-gc-paths.patch
+          fi
           autoconf --version > "$HOME/autoconf-version.txt"
           head -1 "$HOME/autoconf-version.txt"
           cd "$HOME/ghc-9.14.2"
@@ -56,6 +67,7 @@ jobs:
           } > _build/hadrian.settings
 
       - name: Build GHC
+        continue-on-error: ${{ matrix.label == 'macg4obs' }}
         shell: bash
         run: |
           export ac_cv_prog_cc_c23=no
@@ -77,7 +89,50 @@ jobs:
           grep -n "LARGE_ADDRESS_SPACE" "$conf" || echo "no LARGE_ADDRESS_SPACE line"
           if grep -q "define USE_LARGE_ADDRESS_SPACE" "$conf"; then echo "large address space on"; exit 1; fi
 
+      - name: Stage-2 programs under lldb
+        if: ${{ always() && matrix.label == 'macg4obs' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p out
+          sudo DevToolsSecurity -enable || echo "DevToolsSecurity failed"
+          cd "$HOME/ghc-9.14.2"
+          ls -la _build/stage1/bin _build/bindist/ghc-9.14.2-aarch64-apple-darwin/bin
+          file _build/stage1/bin/ghc-pkg _build/bindist/ghc-9.14.2-aarch64-apple-darwin/bin/ghc-pkg
+          otool -L _build/stage1/bin/ghc-pkg
+          for prog in "_build/stage1/bin/ghc-pkg --version" "_build/stage1/bin/ghc --version" "_build/stage1/bin/hp2ps --help"; do
+            echo "=== $prog"
+            lldb --batch -o run \
+              -k 'thread backtrace -c 24' -k 'register read' -k 'disassemble -p -c 12' \
+              -k 'disassemble -s $pc-48 -c 24' -k 'image lookup -v -a $pc' \
+              -k 'image lookup -v -a $lr' -k 'disassemble -s $lr-24 -c 10' -k quit \
+              -- $prog < /dev/null
+          done 2>&1 | tee "$GITHUB_WORKSPACE/out/lldb.txt"
+
+      - name: Shared GC paths in the stage-1 objects
+        if: ${{ always() && matrix.label == 'macg4obs' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p out
+          cd "$HOME/ghc-9.14.2"
+          obj=$(find _build/stage1/libraries/ghc-internal/build -path '*/GHC/Internal/Base.o' -print -quit)
+          for f in "$obj" "${obj%.o}.dyn_o"; do
+            echo "=== $f"
+            echo "branches to shared paths: $(otool -tV "$f" | grep -c -E 'b[[:space:]]+___stg_gc_slow_')"
+            echo "relocations to shared paths: $(otool -rv "$f" | grep -c ___stg_gc_slow_)"
+            echo "symbols: $(nm -m "$f" | grep -c ___stg_gc_slow_)"
+            nm -m "$f" | grep ___stg_gc_slow_ | head -5
+            otool -rv "$f" | grep ___stg_gc_slow_ | head -5
+            otool -tV "$f" | grep -n -E '___stg_gc_slow_' | head -10
+          done 2>&1 | tee "$GITHUB_WORKSPACE/out/objects.txt"
+          printf 'module M where\nf :: Int -> [Int] -> Int\nf n xs = sum (map (* n) xs) + length (show xs)\n' > "$RUNNER_TEMP/M.hs"
+          _build/stage0/bin/ghc -O -S -o "$GITHUB_WORKSPACE/out/M.s" "$RUNNER_TEMP/M.hs"
+          _build/stage0/bin/ghc -O -dynamic -fPIC -S -o "$GITHUB_WORKSPACE/out/M.dyn.s" "$RUNNER_TEMP/M.hs"
+          grep -n -B3 -A14 '^___stg_gc_slow_' "$GITHUB_WORKSPACE/out/M.s" | head -60
+
       - name: GHC testsuite, codeGen, numeric and primops
+        if: ${{ matrix.label == 'mac3h' }}
         continue-on-error: true
         timeout-minutes: 110
         shell: bash
@@ -90,6 +145,7 @@ jobs:
             --summary="$summary"
 
       - name: Build
+        if: ${{ matrix.label == 'mac3h' }}
         shell: bash
         run: |
           {
@@ -110,6 +166,7 @@ jobs:
           size -m out/simplex-chat | head -20
 
       - name: Objects in the iOS configuration
+        if: ${{ matrix.label == 'mac3h' }}
         shell: bash
         run: |
           obj=$(find dist-newstyle -path '*/Simplex/Chat/Controller.o' -print -quit)
@@ -121,22 +178,13 @@ jobs:
           base=$(find "$HOME/ghc-install/lib" -name 'libHSghc-internal-*.a' ! -name '*_p.a' -print -quit)
           echo "$base: $(otool -hv "$base" | grep -c SUBSECTIONS_VIA_SYMBOLS) objects with SUBSECTIONS_VIA_SYMBOLS"
 
-      - name: Each shared GC path defined once
-        continue-on-error: true
-        shell: bash
-        run: |
-          nm -m out/simplex-chat > out/cli-symbols.txt
-          nm -m out/simplex-chat-test > out/test-symbols.txt
-          for f in out/cli-symbols.txt out/test-symbols.txt; do
-            python3 -c 'import collections, sys; c = collections.Counter(l.split()[-1] for l in open(sys.argv[1]) if "___stg_gc_slow_" in l and "undefined" not in l); d = [n for n, k in c.items() if k > 1]; print(sys.argv[1], len(c), "names,", len(d), "defined more than once", d[:5]); sys.exit(1 if d or not c else 0)' "$f"
-          done
-          grep "___stg_gc_slow_" out/cli-symbols.txt | head -3
-
       - uses: actions/setup-node@v4
+        if: ${{ matrix.label == 'mac3h' }}
         with:
           node-version: 22
 
       - name: Badge web app for tests
+        if: ${{ matrix.label == 'mac3h' }}
         shell: bash
         working-directory: apps/simplex-store-service/web
         run: |
@@ -144,6 +192,7 @@ jobs:
           npm run build
 
       - name: Mount RAM disk for tests
+        if: ${{ matrix.label == 'mac3h' }}
         shell: bash
         run: |
           disk=$(hdiutil attach -nomount ram://4194304 | tr -d '[:space:]')
@@ -151,6 +200,7 @@ jobs:
           ln -s /Volumes/tests tests/tmp
 
       - name: Put /usr/bin/sqlite3 first on PATH
+        if: ${{ matrix.label == 'mac3h' }}
         shell: bash
         run: |
           mkdir "$RUNNER_TEMP/sqlite3"
@@ -158,21 +208,34 @@ jobs:
           echo "$RUNNER_TEMP/sqlite3" >> "$GITHUB_PATH"
 
       - name: Tests
+        if: ${{ matrix.label == 'mac3h' }}
         timeout-minutes: 200
         shell: bash
         run: |
           export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
           bash scripts/ncg/suite.sh mac out/simplex-chat-test --jobs=3
 
+      - name: Crash reports
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          mkdir -p out/crash
+          cp "$HOME"/Library/Logs/DiagnosticReports/*.ips out/crash/ 2> /dev/null || echo "no crash reports"
+          ls -la out/crash
+
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: mac2-g4
+          name: ${{ matrix.label }}
           path: |
             out/testsuite-mac.txt
             out/full-*.txt
             out/failed-*.txt
             out/rerun-*.txt
-            out/cli-symbols.txt
             out/simplex-chat
+            out/lldb.txt
+            out/objects.txt
+            out/M.s
+            out/M.dyn.s
+            out/crash
           retention-days: 14
