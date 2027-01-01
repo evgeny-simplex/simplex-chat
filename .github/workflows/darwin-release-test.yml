@@ -1,0 +1,43 @@
+name: darwin-release-test
+
+on:
+  push:
+    branches:
+      - ep/darwin-release-test
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Darwin memory release
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/ci/darwin-release-test.c
+          sparse-checkout-cone-mode: false
+
+      - name: Show runner
+        run: |
+          sw_vers
+          uname -a
+          sysctl -n hw.ncpu hw.memsize hw.pagesize vm.pagesize
+
+      - name: Build
+        run: cc -O2 -Wall -o "$RUNNER_TEMP/release-test" scripts/ci/darwin-release-test.c
+
+      - name: Run
+        run: |
+          for round in 1 2; do
+            for v in a b c d e; do "$RUNNER_TEMP/release-test" "$v"; done
+          done
+
+      - name: Run with memory pressure
+        run: |
+          "$RUNNER_TEMP/release-test" a pressure || echo "exit $?"
+          "$RUNNER_TEMP/release-test" d pressure || echo "exit $?"
+          "$RUNNER_TEMP/release-test" b pressure || echo "exit $?"
