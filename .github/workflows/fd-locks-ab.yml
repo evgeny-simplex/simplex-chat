@@ -1,0 +1,109 @@
+name: fd-locks-ab
+
+on:
+  push:
+    branches:
+      - ep/test-fd-locks-ab
+
+permissions:
+  contents: read
+
+jobs:
+  suites:
+    name: whole suite before and after the fix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - name: System libraries
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev pkg-config sqlite3
+          cp scripts/cabal.project.local.linux cabal.project.local
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Badge web app for tests
+        shell: bash
+        working-directory: apps/simplex-store-service/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Inode numbers of new files after a deletion, on the runner's disk and on tmpfs
+        shell: bash
+        run: |
+          mkdir -p out/disk out/tmpfs
+          sudo mount -t tmpfs -o size=64M tmpfs out/tmpfs
+          sudo chown "$(id -u):$(id -g)" out/tmpfs
+          for d in out/disk out/tmpfs; do
+            df -T "$d" | tail -1
+            reused=0
+            for i in $(seq 1 100); do
+              touch "$d/a"
+              a=$(stat -c %i "$d/a")
+              rm "$d/a"
+              touch "$d/b"
+              b=$(stat -c %i "$d/b")
+              rm "$d/b"
+              if [ "$a" = "$b" ]; then
+                reused=$((reused + 1))
+              fi
+            done
+            echo "$d: the new file had the inode number of the deleted one in $reused of 100 pairs"
+          done
+          sudo umount out/tmpfs
+
+      - name: Build the test suite of master and of the fix
+        shell: bash
+        run: |
+          cabal update
+          git checkout 854801c362c84b142d27ad3c6f3c0c1a598b975e -- tests/MobileTests.hs
+          git diff --stat HEAD
+          cabal build -j --enable-tests --ghc-options=-O0 test:simplex-chat-test
+          mkdir -p out/before out/after
+          cp "$(cabal list-bin --enable-tests --ghc-options=-O0 test:simplex-chat-test)" out/before/simplex-chat-test
+          git checkout HEAD -- tests/MobileTests.hs
+          git status --short
+          cabal build -j --enable-tests --ghc-options=-O0 test:simplex-chat-test
+          cp "$(cabal list-bin --enable-tests --ghc-options=-O0 test:simplex-chat-test)" out/after/simplex-chat-test
+          if cmp -s out/before/simplex-chat-test out/after/simplex-chat-test; then
+            echo "::error::the two test binaries are equal"
+            exit 1
+          fi
+          sha256sum out/before/simplex-chat-test out/after/simplex-chat-test
+
+      - name: The whole suite, before and after the fix in turn, 3 times each
+        timeout-minutes: 320
+        shell: bash
+        run: |
+          mkdir -p tests/tmp
+          df -T tests/tmp | tail -1
+          for i in 1 2 3; do
+            for v in before after; do
+              set +e
+              timeout 50m "out/$v/simplex-chat-test" --jobs=8 --no-color > "out/$v-$i.txt" 2>&1
+              code=$?
+              set -e
+              echo "$v $i: exit $code; $(grep -E '^[0-9]+ examples' "out/$v-$i.txt" || echo 'no summary'); lines with \"file is locked\": $(grep -c 'file is locked' "out/$v-$i.txt")"
+              grep -o -E 'To rerun use: --match "[^"]*"' "out/$v-$i.txt" || true
+            done
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: fd-locks-suites
+          path: out/*.txt
+          retention-days: 14
