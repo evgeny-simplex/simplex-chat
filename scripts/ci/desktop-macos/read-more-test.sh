@@ -47,6 +47,7 @@ case "$arch" in
 esac
 curl -fsSL -o "$bin/simplex-chat" "https://github.com/simplex-chat/simplex-chat/releases/download/v7.2.0-beta.0/$asset"
 chmod +x "$bin/simplex-chat"
+HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet openssl@3.0
 python3 -m venv "$venv"
 "$venv/bin/pip" install --quiet websockets==13.1
 
