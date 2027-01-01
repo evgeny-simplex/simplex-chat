@@ -95,7 +95,7 @@ static void pressure(char variant, char *first_piece)
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        fprintf(stderr, "usage: %s a|b|c|d|e [pressure]\n", argv[0]);
+        fprintf(stderr, "usage: %s a|b|c|d|e|f|g|h [pressure]\n", argv[0]);
         return 2;
     }
     char variant = argv[1][0];
@@ -113,9 +113,21 @@ int main(int argc, char **argv)
     mach_vm_address_t addr = (mach_vm_address_t)m;
     switch (variant) {
     case 'a':
+    case 'f':
         if (mmap(m, middle_size, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_ANON | MAP_PRIVATE, -1, 0) == MAP_FAILED) {
             perror("mmap MAP_FIXED");
         }
+        break;
+    case 'g':
+        if (mach_vm_deallocate(mach_task_self(), addr, middle_size) != KERN_SUCCESS) {
+            fprintf(stderr, "mach_vm_deallocate failed\n");
+        }
+        break;
+    case 'h':
+        if (mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)p, total) != KERN_SUCCESS) {
+            fprintf(stderr, "mach_vm_deallocate failed\n");
+        }
+        p = NULL;
         break;
     case 'b':
     case 'c':
@@ -139,9 +151,15 @@ int main(int argc, char **argv)
     if (with_pressure && p != NULL) {
         pressure(variant, p);
     }
-    if (variant == 'a' || variant == 'c' || variant == 'd') {
+    if (variant == 'a' || variant == 'c' || variant == 'd' || variant == 'f') {
         fill(m, middle_size, 2);
         report(variant, "written again", p);
+    }
+    if (variant == 'f') {
+        if (mmap(m, middle_size, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_ANON | MAP_PRIVATE, -1, 0) == MAP_FAILED) {
+            perror("mmap MAP_FIXED");
+        }
+        report(variant, "released again", p);
     }
     if (variant == 'c') {
         if (madvise(m, middle_size, MADV_FREE_REUSE) != 0) {
