@@ -77,6 +77,29 @@ jobs:
           grep -n "LARGE_ADDRESS_SPACE" "$conf" || echo "no LARGE_ADDRESS_SPACE line"
           if grep -q "define USE_LARGE_ADDRESS_SPACE" "$conf"; then echo "large address space on"; exit 1; fi
 
+      - name: Shared GC path atoms and jump tables in GHC's stage-1 build
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p out
+          w="$GITHUB_WORKSPACE"
+          cd "$HOME/ghc-9.14.2"
+          {
+            status=0
+            find _build/stage1 -name '*.dyn_o' -print0 | xargs -0 python3 -I "$w/scripts/ncg/layout.py" objects || status=1
+            find _build/stage1 -name '*.o' -print0 | xargs -0 python3 -I "$w/scripts/ncg/layout.py" objects || status=1
+            python3 -I "$w/scripts/ncg/layout.py" image _build/stage1/bin/ghc-pkg _build/stage1/bin/ghc || status=1
+            for d in _build/stage1/libraries/*/; do
+              p=$(basename "$d")
+              img=$(find _build/stage1/lib -name "libHS$p-[0-9]*.dylib" -print -quit)
+              if [ -z "$img" ]; then continue; fi
+              echo "$p: $(find "$d" -name '*.dyn_o' -print0 | xargs -0 otool -rv | grep -c '___stg_gc_slow_' || true) relocations to shared GC paths in its objects"
+              python3 -I "$w/scripts/ncg/layout.py" image "$img" || status=1
+            done
+            echo "layout status $status"
+          } 2>&1 | tee out/layout-stage1.txt
+          grep -q '^layout status 0$' out/layout-stage1.txt
+
       - name: GHC testsuite, codeGen, numeric and primops
         continue-on-error: true
         timeout-minutes: 110
@@ -143,6 +166,18 @@ jobs:
           done
           grep "___stg_gc_slow_" out/cli-symbols.txt | head -3
 
+      - name: Shared GC path atoms and jump tables in the simplex-chat build
+        continue-on-error: true
+        shell: bash
+        run: |
+          {
+            status=0
+            find dist-newstyle -name '*.o' -print0 | xargs -0 python3 -I scripts/ncg/layout.py objects || status=1
+            python3 -I scripts/ncg/layout.py image out/simplex-chat out/simplex-chat-test || status=1
+            echo "layout status $status"
+          } 2>&1 | tee out/layout-simplex-chat.txt
+          grep -q '^layout status 0$' out/layout-simplex-chat.txt
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -186,5 +221,7 @@ jobs:
             out/rerun-*.txt
             out/cli-symbols.txt
             out/gc-slow-relocs.txt
+            out/layout-stage1.txt
+            out/layout-simplex-chat.txt
             out/simplex-chat
           retention-days: 14
