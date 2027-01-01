@@ -806,7 +806,7 @@ jobs:
     name: NSE footprint with --keep-cafs, ${{ matrix.name }}
     needs: [find, core-kc, core-9142]
     if: ${{ !cancelled() && inputs.keep_cafs && inputs.core_ref == '' && (needs.core-kc.result == 'success' || needs.find.outputs.runkc != '') && (needs.core-9142.result == 'success' || needs.find.outputs.run9142 != '') }}
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 300
     strategy:
       fail-fast: false
