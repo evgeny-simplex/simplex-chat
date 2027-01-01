@@ -249,12 +249,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [stock, patched]
+        variant: [stock, patched, g4]
         include:
           - variant: stock
             ghc-run: 52949205756
           - variant: patched
             ghc-run: 53095509871
+          - variant: g4
+            ghc-run: 53139999966
     steps:
       - uses: actions/checkout@v4
 
