@@ -1,0 +1,57 @@
+name: ncg-stock-tests
+
+on:
+  push:
+    branches:
+      - ep/ncg-stock-tests
+
+permissions:
+  contents: read
+
+jobs:
+  ghc:
+    name: ghc stock
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.12.2
+          cabal-version: 3.16.1.0
+
+      - name: Tools
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y build-essential libgmp-dev libnuma-dev libffi-dev libncurses-dev zlib1g-dev python3 autoconf automake zstd
+          cabal update
+          mkdir -p "$HOME/.local/bin"
+          cd "$HOME"
+          cabal install --install-method=copy --installdir="$HOME/.local/bin" alex happy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: GHC sources
+        shell: bash
+        run: |
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-src.tar.xz | tar -xJ -C "$HOME"
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
+
+      - name: GHC testsuite, codeGen, numeric, primops and rts
+        continue-on-error: true
+        timeout-minutes: 200
+        shell: bash
+        working-directory: /home/runner/ghc-9.14.2
+        run: |
+          ./configure --prefix=/home/runner/ghc-install
+          hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf \
+            --test-root-dirs=testsuite/tests/codeGen:testsuite/tests/numeric:testsuite/tests/primops:testsuite/tests/rts \
+            --summary=/home/runner/testsuite-stock.txt
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: testsuite-stock
+          path: /home/runner/testsuite-stock.txt
+          retention-days: 14
