@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [g4]
+        variant: [patched, g4]
     steps:
       - uses: actions/checkout@v4
 
@@ -43,7 +43,9 @@ jobs:
           curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-src.tar.xz | tar -xJ -C "$HOME"
           curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
           patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-ncg-size.patch
-          patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-shared-gc-paths.patch
+          if [ "${{ matrix.variant }}" = g4 ]; then
+            patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-shared-gc-paths.patch
+          fi
 
       - name: Build GHC
         shell: bash
@@ -57,6 +59,7 @@ jobs:
           /home/runner/ghc-install/bin/ghc --info | grep -E 'Project version|Target platform'
 
       - name: Shared GC paths in GHC's libraries
+        if: matrix.variant == 'g4'
         shell: bash
         run: |
           lib=$(find /home/runner/ghc-install/lib -name 'libHSghc-internal-*.a' ! -name '*_p.a' -print -quit)
@@ -99,7 +102,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [g4]
+        variant: [patched, g4]
     steps:
       - uses: actions/checkout@v4
 
@@ -188,13 +191,6 @@ jobs:
           pattern: core-*
           path: art
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: core-patched
-          path: art/core-patched
-          run-id: 52999352432
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Tools and binaries
         shell: bash
         run: |
@@ -224,53 +220,6 @@ jobs:
           path: bench/results
           retention-days: 14
 
-  small-nursery-patched:
-    name: simplex-chat patched, small nursery
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: test-binary-patched
-          path: out
-          run-id: 52999352432
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Libraries
-        shell: bash
-        run: |
-          sudo apt-get update -q || echo "::warning::apt-get update failed"
-          sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev zstd sqlite3
-          chmod +x out/simplex-chat-test
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Badge web app for tests
-        shell: bash
-        working-directory: apps/simplex-store-service/web
-        run: |
-          npm ci
-          npm run build
-
-      - name: Tests with a small nursery
-        timeout-minutes: 250
-        shell: bash
-        run: bash scripts/ncg/suite.sh patched out/simplex-chat-test --jobs=4 +RTS -A64k -RTS
-
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: small-nursery-patched
-          path: |
-            out/full-*.txt
-            out/failed-*.txt
-            out/rerun-*.txt
-          retention-days: 14
-
   mq:
     name: simplexmq ${{ matrix.variant }}
     needs: ghc
@@ -292,7 +241,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [g4]
+        variant: [patched, g4]
     steps:
       - uses: actions/checkout@v4
         with:
