@@ -93,11 +93,27 @@ mui.key("escape")
 mui.key("escape")
 shot("bot-connected")
 bot_flag("invited", 120)
+def join():
+    title = wait("Join group")
+    lines = [t for t in mui.texts(mui.shot(os.path.join(SHOTS, "wait.png"))) if t["kind"] == "LINE"]
+    button = next((t for t in lines if mui.norm(t["text"]) == mui.norm("Join")), None)
+    delete = next((t for t in lines if mui.norm(t["text"]) == mui.norm("Delete")), None)
+    if button is None and delete is None:
+        shot("failed-join")
+        sys.exit("error: no \"Join\" or \"Delete\" in the alert")
+    x, y = (button["x"], button["y"]) if button else (2 * title["x"] - delete["x"], delete["y"])
+    mui.move(x, y)
+    time.sleep(0.3)
+    mui.click(x, y)
+    log(f"click \"Join\" at {x},{y}{'' if button else ' across from Delete'}")
+    time.sleep(1)
+
+
 for group in ("worksession", "mainboard"):
     click(group, 120, pane="left")
     wait("Join group")
     shot(f"join-{group}")
-    click("Join")
+    join()
     time.sleep(3)
 bot_flag("joined", 300)
 click("worksession", 30, pane="left")

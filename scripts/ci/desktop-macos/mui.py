@@ -91,6 +91,29 @@ def scroll(x, y, lines):
     run(f"{BIN}/rminput", "scroll", x, y, lines)
 
 
+older = None
+
+
+def older_sign(tmp):
+    global older
+    if older is None:
+        x, y = pane_centre()
+        right = list_right()
+
+        def positions(name):
+            return {t["text"]: t["y"] for t in texts(shot(os.path.join(tmp, name))) if t["kind"] == "LINE" and t["x"] >= right}
+
+        before = positions("scroll-before.png")
+        scroll(x, y, 5)
+        time.sleep(1)
+        after = positions("scroll-after.png")
+        scroll(x, y, -5)
+        moved = sorted(after[k] - before[k] for k in before if k in after)
+        older = 1 if moved and moved[len(moved) // 2] > 0 else -1
+        print(f"{time.strftime('%H:%M:%S')} scroll calibration: {len(moved)} lines moved by median {moved[len(moved) // 2] if moved else None}, older content at sign {older}", flush=True)
+    return older
+
+
 def key(name, cmd=False):
     run(f"{BIN}/rminput", "key", name, *(["cmd"] if cmd else []))
 

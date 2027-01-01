@@ -109,11 +109,11 @@ def click(x, y):
     run("xdotool", "mouseup", "1")
 
 
-def scroll(up):
+def scroll(up, lines):
     if MAC:
         x, y = mui.pane_centre()
-        return mui.scroll(x, y, 4 if up else -30)
-    run("xdotool", "mousemove", "--sync", "900", "400", "click", "--repeat", "4" if up else "30", "--delay", "100" if up else "50", "4" if up else "5")
+        return mui.scroll(x, y, lines * (1 if up else -1) * mui.older_sign(TMP))
+    run("xdotool", "mousemove", "--sync", "900", "400", "click", "--repeat", str(lines), "--delay", "50", "4" if up else "5")
 
 
 def trace_size():
@@ -188,15 +188,19 @@ def near(target, png):
 
 
 def open_chat(name):
-    png = shot(os.path.join(TMP, "list.png"))
-    hits = name_targets(png, name)
-    if not hits:
-        log(f"chat {name} not found in the chat list")
-        return False
-    move(hits[0]["x"], hits[0]["y"])
-    click(hits[0]["x"], hits[0]["y"])
-    time.sleep(2.5)
-    return True
+    for _ in range(3):
+        png = shot(os.path.join(TMP, "list.png"))
+        hits = name_targets(png, name)
+        if not hits:
+            log(f"chat {name} not found in the chat list")
+            return False
+        move(hits[0]["x"], hits[0]["y"])
+        click(hits[0]["x"], hits[0]["y"])
+        time.sleep(2.5)
+        if not MAC or mui.find(name, shot(os.path.join(TMP, "opened.png")), pane="right"):
+            return True
+        log(f"chat {name} is not open after the click, the chat list moved")
+    return False
 
 
 def app_running():
@@ -226,6 +230,7 @@ def main():
     deadline = time.time() + MINUTES * 60
     i = 0
     stuck = 0
+    nothing = 0
     while time.time() < deadline:
         i += 1
         if i % 20 == 0 and not app_running():
@@ -236,10 +241,10 @@ def main():
             time.sleep(3)
             open_chat(SESSION)
         if i % 9 == 4:
-            scroll(up=True)
+            scroll(up=True, lines=4)
             time.sleep(1.5)
         if i % 9 == 8:
-            scroll(up=False)
+            scroll(up=False, lines=30)
             time.sleep(1.5)
         png = shot(os.path.join(TMP, f"iter-{i % 4}.png"))
         if i % 25 == 1:
@@ -247,8 +252,14 @@ def main():
         targets = read_more_targets(png)
         if not targets:
             counts["none"] += 1
-            time.sleep(2)
+            nothing += 1
+            if nothing % 6 == 0:
+                scroll(up=False, lines=100)
+            else:
+                scroll(up=True, lines=5)
+            time.sleep(1)
             continue
+        nothing = 0
         target = random.choice(targets)
         first = attempt(target, png)
         record = {"i": i, "time": time.strftime("%H:%M:%S"), "attempts": [first]}
