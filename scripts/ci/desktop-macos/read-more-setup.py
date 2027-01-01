@@ -109,7 +109,7 @@ def join():
     time.sleep(1)
 
 
-for group in ("worksession", "mainboard"):
+for group in ("1 · worksession", "mainboard"):
     for _ in range(5):
         click(group, 120, pane="left", loose=False)
         if mui.wait("Join group", 6, SHOTS):
@@ -119,7 +119,7 @@ for group in ("worksession", "mainboard"):
     join()
     time.sleep(3)
 bot_flag("joined", 300)
-click("worksession", 30, pane="left", loose=False)
+click("1 · worksession", 30, pane="left", loose=False)
 time.sleep(5)
 shot("session-open")
 bot_flag("history", 1800)

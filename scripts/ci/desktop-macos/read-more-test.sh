@@ -61,4 +61,4 @@ nohup "$venv/bin/python" "$linux/read-more-bot.py" 5226 - "$bot" $((minutes + 10
 echo $! > "$out/bot.pid"
 
 python3 "$here/read-more-setup.py" "$out" "$bot"
-python3 "$linux/read-more-driver.py" "$trace" "$out" "$minutes" worksession mainboard
+python3 "$linux/read-more-driver.py" "$trace" "$out" "$minutes" "1 · worksession" mainboard

@@ -2512,7 +2512,7 @@ fun BoxScope.ChatItemsList(
             }
           }
           val extended = item.id in extendedItems.value
-          val rmState = "readMore=${System.identityHashCode(readMore)} extended=${System.identityHashCode(extendedItems)} in=$extended"
+          val rmState = "readMore=${System.identityHashCode(readMore)} extended=${System.identityHashCode(extendedItems)} in=$extended layout=${LocalChatLayout.current.text}"
           if (readMoreStateChanged("row ${item.id}", rmState)) readMoreTrace { "RM row item=${item.id} index=$index key=${keyForItem(item)} $rmState chat=${chatInfo.id}" }
           ItemContext(selectionIndex = index, readMore = if (extended) null else readMore, longText = remember(item.id) { mutableStateOf(false) }, editCommandMsg = editCommandMsg)
         } else {

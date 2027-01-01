@@ -38,14 +38,15 @@ normalise() {
 }
 
 pane_click() {
-  local target line x in_pane deadline=$((SECONDS + $2))
+  local target line x in_pane text deadline=$((SECONDS + $2))
   target=$(normalise "$1")
   while [ "$SECONDS" -lt "$deadline" ]; do
     while IFS= read -r line; do
       [[ $line =~ ^([0-9]+),([0-9]+)\ (.*)$ ]] || continue
       x=${BASH_REMATCH[1]}
       if [ "$3" = left ]; then in_pane=$((x < 390)); else in_pane=$((x >= 390)); fi
-      if [ "$in_pane" = 1 ] && [[ $(normalise "${BASH_REMATCH[3]}") == "$target"* ]]; then
+      text=$(normalise "${BASH_REMATCH[3]}")
+      if [ "$in_pane" = 1 ] && { [[ $text == "$target"* ]] || { [ "${4:-}" = suffix ] && [[ $text == *"$target" ]]; }; }; then
         "$ui" click "$x" "${BASH_REMATCH[2]}"
         return 0
       fi
@@ -95,15 +96,19 @@ wait_file connected 300
 "$ui" key Escape
 "$ui" shot rmbot-connected
 wait_file invited 120
-for group in worksession mainboard; do
-  pane_click "$group" 120 left
+join_group() {
   "$ui" wait "Join group" 30
-  "$ui" shot "join-$group"
+  "$ui" shot "join-$1"
   "$ui" click-text "Join"
   sleep 3
-done
+}
+"$ui" wait "invitation to group mainboard" 60 || true
+pane_click worksession 120 left suffix
+join_group worksession
+pane_click mainboard 120 left
+join_group mainboard
 wait_file joined 300
-pane_click worksession 30 left
+pane_click worksession 30 left suffix
 sleep 10
 "$ui" shot session-open
 wait_file history 1800

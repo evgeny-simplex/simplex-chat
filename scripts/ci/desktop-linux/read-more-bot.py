@@ -11,7 +11,20 @@ from websockets.asyncio.client import connect
 
 PORT, NAMES, WORK, MINUTES = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
 HISTORY = int(sys.argv[5]) if len(sys.argv) > 5 else 0
-SESSION, BOARD, NAME = "worksession", "mainboard", "rmbot"
+SESSION, BOARD, NAME = "1 · worksession", "mainboard", "rmbot"
+SESSION_COMMANDS = [
+    {"type": "command", "keyword": "pending", "label": "Pending actions"},
+    {"type": "command", "keyword": "list", "label": "Chats and approvals"},
+    {"type": "command", "keyword": "leave", "label": "Leave a chat", "params": "<chat ID>"},
+    {"type": "command", "keyword": "goal", "label": "Set a goal for Claude", "params": ""},
+    {"type": "command", "keyword": "login", "label": "Sign in to Claude"},
+]
+SESSION_PROFILE = {
+    "displayName": SESSION,
+    "fullName": "",
+    "groupPreferences": {"history": {"enable": "on"}, "directMessages": {"enable": "off"}, "commands": SESSION_COMMANDS},
+    "chatLayout": "terminal",
+}
 LINK = re.compile(r"^https://\S+/a#\S+$")
 WORDS = "the parser reads each byte once and the view keeps the top of the row while the list follows new items".split()
 
@@ -63,8 +76,8 @@ class Chat:
                 continue
             kind = resp.get("type")
             if kind == "contactConnected":
-                self.contact = resp["contact"]["localDisplayName"]
-                log(f"event contactConnected {self.contact}")
+                self.contact = resp["contact"]["contactId"]
+                log(f"event contactConnected {resp['contact']['localDisplayName']} {self.contact}")
             elif kind in ("joinedGroupMember", "connectedToGroupMember", "userJoinedGroup"):
                 gid = (resp.get("groupInfo") or {}).get("groupId")
                 self.joined.add(gid)
@@ -258,6 +271,7 @@ async def main():
         raise RuntimeError("no chat server")
     c = Chat(ws)
     reader = asyncio.create_task(c.read())
+    await c.cmd("/_profile 1 " + json.dumps({"displayName": NAME, "fullName": "", "peerType": "agent"}))
     resp = await c.cmd("/ad")
     link = next(s for s in strings(resp) if LINK.match(s))
     await c.cmd("/auto_accept on")
@@ -267,12 +281,13 @@ async def main():
     flag("address", link)
     log(f"address {link}")
     await wait(lambda: c.contact is not None, 900, "the app's contact")
-    flag("connected", c.contact)
-    gids = []
-    for name in (SESSION, BOARD):
-        resp = await c.cmd(f"/g {name}")
-        gids.append(resp["groupInfo"]["groupId"])
-        await c.cmd(f"/a {name} {c.contact} member")
+    flag("connected", str(c.contact))
+    session_group = (await c.cmd("/_group 1 " + json.dumps(SESSION_PROFILE)))["groupInfo"]
+    await c.cmd(f"/_set custom #{session_group['groupId']} " + json.dumps({"simplexMcpSession": {"session": 1}}))
+    log(f"session group layout {session_group['groupProfile'].get('chatLayout')}")
+    gids = [session_group["groupId"], (await c.cmd(f"/g {BOARD}"))["groupInfo"]["groupId"]]
+    for gid in gids:
+        await c.cmd(f"/_add #{gid} {c.contact} member")
     flag("invited", " ".join(map(str, gids)))
     log(f"groups {gids} invited")
     await wait(lambda: all(g in c.joined for g in gids), 900, "the app joining both groups")

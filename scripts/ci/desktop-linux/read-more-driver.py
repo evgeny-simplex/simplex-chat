@@ -86,7 +86,8 @@ def read_more_targets(png):
 
 def name_targets(png, name):
     if MAC:
-        return [t for t in mui.texts(png) if t["kind"] == "LINE" and t["x"] < mui.list_right() and mui.norm(t["text"]).startswith(mui.norm(name))]
+        hit = mui.find(name, png, pane="left", loose=False)
+        return [hit] if hit else []
     return named(words(png, 0, PANE_X), name)
 
 
