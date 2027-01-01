@@ -6,13 +6,18 @@ on:
       - ep/ncg-stock-tests
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
-  ghc:
-    name: ghc stock
+  rts:
+    name: rts tests at slow speed, ${{ matrix.variant }} GHC
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 240
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, patched]
     steps:
       - uses: actions/checkout@v4
 
@@ -38,20 +43,56 @@ jobs:
           curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-src.tar.xz | tar -xJ -C "$HOME"
           curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
 
-      - name: GHC testsuite, codeGen, numeric, primops and rts
-        continue-on-error: true
-        timeout-minutes: 200
+      - uses: actions/download-artifact@v4
+        if: matrix.variant == 'patched'
+        with:
+          name: ghc-patched
+          run-id: 53095509871
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build or unpack GHC
         shell: bash
         working-directory: /home/runner/ghc-9.14.2
         run: |
           ./configure --prefix=/home/runner/ghc-install
+          if [ "${{ matrix.variant }}" = patched ]; then
+            zstd -dc "$GITHUB_WORKSPACE/ghc-patched.tar.zst" | tar -C /home/runner -xf -
+          else
+            hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none binary-dist-dir
+            cd _build/bindist/ghc-9.14.2-*
+            ./configure --prefix=/home/runner/ghc-install
+            make install
+          fi
+          /home/runner/ghc-install/bin/ghc --info | grep -E 'Project version|Target platform'
+
+      - name: rts tests at slow speed
+        continue-on-error: true
+        timeout-minutes: 150
+        shell: bash
+        working-directory: /home/runner/ghc-9.14.2
+        run: |
+          hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf --test-speed=slow \
+            --test-compiler=/home/runner/ghc-install/bin/ghc \
+            --test-root-dirs=testsuite/tests/rts \
+            --summary=/home/runner/rts-slow-${{ matrix.variant }}.txt
+
+      - name: rts tests in the compacting and nonmoving ways
+        continue-on-error: true
+        timeout-minutes: 120
+        shell: bash
+        working-directory: /home/runner/ghc-9.14.2
+        run: |
           hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf \
-            --test-root-dirs=testsuite/tests/codeGen:testsuite/tests/numeric:testsuite/tests/primops:testsuite/tests/rts \
-            --summary=/home/runner/testsuite-stock.txt
+            --test-way=compacting_gc --test-way=nonmoving \
+            --test-compiler=/home/runner/ghc-install/bin/ghc \
+            --test-root-dirs=testsuite/tests/rts \
+            --summary=/home/runner/rts-gc-ways-${{ matrix.variant }}.txt
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: testsuite-stock
-          path: /home/runner/testsuite-stock.txt
+          name: rts-${{ matrix.variant }}
+          path: |
+            /home/runner/rts-slow-${{ matrix.variant }}.txt
+            /home/runner/rts-gc-ways-${{ matrix.variant }}.txt
           retention-days: 14
