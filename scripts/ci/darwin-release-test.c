@@ -1,0 +1,157 @@
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include <mach/vm_page_size.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/sysctl.h>
+
+#define MIB (1024.0 * 1024.0)
+
+static const size_t total = (size_t)256 << 20;
+static const size_t middle_offset = (size_t)64 << 20;
+static const size_t middle_size = (size_t)128 << 20;
+
+static void fill(char *p, size_t n, uint64_t seed)
+{
+    uint64_t x = seed * 0x9e3779b97f4a7c15ull | 1;
+    for (size_t i = 0; i + 8 <= n; i += 8) {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        memcpy(p + i, &x, 8);
+    }
+}
+
+static void report(char variant, const char *step, char *first_piece)
+{
+    task_vm_info_data_t t;
+    mach_msg_type_number_t tn = TASK_VM_INFO_COUNT;
+    task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&t, &tn);
+
+    vm_statistics64_data_t h;
+    mach_msg_type_number_t hn = HOST_VM_INFO64_COUNT;
+    host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&h, &hn);
+    double pg = (double)vm_kernel_page_size;
+
+    double obj_resident = -1;
+    int obj_refs = -1, share_mode = -1;
+    if (first_piece != NULL) {
+        mach_vm_address_t a = (mach_vm_address_t)first_piece;
+        mach_vm_size_t s = 0;
+        vm_region_top_info_data_t top;
+        mach_msg_type_number_t cn = VM_REGION_TOP_INFO_COUNT;
+        mach_port_t obj = MACH_PORT_NULL;
+        if (mach_vm_region(mach_task_self(), &a, &s, VM_REGION_TOP_INFO, (vm_region_info_t)&top, &cn, &obj) == KERN_SUCCESS) {
+            obj_resident = (double)(top.private_pages_resident + top.shared_pages_resident) * (double)vm_page_size / MIB;
+            obj_refs = (int)top.ref_count;
+            share_mode = top.share_mode;
+        }
+    }
+
+    printf("%c %-18s footprint=%8.1f internal=%8.1f compressed=%8.1f | host internal=%8.1f compressor=%8.1f free=%8.1f | object resident=%8.1f refs=%d share_mode=%d\n",
+           variant, step,
+           t.phys_footprint / MIB, t.internal / MIB, t.compressed / MIB,
+           h.internal_page_count * pg / MIB, h.compressor_page_count * pg / MIB, h.free_count * pg / MIB,
+           obj_resident, obj_refs, share_mode);
+    fflush(stdout);
+}
+
+static void pressure(char variant, char *first_piece)
+{
+    uint64_t memsize = 0;
+    size_t len = sizeof(memsize);
+    sysctlbyname("hw.memsize", &memsize, &len, NULL, 0);
+    vm_statistics64_data_t h;
+    mach_msg_type_number_t hn = HOST_VM_INFO64_COUNT;
+    host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&h, &hn);
+    uint64_t compressor0 = h.compressor_page_count;
+    const size_t chunk = (size_t)256 << 20;
+    char *chunks[256];
+    int n = 0;
+    while (n < 256 && (uint64_t)n * chunk < memsize + ((uint64_t)2 << 30)) {
+        char *c = mmap(NULL, chunk, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+        if (c == MAP_FAILED) {
+            break;
+        }
+        fill(c, chunk, 100 + n);
+        chunks[n++] = c;
+        hn = HOST_VM_INFO64_COUNT;
+        host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&h, &hn);
+        if ((h.compressor_page_count - compressor0) * (uint64_t)vm_kernel_page_size >= ((uint64_t)1 << 30)) {
+            break;
+        }
+    }
+    printf("%c ballast %d MiB\n", variant, n * 256);
+    report(variant, "under pressure", first_piece);
+    for (int i = 0; i < n; i++) {
+        munmap(chunks[i], chunk);
+    }
+    report(variant, "ballast released", first_piece);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) {
+        fprintf(stderr, "usage: %s a|b|c|d|e [pressure]\n", argv[0]);
+        return 2;
+    }
+    char variant = argv[1][0];
+    int with_pressure = argc > 2;
+    char *p = mmap(NULL, total, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+    if (p == MAP_FAILED) {
+        perror("mmap");
+        return 1;
+    }
+    char *m = p + middle_offset;
+    report(variant, "mapped", p);
+    fill(p, total, 1);
+    report(variant, "written", p);
+
+    mach_vm_address_t addr = (mach_vm_address_t)m;
+    switch (variant) {
+    case 'a':
+        if (mmap(m, middle_size, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_ANON | MAP_PRIVATE, -1, 0) == MAP_FAILED) {
+            perror("mmap MAP_FIXED");
+        }
+        break;
+    case 'b':
+    case 'c':
+        if (madvise(m, middle_size, MADV_FREE_REUSABLE) != 0) {
+            perror("madvise MADV_FREE_REUSABLE");
+        }
+        break;
+    case 'd':
+        if (mach_vm_deallocate(mach_task_self(), addr, middle_size) != KERN_SUCCESS
+            || mach_vm_allocate(mach_task_self(), &addr, middle_size, VM_FLAGS_FIXED) != KERN_SUCCESS) {
+            fprintf(stderr, "mach_vm_deallocate or mach_vm_allocate failed\n");
+        }
+        break;
+    case 'e':
+        munmap(p, total);
+        p = NULL;
+        break;
+    }
+    report(variant, "released", p);
+
+    if (with_pressure && p != NULL) {
+        pressure(variant, p);
+    }
+    if (variant == 'a' || variant == 'c' || variant == 'd') {
+        fill(m, middle_size, 2);
+        report(variant, "written again", p);
+    }
+    if (variant == 'c') {
+        if (madvise(m, middle_size, MADV_FREE_REUSE) != 0) {
+            perror("madvise MADV_FREE_REUSE");
+        }
+        report(variant, "reused", p);
+    }
+    if (p != NULL) {
+        munmap(p, total);
+        report(variant, "unmapped", NULL);
+    }
+    return 0;
+}
