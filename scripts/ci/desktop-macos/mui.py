@@ -65,7 +65,7 @@ def find(text, png, pane=None, bottom=False, loose=True):
     starts = [t for t in lines if norm(t["text"]).startswith(target)]
     contains = [t for t in lines if target in norm(t["text"])] if loose else []
     close = sorted(((difflib.SequenceMatcher(None, norm(t["text"]), target).ratio(), t) for t in lines if len(target) >= (10 if loose else 6)), key=lambda rt: -rt[0])
-    similar = [t for ratio, t in close[:1] if ratio >= (0.7 if loose else 0.8)]
+    similar = [t for ratio, t in close[:1] if ratio >= (0.7 if loose else 0.75)]
     return (exact or starts or contains or similar or [None])[0]
 
 
