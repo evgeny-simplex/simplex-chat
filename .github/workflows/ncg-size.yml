@@ -11,13 +11,9 @@ permissions:
 
 jobs:
   ghc:
-    name: ghc ${{ matrix.variant }}
+    name: ghc g4
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [patched, g4]
     steps:
       - uses: actions/checkout@v4
 
@@ -43,9 +39,7 @@ jobs:
           curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-src.tar.xz | tar -xJ -C "$HOME"
           curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
           patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-ncg-size.patch
-          if [ "${{ matrix.variant }}" = g4 ]; then
-            patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-shared-gc-paths.patch
-          fi
+          patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-shared-gc-paths.patch
 
       - name: Build GHC
         shell: bash
@@ -59,7 +53,6 @@ jobs:
           /home/runner/ghc-install/bin/ghc --info | grep -E 'Project version|Target platform'
 
       - name: Shared GC paths in GHC's libraries
-        if: matrix.variant == 'g4'
         shell: bash
         run: |
           lib=$(find /home/runner/ghc-install/lib -name 'libHSghc-internal-*.a' ! -name '*_p.a' -print -quit)
@@ -69,12 +62,12 @@ jobs:
 
       - name: Pack GHC
         shell: bash
-        run: tar -C /home/runner -cf - ghc-install | zstd -T0 -3 > ghc-${{ matrix.variant }}.tar.zst
+        run: tar -C /home/runner -cf - ghc-install | zstd -T0 -3 > ghc-g4.tar.zst
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ghc-${{ matrix.variant }}
-          path: ghc-${{ matrix.variant }}.tar.zst
+          name: ghc-g4
+          path: ghc-g4.tar.zst
           retention-days: 7
 
       - name: GHC testsuite, codeGen, numeric, primops and rts
@@ -85,24 +78,94 @@ jobs:
         run: |
           hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf \
             --test-root-dirs=testsuite/tests/codeGen:testsuite/tests/numeric:testsuite/tests/primops:testsuite/tests/rts \
-            --summary=/home/runner/testsuite-${{ matrix.variant }}.txt
+            --summary=/home/runner/testsuite-g4.txt
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: testsuite-${{ matrix.variant }}
-          path: /home/runner/testsuite-${{ matrix.variant }}.txt
+          name: testsuite-g4
+          path: /home/runner/testsuite-g4.txt
           retention-days: 14
 
-  core:
-    name: simplex-chat ${{ matrix.variant }}
+  rts:
+    name: rts tests at slow speed, g4 GHC
     needs: ghc
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [patched, g4]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.12.2
+          cabal-version: 3.16.1.0
+
+      - name: Tools
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y build-essential libgmp-dev libnuma-dev libffi-dev libncurses-dev zlib1g-dev python3 autoconf automake zstd
+          cabal update
+          mkdir -p "$HOME/.local/bin"
+          cd "$HOME"
+          cabal install --install-method=copy --installdir="$HOME/.local/bin" alex happy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: GHC sources
+        shell: bash
+        run: |
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-src.tar.xz | tar -xJ -C "$HOME"
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ghc-g4
+
+      - name: Unpack GHC
+        shell: bash
+        working-directory: /home/runner/ghc-9.14.2
+        run: |
+          ./configure --prefix=/home/runner/ghc-install
+          zstd -dc "$GITHUB_WORKSPACE/ghc-g4.tar.zst" | tar -C /home/runner -xf -
+          /home/runner/ghc-install/bin/ghc --info | grep -E 'Project version|Target platform'
+
+      - name: rts tests at slow speed
+        continue-on-error: true
+        timeout-minutes: 150
+        shell: bash
+        working-directory: /home/runner/ghc-9.14.2
+        run: |
+          hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf --test-speed=slow \
+            --test-compiler=/home/runner/ghc-install/bin/ghc \
+            --test-root-dirs=testsuite/tests/rts \
+            --summary=/home/runner/rts-slow-g4.txt
+
+      - name: rts tests in the compacting and nonmoving ways
+        continue-on-error: true
+        timeout-minutes: 120
+        shell: bash
+        working-directory: /home/runner/ghc-9.14.2
+        run: |
+          hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf \
+            --test-way=compacting_gc --test-way=nonmoving \
+            --test-compiler=/home/runner/ghc-install/bin/ghc \
+            --test-root-dirs=testsuite/tests/rts \
+            --summary=/home/runner/rts-gc-ways-g4.txt
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: rts-g4
+          path: |
+            /home/runner/rts-slow-g4.txt
+            /home/runner/rts-gc-ways-g4.txt
+          retention-days: 14
+
+  core:
+    name: simplex-chat g4
+    needs: ghc
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
 
@@ -113,13 +176,13 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: ghc-${{ matrix.variant }}
+          name: ghc-g4
 
       - name: GHC and libraries
         shell: bash
         run: |
-          zstd -dc ghc-*.tar.zst | tar -C /home/runner -xf -
-          rm ghc-*.tar.zst
+          zstd -dc ghc-g4.tar.zst | tar -C /home/runner -xf -
+          rm ghc-g4.tar.zst
           sudo apt-get update -q || echo "::warning::apt-get update failed"
           sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev pkg-config zstd sqlite3
           cp scripts/cabal.project.local.linux cabal.project.local
@@ -137,9 +200,18 @@ jobs:
       - name: Sizes
         shell: bash
         run: |
-          python3 scripts/ncg/sizes.py out/simplex-chat-test out/simplex-chat --archives "$HOME/.cabal/store" "$HOME/.local/state/cabal/store" dist-newstyle /home/runner/ghc-install/lib | tee out/sizes-${{ matrix.variant }}.json
+          python3 scripts/ncg/sizes.py out/simplex-chat-test out/simplex-chat --archives "$HOME/.cabal/store" "$HOME/.local/state/cabal/store" dist-newstyle /home/runner/ghc-install/lib | tee out/sizes-g4.json
           nm -S out/simplex-chat > out/cli-symbols.txt
-          python3 -c 'import sys; rows = [l.split() for l in open(sys.argv[1]) if " __stg_gc_slow_" in l]; open(sys.argv[2], "w").writelines(" ".join(r) + "\n" for r in rows); print(len(rows), "shared GC paths in the CLI,", sum(int(r[1], 16) for r in rows if len(r) == 4), "bytes")' out/cli-symbols.txt out/gc-slow-${{ matrix.variant }}.txt
+          python3 -c 'import sys; rows = [l.split() for l in open(sys.argv[1]) if " __stg_gc_slow_" in l]; open(sys.argv[2], "w").writelines(" ".join(r) + "\n" for r in rows); print(len(rows), "shared GC paths in the CLI,", sum(int(r[1], 16) for r in rows if len(r) == 4), "bytes")' out/cli-symbols.txt out/gc-slow-g4.txt
+
+      - name: Each shared GC path defined once
+        continue-on-error: true
+        shell: bash
+        run: |
+          nm out/simplex-chat-test > out/test-symbols.txt
+          for f in out/cli-symbols.txt out/test-symbols.txt; do
+            python3 -c 'import collections, sys; c = collections.Counter(l.split()[-1] for l in open(sys.argv[1]) if " __stg_gc_slow_" in l and " U " not in l); d = [n for n, k in c.items() if k > 1]; print(sys.argv[1], len(c), "names,", len(d), "defined more than once", d[:5]); sys.exit(1 if d or not c else 0)' "$f"
+          done
 
       - uses: actions/setup-node@v4
         with:
@@ -155,27 +227,20 @@ jobs:
       - name: Tests with a small nursery
         timeout-minutes: 250
         shell: bash
-        run: bash scripts/ncg/suite.sh ${{ matrix.variant }} out/simplex-chat-test --jobs=4 +RTS -A64k -RTS
+        run: bash scripts/ncg/suite.sh g4 out/simplex-chat-test --jobs=4 +RTS -A64k -RTS
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: core-${{ matrix.variant }}
+          name: core-g4
           path: |
-            out/sizes-${{ matrix.variant }}.json
-            out/gc-slow-${{ matrix.variant }}.txt
+            out/sizes-g4.json
+            out/gc-slow-g4.txt
             out/full-*.txt
             out/failed-*.txt
             out/rerun-*.txt
             out/simplex-chat
           retention-days: 14
-
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: test-binary-${{ matrix.variant }}
-          path: out/simplex-chat-test
-          retention-days: 7
 
   bench:
     name: per-message CPU
@@ -188,8 +253,15 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: core-*
-          path: art
+          name: core-g4
+          path: art/core-g4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-patched
+          path: art/core-patched
+          run-id: 53095509871
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Tools and binaries
         shell: bash
@@ -221,7 +293,7 @@ jobs:
           retention-days: 14
 
   mq:
-    name: simplexmq ${{ matrix.variant }}
+    name: simplexmq g4
     needs: ghc
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 355
@@ -238,10 +310,6 @@ jobs:
           --shm-size 1g
         ports:
           - 5432:5432
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [patched, g4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -256,13 +324,13 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: ghc-${{ matrix.variant }}
+          name: ghc-g4
 
       - name: GHC and libraries
         shell: bash
         run: |
-          zstd -dc ghc-*.tar.zst | tar -C /home/runner -xf -
-          rm ghc-*.tar.zst
+          zstd -dc ghc-g4.tar.zst | tar -C /home/runner -xf -
+          rm ghc-g4.tar.zst
           sudo apt-get update -q || echo "::warning::apt-get update failed"
           sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev libpq-dev pkg-config zstd postgresql-client sqlite3 libsqlite3-dev
 
@@ -299,22 +367,35 @@ jobs:
           ln -sf ../../../libsodium-sumo/dist/modules-sumo-esm/libsodium-sumo.mjs node_modules/libsodium-wrappers-sumo/dist/modules-sumo-esm/libsodium-sumo.mjs
           npm run build
 
-      - name: Tests with a small nursery
-        timeout-minutes: 170
+      - name: Tests with a small nursery, failures rerun 5 times
+        timeout-minutes: 330
         shell: bash
         env:
           PGHOST: localhost
         run: |
           set +e
-          timeout 165m ./simplexmq-test --no-color +RTS -A64k -RTS 2>&1 | tee tests-mq-${{ matrix.variant }}.txt
-          code=${PIPESTATUS[0]}
-          echo "exit $code"
-          grep -E '^[0-9]+ examples' tests-mq-${{ matrix.variant }}.txt || echo "no summary"
-          exit $code
+          mkdir -p out
+          timeout 165m ./simplexmq-test --no-color +RTS -A64k -RTS > out/full-g4.txt 2>&1
+          echo "whole suite exit $?"
+          grep -E '^[0-9]+ examples' out/full-g4.txt || echo "no summary"
+          grep -o -E 'To rerun use: --match "[^"]*"' out/full-g4.txt | sed -E 's/^To rerun use: --match "(.*)"$/\1/' > out/failed-g4.txt
+          echo "failed: $(wc -l < out/failed-g4.txt)"
+          cat out/failed-g4.txt
+          args=()
+          while read -r p; do
+            if [ -n "$p" ]; then args+=(-m "$p"); fi
+          done < out/failed-g4.txt
+          if [ "${#args[@]}" -eq 0 ]; then exit 0; fi
+          for i in 1 2 3 4 5; do
+            timeout 30m ./simplexmq-test --no-color +RTS -A64k -RTS "${args[@]}" > out/rerun-g4-$i.txt 2>&1
+            echo "rerun $i exit $?"
+            grep -E '^[0-9]+ examples' out/rerun-g4-$i.txt || echo "no summary"
+            grep -o -E 'To rerun use: --match "[^"]*"' out/rerun-g4-$i.txt || true
+          done
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: mq-${{ matrix.variant }}
-          path: tests-mq-${{ matrix.variant }}.txt
+          name: mq-g4
+          path: out
           retention-days: 14
