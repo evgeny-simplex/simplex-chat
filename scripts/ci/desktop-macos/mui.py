@@ -54,7 +54,7 @@ def pane_centre():
     return (left + (w[0] + w[2] - left) // 2, w[1] + w[3] // 2) if w else (900, 400)
 
 
-def find(text, png, pane=None, bottom=False):
+def find(text, png, pane=None, bottom=False, loose=True):
     target = norm(text)
     lines = sorted((t for t in texts(png) if t["kind"] == "LINE"), key=lambda t: t["y"], reverse=bottom)
     if pane == "left":
@@ -63,17 +63,17 @@ def find(text, png, pane=None, bottom=False):
         lines = [t for t in lines if t["x"] >= list_right()]
     exact = [t for t in lines if norm(t["text"]) == target]
     starts = [t for t in lines if norm(t["text"]).startswith(target)]
-    contains = [t for t in lines if target in norm(t["text"])]
-    close = sorted(((difflib.SequenceMatcher(None, norm(t["text"]), target).ratio(), t) for t in lines if len(target) >= 10), key=lambda rt: -rt[0])
-    similar = [t for ratio, t in close[:1] if ratio >= 0.7]
+    contains = [t for t in lines if target in norm(t["text"])] if loose else []
+    close = sorted(((difflib.SequenceMatcher(None, norm(t["text"]), target).ratio(), t) for t in lines if len(target) >= (10 if loose else 6)), key=lambda rt: -rt[0])
+    similar = [t for ratio, t in close[:1] if ratio >= (0.7 if loose else 0.8)]
     return (exact or starts or contains or similar or [None])[0]
 
 
-def wait(text, secs, shots, pane=None, bottom=False):
+def wait(text, secs, shots, pane=None, bottom=False, loose=True):
     deadline = time.time() + secs
     while True:
         png = shot(os.path.join(shots, "wait.png"))
-        hit = find(text, png, pane, bottom)
+        hit = find(text, png, pane, bottom, loose)
         if hit or time.time() > deadline:
             return hit
         time.sleep(1)

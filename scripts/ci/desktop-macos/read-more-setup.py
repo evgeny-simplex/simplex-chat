@@ -25,8 +25,8 @@ def shot(name):
     log(f"shot {os.path.basename(path)}")
 
 
-def wait(text, secs=30, pane=None, bottom=False):
-    hit = mui.wait(text, secs, SHOTS, pane, bottom)
+def wait(text, secs=30, pane=None, bottom=False, loose=True):
+    hit = mui.wait(text, secs, SHOTS, pane, bottom, loose)
     if hit is None:
         shot("failed-" + "".join(c for c in text if c.isalnum()))
         sys.exit(f"error: no \"{text}\" on screen after {secs} s")
@@ -34,8 +34,8 @@ def wait(text, secs=30, pane=None, bottom=False):
     return hit
 
 
-def click(text, secs=30, pane=None, bottom=False):
-    hit = wait(text, secs, pane, bottom)
+def click(text, secs=30, pane=None, bottom=False, loose=True):
+    hit = wait(text, secs, pane, bottom, loose)
     mui.move(hit["x"], hit["y"])
     time.sleep(0.3)
     mui.click(hit["x"], hit["y"])
@@ -110,13 +110,13 @@ def join():
 
 
 for group in ("worksession", "mainboard"):
-    click(group, 120, pane="left")
+    click(group, 120, pane="left", loose=False)
     wait("Join group")
     shot(f"join-{group}")
     join()
     time.sleep(3)
 bot_flag("joined", 300)
-click("worksession", 30, pane="left")
+click("worksession", 30, pane="left", loose=False)
 time.sleep(5)
 shot("session-open")
 bot_flag("history", 1800)
