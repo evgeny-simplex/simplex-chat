@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -112,10 +113,15 @@ static void print_stats(const char *name) {
 static void print_vm_info(const char *name, const char *when) {
     task_vm_info_data_t t;
     mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+    struct rusage ru;
     if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&t, &n) != KERN_SUCCESS) return;
-    printf("VMINFO %s %s footprint %llu internal %llu reusable %llu compressed %llu\n", name, when,
+    if (getrusage(RUSAGE_SELF, &ru) != 0) return;
+    printf("VMINFO %s %s footprint %llu internal %llu reusable %llu compressed %llu user_us %lld sys_us %lld"
+           " minflt %ld\n", name, when,
            (unsigned long long)t.phys_footprint, (unsigned long long)t.internal,
-           (unsigned long long)t.reusable, (unsigned long long)t.compressed);
+           (unsigned long long)t.reusable, (unsigned long long)t.compressed,
+           (long long)ru.ru_utime.tv_sec * 1000000 + ru.ru_utime.tv_usec,
+           (long long)ru.ru_stime.tv_sec * 1000000 + ru.ru_stime.tv_usec, ru.ru_minflt);
 }
 
 static void mark(const char *name, int pause_s, int dump) {
