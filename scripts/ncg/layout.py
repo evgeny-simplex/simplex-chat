@@ -37,9 +37,11 @@ class Image:
                     seg = b[q + 16:q + 32].rstrip(b'\0').decode()
                     addr, ssize = struct.unpack_from('<QQ', b, q + 32)
                     off, = struct.unpack_from('<I', b, q + 48)
-                    flags, = struct.unpack_from('<I', b, q + 64)
+                    reloff, nreloc, flags = struct.unpack_from('<III', b, q + 56)
                     zerofill = flags & 0xff in (1, 12, 18)
                     self.secs.append((f'{seg},{sect}', index, addr, ssize, None if zerofill else off))
+                    if seg == '__TEXT' and sect == '__text':
+                        self.textrelocs = [struct.unpack_from('<iI', b, reloff + 8 * k) for k in range(nreloc)]
                     q += 80
             elif cmd == 0x2:
                 symtab = struct.unpack_from('<IIII', b, p + 8)
@@ -49,16 +51,23 @@ class Image:
             raise Skip(f'{self.path}: no __text')
         self.text = text
         self.syms = []
+        self.names = []
         if symtab:
             symoff, nsyms, stroff, _ = symtab
             for i in range(nsyms):
                 strx, ntype, nsect, ndesc, value = struct.unpack_from('<IBBHQ', b, symoff + 16 * i)
-                if ntype & 0xe0 or ntype & 0x0e != 0x0e or nsect != text[1]:
-                    continue
                 end = b.index(b'\0', stroff + strx)
                 name = b[stroff + strx:end].decode(errors='replace')
+                self.names.append(name)
+                if ntype & 0xe0 or ntype & 0x0e != 0x0e or nsect != text[1]:
+                    continue
                 self.syms.append((value, name, bool(ndesc & 0x0200)))
         self.finish()
+
+    def copy_branch_sites(self):
+        for address, info in getattr(self, 'textrelocs', []):
+            if info >> 28 == 2 and (info >> 27) & 1 and self.names[info & 0xffffff].lstrip('_').startswith(PREFIX.lstrip('_')):
+                yield self.taddr + address
 
     def elf(self):
         b = self.b
@@ -242,7 +251,18 @@ def check_object(img):
             bad += 1
             if len(examples) < 5:
                 examples.append((img.copies[a], len(words)))
-    return ok, bad, examples
+    starts = {}
+    for a, n, alt in img.syms:
+        if a in img.bounds and (a not in starts or n.lstrip('_').startswith('dsp_')):
+            starts[a] = n
+    outside = 0
+    for site in img.copy_branch_sites():
+        lo, _ = img.region(site)
+        if not starts.get(lo, '').lstrip('_').startswith('dsp_'):
+            outside += 1
+            if len(examples) < 5:
+                examples.append(('branch to a copy in a procedure without dsp', starts.get(lo), hex(site)))
+    return ok, bad, outside, examples
 
 
 mode, paths = sys.argv[1], sys.argv[2:]
@@ -256,7 +276,7 @@ if mode == 'image':
             continue
         failures += check_image(img) > 0
 else:
-    ok = bad = skipped = 0
+    ok = bad = outside = skipped = 0
     examples = []
     for p in paths:
         try:
@@ -266,11 +286,12 @@ else:
             continue
         if img.kind != 'macho':
             continue
-        o, b_, e = check_object(img)
-        ok, bad = ok + o, bad + b_
+        o, b_, out, e = check_object(img)
+        ok, bad, outside = ok + o, bad + b_, outside + out
         examples += [(p,) + x for x in e][:5 - len(examples)]
-    print(f'{len(paths)} objects ({skipped} without code): {ok} copies whose atom holds only the copy, {bad} with more')
+    print(f'{len(paths)} objects ({skipped} without code): {ok} copies whose atom holds only the copy, {bad} with more; '
+          f'{outside} branches to copies from procedures without a dsp symbol')
     for x in examples:
-        print('   more:', x)
-    failures = bad
+        print('   found:', x)
+    failures = bad + outside
 sys.exit(1 if failures else 0)
