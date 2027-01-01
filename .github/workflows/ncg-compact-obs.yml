@@ -1,0 +1,72 @@
+name: ncg-compact-obs
+
+on:
+  push:
+    branches:
+      - ep/ncg-compact-obs
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  compact:
+    name: compaction tests, ${{ matrix.variant }} GHC
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, patched]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - uses: actions/download-artifact@v4
+        if: matrix.variant == 'patched'
+        with:
+          name: ghc-patched
+          run-id: 52999352432
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compiler and tests
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y libgmp-dev libnuma-dev zstd
+          if [ "${{ matrix.variant }}" = patched ]; then
+            zstd -dc ghc-patched.tar.zst | tar -C /home/runner -xf -
+            echo "GHC=/home/runner/ghc-install/bin/ghc" >> "$GITHUB_ENV"
+          else
+            echo "GHC=$(command -v ghc)" >> "$GITHUB_ENV"
+          fi
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
+
+      - name: Run with and without compaction
+        shell: bash
+        run: |
+          set +e
+          "$GHC" --info | grep -E 'Project version|Target platform'
+          cd "$HOME/ghc-9.14.2/testsuite/tests/rts"
+          run() {
+            name=$1
+            shift
+            "$@" > "/tmp/$name.out" 2> "/tmp/$name.err"
+            echo "$name: exit $?"
+            tail -3 "/tmp/$name.err"
+          }
+          "$GHC" -rtsopts -o T2047 T2047.hs > /dev/null
+          run "T2047 without -c" ./T2047
+          run "T2047 with -c" ./T2047 +RTS -c -RTS
+          "$GHC" -rtsopts -O2 -o T17088 T17088.hs > /dev/null
+          run "T17088 with -A256k" ./T17088 +RTS -A256k -RTS
+          run "T17088 with -c -A256k" ./T17088 +RTS -c -A256k -RTS
+          "$GHC" -rtsopts -O -o T14497-compact T14497-compact.hs > /dev/null
+          run "T14497-compact without -c" ./T14497-compact
+          run "T14497-compact with -c" ./T14497-compact +RTS -c -RTS
+          run "bug1010 compiled by GHC without -c" "$GHC" -fforce-recomp -o bug1010-a bug1010.hs
+          run "bug1010 compiled by GHC with -c" "$GHC" -fforce-recomp -o bug1010-b bug1010.hs +RTS -c -RTS
