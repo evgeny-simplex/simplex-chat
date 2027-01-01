@@ -44,6 +44,7 @@ jobs:
           curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
           patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-darwin-subsections-via-symbols.patch
           patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-ncg-size.patch
+          patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-shared-gc-paths.patch
           autoconf --version > "$HOME/autoconf-version.txt"
           head -1 "$HOME/autoconf-version.txt"
           cd "$HOME/ghc-9.14.2"
@@ -120,6 +121,17 @@ jobs:
           base=$(find "$HOME/ghc-install/lib" -name 'libHSghc-internal-*.a' ! -name '*_p.a' -print -quit)
           echo "$base: $(otool -hv "$base" | grep -c SUBSECTIONS_VIA_SYMBOLS) objects with SUBSECTIONS_VIA_SYMBOLS"
 
+      - name: Each shared GC path defined once
+        continue-on-error: true
+        shell: bash
+        run: |
+          nm -m out/simplex-chat > out/cli-symbols.txt
+          nm -m out/simplex-chat-test > out/test-symbols.txt
+          for f in out/cli-symbols.txt out/test-symbols.txt; do
+            python3 -c 'import collections, sys; c = collections.Counter(l.split()[-1] for l in open(sys.argv[1]) if "___stg_gc_slow_" in l and "undefined" not in l); d = [n for n, k in c.items() if k > 1]; print(sys.argv[1], len(c), "names,", len(d), "defined more than once", d[:5]); sys.exit(1 if d or not c else 0)' "$f"
+          done
+          grep "___stg_gc_slow_" out/cli-symbols.txt | head -3
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -155,11 +167,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: mac2-patched
+          name: mac2-g4
           path: |
             out/testsuite-mac.txt
             out/full-*.txt
             out/failed-*.txt
             out/rerun-*.txt
+            out/cli-symbols.txt
             out/simplex-chat
           retention-days: 14
