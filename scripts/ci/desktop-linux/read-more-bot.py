@@ -119,7 +119,7 @@ STEPS = [
     "💻 git -c core.commitGraph=false log --oneline -5",
     "🌐 Fetch https://github.com/simplex-chat/simplex-chat/pull/8629",
     "📖 Read packages/simplex-chat-mcp/src/hub.ts",
-    "🤖 Agent: Review the Read more fold",
+    "🤖 Agent: Review the fold link",
 ]
 
 
@@ -139,7 +139,7 @@ def narration(turn, lines):
 
 def answer(turn, lines):
     rng = random.Random(turn * 13)
-    body = [f"## Turn {turn}: what the trace shows", "", f"The **Read more** click reaches `detectGesture` in turn {turn}, {words(turn * 41, 8)}."]
+    body = [f"## Turn {turn}: what the trace shows", "", f"The **fold link** click reaches `detectGesture` in turn {turn}, {words(turn * 41, 8)}."]
     while len(body) < lines - 6:
         kind = rng.random()
         if kind < 0.45:
@@ -157,7 +157,7 @@ def done_line(turn):
 
 
 def card_text(turn, state, steps=0):
-    title = f"🤖 Explore · trace the Read more click {turn}"
+    title = f"🤖 Explore · trace the fold link click {turn}"
     if state == "ended":
         return small(f"{title} · ✅ {2 + turn % 5}:{turn % 60:02d} · {steps} steps · 16K tokens") + "\n" + small(f"The click reaches the fold in turn {turn}")
     return small(title) + "\n" + small(f"{steps} steps · since 10:{turn % 60:02d} UTC · last: 📖 Read ChatView.kt" if steps else f"since 10:{turn % 60:02d} UTC")
