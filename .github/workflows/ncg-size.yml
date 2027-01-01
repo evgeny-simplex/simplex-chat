@@ -3,7 +3,7 @@ name: ncg-size
 on:
   push:
     branches:
-      - ep/ncg-a3
+      - ep/ncg-g4
 
 permissions:
   actions: read
@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [patched]
+        variant: [g4]
     steps:
       - uses: actions/checkout@v4
 
@@ -42,9 +42,8 @@ jobs:
         run: |
           curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-src.tar.xz | tar -xJ -C "$HOME"
           curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
-          if [ "${{ matrix.variant }}" = patched ]; then
-            patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-ncg-size.patch
-          fi
+          patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-ncg-size.patch
+          patch -d "$HOME/ghc-9.14.2" -p1 < scripts/ncg/aarch64-shared-gc-paths.patch
 
       - name: Build GHC
         shell: bash
@@ -57,6 +56,14 @@ jobs:
           make install
           /home/runner/ghc-install/bin/ghc --info | grep -E 'Project version|Target platform'
 
+      - name: Shared GC paths in GHC's libraries
+        shell: bash
+        run: |
+          lib=$(find /home/runner/ghc-install/lib -name 'libHSghc-internal-*.a' ! -name '*_p.a' -print -quit)
+          nm "$lib" > ghc-internal-symbols.txt
+          echo "$lib: $(grep -c ' [TtWw] __stg_gc_slow_' ghc-internal-symbols.txt) definitions, $(grep -c ' U __stg_gc_slow_' ghc-internal-symbols.txt) references"
+          grep -q ' __stg_gc_slow_' ghc-internal-symbols.txt
+
       - name: Pack GHC
         shell: bash
         run: tar -C /home/runner -cf - ghc-install | zstd -T0 -3 > ghc-${{ matrix.variant }}.tar.zst
@@ -67,14 +74,14 @@ jobs:
           path: ghc-${{ matrix.variant }}.tar.zst
           retention-days: 7
 
-      - name: GHC testsuite, codeGen, numeric and primops
+      - name: GHC testsuite, codeGen, numeric, primops and rts
         continue-on-error: true
-        timeout-minutes: 110
+        timeout-minutes: 150
         shell: bash
         working-directory: /home/runner/ghc-9.14.2
         run: |
           hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf \
-            --test-root-dirs=testsuite/tests/codeGen:testsuite/tests/numeric:testsuite/tests/primops \
+            --test-root-dirs=testsuite/tests/codeGen:testsuite/tests/numeric:testsuite/tests/primops:testsuite/tests/rts \
             --summary=/home/runner/testsuite-${{ matrix.variant }}.txt
 
       - uses: actions/upload-artifact@v4
@@ -92,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [patched]
+        variant: [g4]
     steps:
       - uses: actions/checkout@v4
 
@@ -103,7 +110,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: ghc-${{ matrix.variant == 'patched' && 'patched' || 'stock' }}
+          name: ghc-${{ matrix.variant }}
 
       - name: GHC and libraries
         shell: bash
@@ -113,9 +120,6 @@ jobs:
           sudo apt-get update -q || echo "::warning::apt-get update failed"
           sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev pkg-config zstd sqlite3
           cp scripts/cabal.project.local.linux cabal.project.local
-          if [ "${{ matrix.variant }}" = regsgraph ]; then
-            printf '\npackage *\n    ghc-options: -fregs-graph\n' >> cabal.project.local
-          fi
           cat cabal.project.local
 
       - name: Build
@@ -131,6 +135,8 @@ jobs:
         shell: bash
         run: |
           python3 scripts/ncg/sizes.py out/simplex-chat-test out/simplex-chat --archives "$HOME/.cabal/store" "$HOME/.local/state/cabal/store" dist-newstyle /home/runner/ghc-install/lib | tee out/sizes-${{ matrix.variant }}.json
+          nm -S out/simplex-chat > out/cli-symbols.txt
+          python3 -c 'import sys; rows = [l.split() for l in open(sys.argv[1]) if " __stg_gc_slow_" in l]; open(sys.argv[2], "w").writelines(" ".join(r) + "\n" for r in rows); print(len(rows), "shared GC paths in the CLI,", sum(int(r[1], 16) for r in rows if len(r) == 4), "bytes")' out/cli-symbols.txt out/gc-slow-${{ matrix.variant }}.txt
 
       - uses: actions/setup-node@v4
         with:
@@ -143,10 +149,10 @@ jobs:
           npm ci
           npm run build
 
-      - name: Tests
+      - name: Tests with a small nursery
         timeout-minutes: 250
         shell: bash
-        run: bash scripts/ncg/suite.sh ${{ matrix.variant }} out/simplex-chat-test --jobs=4
+        run: bash scripts/ncg/suite.sh ${{ matrix.variant }} out/simplex-chat-test --jobs=4 +RTS -A64k -RTS
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -154,6 +160,7 @@ jobs:
           name: core-${{ matrix.variant }}
           path: |
             out/sizes-${{ matrix.variant }}.json
+            out/gc-slow-${{ matrix.variant }}.txt
             out/full-*.txt
             out/failed-*.txt
             out/rerun-*.txt
@@ -183,9 +190,9 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: core-stock
-          path: art/core-stock
-          run-id: 52949205756
+          name: core-patched
+          path: art/core-patched
+          run-id: 52999352432
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Tools and binaries
@@ -195,7 +202,7 @@ jobs:
           sudo apt-get install -y tmux sqlite3
           curl -fsSL -o smp-server https://github.com/simplex-chat/simplexmq/releases/download/v7.2.2/smp-server-ubuntu-24_04-aarch64
           variants=""
-          for v in stock patched regsgraph; do
+          for v in patched g4; do
             if [ -f art/core-$v/simplex-chat ]; then
               mkdir -p bin/$v
               cp art/core-$v/simplex-chat bin/$v/
@@ -215,6 +222,53 @@ jobs:
         with:
           name: bench
           path: bench/results
+          retention-days: 14
+
+  small-nursery-patched:
+    name: simplex-chat patched, small nursery
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-binary-patched
+          path: out
+          run-id: 52999352432
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Libraries
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev zstd sqlite3
+          chmod +x out/simplex-chat-test
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Badge web app for tests
+        shell: bash
+        working-directory: apps/simplex-store-service/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Tests with a small nursery
+        timeout-minutes: 250
+        shell: bash
+        run: bash scripts/ncg/suite.sh patched out/simplex-chat-test --jobs=4 +RTS -A64k -RTS
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: small-nursery-patched
+          path: |
+            out/full-*.txt
+            out/failed-*.txt
+            out/rerun-*.txt
           retention-days: 14
 
   mq:
@@ -238,7 +292,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [patched]
+        variant: [g4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -296,14 +350,14 @@ jobs:
           ln -sf ../../../libsodium-sumo/dist/modules-sumo-esm/libsodium-sumo.mjs node_modules/libsodium-wrappers-sumo/dist/modules-sumo-esm/libsodium-sumo.mjs
           npm run build
 
-      - name: Tests
+      - name: Tests with a small nursery
         timeout-minutes: 170
         shell: bash
         env:
           PGHOST: localhost
         run: |
           set +e
-          timeout 165m ./simplexmq-test --no-color 2>&1 | tee tests-mq-${{ matrix.variant }}.txt
+          timeout 165m ./simplexmq-test --no-color +RTS -A64k -RTS 2>&1 | tee tests-mq-${{ matrix.variant }}.txt
           code=${PIPESTATUS[0]}
           echo "exit $code"
           grep -E '^[0-9]+ examples' tests-mq-${{ matrix.variant }}.txt || echo "no summary"
