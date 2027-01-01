@@ -1,0 +1,145 @@
+name: ncg-rts-rerun
+
+on:
+  push:
+    branches:
+      - ep/ncg-rts-rerun
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  rts:
+    name: rts ${{ matrix.tests }}, ${{ matrix.variant }} GHC
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, patched, g4]
+        tests: [slow speed, GC ways]
+        include:
+          - variant: stock
+            ghc-run: 52949205756
+          - variant: patched
+            ghc-run: 53095509871
+          - variant: g4
+            ghc-run: 53110901430
+          - tests: slow speed
+            kind: slow
+            args: --test-speed=slow
+          - tests: GC ways
+            kind: gc-ways
+            args: --test-way=compacting_gc --test-way=nonmoving
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.12.2
+          cabal-version: 3.16.1.0
+
+      - name: Tools
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y build-essential libgmp-dev libnuma-dev libffi-dev libncurses-dev zlib1g-dev python3 autoconf automake zstd
+          cabal update
+          mkdir -p "$HOME/.local/bin"
+          cd "$HOME"
+          cabal install --install-method=copy --installdir="$HOME/.local/bin" alex happy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: GHC sources
+        shell: bash
+        run: |
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-src.tar.xz | tar -xJ -C "$HOME"
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ghc-${{ matrix.variant }}
+          run-id: ${{ matrix.ghc-run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Unpack GHC
+        shell: bash
+        working-directory: /home/runner/ghc-9.14.2
+        run: |
+          ./configure --prefix=/home/runner/ghc-install
+          zstd -dc "$GITHUB_WORKSPACE/ghc-${{ matrix.variant }}.tar.zst" | tar -C /home/runner -xf -
+          /home/runner/ghc-install/bin/ghc --info | grep -E 'Project version|Target platform'
+
+      - name: rts tests
+        continue-on-error: true
+        timeout-minutes: 300
+        shell: bash
+        working-directory: /home/runner/ghc-9.14.2
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python3 -I "$GITHUB_WORKSPACE/scripts/ncg/watchdog.py" 1800 60 /tmp/ghctest- | tee /home/runner/watchdog-${{ matrix.variant }}-${{ matrix.kind }}.txt &
+          set +e
+          hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf ${{ matrix.args }} \
+            --test-compiler=/home/runner/ghc-install/bin/ghc \
+            --test-root-dirs=testsuite/tests/rts \
+            --summary=/home/runner/rts-${{ matrix.variant }}-${{ matrix.kind }}.txt
+          status=$?
+          pkill -f scripts/ncg/watchdog.py
+          echo "hadrian exit $status"
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: rts-${{ matrix.variant }}-${{ matrix.kind }}
+          path: |
+            /home/runner/rts-${{ matrix.variant }}-${{ matrix.kind }}.txt
+            /home/runner/watchdog-${{ matrix.variant }}-${{ matrix.kind }}.txt
+          retention-days: 14
+
+  bench:
+    name: per-message CPU, stock and 3-hunk CLI
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-stock
+          path: art/core-stock
+          run-id: 52949205756
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: core-patched
+          path: art/core-patched
+          run-id: 53095509871
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tools and binaries
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y tmux sqlite3
+          curl -fsSL -o smp-server https://github.com/simplex-chat/simplexmq/releases/download/v7.2.2/smp-server-ubuntu-24_04-aarch64
+          for v in stock patched; do
+            mkdir -p bin/$v
+            cp art/core-$v/simplex-chat bin/$v/
+            chmod +x bin/$v/simplex-chat
+          done
+          ls -la bin/*
+
+      - name: Per-message CPU, 3 rounds of 300 messages
+        shell: bash
+        run: bash scripts/ncg/bench.sh smp-server 3 300 stock patched
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: bench
+          path: bench/results
+          retention-days: 14
