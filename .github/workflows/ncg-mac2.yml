@@ -121,6 +121,17 @@ jobs:
           base=$(find "$HOME/ghc-install/lib" -name 'libHSghc-internal-*.a' ! -name '*_p.a' -print -quit)
           echo "$base: $(otool -hv "$base" | grep -c SUBSECTIONS_VIA_SYMBOLS) objects with SUBSECTIONS_VIA_SYMBOLS"
 
+      - name: Only branches refer to shared GC paths
+        continue-on-error: true
+        shell: bash
+        run: |
+          base=$(find "$HOME/ghc-install/lib" -name 'libHSghc-internal-*.a' ! -name '*_p.a' -print -quit)
+          { otool -rv "$base"; find dist-newstyle -name '*.o' -print0 | xargs -0 otool -rv; } \
+            | awk '/___stg_gc_slow_/ { for (i = 1; i <= NF; i++) if ($i ~ /^(BR26|PAGE21|PAGOF12|SUB|UNSIGND|GOTLDP|GOTLDPOF|PTRTGOT|TLVLDP|TLVLDPOF)$/) { n[$i]++; break } } END { for (t in n) print t, n[t] }' \
+            | tee out/gc-slow-relocs.txt
+          grep -q '^BR26 ' out/gc-slow-relocs.txt
+          if grep -v '^BR26 ' out/gc-slow-relocs.txt; then echo "a relocation other than a branch refers to a shared GC path"; exit 1; fi
+
       - name: Each shared GC path defined once
         continue-on-error: true
         shell: bash
@@ -174,5 +185,6 @@ jobs:
             out/failed-*.txt
             out/rerun-*.txt
             out/cli-symbols.txt
+            out/gc-slow-relocs.txt
             out/simplex-chat
           retention-days: 14
