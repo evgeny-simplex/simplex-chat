@@ -1,3 +1,4 @@
+import difflib
 import os
 import re
 import subprocess
@@ -63,7 +64,9 @@ def find(text, png, pane=None, bottom=False):
     exact = [t for t in lines if norm(t["text"]) == target]
     starts = [t for t in lines if norm(t["text"]).startswith(target)]
     contains = [t for t in lines if target in norm(t["text"])]
-    return (exact or starts or contains or [None])[0]
+    close = sorted(((difflib.SequenceMatcher(None, norm(t["text"]), target).ratio(), t) for t in lines if len(target) >= 10), key=lambda rt: -rt[0])
+    similar = [t for ratio, t in close[:1] if ratio >= 0.7]
+    return (exact or starts or contains or similar or [None])[0]
 
 
 def wait(text, secs, shots, pane=None, bottom=False):
