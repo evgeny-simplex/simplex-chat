@@ -104,6 +104,10 @@ on:
         description: Run of simplex-chat/simplex-chat whose artifact ios-core-nix the harness macsmall links, measured as small-core with NSE_RTS_MASTER
         type: string
         default: ""
+      small_core_repo:
+        description: Repository of small_core_run
+        type: string
+        default: simplex-chat/simplex-chat
 
 permissions:
   contents: read
@@ -862,7 +866,7 @@ jobs:
         with:
           name: ios-core-nix
           path: ${{ runner.temp }}/cores/small
-          repository: simplex-chat/simplex-chat
+          repository: ${{ inputs.small_core_repo }}
           run-id: ${{ inputs.small_core_run }}
           github-token: ${{ github.token }}
 
