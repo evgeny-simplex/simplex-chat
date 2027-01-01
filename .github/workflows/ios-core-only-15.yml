@@ -34,12 +34,13 @@ jobs:
       - name: Build iOS core with Nix
         timeout-minutes: 320
         shell: bash
+        env:
+          NIX_CONFIG: access-tokens = github.com=${{ github.token }}
         run: scripts/ci/ios-nix-core.sh "$RUNNER_TEMP/core"
 
       - name: Show the core's store path
         run: |
           readlink "$RUNNER_TEMP/result"
-          /nix/var/nix/profiles/default/bin/nix path-info --json "$(readlink "$RUNNER_TEMP/result")"
           shasum -a 256 "$RUNNER_TEMP/core/pkg-ios-aarch64-swift-json.zip"
 
       - name: Upload iOS core
