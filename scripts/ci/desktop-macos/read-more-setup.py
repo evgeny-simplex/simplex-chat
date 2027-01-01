@@ -110,8 +110,11 @@ def join():
 
 
 for group in ("worksession", "mainboard"):
-    click(group, 120, pane="left", loose=False)
-    wait("Join group")
+    for _ in range(5):
+        click(group, 120, pane="left", loose=False)
+        if mui.wait("Join group", 6, SHOTS):
+            break
+        log(f"no \"Join group\" after the click on {group}, the chat list moved")
     shot(f"join-{group}")
     join()
     time.sleep(3)
