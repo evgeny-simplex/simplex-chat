@@ -1,4 +1,5 @@
 #include <mach/mach.h>
+#include <mach/mach_time.h>
 #include <mach/mach_vm.h>
 #include <mach/vm_page_size.h>
 #include <stdint.h>
@@ -92,10 +93,77 @@ static void pressure(char variant, char *first_piece)
     report(variant, "ballast released", first_piece);
 }
 
+static double now_us(void)
+{
+    static mach_timebase_info_data_t tb;
+    if (tb.denom == 0) {
+        mach_timebase_info(&tb);
+    }
+    return (double)mach_absolute_time() * tb.numer / tb.denom / 1000.0;
+}
+
+static double advise_all(char *base, size_t size, int n, int advice)
+{
+    double t0 = now_us();
+    for (int i = 0; i < n; i++) {
+        if (madvise(base + (size_t)i * size, size, advice) != 0) {
+            perror("madvise");
+            break;
+        }
+    }
+    return (now_us() - t0) / n;
+}
+
+static double touch_all(char *base, size_t bytes)
+{
+    volatile char *v = base;
+    double t0 = now_us();
+    for (size_t off = 0; off < bytes; off += vm_page_size) {
+        v[off] = (char)(off >> 14);
+    }
+    return (now_us() - t0) / (double)(bytes / vm_page_size);
+}
+
+static void timing(char *p)
+{
+    static const size_t sizes[] = {(size_t)16 << 10, (size_t)64 << 10, (size_t)1 << 20};
+    char *m = p + middle_offset;
+    for (unsigned k = 0; k < sizeof(sizes) / sizeof(sizes[0]); k++) {
+        size_t size = sizes[k];
+        int n = middle_size / size < 1000 ? (int)(middle_size / size) : 1000;
+        size_t bytes = (size_t)n * size;
+
+        fill(m, bytes, 3);
+        double touch_plain = touch_all(m, bytes);
+        double reusable = advise_all(m, size, n, MADV_FREE_REUSABLE);
+        double touch_released = touch_all(m, bytes);
+        double reuse_after_store = advise_all(m, size, n, MADV_FREE_REUSE);
+
+        fill(m, bytes, 4);
+        advise_all(m, size, n, MADV_FREE_REUSABLE);
+        double reuse_before_store = advise_all(m, size, n, MADV_FREE_REUSE);
+        double touch_reused = touch_all(m, bytes);
+
+        double reuse_unreleased = advise_all(m, size, n, MADV_FREE_REUSE);
+        madvise(p, middle_offset, MADV_FREE_REUSABLE);
+        double reuse_unreleased_other = advise_all(m, size, n, MADV_FREE_REUSE);
+        madvise(p, middle_offset, MADV_FREE_REUSE);
+
+        printf("i size=%zuK calls=%d us/call: reusable=%.2f reuse_after_store=%.2f reuse_before_store=%.2f"
+               " reuse_unreleased=%.2f reuse_unreleased_other_reusable=%.2f"
+               " | us/page: store=%.3f store_after_reusable=%.3f store_after_reuse=%.3f\n",
+               size >> 10, n, reusable, reuse_after_store, reuse_before_store,
+               reuse_unreleased, reuse_unreleased_other,
+               touch_plain, touch_released, touch_reused);
+        fflush(stdout);
+    }
+    report('i', "after timing", p);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        fprintf(stderr, "usage: %s a|b|c|d|e|f|g|h [pressure]\n", argv[0]);
+        fprintf(stderr, "usage: %s a|b|c|d|e|f|g|h|i [pressure]\n", argv[0]);
         return 2;
     }
     char variant = argv[1][0];
@@ -109,6 +177,11 @@ int main(int argc, char **argv)
     report(variant, "mapped", p);
     fill(p, total, 1);
     report(variant, "written", p);
+    if (variant == 'i') {
+        timing(p);
+        munmap(p, total);
+        return 0;
+    }
 
     mach_vm_address_t addr = (mach_vm_address_t)m;
     switch (variant) {

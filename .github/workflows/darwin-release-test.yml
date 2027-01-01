@@ -35,6 +35,10 @@ jobs:
       - name: Build
         run: cc -O2 -Wall -o "$RUNNER_TEMP/release-test" scripts/ci/darwin-release-test.c
 
+      - name: Time release and reuse calls
+        run: |
+          for round in 1 2 3; do "$RUNNER_TEMP/release-test" i; done
+
       - name: Run
         run: |
           for round in 1 2; do
