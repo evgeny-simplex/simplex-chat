@@ -6,6 +6,7 @@ on:
       - ep/ncg-mac2
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -78,6 +79,7 @@ jobs:
           if grep -q "define USE_LARGE_ADDRESS_SPACE" "$conf"; then echo "large address space on"; exit 1; fi
 
       - name: Shared GC path atoms and jump tables in GHC's stage-1 build
+        id: layout_stage1
         continue-on-error: true
         shell: bash
         run: |
@@ -89,12 +91,13 @@ jobs:
             find _build/stage1 -name '*.dyn_o' -print0 | xargs -0 python3 -I "$w/scripts/ncg/layout.py" objects || status=1
             find _build/stage1 -name '*.o' -print0 | xargs -0 python3 -I "$w/scripts/ncg/layout.py" objects || status=1
             python3 -I "$w/scripts/ncg/layout.py" image _build/stage1/bin/ghc-pkg _build/stage1/bin/ghc || status=1
-            for d in _build/stage1/libraries/*/; do
-              p=$(basename "$d")
+            find _build/stage1/lib -name 'libHS*.dylib' -print0 | xargs -0 python3 -I "$w/scripts/ncg/layout.py" image || status=1
+            for b in $(find _build/stage1/libraries _build/stage1/compiler -maxdepth 3 -type d -name build); do
+              p=$(basename "$(dirname "$b")")
+              if [ "$p" = compiler ]; then p=ghc; fi
               img=$(find _build/stage1/lib -name "libHS$p-[0-9]*.dylib" -print -quit)
               if [ -z "$img" ]; then continue; fi
-              echo "$p: $(find "$d" -name '*.dyn_o' -print0 | xargs -0 otool -rv | grep -c '___stg_gc_slow_' || true) relocations to shared GC paths in its objects"
-              python3 -I "$w/scripts/ncg/layout.py" image "$img" || status=1
+              echo "$p: $(find "$b" -name '*.dyn_o' -print0 | xargs -0 otool -rv | grep -c '___stg_gc_slow_' || true) relocations to shared GC paths in its objects, $(python3 -I "$w/scripts/ncg/layout.py" image "$img" | grep -o '[0-9]* b land on a copy') in $(basename "$img")"
             done
             echo "layout status $status"
           } 2>&1 | tee "$w/out/layout-stage1.txt"
@@ -145,6 +148,7 @@ jobs:
           echo "$base: $(otool -hv "$base" | grep -c SUBSECTIONS_VIA_SYMBOLS) objects with SUBSECTIONS_VIA_SYMBOLS"
 
       - name: Only branches refer to shared GC paths
+        id: relocs
         continue-on-error: true
         shell: bash
         run: |
@@ -156,6 +160,7 @@ jobs:
           if grep -v '^BR26 ' out/gc-slow-relocs.txt; then echo "a relocation other than a branch refers to a shared GC path"; exit 1; fi
 
       - name: Each shared GC path defined once
+        id: defined_once
         continue-on-error: true
         shell: bash
         run: |
@@ -164,6 +169,7 @@ jobs:
           python3 -I scripts/ncg/definedonce.py out/cli-symbols.txt out/test-symbols.txt
 
       - name: Shared GC path atoms and jump tables in the simplex-chat build
+        id: layout_build
         continue-on-error: true
         shell: bash
         run: |
@@ -221,4 +227,91 @@ jobs:
             out/layout-stage1.txt
             out/layout-simplex-chat.txt
             out/simplex-chat
+          retention-days: 14
+
+      - name: Shared GC path checks
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          echo "stage-1 layout: ${{ steps.layout_stage1.outcome }}"
+          echo "relocation types: ${{ steps.relocs.outcome }}"
+          echo "defined once: ${{ steps.defined_once.outcome }}"
+          echo "simplex-chat layout: ${{ steps.layout_build.outcome }}"
+          test "${{ steps.layout_stage1.outcome }}" = success
+          test "${{ steps.relocs.outcome }}" = success
+          test "${{ steps.defined_once.outcome }}" = success
+          test "${{ steps.layout_build.outcome }}" = success
+
+  t27131:
+    name: T27131 threaded2, 10 runs, ${{ matrix.variant }} GHC
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, patched]
+        include:
+          - variant: stock
+            ghc-run: 52949205756
+          - variant: patched
+            ghc-run: 53095509871
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.12.2
+          cabal-version: 3.16.1.0
+
+      - name: Tools
+        shell: bash
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y build-essential libgmp-dev libnuma-dev libffi-dev libncurses-dev zlib1g-dev python3 autoconf automake zstd
+          cabal update
+          mkdir -p "$HOME/.local/bin"
+          cd "$HOME"
+          cabal install --install-method=copy --installdir="$HOME/.local/bin" alex happy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: GHC sources
+        shell: bash
+        run: |
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-src.tar.xz | tar -xJ -C "$HOME"
+          curl -fsSL https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-testsuite.tar.xz | tar -xJ -C "$HOME"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ghc-${{ matrix.variant }}
+          run-id: ${{ matrix.ghc-run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Unpack GHC
+        shell: bash
+        working-directory: /home/runner/ghc-9.14.2
+        run: |
+          ./configure --prefix=/home/runner/ghc-install
+          zstd -dc "$GITHUB_WORKSPACE/ghc-${{ matrix.variant }}.tar.zst" | tar -C /home/runner -xf -
+          /home/runner/ghc-install/bin/ghc --info | grep -E 'Project version|Target platform'
+
+      - name: T27131 in the threaded2 way, 10 runs
+        shell: bash
+        working-directory: /home/runner/ghc-9.14.2
+        run: |
+          mkdir -p /home/runner/t27131
+          pass=0
+          for i in $(seq 1 10); do
+            hadrian/build -j4 --flavour=release+no_profiled_libs --docs=none test --skip-perf --only=T27131 --test-way=threaded2 \
+              --test-compiler=/home/runner/ghc-install/bin/ghc --test-root-dirs=testsuite/tests/rts \
+              --summary=/home/runner/t27131/summary-$i.txt > /home/runner/t27131/log-$i.txt 2>&1 || true
+            if grep -q '^ *1 expected passes' /home/runner/t27131/summary-$i.txt; then pass=$((pass + 1)); result=pass; else result=fail; fi
+            echo "run $i: $result $(grep -h -E '^[-+]\([0-9],' /home/runner/t27131/log-$i.txt | tr '\n' ' ')"
+          done
+          echo "T27131 threaded2, ${{ matrix.variant }} GHC: $pass of 10 passed"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: t27131-${{ matrix.variant }}
+          path: /home/runner/t27131
           retention-days: 14
