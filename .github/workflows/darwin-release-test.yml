@@ -38,7 +38,7 @@ jobs:
       - name: Run
         run: |
           for round in 1 2; do
-            for v in a b c d e; do "$RUNNER_TEMP/release-test" "$v"; done
+            for v in a b c d e f g h; do "$RUNNER_TEMP/release-test" "$v"; done
           done
 
       - name: Run with memory pressure
@@ -46,3 +46,4 @@ jobs:
           "$RUNNER_TEMP/release-test" a pressure || echo "exit $?"
           "$RUNNER_TEMP/release-test" d pressure || echo "exit $?"
           "$RUNNER_TEMP/release-test" b pressure || echo "exit $?"
+          "$RUNNER_TEMP/release-test" g pressure || echo "exit $?"
