@@ -97,8 +97,8 @@ jobs:
               python3 -I "$w/scripts/ncg/layout.py" image "$img" || status=1
             done
             echo "layout status $status"
-          } 2>&1 | tee out/layout-stage1.txt
-          grep -q '^layout status 0$' out/layout-stage1.txt
+          } 2>&1 | tee "$w/out/layout-stage1.txt"
+          grep -q '^layout status 0$' "$w/out/layout-stage1.txt"
 
       - name: GHC testsuite, codeGen, numeric and primops
         continue-on-error: true
@@ -161,10 +161,7 @@ jobs:
         run: |
           nm -m out/simplex-chat > out/cli-symbols.txt
           nm -m out/simplex-chat-test > out/test-symbols.txt
-          for f in out/cli-symbols.txt out/test-symbols.txt; do
-            python3 -c 'import collections, sys; c = collections.Counter(l.split()[-1] for l in open(sys.argv[1]) if "___stg_gc_slow_" in l and "undefined" not in l); d = [n for n, k in c.items() if k > 1]; print(sys.argv[1], len(c), "names,", len(d), "defined more than once", d[:5]); sys.exit(1 if d or not c else 0)' "$f"
-          done
-          grep "___stg_gc_slow_" out/cli-symbols.txt | head -3
+          python3 -I scripts/ncg/definedonce.py out/cli-symbols.txt out/test-symbols.txt
 
       - name: Shared GC path atoms and jump tables in the simplex-chat build
         continue-on-error: true
