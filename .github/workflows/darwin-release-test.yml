@@ -38,6 +38,7 @@ jobs:
       - name: Time release and reuse calls
         run: |
           for round in 1 2 3; do "$RUNNER_TEMP/release-test" i; done
+          for round in 1 2; do "$RUNNER_TEMP/release-test" j; done
 
       - name: Run
         run: |

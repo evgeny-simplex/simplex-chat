@@ -2,6 +2,7 @@
 #include <mach/mach_time.h>
 #include <mach/mach_vm.h>
 #include <mach/vm_page_size.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -160,10 +161,47 @@ static void timing(char *p)
     report('i', "after timing", p);
 }
 
+static double footprint_kib(void)
+{
+    task_vm_info_data_t t;
+    mach_msg_type_number_t tn = TASK_VM_INFO_COUNT;
+    task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&t, &tn);
+    return t.phys_footprint / 1024.0;
+}
+
+static void unaligned(char *p)
+{
+    char *m = p + middle_offset;
+    size_t size = (size_t)1 << 20;
+    size_t edge = 4096;
+
+    fill(m, size, 5);
+    double written = footprint_kib();
+    madvise(m, size, MADV_FREE_REUSABLE);
+    double released = footprint_kib();
+    fill(m, size, 6);
+    double stored = footprint_kib();
+    int r = madvise(m + edge, size - 2 * edge, MADV_FREE_REUSE);
+    int e = r != 0 ? errno : 0;
+    double reused = footprint_kib();
+    printf("j unaligned REUSE: result=%d errno=%d | KiB against written: released=%+.0f stored=%+.0f reused=%+.0f\n",
+           r, e, released - written, stored - written, reused - written);
+
+    fill(m, size, 7);
+    written = footprint_kib();
+    r = madvise(m + edge, size - 2 * edge, MADV_FREE_REUSABLE);
+    e = r != 0 ? errno : 0;
+    released = footprint_kib();
+    madvise(m, size, MADV_FREE_REUSE);
+    printf("j unaligned REUSABLE: result=%d errno=%d | KiB against written: released=%+.0f (page %zu KiB)\n",
+           r, e, released - written, (size_t)vm_page_size / 1024);
+    fflush(stdout);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        fprintf(stderr, "usage: %s a|b|c|d|e|f|g|h|i [pressure]\n", argv[0]);
+        fprintf(stderr, "usage: %s a|b|c|d|e|f|g|h|i|j [pressure]\n", argv[0]);
         return 2;
     }
     char variant = argv[1][0];
@@ -179,6 +217,11 @@ int main(int argc, char **argv)
     report(variant, "written", p);
     if (variant == 'i') {
         timing(p);
+        munmap(p, total);
+        return 0;
+    }
+    if (variant == 'j') {
+        unaligned(p);
         munmap(p, total);
         return 0;
     }
