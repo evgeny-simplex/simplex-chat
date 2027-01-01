@@ -1,5 +1,6 @@
 #include <dlfcn.h>
 #include <mach-o/loader.h>
+#include <mach/mach.h>
 #include <malloc/malloc.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -108,12 +109,25 @@ static void print_stats(const char *name) {
            mblocks_allocated, peak_mblocks_allocated);
 }
 
+static void print_vm_info(const char *name, const char *when) {
+    task_vm_info_data_t t;
+    mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&t, &n) != KERN_SUCCESS) return;
+    printf("VMINFO %s %s footprint %llu internal %llu reusable %llu compressed %llu\n", name, when,
+           (unsigned long long)t.phys_footprint, (unsigned long long)t.internal,
+           (unsigned long long)t.reusable, (unsigned long long)t.compressed);
+}
+
 static void mark(const char *name, int pause_s, int dump) {
     if (pages_dir) record_pages(name, dump);
     if (nse_stats) print_stats(name);
+    if (nse_stats) print_vm_info(name, "at");
     printf("MARK %s %lld\n", name, now_ms());
     fflush(stdout);
-    if (pause_s > 0) sleep(pause_s);
+    if (pause_s > 0) {
+        sleep(pause_s);
+        if (nse_stats) print_vm_info(name, "after");
+    }
 }
 
 static void mark_cycle(const char *name, int cycle, int pause_s) {
