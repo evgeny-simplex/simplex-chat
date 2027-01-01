@@ -94,3 +94,7 @@ def key(name, cmd=False):
 
 def type_text(text):
     run(f"{BIN}/rminput", "type", text)
+
+
+def copy(text):
+    subprocess.run(["pbcopy"], input=text, text=True, check=True)
