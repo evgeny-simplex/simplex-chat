@@ -1,0 +1,132 @@
+name: ncg-mq-control
+
+on:
+  push:
+    branches:
+      - ep/ncg-mq-control
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  mq:
+    name: simplexmq ${{ matrix.variant }}, small nursery, reruns
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+          --shm-size 1g
+        ports:
+          - 5432:5432
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, patched, g4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: simplex-chat/simplexmq
+          ref: 3c607d362bc8b0734799a92773ae1adf83e2565d
+          submodules: recursive
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - uses: actions/download-artifact@v4
+        if: matrix.variant != 'stock'
+        with:
+          name: ghc-${{ matrix.variant }}
+          run-id: 53095509871
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: GHC and libraries
+        shell: bash
+        run: |
+          if [ "${{ matrix.variant }}" = stock ]; then
+            echo "GHC=$(command -v ghc)" >> "$GITHUB_ENV"
+          else
+            zstd -dc ghc-*.tar.zst | tar -C /home/runner -xf -
+            rm ghc-*.tar.zst
+            echo "GHC=/home/runner/ghc-install/bin/ghc" >> "$GITHUB_ENV"
+          fi
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev libpq-dev pkg-config zstd postgresql-client sqlite3 libsqlite3-dev
+
+      - name: Build
+        shell: bash
+        run: |
+          "$GHC" --info | grep -E 'Project version|Target platform'
+          cabal update
+          cabal build -w "$GHC" -j2 --enable-tests -fserver_postgres test:simplexmq-test
+          cp "$(cabal list-bin -w "$GHC" --enable-tests -fserver_postgres test:simplexmq-test)" simplexmq-test
+
+      - name: Increase PostgreSQL connection limit
+        shell: bash
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_connections = 500"
+          docker restart ${{ job.services.postgres.id }}
+          timeout 60 sh -c 'until docker exec ${{ job.services.postgres.id }} pg_isready -U postgres; do sleep 1; done'
+
+      - name: Mount RAM disk for tests
+        shell: bash
+        run: |
+          mkdir -p tests/tmp
+          sudo mount -t tmpfs -o size=2G tmpfs tests/tmp
+          sudo chown $(id -u):$(id -g) tests/tmp
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build xftp-web for tests
+        working-directory: xftp-web
+        shell: bash
+        run: |
+          npm install
+          ln -sf ../../../libsodium-sumo/dist/modules-sumo-esm/libsodium-sumo.mjs node_modules/libsodium-wrappers-sumo/dist/modules-sumo-esm/libsodium-sumo.mjs
+          npm run build
+
+      - name: Tests with a small nursery, failures rerun 5 times
+        timeout-minutes: 330
+        shell: bash
+        env:
+          PGHOST: localhost
+        run: |
+          set +e
+          v=${{ matrix.variant }}
+          mkdir -p out
+          timeout 165m ./simplexmq-test --no-color +RTS -A64k -RTS > out/full-$v.txt 2>&1
+          echo "whole suite exit $?"
+          grep -E '^[0-9]+ examples' out/full-$v.txt || echo "no summary"
+          grep -o -E 'To rerun use: --match "[^"]*"' out/full-$v.txt | sed -E 's/^To rerun use: --match "(.*)"$/\1/' > out/failed-$v.txt
+          echo "failed: $(wc -l < out/failed-$v.txt)"
+          cat out/failed-$v.txt
+          args=()
+          while read -r p; do
+            if [ -n "$p" ]; then args+=(-m "$p"); fi
+          done < out/failed-$v.txt
+          if [ "${#args[@]}" -eq 0 ]; then exit 0; fi
+          for i in 1 2 3 4 5; do
+            timeout 30m ./simplexmq-test --no-color +RTS -A64k -RTS "${args[@]}" > out/rerun-$v-$i.txt 2>&1
+            echo "rerun $i exit $?"
+            grep -E '^[0-9]+ examples' out/rerun-$v-$i.txt || echo "no summary"
+            grep -o -E 'To rerun use: --match "[^"]*"' out/rerun-$v-$i.txt || true
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mq-control-${{ matrix.variant }}
+          path: out
+          retention-days: 14
