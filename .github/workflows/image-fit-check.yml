@@ -1,0 +1,62 @@
+name: image-fit-check
+
+on:
+  push:
+    branches:
+      - ep/image-fit-digests-check
+
+permissions:
+  contents: read
+
+jobs:
+  image-tests:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        if: runner.os == 'macOS'
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: 9.14.2
+          cabal-version: 3.16.1.0
+
+      - name: System libraries (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install openssl@3.0
+          {
+            echo "ignore-project: False"
+            echo "package simplexmq"
+            echo "    extra-include-dirs: /opt/homebrew/opt/openssl@3.0/include"
+            echo "    extra-lib-dirs: /opt/homebrew/opt/openssl@3.0/lib"
+            echo ""
+            echo "package direct-sqlcipher"
+            echo "    extra-include-dirs: /opt/homebrew/opt/openssl@3.0/include"
+            echo "    extra-lib-dirs: /opt/homebrew/opt/openssl@3.0/lib"
+            echo "    flags: +openssl"
+          } > cabal.project.local
+
+      - name: System libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q || echo "::warning::apt-get update failed"
+          sudo apt-get install -y libgmp-dev zlib1g-dev libnuma-dev libssl-dev pkg-config
+          cp scripts/cabal.project.local.linux cabal.project.local
+
+      - name: Image tests and the C API image tests
+        shell: bash
+        run: |
+          uname -m
+          cabal update
+          cabal build -j --enable-tests --ghc-options=-O0 test:simplex-chat-test
+          mkdir -p tests/tmp
+          "$(cabal list-bin --enable-tests --ghc-options=-O0 test:simplex-chat-test)" --no-color -m "/Image resize/" | tee image-tests.txt
