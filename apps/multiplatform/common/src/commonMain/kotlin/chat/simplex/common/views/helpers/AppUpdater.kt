@@ -347,18 +347,12 @@ internal enum class AppSource(val certificate: String, val checkedChannels: Set<
   ALPHA_APKS("44:F3:7D:0F:26:CD:85:0E:7F:69:40:AD:F4:84:95:E7:D6:11:DD:E0:BE:C2:66:CB:1D:99:9D:29:31:26:6F:05", setOf(AppUpdatesChannel.INTERNAL)),
   ALPHA_PLAY("0E:F8:E0:64:6D:DC:A0:7E:21:2D:C3:84:D9:AB:19:EB:8A:3E:40:C6:A8:53:C6:35:40:31:7D:10:67:56:C0:17", setOf(AppUpdatesChannel.INTERNAL)),
   RELEASE_APKS("3C:52:C4:FD:3C:AD:1C:07:C9:B0:0A:70:80:E3:58:FA:B9:FE:FC:B8:AF:5A:EC:14:77:65:F1:6D:0F:21:AD:85", setOf(AppUpdatesChannel.STABLE, AppUpdatesChannel.BETA)),
-  PLAY_STORE("5E:3E:DC:C2:00:FB:A8:D5:F4:88:F3:CA:4C:32:5B:05:78:C5:6A:9C:03:A1:CC:B5:92:9C:D7:5C:7E:57:E2:4D", setOf(AppUpdatesChannel.STABLE), AppStore.GOOGLE_PLAY),
+  PLAY_STORE("5E:3E:DC:C2:00:FB:A8:D5:F4:88:F3:CA:4C:32:5B:05:78:C5:6A:9C:03:A1:CC:B5:92:9C:D7:5C:7E:57:E2:4D", setOf(AppUpdatesChannel.STABLE, AppUpdatesChannel.BETA), AppStore.GOOGLE_PLAY),
   F_DROID("AE:C1:95:DC:FD:46:14:BD:3A:91:EC:26:D1:D5:14:C8:75:71:C5:CC:8D:CF:48:08:3F:92:83:14:3C:A2:B9:A6", setOf(AppUpdatesChannel.STABLE), AppStore.F_DROID);
-
-  val listedChannels: List<AppUpdatesChannel> get() =
-    AppUpdatesChannel.entries.filter { it == AppUpdatesChannel.DISABLED || checksUpdates(it) || needsReinstall(it) }
 
   fun checksUpdates(channel: AppUpdatesChannel): Boolean = channel in checkedChannels
 
-  fun needsReinstall(channel: AppUpdatesChannel): Boolean =
-    channel != AppUpdatesChannel.DISABLED && (channel == AppUpdatesChannel.INTERNAL) != checksUpdates(AppUpdatesChannel.INTERNAL)
-
-  fun channelText(channel: AppUpdatesChannel): String = if (store != null && checksUpdates(channel)) store.label else channel.text
+  fun needsReinstall(channel: AppUpdatesChannel): Boolean = channel != AppUpdatesChannel.DISABLED && !checksUpdates(channel)
 
   fun checkText(channel: AppUpdatesChannel): String = generalGetString(
     when {
@@ -396,6 +390,7 @@ internal var fDroidApiUrl = "https://f-droid.org"
 private const val FDROID_RESPONSE_LIMIT = 4_096L
 private val PLAY_SHARING_LINK = Regex("https://play\\.google\\.com/apps/test/\\S+")
 private const val PLAY_SHARING_NOTES = "Google Play, internal app sharing"
+private const val PLAY_TESTING_PAGE = "https://play.google.com/apps/testing/$APP_ID"
 private const val ALPHA_RELEASES_PAGE = "https://github.com/simplex-chat/simplex-chat-test/releases/latest"
 private const val BETA_RELEASES_PAGE = "https://github.com/simplex-chat/simplex-chat/releases"
 private const val DOWNLOADS_PAGE = "https://simplex.chat/downloads/"
@@ -403,12 +398,17 @@ private const val DOWNLOADS_PAGE = "https://simplex.chat/downloads/"
 internal fun apkAssetName(is64Bit: Boolean): String = if (is64Bit) "simplex-aarch64.apk" else "simplex-armv7a.apk"
 
 internal fun selectUpdateChannel(source: AppSource, channel: AppUpdatesChannel) {
-  if (source.needsReinstall(channel)) {
-    showReinstallAlert(channel)
-  } else {
-    appPrefs.appUpdateChannel.set(channel)
-    setupUpdateChecker()
+  val beta = appPrefs.appUpdateChannel.get() == AppUpdatesChannel.BETA
+  when {
+    source.needsReinstall(channel) -> showReinstallAlert(channel)
+    source.store == AppStore.GOOGLE_PLAY && (channel == AppUpdatesChannel.BETA && !beta || channel == AppUpdatesChannel.STABLE && beta) -> showPlayTestingAlert(channel)
+    else -> saveUpdateChannel(channel)
   }
+}
+
+private fun saveUpdateChannel(channel: AppUpdatesChannel) {
+  appPrefs.appUpdateChannel.set(channel)
+  setupUpdateChecker()
 }
 
 internal class SourceUpdate(val release: GitHubRelease, val offer: ReleaseOffer)
@@ -485,17 +485,37 @@ internal fun showReinstallAlert(channel: AppUpdatesChannel) {
     AppUpdatesChannel.BETA -> BETA_RELEASES_PAGE
     else -> DOWNLOADS_PAGE
   }
-  AlertManager.shared.showAlertDialogButtonsColumn(
+  showLinkAlert(
     generalGetString(MR.strings.app_check_for_updates_reinstall_title),
-    text = generalGetString(MR.strings.app_check_for_updates_reinstall_desc).format(channel.text),
+    generalGetString(MR.strings.app_check_for_updates_reinstall_desc).format(channel.text),
+    generalGetString(MR.strings.app_check_for_updates_button_download_release).format(channel.text),
+    link
+  )
+}
+
+internal fun showPlayTestingAlert(channel: AppUpdatesChannel) {
+  val beta = channel == AppUpdatesChannel.BETA
+  showLinkAlert(
+    generalGetString(if (beta) MR.strings.app_check_for_updates_play_beta_title else MR.strings.app_check_for_updates_play_stable_title),
+    generalGetString(if (beta) MR.strings.app_check_for_updates_play_beta_desc else MR.strings.app_check_for_updates_play_stable_desc),
+    generalGetString(MR.strings.app_check_for_updates_button_open_store).format(AppStore.GOOGLE_PLAY.label),
+    PLAY_TESTING_PAGE
+  ) { saveUpdateChannel(channel) }
+}
+
+private fun showLinkAlert(title: String, text: String, button: String, link: String, opened: () -> Unit = {}) {
+  AlertManager.shared.showAlertDialogButtonsColumn(
+    title,
+    text = text,
     buttons = {
       Column {
         val uriHandler = LocalUriHandler.current
         SectionItemView({
           AlertManager.shared.hideAlert()
+          opened()
           uriHandler.openUriCatching(link)
         }) {
-          Text(generalGetString(MR.strings.app_check_for_updates_button_download_release).format(channel.text), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+          Text(button, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
         }
         SectionItemView({
           AlertManager.shared.hideAlert()
@@ -509,7 +529,7 @@ internal fun showReinstallAlert(channel: AppUpdatesChannel) {
 
 @Composable
 internal fun UpdateChannelSetting(source: AppSource, selected: State<AppUpdatesChannel>, onSelected: (AppUpdatesChannel) -> Unit) {
-  ExposedDropDownSettingRow(stringResource(MR.strings.app_check_for_updates), source.listedChannels.map { it to source.channelText(it) }, selected, onSelected = onSelected)
+  ExposedDropDownSettingRow(stringResource(MR.strings.app_check_for_updates), AppUpdatesChannel.entries.map { it to it.text }, selected, onSelected = onSelected)
   SectionTextFooter(source.checkText(selected.value))
 }
 
@@ -529,7 +549,7 @@ private fun PreviewUpdateChannelSettings(sources: List<AppSource>) = SimpleXThem
   Column {
     for (source in sources) {
       for (channel in listOf(AppUpdatesChannel.DISABLED) + source.checkedChannels) {
-        SectionView("$source: ${source.channelText(channel)}") {
+        SectionView("$source: ${channel.text}") {
           UpdateChannelSetting(source, remember { mutableStateOf(channel) }) {}
         }
       }
@@ -553,9 +573,9 @@ private fun PreviewUpdateChannelChoices(sources: List<AppSource>) = SimpleXTheme
         ExposedDropdownMenuBox(expanded = true, onExpandedChange = {}, modifier = Modifier.align(Alignment.TopEnd)) {
           Text(source.toString(), color = MaterialTheme.colors.secondary, fontSize = 12.sp)
           DefaultExposedDropdownMenu(remember { mutableStateOf(true) }) {
-            for (channel in source.listedChannels) {
+            for (channel in AppUpdatesChannel.entries) {
               DropdownMenuItem({}, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
-                Text(source.channelText(channel), color = MenuTextColor, fontSize = 16.sp)
+                Text(channel.text, color = MenuTextColor, fontSize = 16.sp)
               }
             }
           }
@@ -584,6 +604,14 @@ fun PreviewReinstallAlertForStable() = AlertPreview { showReinstallAlert(AppUpda
 @Preview
 @Composable
 fun PreviewReinstallAlertForBeta() = AlertPreview { showReinstallAlert(AppUpdatesChannel.BETA) }
+
+@Preview
+@Composable
+fun PreviewPlayBetaAlert() = AlertPreview { showPlayTestingAlert(AppUpdatesChannel.BETA) }
+
+@Preview
+@Composable
+fun PreviewPlayStableAlert() = AlertPreview { showPlayTestingAlert(AppUpdatesChannel.STABLE) }
 
 @Preview
 @Composable

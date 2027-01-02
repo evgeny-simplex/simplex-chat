@@ -925,11 +925,14 @@ class AppUpdaterTest {
     platform = object : PlatformInterface {
       override fun androidPlayUpdateVersionCode(): Int = 425
     }
-    sourceCheck(AppSource.PLAY_STORE, apkAssetName(is64Bit = true), AppUpdatesChannel.STABLE) {
-      onNodeWithText("Update available").assertExists()
-      press("Open Google Play")
-      assertEquals(listOf("https://play.google.com/store/apps/details?id=chat.simplex.app"), opened.toList())
-      assertEquals(listOf(), requests.toList())
+    for (channel in listOf(AppUpdatesChannel.STABLE, AppUpdatesChannel.BETA)) {
+      opened.clear()
+      sourceCheck(AppSource.PLAY_STORE, apkAssetName(is64Bit = true), channel) {
+        onNodeWithText("Update available").assertExists()
+        press("Open Google Play")
+        assertEquals(listOf("https://play.google.com/store/apps/details?id=chat.simplex.app"), opened.toList())
+        assertEquals(listOf(), requests.toList())
+      }
     }
   }
 
@@ -981,20 +984,6 @@ class AppUpdaterTest {
   }
 
   @Test
-  fun storeInstallsListTheirStoreAsTheChannelOfStableBuilds() {
-    assertEquals(
-      mapOf(
-        AppSource.ALPHA_APKS to listOf("Disabled", "Stable", "Beta", "Alpha"),
-        AppSource.ALPHA_PLAY to listOf("Disabled", "Stable", "Beta", "Alpha"),
-        AppSource.RELEASE_APKS to listOf("Disabled", "Stable", "Beta", "Alpha"),
-        AppSource.PLAY_STORE to listOf("Disabled", "Google Play", "Alpha"),
-        AppSource.F_DROID to listOf("Disabled", "F-Droid", "Alpha")
-      ),
-      AppSource.entries.associateWith { source -> source.listedChannels.map(source::channelText) }
-    )
-  }
-
-  @Test
   fun eachChoiceSaysHowUpdatesAreChecked() {
     val github = "Checked at api.github.com once a day."
     val off = "Updates are not checked."
@@ -1003,7 +992,7 @@ class AppUpdaterTest {
         AppSource.ALPHA_APKS to listOf(off, off, off, github),
         AppSource.ALPHA_PLAY to listOf(off, off, off, github),
         AppSource.RELEASE_APKS to listOf(off, github, github, off),
-        AppSource.PLAY_STORE to listOf(off, "Checked by Google Play on this device once a day.", off, off),
+        AppSource.PLAY_STORE to listOf(off, "Checked by Google Play on this device once a day.", "Checked by Google Play on this device once a day.", off),
         AppSource.F_DROID to listOf(off, "Checked at f-droid.org once a day.", off, off)
       ),
       AppSource.entries.associateWith { source -> AppUpdatesChannel.entries.map(source::checkText) }
@@ -1011,28 +1000,67 @@ class AppUpdaterTest {
   }
 
   @Test
-  fun channelsListedAndCheckedForEachSource() {
-    val all = AppUpdatesChannel.entries
+  fun channelsCheckedForEachSource() {
     assertEquals(
       mapOf(
         AppSource.ALPHA_APKS to setOf(AppUpdatesChannel.INTERNAL),
         AppSource.ALPHA_PLAY to setOf(AppUpdatesChannel.INTERNAL),
         AppSource.RELEASE_APKS to setOf(AppUpdatesChannel.STABLE, AppUpdatesChannel.BETA),
-        AppSource.PLAY_STORE to setOf(AppUpdatesChannel.STABLE),
+        AppSource.PLAY_STORE to setOf(AppUpdatesChannel.STABLE, AppUpdatesChannel.BETA),
         AppSource.F_DROID to setOf(AppUpdatesChannel.STABLE)
       ),
-      AppSource.entries.associateWith { source -> all.filter(source::checksUpdates).toSet() }
+      AppSource.entries.associateWith { source -> AppUpdatesChannel.entries.filter(source::checksUpdates).toSet() }
     )
-    assertEquals(
-      mapOf(
-        AppSource.ALPHA_APKS to all,
-        AppSource.ALPHA_PLAY to all,
-        AppSource.RELEASE_APKS to all,
-        AppSource.PLAY_STORE to listOf(AppUpdatesChannel.DISABLED, AppUpdatesChannel.STABLE, AppUpdatesChannel.INTERNAL),
-        AppSource.F_DROID to listOf(AppUpdatesChannel.DISABLED, AppUpdatesChannel.STABLE, AppUpdatesChannel.INTERNAL)
-      ),
-      AppSource.entries.associateWith { it.listedChannels }
-    )
+  }
+
+  @Test
+  fun choosingBetaOnAPlayStoreInstallOpensTheTestingPageOfGooglePlay() = runComposeUiTest {
+    served[APP_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+    showAlerts()
+    selectUpdateChannel(AppSource.PLAY_STORE, AppUpdatesChannel.BETA)
+    waitForIdle()
+    onNodeWithText("Beta releases from Google Play").assertExists()
+    onNodeWithText("Google Play installs Beta releases after you join its testing program.").assertExists()
+    assertEquals(AppUpdatesChannel.STABLE, appPrefs.appUpdateChannel.get())
+    press("Open Google Play")
+    assertEquals(listOf("https://play.google.com/apps/testing/chat.simplex.app"), opened.toList())
+    assertEquals(AppUpdatesChannel.BETA, appPrefs.appUpdateChannel.get())
+  }
+
+  @Test
+  fun choosingStableAfterBetaOnAPlayStoreInstallOpensTheTestingPageOfGooglePlay() = runComposeUiTest {
+    served[APP_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.BETA)
+    showAlerts()
+    selectUpdateChannel(AppSource.PLAY_STORE, AppUpdatesChannel.STABLE)
+    waitForIdle()
+    onNodeWithText("Stable releases from Google Play").assertExists()
+    onNodeWithText("Google Play installs Stable releases after you leave its testing program.").assertExists()
+    press("Open Google Play")
+    assertEquals(listOf("https://play.google.com/apps/testing/chat.simplex.app"), opened.toList())
+    assertEquals(AppUpdatesChannel.STABLE, appPrefs.appUpdateChannel.get())
+  }
+
+  @Test
+  fun cancellingTheTestingAlertOfGooglePlayKeepsTheChannel() = runComposeUiTest {
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+    showAlerts()
+    selectUpdateChannel(AppSource.PLAY_STORE, AppUpdatesChannel.BETA)
+    waitForIdle()
+    press("Cancel")
+    assertEquals(listOf(), opened.toList())
+    assertEquals(AppUpdatesChannel.STABLE, appPrefs.appUpdateChannel.get())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun choosingStableOnAPlayStoreInstallWithoutBetaSavesIt() {
+    served[APP_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.DISABLED)
+    selectUpdateChannel(AppSource.PLAY_STORE, AppUpdatesChannel.STABLE)
+    assertEquals(AppUpdatesChannel.STABLE, appPrefs.appUpdateChannel.get())
+    assertFalse(AlertManager.shared.hasAlertsShown())
   }
 
   @Test
@@ -1408,6 +1436,7 @@ class AppUpdaterTest {
         AppSource.ALPHA_PLAY to AppUpdatesChannel.BETA,
         AppSource.RELEASE_APKS to AppUpdatesChannel.INTERNAL,
         AppSource.PLAY_STORE to AppUpdatesChannel.INTERNAL,
+        AppSource.F_DROID to AppUpdatesChannel.BETA,
         AppSource.F_DROID to AppUpdatesChannel.INTERNAL
       ),
       refused

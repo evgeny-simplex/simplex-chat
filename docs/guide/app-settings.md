@@ -297,10 +297,12 @@ On Android and desktop, tap the app version at the end of **Advanced settings** 
 choose in **Check for updates**:
 
 - **Disabled**: updates are not checked.
-- **Stable** or **Beta**: the releases at api.github.com, on desktop, and on Android when the app was installed
-  from GitHub or from the SimpleX F-Droid repository.
-- **Google Play** or **F-Droid**, in place of Stable when the app was installed from these stores: checked by
-  Google Play on the device, or at f-droid.org.
+- **Stable** or **Beta**: on desktop, the releases at api.github.com. On Android, the releases of where the app was
+  installed from:
+  - GitHub or the SimpleX F-Droid repository: the releases at api.github.com;
+  - Google Play: the updates of Google Play, which installs Beta releases after you join its testing program, and
+    Stable releases after you leave it; choosing Beta or Stable opens that page of Google Play;
+  - f-droid.org: its releases, all stable.
 - **Alpha**: the Alpha releases at api.github.com, when the app was installed from an Alpha release, and on
   desktop when Alpha releases are allowed in the developer options.
 

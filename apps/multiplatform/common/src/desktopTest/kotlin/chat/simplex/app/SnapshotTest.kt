@@ -205,6 +205,8 @@ private val previewScenes = listOf(
   SnapshotScene("AppUpdater.PreviewReinstallAlert") { PreviewReinstallAlert() },
   SnapshotScene("AppUpdater.PreviewReinstallAlertForStable") { PreviewReinstallAlertForStable() },
   SnapshotScene("AppUpdater.PreviewReinstallAlertForBeta") { PreviewReinstallAlertForBeta() },
+  SnapshotScene("AppUpdater.PreviewPlayBetaAlert") { PreviewPlayBetaAlert() },
+  SnapshotScene("AppUpdater.PreviewPlayStableAlert") { PreviewPlayStableAlert() },
   SnapshotScene("AppUpdater.PreviewUpdateAlertOfApkInstall") { PreviewUpdateAlertOfApkInstall() },
   SnapshotScene("AppUpdater.PreviewUpdateAlertOfReleaseApkInstall") { PreviewUpdateAlertOfReleaseApkInstall() },
   SnapshotScene("AppUpdater.PreviewUpdateAlertOfPlaySharingInstall") { PreviewUpdateAlertOfPlaySharingInstall() },

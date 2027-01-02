@@ -1240,6 +1240,10 @@
   <string name="app_check_for_updates_checked_at_github">Checked at api.github.com once a day.</string>
   <string name="app_check_for_updates_checked_by_play">Checked by Google Play on this device once a day.</string>
   <string name="app_check_for_updates_checked_at_fdroid">Checked at f-droid.org once a day.</string>
+  <string name="app_check_for_updates_play_beta_title">Beta releases from Google Play</string>
+  <string name="app_check_for_updates_play_beta_desc">Google Play installs Beta releases after you join its testing program.</string>
+  <string name="app_check_for_updates_play_stable_title">Stable releases from Google Play</string>
+  <string name="app_check_for_updates_play_stable_desc">Google Play installs Stable releases after you leave its testing program.</string>
 
   <string name="show_dev_options">Show:</string>
   <string name="hide_dev_options">Hide:</string>
